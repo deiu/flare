@@ -1,68 +1,63 @@
 import AppKit
 import SwiftUI
 
-// The Agent access tab of the Settings window (app stages 3 and 4 plan,
-// Task 17; ruling R191; engine design 12.2 to 12.6): a switch that turns
-// access on after a dialog with the warning and off without one, the state
-// with its date, and the lines of `flare-engine agent setup` with Copy. The
-// model decides what each action runs; this view only shows it.
+// The Agent Access tab of the Settings window (app stages 3 and 4 plan,
+// Task 17; ruling R191; engine design 12.2 to 12.6), a grouped form since
+// the redesign (R699, R700): one switch that turns access on after a dialog
+// with the warning and off without one, with its state under it; then the
+// group "Connect an agent" with a picker, and only the setup of the chosen
+// agent, with one Copy. The model decides what each action runs; this view
+// only shows it.
 
 /// AgentTab is the third tab of the Settings window.
 struct AgentTab: View {
     @ObservedObject var model: AgentModel
 
     var body: some View {
-        SettingsTabFrame {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Agent Access")
-                        .font(Theme.text(.bodyMedium))
-                        .foregroundStyle(Theme.text)
-                    Text(stateWords)
-                        .font(Theme.text(.caption))
-                        .foregroundStyle(model.on ? Theme.soft : Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+        SettingsForm {
+            Section {
+                Toggle(isOn: isOn) {
+                    Text("Let agents read what Flare found")
+                    FormSubtitle(agentStateLine(isOn: model.on, since: model.since))
                 }
-                Spacer(minLength: 0)
-                Toggle("Agent Access", isOn: isOn)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .disabled(model.busy)
+                .disabled(model.busy)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            // The row is pinned to the top, so its first line sits at the
-            // same place as the first line of every other tab (R731).
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
-            // The tab is as tall as its content up to the cap of the window
-            // (R738). The setup lines come from the engine after the tab
-            // shows, and a problem line with its command comes after an
-            // action, so the part below the switch scrolls when the tab
-            // would be taller than the cap, and the switch stays in place
-            // (R296).
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let problem = model.problem {
-                        AgentProblemLine(problem: problem)
+            if let problem = model.problem {
+                Section {
+                    AgentProblemLine(problem: problem)
+                }
+            }
+            Section {
+                // A pop-up menu and not the segments of the mockup: four
+                // equal segments wide enough for "Codex / ChatGPT" need about
+                // 510 points, and a row of the form has about 420, so the
+                // segments ran past the right edge of the window (builder,
+                // at the port of 2026-11-18).
+                Picker("Agent", selection: $model.choice) {
+                    ForEach(AgentChoice.allCases, id: \.self) { choice in
+                        Text(choice.title).tag(choice)
                     }
-                    SetupSection(model: model)
                 }
+                .pickerStyle(.menu)
+                // VoiceOver reads the group header's words for the picker.
+                .accessibilityLabel("Connect an agent")
+                SetupRows(model: model)
+            } header: {
+                FormHeader("Connect an agent")
+            } footer: {
+                // With access on, the first sentence says what the setup
+                // gives (Task 0 review). With access off the switch row
+                // already says so, so the footer is the mockup's line alone.
+                FormFooter(
+                    [agentSetupLine(isOn: model.on), "Flare does not edit the files of your agent."]
+                        .compactMap { $0 }.joined(separator: " "))
             }
-            .settingsScroll()
         }
-        .background(Theme.surface)
-        .foregroundStyle(Theme.text)
         // A terminal can turn access on or off, so the tab reads the state
-        // each time it shows.
+        // each time it shows. The setup texts come from the engine after the
+        // tab shows, and on macOS 15 the window follows the pane when they
+        // arrive (R676).
         .task { await model.load() }
-    }
-
-    /// stateWords says whether access is on, and since when. The date and
-    /// time follow the Mac's language and time zone.
-    private var stateWords: String {
-        guard model.on else { return "Off. No agent can read what Flare found." }
-        guard let since = model.since else { return "On" }
-        return agentStateLine(isOn: true, since: since)
     }
 
     /// isOn turns access on only through the dialog: a switch to on asks
@@ -81,6 +76,22 @@ struct AgentTab: View {
     }
 }
 
+/// agentStateLine is the line under the switch: whether access is on, and
+/// since when. The date and time follow the Mac's language and time zone.
+func agentStateLine(isOn: Bool, since: Date?) -> String {
+    guard isOn else { return "Off. No agent can read what Flare found." }
+    guard let since else { return "On" }
+    return "On since \(since.formatted(date: .long, time: .shortened))"
+}
+
+/// agentSetupLine is the sentence under the group "Connect an agent" while
+/// access is on; with access off it is nil, because the switch row says
+/// "Off. No agent can read what Flare found." once. It never says "On since"
+/// again: the switch row says that (Task 0 review).
+func agentSetupLine(isOn: Bool) -> String? {
+    isOn ? "Your agent can read what Flare found." : nil
+}
+
 /// AgentProblemLine says why the last action changed nothing. For an enable
 /// that the engine refused, it also shows the terminal command that turns
 /// access on after the engine's own warning and a typed yes, with Copy
@@ -90,128 +101,106 @@ private struct AgentProblemLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: "exclamationmark.circle")
-                    .font(.system(size: 11))
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle")
                     .foregroundStyle(Theme.apricot)
                 Text(problem.sentence)
-                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.soft)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
             if case .refused(_, let command?) = problem {
                 Text("To turn access on, run this in a terminal and type yes:")
-                    .font(Theme.text(.body))
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 CodeBlock(
                     text: command, copyText: command, moreWords: "Show the whole command")
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .overlay(alignment: .top) { Rule() }
     }
 }
 
-/// agentStateLine is the line under "Set up your agent". A fixed "no data
-/// while access is off" under an on switch said something false, so the line
-/// follows the access. The "On since" words are the ones of the switch row
-/// (builder).
-func agentStateLine(isOn: Bool, since: Date?) -> String {
-    guard isOn else { return "Your agent gets no data while access is off." }
-    guard let since else { return "Your agent can read what Flare found." }
-    return "On since \(since.formatted(date: .long, time: .shortened))"
-}
-
-/// SetupSection shows the lines of `flare-engine agent setup`, which name
-/// the engine in this app bundle. They show in both states, because the
-/// person can set up the agent before access goes on; the MCP server
-/// answers with no data until then.
-private struct SetupSection: View {
+/// SetupRows are the rows under the picker: for Claude Desktop its words and
+/// its button, for another agent the line that says where the text goes and
+/// the text with one Copy. The setup shows in both states of the switch,
+/// because the person can set up the agent before access goes on; the MCP
+/// server answers with no data until then.
+private struct SetupRows: View {
     @ObservedObject var model: AgentModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Set up your agent")
-                    .font(Theme.text(.bodyMedium))
-                    .foregroundStyle(Theme.text)
-                Text(agentStateLine(isOn: model.on, since: model.since))
-                    .font(Theme.text(.caption))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        switch model.choice {
+        case .claudeDesktop:
             ClaudeDesktopRow(model: model)
-            if let lines = model.setupLines {
-                SetupBlock(lines: lines)
-                if let words = model.chatGPTWords {
+        case let choice:
+            if let lead = model.setupLead(choice), let text = model.setupText(choice) {
+                SetupBlock(lead: lead, text: text)
+                    // A new choice is a new block, so "Copied" never stays
+                    // on the block of another agent.
+                    .id(choice)
+                if choice == .codex, let words = model.chatGPTWords {
                     Text(words)
-                        .font(Theme.text(.body))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .overlay(alignment: .top) { Rule() }
-    }
-}
-
-/// ClaudeDesktopRow is the "Connect to Claude Desktop" button. It is off
-/// with its reason when Claude Desktop or the extension file is missing.
-private struct ClaudeDesktopRow: View {
-    @ObservedObject var model: AgentModel
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Button {
-                model.connectClaudeDesktop()
-            } label: {
-                Text("Connect to Claude Desktop")
-                    .font(Theme.text(.captionSemibold))
-                    .foregroundStyle(enabled ? Theme.accent : Theme.muted)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 28)
-                    .hoverFill(.neutral, radius: 6)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!enabled)
-            .help("Add Flare to Claude Desktop as an extension")
-            if case .unavailable(let reason) = model.desktop {
-                Text(reason)
-                    .font(Theme.text(.body))
+            } else if model.isBlocked(choice) {
+                Text(AgentModel.controlWords)
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
-
-    private var enabled: Bool { model.desktop == .ready }
 }
 
-/// SetupBlock is the engine's setup text in full, in a mono block with one
-/// Copy button. It is not the capped CodeBlock of a plan: the text is about
-/// 25 lines, and the first four hold no configuration.
+/// ClaudeDesktopRow is the words of the extension and its button. The
+/// button is off with its reason when Claude Desktop or the extension file
+/// is missing. Its words are the owner's, "Connect to Claude Desktop"
+/// (docs/DECISIONS.md, 2026-11-09), where the mockup says "Connect…".
+private struct ClaudeDesktopRow: View {
+    @ObservedObject var model: AgentModel
+
+    var body: some View {
+        LabeledContent {
+            Button("Connect to Claude Desktop") { model.connectClaudeDesktop() }
+                .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
+                .disabled(model.desktop != .ready)
+                .fixedSize()
+                .help("Add Flare to Claude Desktop as an extension")
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Flare installs as an extension of Claude Desktop.")
+                    .fixedSize(horizontal: false, vertical: true)
+                if case .unavailable(let reason) = model.desktop {
+                    FormSubtitle(reason)
+                }
+            }
+        }
+    }
+}
+
+/// SetupBlock is the text of one agent in a mono block with one Copy button,
+/// under the line that says where it goes. It is not the capped CodeBlock of
+/// a plan: the text is at most 8 lines.
 private struct SetupBlock: View {
-    let lines: String
+    let lead: String
+    let text: String
 
     private var copied = CopiedFlag(for: .seconds(2))
 
-    init(lines: String) {
-        self.lines = lines
+    init(lead: String, text: String) {
+        self.lead = lead
+        self.text = text
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(lead)
+                .font(Theme.text(.small))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 8) {
-                Text(lines)
+                Text(text)
                     .font(Theme.text(.code))
                     .foregroundStyle(Theme.text)
                     .textSelection(.enabled)
@@ -219,15 +208,15 @@ private struct SetupBlock: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 4)
                 CopyButton(isOn: copied.isOn) {
-                    // The copy runs nothing; the person pastes the part for
+                    // The copy runs nothing; the person pastes the text for
                     // their agent.
-                    Opener.copy(lines)
+                    Opener.copy(text)
                     copied.show()
                 }
             }
             .padding(.leading, 12)
-            .padding(.trailing, 8)
-            .padding(.vertical, 8)
+            .padding(.trailing, 6)
+            .padding(.vertical, 6)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ground))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border))
         }

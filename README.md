@@ -184,7 +184,7 @@ It prints the lines for Claude Code, Cursor, and Codex and the ChatGPT desktop a
 claude mcp add --scope user flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp
 ```
 
-`agent setup` does not print a line for Claude Desktop. For Claude Desktop, install the Flare Desktop Extension. Claude Desktop then shows the Flare icon for the server. The quickest way: in the Flare app, open Settings, Agent access, and click "Connect to Claude Desktop". The app opens its copy of the extension with Claude Desktop, and Claude Desktop shows its own install dialog. The button is off, with a reason, when Claude Desktop is not installed or the app has no extension (a `swift run` build). The steps below do the same by hand.
+`agent setup` does not print a line for Claude Desktop. For Claude Desktop, install the Flare Desktop Extension. Claude Desktop then shows the Flare icon for the server. The quickest way: in the Flare app, open Settings, Agent Access, pick "Claude Desktop" in "Connect an agent", and click "Connect to Claude Desktop". The app opens its copy of the extension with Claude Desktop, and Claude Desktop shows its own install dialog. The button is off, with a reason, when Claude Desktop is not installed or the app has no extension (a `swift run` build). The steps below do the same by hand.
 
 1. `make app` builds the extension into `build/Flare.mcpb` (and puts a copy in the app). `make mcpb` builds only the extension.
 2. If `~/Library/Application Support/Claude/claude_desktop_config.json` has a `flare` entry under `mcpServers`, remove that entry first. Otherwise Claude Desktop runs two Flare servers.
@@ -205,7 +205,7 @@ Without the extension, add this to `~/Library/Application Support/Claude/claude_
 }
 ```
 
-ChatGPT desktop, the Codex CLI and the Codex IDE extension share `~/.codex/config.toml`, so the Codex lines also connect the ChatGPT desktop app. In the ChatGPT app you can also use Settings, MCP servers, Add server, choose STDIO, command `/Applications/Flare.app/Contents/MacOS/flare-engine`, argument `mcp`, then restart ChatGPT. The Agent access tab of the app shows this line with your path, once the setup lines have loaded.
+ChatGPT desktop, the Codex CLI and the Codex IDE extension share `~/.codex/config.toml`, so the Codex lines also connect the ChatGPT desktop app. In the ChatGPT app you can also use Settings, MCP servers, Add server, choose STDIO, command `/Applications/Flare.app/Contents/MacOS/flare-engine`, argument `mcp`, then restart ChatGPT. The Agent Access tab of the app shows this line with your path under the choice "Codex / ChatGPT", once the setup has loaded.
 
 Point the agent to the installed app, not to `build/Flare.app`, so that `make clean` does not break it.
 

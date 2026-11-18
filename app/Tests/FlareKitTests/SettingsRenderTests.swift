@@ -33,15 +33,17 @@ private func renderSettings(_ view: some View, name: String, scheme: ColorScheme
     return hosting.bounds.size
 }
 
-// The General tab shows the switch "Notifications" with the macOS state
-// under it (R669), the stored summary time, start at login and the switch
-// "Scan when something changes". The macOS line is quiet when macOS allows
-// Flare's notifications and has its button when it does not; with the
+// The General tab is a grouped form (R699) with the switch "Notifications"
+// and the macOS state under it (R669), the stored summary time, the switch
+// "Scan when something changes", start at login and the setting
+// "Appearance". The macOS line is quiet when macOS allows Flare's
+// notifications and is a row with its button when it does not; with the
 // switch off it does not show, and the summary picker is off. The login
-// rows show the line of each login state that needs one (Task 15); one is a
-// register that failed outside the Applications folder (ruling R245). The
-// time is 18:30, so the PNG shows whether the picker keeps the hour and the
-// minute. The last row has the switch "Scan when something changes" off.
+// rows show the row or the line of each login state that needs one (Task
+// 15); one is a register that failed outside the Applications folder
+// (ruling R245). The time is 18:30, so the PNG shows whether the picker
+// keeps the hour and the minute. The last row has the switch "Scan when
+// something changes" off.
 @MainActor
 @Test(arguments: [
     (NotifyPermission.allowed, true, LoginState.off, false, false, "settings-general"),
@@ -61,13 +63,13 @@ func theGeneralTabRenders(
         permission: permission, notifications: notifications, login: login, failedOutside: failedOutside,
         scanOff: scanOff, name: name)
     #expect(size.width == settingsWidth)
-    // The rows below the switch scroll only so that a window that does not
-    // follow the tab cuts none (R296); in every state they must fit under
-    // the cap of the window (R738), so the window shows them all. A tab
-    // whose rows are taller is held at the cap, so the tab must be below it.
-    // The notifications row, the summary row, the login row and the scan
-    // row take at least 44 points each.
-    #expect(drawn >= 4 * 44)
+    // The form scrolls only so that a window that does not follow the tab
+    // cuts no row (R296); in every state its rows must fit under the cap of
+    // the window (R738), so the window shows them all. A tab whose rows are
+    // taller is held at the cap, so the tab must be below it. The switch
+    // "Notifications", the summary row, the scan switch, the login switch
+    // and the appearance row each take at least 24 points.
+    #expect(drawn >= 5 * 24)
     #expect(size.height < settingsMaxHeight, "\(name): the tab is \(size.height) points high")
 }
 
@@ -76,8 +78,26 @@ func theGeneralTabRenders(
 @MainActor
 private func renderGeneralTab(
     permission: NotifyPermission, notifications: Bool, login: LoginState = .off, failedOutside: Bool = false,
-    scanOff: Bool = false, name: String
+    scanOff: Bool = false, scheme: ColorScheme = .dark, name: String
 ) async throws -> (size: CGSize, drawn: CGFloat) {
+    let tab = try await generalPane(
+        permission: permission, notifications: notifications, login: login, failedOutside: failedOutside,
+        scanOff: scanOff)
+    let hosting = NSHostingView(rootView: tab.environment(\.colorScheme, scheme))
+    hosting.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+    hosting.frame.size = hosting.fittingSize
+    hosting.layoutSubtreeIfNeeded()
+    let rep = try bitmap(of: hosting, name: name)
+    return (hosting.bounds.size, drawnHeight(rep, of: hosting))
+}
+
+/// generalPane makes the General tab with the given states, with the
+/// accent that the Settings window gives its switches (R690).
+@MainActor
+private func generalPane(
+    permission: NotifyPermission, notifications: Bool, login: LoginState = .off, failedOutside: Bool = false,
+    scanOff: Bool = false
+) async throws -> some View {
     let store = DictStore()
     EventScanSetting.set(!scanOff, in: store)
     NotificationSetting.set(notifications, in: store)
@@ -90,28 +110,57 @@ private func renderGeneralTab(
         control.failLeaving = login
         model.set(true)
     }
-    let tab = GeneralTab(
-        store: store, teller: teller, login: model, notificationsButton: { _ in }, timeChanged: {})
-    let hosting = NSHostingView(rootView: tab.environment(\.colorScheme, .dark))
-    hosting.appearance = NSAppearance(named: .darkAqua)
-    hosting.frame.size = hosting.fittingSize
-    hosting.layoutSubtreeIfNeeded()
-    let rep = try bitmap(of: hosting, name: name)
-    return (hosting.bounds.size, drawnHeight(rep, of: hosting))
+    return GeneralTab(store: store, teller: teller, login: model, notificationsButton: { _ in }, timeChanged: {})
+        .tint(Theme.accent)
 }
 
-// The macOS line comes and goes with the switch and the permission, and the
-// notifications row keeps one height in each of their states, so the rows
-// under it stay in place when the person turns the switch on or off. The
-// last row then ends at the same place in every state.
+// The macOS state shows only while the switch "Notifications" is on (R669):
+// a quiet line when macOS allows Flare's notifications, and a row with the
+// button when macOS does not show them or has not asked yet. The tab keeps
+// no hidden copies of its tallest state, which a form would draw as empty
+// rows (R699, which changes the one height of R669): with the switch off
+// the tab is shorter, and the row with its button is taller than the quiet
+// line.
 @MainActor
-@Test func theGeneralTabKeepsItsRowsInPlaceInEveryNotificationState() async throws {
-    var ends: [CGFloat] = []
-    for (permission, on) in [(NotifyPermission.allowed, true), (.denied, true), (.notAsked, true), (.allowed, false)] {
-        let name = "settings-general-height-\(permission)-\(on ? "on" : "off")"
-        ends.append(try await renderGeneralTab(permission: permission, notifications: on, name: name).drawn)
+@Test func theGeneralTabShowsTheMacOSLineOnlyWhileTheSwitchIsOn() async throws {
+    func height(_ permission: NotifyPermission, _ on: Bool) async throws -> CGFloat {
+        let name = "settings-general-row-\(permission)-\(on ? "on" : "off")"
+        return try await renderGeneralTab(permission: permission, notifications: on, name: name).size.height
     }
-    #expect(Set(ends).count == 1, "the last row ends at: \(ends)")
+    let allowed = try await height(.allowed, true)
+    #expect(try await height(.denied, true) > allowed)
+    #expect(try await height(.notAsked, true) > allowed)
+    #expect(try await height(.denied, false) < allowed - 10)
+}
+
+// Each tab is a grouped form (R699), so a window that gives the General tab
+// less than its height cuts nothing: the form scrolls. The tab is drawn in
+// both appearances, with the macOS row.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theGeneralTabIsAGroupedForm(scheme: ColorScheme) async throws {
+    let suffix = scheme == .light ? "light" : "dark"
+    let size = try await renderGeneralTab(
+        permission: .denied, notifications: true, scheme: scheme, name: "settings-general-form-\(suffix)").size
+    #expect(size.width == settingsWidth)
+    #expect(size.height > 100)
+    let host = NSHostingView(
+        rootView: try await generalPane(permission: .denied, notifications: true).environment(\.colorScheme, scheme))
+    host.sizingOptions = []
+    // A scroll view scrolls only in a window; the window is never shown.
+    let window = NSWindow(
+        contentRect: NSRect(x: 100, y: 200, width: settingsWidth, height: 150), styleMask: [.borderless],
+        backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    defer { window.contentView = nil }
+    for _ in 0..<20 {
+        host.layoutSubtreeIfNeeded()
+        await Task.yield()
+    }
+    let scroll = try #require(firstScroll(in: host), "the cut tab does not scroll")
+    let document = try #require(scroll.documentView)
+    #expect(document.frame.height > scroll.contentView.bounds.height + 50)
 }
 
 // The gear of the Settings window sits in the popover header (Task 14). The
@@ -169,77 +218,181 @@ func theFoldersTabRenders(stored: [String], refused: Bool, worktrees: Bool, swit
     #expect(size.width == settingsWidth)
 }
 
-// The Agent access tab (Task 17): off, on with its date, and an enable that
-// the engine refused, with the reason and the terminal command (ruling
-// R189). The setup lines are the text that `flare-engine agent setup`
-// prints for an engine in /Applications, so the PNG shows the real length.
-// The model reads the fake engine before the draw.
+// Code Folders with no folder shows the standard empty view with "Add
+// Folder…" (R699), and a list with a folder shows the rows and the plus and
+// minus. Before its first read ends the tab does not show the empty view:
+// an empty list says nothing yet, and the main button would offer to add
+// folders that the person may have already; a read that failed says nothing
+// either. The tab takes the height of its content: seven folders make it
+// taller than two.
 @MainActor
-@Test(arguments: [
-    (false, false, "settings-agent-off"),
-    (true, false, "settings-agent-on"),
-    (false, true, "settings-agent-refused"),
-] as [(Bool, Bool, String)])
-func theAgentTabRenders(on: Bool, refused: Bool, name: String) async throws {
+@Test func theFoldersTabShowsTheEmptyView() async throws {
+    func model(_ stored: [String], read: Bool, fails: Bool = false) async -> FoldersModel {
+        let runner = FakeSettingsRunner(stored: stored)
+        if fails { runner.readError = .locked }
+        let model = FoldersModel(
+            runner: runner, picker: FakeFolderPicker([]),
+            engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"), scanNow: {})
+        if read { await model.load() }
+        return model
+    }
+    #expect(FoldersTab.content(of: await model([], read: true)) == .empty)
+    #expect(FoldersTab.content(of: await model(["/Users/me/dev"], read: true)) == .list)
+    #expect(FoldersTab.content(of: await model([], read: false)) == .list)
+    #expect(FoldersTab.content(of: await model([], read: true, fails: true)) == .list)
+    // One layout pass: the tab's own read has not ended.
+    _ = try renderSettings(
+        FoldersTab(model: await model([], read: false)).tint(Theme.accent), name: "settings-folders-unread")
+    let none = try await renderFoldersTab(stored: [], name: "settings-folders-empty")
+    let two = try await renderFoldersTab(
+        stored: ["/Users/me/dev", "/Users/me/Documents/Projects"], name: "settings-folders-two")
+    let seven = try await renderFoldersTab(
+        stored: (1...7).map { "/Users/me/dev/project-\($0)" }, name: "settings-folders-seven")
+    #expect(none.width == settingsWidth)
+    #expect(seven.height > two.height + 100)
+}
+
+// A folder row is a button, so the keyboard (with keyboard navigation on)
+// and VoiceOver can select it and the minus can remove it with no mouse
+// (R699); a tap gesture alone cannot be reached without a pointer. SwiftUI
+// gives a test process no accessibility tree to press, so the test reads
+// the kind of view that the row is.
+@MainActor
+@Test func aFolderRowIsAButtonThatTheKeyboardCanReach() {
+    let row = FolderRow(folder: "/Users/me/dev", selected: false, select: {})
+    #expect(String(describing: type(of: row.body)).contains("Button<"), "\(type(of: row.body))")
+}
+
+// A problem of the worktree switch shows under the switch, in sight (R660).
+// With twelve folders and the refused change the tab reaches its cap, and
+// the problem is below the edge of the window, so the form scrolls to it.
+@MainActor
+@Test func theFoldersTabScrollsAProblemOfTheSwitchIntoView() async throws {
+    let runner = FakeSettingsRunner(stored: (1...12).map { "/Users/me/dev/project-\($0)" })
+    let model = FoldersModel(
+        runner: runner, picker: FakeFolderPicker([]),
+        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"), scanNow: {})
+    let window = settingsWindow(FoldersTab(model: model), restored: 60)
+    /// The offset of the form's scroll, and the offset of its end.
+    func offset() async throws -> (now: CGFloat, end: CGFloat) {
+        for _ in 0..<50 {
+            window.layoutIfNeeded()
+            await Task.yield()
+        }
+        let host = try #require(window.contentView)
+        let scroll = try #require(firstScroll(in: host))
+        let end = (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height
+        return (scroll.contentView.bounds.origin.y, end)
+    }
+    let before = try await offset()
+    runner.worktreesResult = .refused("this build of Flare is not signed")
+    await model.setWorktrees(true)
+    let after = try await offset()
+    #expect(abs(before.now) < 1, "the form did not start at its top: \(before.now)")
+    // The problem is the last row, so in view means scrolled to the end, less
+    // the bottom margin of the form (20 points), which may stay below the
+    // edge.
+    #expect(after.end > 100, "the tab did not reach its cap: \(after.end)")
+    #expect(after.now >= after.end - 25, "the form did not scroll to the problem: \(after.now) of \(after.end)")
+}
+
+/// renderFoldersTab draws the Code Folders tab after a read of `stored`.
+@MainActor
+private func renderFoldersTab(stored: [String], name: String) async throws -> CGSize {
+    let model = FoldersModel(
+        runner: FakeSettingsRunner(stored: stored), picker: FakeFolderPicker([]),
+        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"), scanNow: {})
+    await model.load()
+    return try renderSettings(FoldersTab(model: model).tint(Theme.accent), name: name)
+}
+
+/// settingsWindow hosts `view` as the SwiftUI Settings window does on macOS
+/// 15: the window reads only its content's minimum and maximum sizes and
+/// takes no ideal size, so a frame that macOS restores stays when it is
+/// within them (R676, from a probe app on macOS 15.5). The window starts
+/// with the short frame `restored` and is never shown.
+@MainActor
+private func settingsWindow(_ view: some View, restored: CGFloat) -> NSWindow {
+    let controller = NSHostingController(rootView: view.environment(\.colorScheme, .dark))
+    controller.sizingOptions = [.minSize, .maxSize]
+    let window = NSWindow(
+        contentRect: NSRect(x: 100, y: 200, width: settingsWidth, height: restored),
+        styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentViewController = controller
+    return window
+}
+
+/// agentTab makes the Agent Access tab with its model read: the fake engine
+/// has the setups of the fixture, and Claude Desktop is there unless
+/// `desktop` is false.
+@MainActor
+private func agentTab(
+    on: Bool, refused: Bool = false, desktop: Bool = true, choice: AgentChoice? = nil
+) async -> (AgentTab, AgentModel, FakeSettingsRunner) {
     let runner = FakeSettingsRunner(stored: [])
     runner.access = on
     runner.accessSince = on ? fakeEnableTime : nil
-    runner.setup = .success(setupText)
+    runner.setup = .success(exampleAgentSetup)
     let model = AgentModel(
         runner: runner, confirmer: FakeConfirmer(true),
         engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"),
-        claudeDesktop: FakeClaudeDesktop(file: URL(filePath: "/x/Flare.mcpb"), app: URL(filePath: "/x/Claude.app")))
+        claudeDesktop: desktop
+            ? FakeClaudeDesktop(file: URL(filePath: "/x/Flare.mcpb"), app: URL(filePath: "/x/Claude.app")) : nil)
     await model.load()
+    if let choice { model.choice = choice }
     if refused {
         runner.agentResult = .refused("this build of Flare is not signed")
         await model.turnOn()
     }
-    let size = try renderSettings(AgentTab(model: model), name: name)
-    #expect(size.width == settingsWidth)
+    return (AgentTab(model: model), model, runner)
 }
 
-/// setupText is what `flare-engine agent setup` prints for the engine of an
-/// app in /Applications (internal/agent/setup.go), without its last line end.
-let setupText = """
-    Connect your agent to Flare with one of these. Flare does not edit these files.
-
-    Claude Code (run in a terminal):
-
-    claude mcp add --scope user flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp
-
-    Cursor (add to ~/.cursor/mcp.json):
-
-    {
-      "mcpServers": {
-        "flare": {
-          "command": "/Applications/Flare.app/Contents/MacOS/flare-engine",
-          "args": ["mcp"]
-        }
-      }
-    }
-
-    Codex and ChatGPT desktop (add to ~/.codex/config.toml):
-
-    [mcp_servers.flare]
-    command = "/Applications/Flare.app/Contents/MacOS/flare-engine"
-    args = ["mcp"]
-
-    The agent gets no data until you run: flare-engine agent enable
-    """
+// The Agent Access tab shows one agent at a time (R700): access on with
+// Claude Code chosen, access on with Claude Desktop chosen, the two other
+// agents, access off, and an enable that the engine refused, with the
+// reason and the terminal command (ruling R189). Each is drawn in both
+// appearances, and a person reads the PNGs next to mockup 6.3.
+@MainActor
+@Test(arguments: [
+    (true, false, AgentChoice.claudeCode, "settings-agent-on"),
+    (true, false, .claudeDesktop, "settings-agent-desktop"),
+    (true, false, .cursor, "settings-agent-cursor"),
+    (true, false, .codex, "settings-agent-codex"),
+    (false, false, .claudeCode, "settings-agent-off"),
+    (false, true, .claudeCode, "settings-agent-refused"),
+] as [(Bool, Bool, AgentChoice, String)])
+func theAgentTabShowsOneAgent(on: Bool, refused: Bool, choice: AgentChoice, name: String) async throws {
+    let (tab, _, _) = await agentTab(on: on, refused: refused, choice: choice)
+    let size = try renderSettings(tab.tint(Theme.accent), name: name)
+    _ = try renderSettings(tab.tint(Theme.accent), name: "\(name)-light", scheme: .light)
+    #expect(size.width == settingsWidth)
+    // The switch row, and the picker with the setup below it.
+    #expect(size.height >= 3 * 44)
+    // The groups keep the margin of the form at the right too: a row wider
+    // than the window, as the segments of "Connect an agent" were, runs its
+    // group past the right edge, where the form draws it cut.
+    let hosting = NSHostingView(rootView: tab.tint(Theme.accent).environment(\.colorScheme, .dark))
+    hosting.appearance = NSAppearance(named: .darkAqua)
+    hosting.frame.size = hosting.fittingSize
+    hosting.layoutSubtreeIfNeeded()
+    let right = drawnRight(try bitmap(of: hosting, name: "\(name)-margin"), of: hosting)
+    #expect(right <= settingsWidth - 10, "\(name): the groups are drawn up to \(right) points")
+}
 
 // The Agent access tab was once cut off at the bottom until a second tab
 // switch (owner report, R296): the window took the height of the tab before
 // the tab had read the engine. The Agent access and Code folders tabs read
 // the engine after they show, and the person's actions add lines to them.
-// The General tab reads the login state when it shows, and its login row
-// adds the button "Open Login Items" for an approval that macOS waits for.
-// Each tab is as tall as its content (R738), so it grows then, and
-// on macOS 15 the window follows it (R676). A window that does not follow
-// must still cut nothing: the part below the top row scrolls in what is
-// left, and the switch "Scan Git worktrees" under the folder list stays in
-// view. Each row shows the tab in a window of its height while the read of
-// the fake engine waits (General: with the login off), then lets the read
-// end, makes the change, and draws the tab in the same window.
+// The General tab reads the login state when it shows, and its login rows
+// add the row "Open Login Items" for an approval that macOS waits for.
+// Each tab is as tall as its content (R738), so it grows then, and on macOS
+// 15 the window follows it (R676). A window that does not follow must still
+// cut nothing: each tab is one grouped form (R699), which scrolls in what
+// the window gives, down to the bottom of the window. Each row shows the tab
+// in a window of its height while the read of the fake engine waits
+// (General: with the login off), then lets the read end, makes the change,
+// and draws the tab in the same window.
 @MainActor
 @Test(arguments: [
     ("general", false, "settings-general-grows-needs-approval"),
@@ -250,7 +403,7 @@ let setupText = """
 ] as [(String, Bool, String)])
 func aSettingsTabScrollsWhenItGrowsInAWindowThatDoesNotGrow(tab: String, refused: Bool, name: String) async throws {
     let runner = FakeSettingsRunner(stored: (1...7).map { "/Users/me/dev/project-\($0)" })
-    runner.setup = .success(setupText)
+    runner.setup = .success(exampleAgentSetup)
     // The tab reads the engine when it shows; the read waits here, so the
     // first height is the one before the read.
     let read = Gate()
@@ -293,7 +446,7 @@ func aSettingsTabScrollsWhenItGrowsInAWindowThatDoesNotGrow(tab: String, refused
         control.state = .needsApproval
         login.refresh()
     } else if tab == "agent" {
-        await eventually("the tab reads the setup lines") { agent.setupLines != nil }
+        await eventually("the tab reads the setups") { agent.setup != nil }
         if refused {
             runner.agentResult = .refused("this build of Flare is not signed")
             await agent.turnOn()
@@ -317,20 +470,15 @@ func aSettingsTabScrollsWhenItGrowsInAWindowThatDoesNotGrow(tab: String, refused
     let wanted = NSHostingController(rootView: view.environment(\.colorScheme, .dark)).view.fittingSize.height
     #expect(wanted > before, "\(name): the tab did not grow")
     #expect(wanted <= settingsMaxHeight + 0.5, "\(name): the tab asks for \(wanted) points")
-    // The scroll takes what the top row (and the switch row of the folders)
-    // leaves: its content is taller than it, so the rest can be reached; it
-    // ends at the bottom padding of 8 points, and for the folders the switch
-    // row of at least 60 points has room between it and that padding.
+    // The form takes the whole window: its content is taller than what it
+    // shows, so the rest can be reached, and it ends at the bottom of the
+    // window, so no row is cut below it.
     let scroll = try #require(firstScroll(in: host), "\(name): nothing scrolls")
     let content = try #require(scroll.documentView).frame.height
     #expect(content > scroll.contentView.bounds.height + 0.5, "\(name): the content does not scroll")
     let frame = host.convert(scroll.bounds, from: scroll)
     let below = host.isFlipped ? host.bounds.maxY - frame.maxY : frame.minY - host.bounds.minY
-    if tab != "folders" {
-        #expect(abs(below - 8) <= 0.5, "\(name): the scroll ends \(below) points above the bottom")
-    } else {
-        #expect(below >= 60 + 8, "\(name): the switch row and the padding have \(below) points")
-    }
+    #expect(abs(below) <= 0.5, "\(name): the scroll ends \(below) points above the bottom")
 }
 
 // The Sources tab (ruling R420): the NVD notice, the line about the full
@@ -424,32 +572,36 @@ private func renderMeasuredImage(
     return (hosting.bounds.size, try #require(rep.cgImage), content)
 }
 
-// The Health tab (Task 18; ruling R196):
-// - a clean scan on fresh data, with the clear line;
+// The Health tab (Task 18; rulings R196 and R701), with the app's "Scan Now"
+// set:
+// - a clean scan on fresh data, with the clear line under the verdict;
 // - a clean scan on data 2 days old, with the yellow light (R309);
 // - the fixture, a clean scan of golden layer 1 inputs on data 5 days old,
-//   which says that the feed's publisher has made no newer feed (R297);
-// - the fixture after a scan that failed as a whole, whose footer error
-//   shows at the top, and which no longer blames the publisher (R297);
-// - a scan with a failed part, a stale shard, error lines, a group of more
-//   than 5 items that folds and a reason code with no sentence;
-// - a scan with 30 error lines and 40 items, which scrolls (R380);
+//   whose problem row says that the feed's publisher has made no newer feed
+//   (R297);
+// - the fixture after a scan that failed as a whole: its problem row, and a
+//   data row that no longer blames the publisher (R297);
+// - a scan with a failed part, a stale shard, error lines, 7 apps and a
+//   reason code with no sentence ("Other reasons");
+// - a scan with 30 error lines and 40 items, with both rows open, which is
+//   taller than the cap of the window and scrolls in it (R380, R738);
 // - the tab before the first output.
-// And the causes of old data (R297), with the app's "Scan now" set:
+// And the causes of old data (R297), each a problem row:
 // - a feed 6 days old after a scan 2 hours ago: the publisher;
-// - the same with a stale shard, which adds "Scan now";
+// - the same with a stale shard, which adds its row;
 // - a last scan 5 days ago, and a later scan that failed in the sync;
 // - the same while a scan runs.
 // And the feed times of a newer engine (R317, R318), with the feed line
-// under the age line:
+// under "Vulnerability data":
 // - a feed 2 days old from a host that expired 2 hours ago, read by a scan
-//   2 hours ago: red, a warm age line and no "Scan now";
+//   2 hours ago: red, a warm age and the publisher's row;
 // - a feed 6 days old that no sync has read for 5 days, in an output that a
-//   scan without a sync saved 2 hours ago, with "Scan now".
+//   scan without a sync saved 2 hours ago.
+// And a scan that failed after an output on fresh data, light and dark.
 // The fixture renders show "Feed: a folder on this Mac".
-// The freshness light next to "Last scan" (R309) is green in the clean and
-// long renders, yellow in a render on data 2 days old, and red in the other
-// renders with an output.
+// The light of the verdict (R309) is green in the clean and long renders,
+// yellow in a render on data 2 days old, and red in the other renders with
+// an output.
 // The paths are made up.
 @MainActor
 @Test(arguments: [
@@ -457,6 +609,7 @@ private func renderMeasuredImage(
     ("aging", "settings-health-aging"),
     ("fixture", "settings-health-old-data"),
     ("failed", "settings-health-scan-failed"),
+    ("failed fresh", "settings-health-scan-failed-fresh-data"),
     ("problems", "settings-health-problems"),
     ("long", "settings-health-long"),
     ("none", "settings-health-no-scan"),
@@ -469,29 +622,35 @@ private func renderMeasuredImage(
 ])
 func theHealthTabRenders(output: String, name: String) async throws {
     let (presenter, now) = try healthPresenter(output)
-    let tab = HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
+    let open: Set<HealthRow> = output == "long" ? [.problem("errors"), .notChecked("not_in_mapping")] : []
+    let tab = HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation(), open: open)
         .environment(\.scanNow, ScanNowAction {})
     let (size, content) = try await renderMeasured(tab, name: name)
     #expect(size.width == settingsWidth)
-    // The page has the last scan part; and the clear line or at least one
-    // more part, except before an output and on old data with nothing else
-    // to say. CGFloat makes the sum a size: Swift 6.1 infers an Int for it
-    // and then cannot compare it with a CGFloat.
-    #expect(content >= CGFloat(60 + (output == "none" || output == "fixture" ? 0 : 44)), "\(name): \(content)")
+    if output == "failed fresh" {
+        // A failed scan on fresh data says "Flare needs attention" with
+        // "Problems" (controller ruling of 2026-11-16 on R701), drawn light
+        // too.
+        _ = try await renderMeasuredImage(tab, name: "\(name)-light", scheme: .light)
+    }
+    // The verdict and the facts; and at least one more row, except before
+    // an output. CGFloat makes the sum a size: Swift 6.1 infers an Int for
+    // it and then cannot compare it with a CGFloat.
+    #expect(content >= CGFloat(60 + (output == "none" ? 0 : 44)), "\(name): \(content)")
     if output == "long" {
-        // The long page is taller than the cap of the window, so it
-        // scrolls in it (R738, R380).
+        // The long page with its two rows open is taller than the cap of
+        // the window, so it scrolls in it (R738, R380).
         #expect(content > settingsMaxHeight)
     }
-    // Each cause of old data has its words, and "Scan now" its button. The
-    // floors sit between the page with them and the same page without them
-    // (90, 187 and 128 points), and above the page with the words and no
-    // button. The two feed rows also have the feed line: their floors sit
-    // above the same page without that line (139 and 145 points of 158 and
-    // 164).
+    // Each cause of old data is a row of "Problems". The floors sit above
+    // the clean page (200 points) by the group of one row, and a little
+    // under the page that this test drew on 2026-11-18 (306 points for the
+    // publisher and for the read, 322 with the expired feed's row and note,
+    // 327 for a later scan that failed, with its own row, and 343 with the
+    // stale shard's row as well), so a lost row fails.
     let floors: [String: CGFloat] = [
-        "publisher": 120, "publisher and parts": 280, "no scan": 180, "scanning": 180, "expired": 150,
-        "not read": 155,
+        "publisher": 300, "publisher and parts": 335, "no scan": 320, "scanning": 320, "expired": 315,
+        "not read": 300,
     ]
     if let floor = floors[output] {
         #expect(content >= floor, "\(name): \(content)")
@@ -525,6 +684,30 @@ func theGeneralAndHealthTabsFollowTheAppearance(scheme: ColorScheme) async throw
     #expect((meanLightness(health.image) > 0.5) == (scheme == .light))
 }
 
+// The rows of the Health tab open in place (R701): a problem row to its raw
+// lines in a mono block, and a not checked row to its inputs with their
+// places, drawn light and dark (R706). An open row adds its lines, so the
+// page is taller than with every row closed.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theHealthTabOpensARowInPlace(scheme: ColorScheme) async throws {
+    let suffix = scheme == .light ? "light" : "dark"
+    let (presenter, now) = try healthPresenter("problems")
+    func tab(_ open: Set<HealthRow>) -> some View {
+        HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation(), open: open)
+            .environment(\.scanNow, ScanNowAction {})
+    }
+    let closed = try await renderMeasuredImage(tab([]), name: "settings-health-closed-\(suffix)", scheme: scheme)
+    let open = try await renderMeasuredImage(
+        tab([.problem("errors"), .notChecked("folder_not_found")]), name: "settings-health-open-\(suffix)",
+        scheme: scheme)
+    #expect(open.size.width == settingsWidth)
+    let closedContent = try #require(closed.content)
+    let openContent = try #require(open.content)
+    #expect(openContent > closedContent, "\(closedContent) then \(openContent)")
+    #expect((meanLightness(open.image) > 0.5) == (scheme == .light))
+}
+
 /// healthPresenter gives a presenter that shows the case `output` of
 /// theHealthTabRenders, and the time to draw it at.
 @MainActor
@@ -533,7 +716,7 @@ private func healthPresenter(_ output: String) throws -> (Presenter, Date) {
     var now = Date(timeIntervalSince1970: 1_793_000_000)
     var scan: ScanOutput?
     switch output {
-    case "clean":
+    case "clean", "failed fresh":
         scan = try healthOutput(feed: "2026-11-04T01:00:00Z")
     case "aging":
         // Two days old at the time of the draw: not old by R263, so the
@@ -565,7 +748,7 @@ private func healthPresenter(_ output: String) throws -> (Presenter, Date) {
         now = scan.generated.addingTimeInterval(hours * 3_600)
         presenter.apply(.output(scan), now: now)
     }
-    if output == "failed" {
+    if output == "failed" || output == "failed fresh" {
         presenter.apply(.failed("The scan stopped: the engine database is damaged."), now: now)
     }
     if output == "no scan" || output == "scanning" {
@@ -812,6 +995,25 @@ private func drawnTop(_ rep: NSBitmapImageRep, of view: NSView) -> CGFloat {
     return CGFloat(row ?? rep.pixelsHigh) * view.bounds.height / CGFloat(rep.pixelsHigh)
 }
 
+/// drawnRight gives where `rep`, the drawing of `view`, last has anything
+/// other than the background, in points from the left. The background is
+/// found as in drawnHeight.
+@MainActor
+private func drawnRight(_ rep: NSBitmapImageRep, of view: NSView) -> CGFloat {
+    guard let data = rep.bitmapData, rep.pixelsWide > 0, view.bounds.width > 0 else { return 0 }
+    let last = (rep.pixelsHigh - 1) * rep.bytesPerRow
+    let pixel = rep.bitsPerPixel / 8
+    let background = (0..<pixel).map { data[last + $0] }
+    let column = (0..<rep.pixelsWide).last { column in
+        (0..<rep.pixelsHigh).contains { row in
+            (0..<pixel).contains {
+                abs(Int(data[row * rep.bytesPerRow + column * pixel + $0]) - Int(background[$0])) > 4
+            }
+        }
+    }
+    return CGFloat((column ?? -1) + 1) * view.bounds.width / CGFloat(rep.pixelsWide)
+}
+
 /// firstScroll gives the first scroll view in `view`.
 @MainActor
 private func firstScroll(in view: NSView) -> NSScrollView? {
@@ -820,60 +1022,94 @@ private func firstScroll(in view: NSView) -> NSScrollView? {
 }
 
 // The Health tab scrolls to the part that the navigation names when it
-// shows, and to its top for the gear (R676). The owner clicked the link next
-// to "Docker was not running" and landed in another group of the not checked
-// list. The Docker group is last, under the error lines and a long group,
-// so it is out of view at the top of the tab at the cap of the window
-// (R738); the tab must scroll to it once it appears, and back to the top
-// when the navigation asks again while it shows.
+// shows, opens that row, and scrolls to its top for the gear (R676). The
+// owner clicked the link next to "Docker was not running" and landed in
+// another group of the not checked list. The Docker row is last, under the
+// error row and 12 rows of other reasons, so it is out of view at the top of
+// a window of 300 points, and so is the row of the Chrome data folder that
+// Flare cannot read, which the Chrome note of the bottom line names (R712).
+// "Part of the scan failed" names the failed part,
+// whose row is under the verdict and its facts, also below the top of the
+// window. The tab must scroll to the row once it appears and open it, and go
+// back to the top when the navigation asks again while it shows.
 @MainActor
-@Test func theHealthTabScrollsToThePartThatTheNavigationNames() async throws {
-    var notChecked: [[String: String]] = (0..<30).map {
+@Test(arguments: ["docker", "chrome", "failed area"])
+func theHealthTabScrollsToThePartThatTheNavigationNames(part: String) async throws {
+    var notChecked: [[String: String]] = (0..<12).map {
         ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
-         "location": "/Applications/Tool \($0).app", "reason": "not_in_mapping"]
+         "location": "/Applications/Tool \($0).app", "reason": "reason_\($0)"]
     }
-    notChecked.append(
-        ["kind": "docker", "name": "Docker", "version": "", "location": "", "reason": "docker_not_running"])
+    if part == "docker" {
+        notChecked.append(
+            ["kind": "docker", "name": "Docker", "version": "", "location": "", "reason": "docker_not_running"])
+    }
+    if part == "chrome" {
+        notChecked.append(
+            ["kind": "browser_extension", "name": "Chrome", "version": "",
+             "location": "/Users/me/Library/Application Support/Google/Chrome", "reason": "browser_data_not_readable"])
+    }
     let json: [String: Any] = [
         "schema": 4, "generated": "2026-11-04T12:00:00Z", "feed_generated": "2026-11-04T09:00:00Z", "things": [],
-        "not_checked": notChecked,
+        "not_checked": notChecked, "failed_areas": part == "failed area" ? ["code"] : [],
         "errors": (0..<30).map { "code: /Users/me/dev/app\($0)/package-lock.json: unexpected end of JSON input" },
-        "texts": ["not_in_mapping": "Flare does not know which vulnerability reports apply to this item."],
+        "texts": Dictionary(uniqueKeysWithValues: (0..<12).map { ("reason_\($0)", "Flare could not check this, case \($0).") }),
     ]
     let output = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
     let presenter = Presenter()
     let now = output.generated.addingTimeInterval(5 * 60)
     presenter.apply(.output(output), now: now)
+    let want: HealthPart =
+        switch part {
+        case "docker": .notChecked(reason: "docker_not_running")
+        case "chrome": .notChecked(reason: "browser_data_not_readable")
+        default: .failedAreas
+        }
     // The link of the bottom line names the part; Docker off is its own
     // message there (controller ruling of 2026-11-16 on R693).
     let message = bottomMessage(
         note: nil, screen: presenter.screen, mainView: true, update: nil, notifications: .allowed, notice: false)
     let linked = try #require(message?.learnMorePart)
-    #expect(linked == .notChecked(reason: "docker_not_running"))
-    let navigation = SettingsNavigation(tab: .health)
-    navigation.healthPart = linked
-    let host = NSHostingView(
-        rootView: HealthTab(presenter: presenter, now: { now }, navigation: navigation)
-            .environment(\.colorScheme, .dark))
-    host.sizingOptions = []
-    // A scroll view scrolls only in a window; the window is never shown.
-    let window = NSWindow(
-        contentRect: NSRect(x: 100, y: 200, width: settingsWidth, height: settingsMaxHeight), styleMask: [.borderless],
-        backing: .buffered, defer: false)
-    window.contentView = host
-    func offset() async throws -> CGFloat {
+    #expect(linked == want)
+    // Each window is kept until the end of the test: a host keeps no
+    // reference to its window, and a scroll view scrolls only in a window.
+    var windows: [NSWindow] = []
+    func shown(_ navigation: SettingsNavigation) -> NSHostingView<some View> {
+        let host = NSHostingView(
+            rootView: HealthTab(presenter: presenter, now: { now }, navigation: navigation)
+                .environment(\.colorScheme, .dark))
+        host.sizingOptions = []
+        // The window is never shown.
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 200, width: settingsWidth, height: 300), styleMask: [.borderless],
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        windows.append(window)
+        return host
+    }
+    func scroll(in host: NSView) async throws -> NSScrollView {
         for _ in 0..<50 {
             host.layoutSubtreeIfNeeded()
             await Task.yield()
         }
-        return try #require(firstScroll(in: host)).contentView.bounds.origin.y
+        return try #require(firstScroll(in: host))
     }
-    let atDocker = try await offset()
-    #expect(atDocker > 250, "the tab did not scroll to the Docker group: \(atDocker)")
+    // The same tab opened from the gear, with every row closed.
+    let closed = try await scroll(in: shown(SettingsNavigation(tab: .health)))
+    let navigation = SettingsNavigation(tab: .health)
+    navigation.healthPart = linked
+    let host = shown(navigation)
+    let atPart = try await scroll(in: host)
+    let floor: CGFloat = part == "failed area" ? 150 : 250
+    #expect(atPart.contentView.bounds.origin.y > floor, "\(part): \(atPart.contentView.bounds.origin.y)")
     #expect(navigation.healthPart == nil, "the part was not used up")
+    // The row of the part is open: the page is taller by its lines.
+    let openHeight = try #require(atPart.documentView).frame.height
+    let closedHeight = try #require(closed.documentView).frame.height
+    #expect(openHeight > closedHeight + 10, "\(part): \(closedHeight) then \(openHeight)")
     navigation.healthPart = .top
-    let atTop = try await offset()
-    #expect(abs(atTop) < 1, "the tab did not scroll to its top: \(atTop)")
+    let atTop = try await scroll(in: host)
+    #expect(abs(atTop.contentView.bounds.origin.y) < 1, "the tab did not scroll to its top")
 }
 
 // The Health tab names why the last scan ran, under "Checked" (R592). The
@@ -957,7 +1193,7 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
     await teller.refreshPermission()
     let login = LoginModel(control: FakeLoginControl(.off), app: URL(filePath: "/tmp/build/Flare.app"), applicationFolders: [])
     let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/Documents/Projects"])
-    runner.setup = .success(setupText)
+    runner.setup = .success(exampleAgentSetup)
     let engine = URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine")
     let picker = FakeFolderPicker([URL(filePath: "/Users/me/new", directoryHint: .isDirectory)])
     // The tabs before the read read the engine when they show, as the real
@@ -966,7 +1202,7 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
     defer { read.open() }
     func waiting() -> FakeSettingsRunner {
         let waiting = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/Documents/Projects"])
-        waiting.setup = .success(setupText)
+        waiting.setup = .success(exampleAgentSetup)
         waiting.readGate = read
         return waiting
     }
@@ -977,7 +1213,7 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
     let readAgent = AgentModel(runner: runner, confirmer: FakeConfirmer(true), engine: engine)
     await readAgent.load()
     let refusing = FakeSettingsRunner(stored: ["/Users/me/dev"])
-    refusing.setup = .success(setupText)
+    refusing.setup = .success(exampleAgentSetup)
     refusing.setResult = .refused("this build of Flare is not signed")
     refusing.agentResult = .refused("this build of Flare is not signed")
     let refusedFolders = FoldersModel(runner: refusing, picker: picker, engine: engine, scanNow: {})
@@ -988,9 +1224,16 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
     await refusedAgent.turnOn()
     func health(_ output: String) throws -> AnyView {
         let (presenter, now) = try healthPresenter(output)
+        // The long page has its two rows open, so it is taller than the cap
+        // (R701 folds the raw lines).
+        let open: Set<HealthRow> = output == "long" ? [.problem("errors"), .notChecked("not_in_mapping")] : []
+        // Each page is a view of its own, as the tab of the real window is
+        // after a tab change, so the open rows of the long page are not the
+        // state of the page before it.
         return AnyView(
-            HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
-                .environment(\.scanNow, ScanNowAction {}))
+            HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation(), open: open)
+                .environment(\.scanNow, ScanNowAction {})
+                .id(output))
     }
     let tabs: [(String, AnyView)] = [
         ("general", AnyView(GeneralTab(store: store, teller: teller, login: login, notificationsButton: { _ in }, timeChanged: {}))),
@@ -1029,23 +1272,29 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
     let general = try #require(heights["general"])
     #expect(about < general - 100, "about: \(about), general: \(general)")
     #expect(general < settingsMaxHeight - 100, "general: \(general)")
-    for name in ["folders before the read", "folders", "agent before the read", "health before the first scan", "health clear"] {
+    // Agent Access shows the setup of one agent (R700), so it is under the
+    // cap also after its read and after a refused change.
+    for name in [
+        "folders before the read", "folders", "folders refused", "agent before the read", "agent", "agent refused",
+        "health before the first scan", "health clear",
+    ] {
         let height = try #require(heights[name])
         #expect(height < settingsMaxHeight - 50, "\(name): \(height)")
     }
-    for name in ["agent", "agent refused", "health long", "sources"] {
+    for name in ["health long", "sources"] {
         let height = try #require(heights[name])
         #expect(abs(height - settingsMaxHeight) < 1, "\(name): \(height)")
     }
 }
 
-// The first row of every tab starts at the same place, 18 points from the
-// top (R731), also in a window that is taller than the tab: a window that
-// does not follow the tab (on macOS 15 it follows, R676; macOS 26 and later
-// were not probed) must not center a short tab in it. Each tab draws in a
-// hosting view of the cap's height that does not size its window, and the
-// first line of each is drawn near the same place. About has no icon here,
-// so its first line is the name.
+// The first group of every tab starts at the same place (R731), also in a
+// window that is taller than the tab: a window that does not follow the tab
+// (on macOS 15 it follows, R676; macOS 26 and later were not probed) must
+// not center a short tab in it. Each tab is a grouped form (R699) whose
+// first group has no header, so the group starts below the margin of the
+// form, 20 points from the top. Each tab draws in a hosting view of the
+// cap's height that does not size its window, and the first thing that
+// each draws, the box of its first group, is at the same place.
 @MainActor
 @Test func aShortTabStartsAtTheTopOfATallerWindow() async throws {
     let store = DictStore()
@@ -1053,7 +1302,7 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
     await teller.refreshPermission()
     let login = LoginModel(control: FakeLoginControl(.off), app: URL(filePath: "/tmp/build/Flare.app"), applicationFolders: [])
     let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
-    runner.setup = .success(setupText)
+    runner.setup = .success(exampleAgentSetup)
     let engine = URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine")
     let folders = FoldersModel(runner: runner, picker: FakeFolderPicker([]), engine: engine, scanNow: {})
     await folders.load()
@@ -1069,6 +1318,7 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
             .environment(\.scanNow, ScanNowAction {}))),
         ("about", AnyView(AboutTab(icon: nil, version: "Version 0.1.0 (412)"))),
     ]
+    var tops: [CGFloat] = []
     for (name, tab) in tabs {
         let host = NSHostingView(rootView: tab.environment(\.colorScheme, .dark))
         host.appearance = NSAppearance(named: .darkAqua)
@@ -1082,8 +1332,10 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
         }
         let rep = try bitmap(of: host, name: "settings-top-\(name)")
         let top = drawnTop(rep, of: host)
-        #expect(top >= 18 && top <= 24, "\(name): the first line is drawn at \(top) points")
+        #expect(top >= 18 && top <= 24, "\(name): the first group is drawn at \(top) points")
+        tops.append(top)
     }
+    #expect(Set(tops).count == 1, "the first groups are drawn at \(tops)")
 }
 
 // The Health tab gets a new page while it shows, after a scan. Its height is

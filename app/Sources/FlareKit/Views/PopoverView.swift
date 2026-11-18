@@ -875,12 +875,20 @@ struct ScanNowIconButton: View {
 /// when a scan starts or ends.
 struct ScanNowButton: View {
     let scanning: Bool
+    /// The words of the button. The verdict row of the Health tab says
+    /// "Scan Now", as the menus of macOS write a command (R701).
+    var words = "Scan now"
+    /// The look and size of the button: plain words by default, and a
+    /// neutral button of the row size in the verdict row of the Health tab,
+    /// as mockup 6.4 draws it (R701).
+    var look: FlareButtonStyle.Look = .plain
+    var size: FlareButtonStyle.Size = .regular
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             ZStack {
-                Text("Scan now")
+                Text(words)
                     .opacity(scanning ? 0 : 1)
                 HStack(spacing: 5) {
                     // The spinner exists only while a scan runs, so it never
@@ -901,12 +909,13 @@ struct ScanNowButton: View {
                 .opacity(scanning ? 1 : 0)
             }
         }
-        // The plain look: words only, because a scan is a quiet act that
-        // Flare also does by itself (R691). While a scan runs the button is
-        // disabled, and keeps its full opacity so the spinner stays readable.
-        .buttonStyle(FlareButtonStyle(.plain, dimsWhenDisabled: false))
+        // The plain look by default: words only, because a scan is a quiet
+        // act that Flare also does by itself (R691). While a scan runs the
+        // button is disabled, and keeps its full opacity so the spinner
+        // stays readable.
+        .buttonStyle(FlareButtonStyle(look, size: size, dimsWhenDisabled: false))
         .disabled(scanning)
-        .accessibilityLabel(scanning ? "Scanning" : "Scan now")
+        .accessibilityLabel(scanning ? "Scanning" : words)
     }
 
     /// The side of a small system spinner, in points.

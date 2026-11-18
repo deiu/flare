@@ -1,55 +1,51 @@
 import SwiftUI
 
-// The Sources tab of the Settings window (ruling R420): the sources of the
-// vulnerability data in short form, with what Flare takes, the license and
-// the credit of each, the NVD notice word for word and the line that points
-// to the full notice in the feed. The list is static (DataSources), so the
-// tab needs no model and runs no command.
+// The Sources tab of the Settings window (ruling R420), a grouped form as
+// every tab (R699): the sources of the vulnerability data in short form,
+// with what Flare takes, the license and the credit of each, the NVD notice
+// word for word and the line that points to the full notice in the feed.
+// The list is static (DataSources), so the tab needs no model and runs no
+// command.
 
 /// SourcesTab is the fifth tab of the Settings window.
 struct SourcesTab: View {
     var body: some View {
-        SettingsTabFrame {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Data sources")
-                    .font(Theme.text(.bodyMedium))
-                    .foregroundStyle(Theme.text)
-                Text(DataSources.changed)
-                    .font(Theme.text(.small))
-                    .foregroundStyle(Theme.soft)
-                    .fixedSize(horizontal: false, vertical: true)
-                // The NVD asks for this notice word for word, so it stands
-                // on its own line at the top, not inside the list.
-                Text(DataSources.nvdNotice)
-                    .font(Theme.text(.smallMedium))
-                    .foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(DataSources.fullNotice)
-                    .font(Theme.text(.small))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            // The list is taller than a 13 inch screen, so it scrolls in
-            // the cap of the Settings window (R738).
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(DataSources.all, id: \.name) { source in
-                        SourceRow(source: source)
-                    }
+        // The list is taller than a 13 inch screen, so the form scrolls in
+        // the cap of the Settings window (R738).
+        SettingsForm {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Data sources")
+                        .font(Theme.text(.bodyMedium))
+                        .foregroundStyle(Theme.text)
+                    Text(DataSources.changed)
+                        .font(Theme.text(.small))
+                        .foregroundStyle(Theme.soft)
+                        .fixedSize(horizontal: false, vertical: true)
+                    // The NVD asks for this notice word for word, so it
+                    // stands on its own line at the top, not inside the list.
+                    Text(DataSources.nvdNotice)
+                        .font(Theme.text(.smallMedium))
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(DataSources.fullNotice)
+                        .font(Theme.text(.small))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .settingsScroll()
+            Section {
+                ForEach(DataSources.all, id: \.name) { source in
+                    SourceRow(source: source)
+                }
+            }
         }
-        .background(Theme.surface)
-        .foregroundStyle(Theme.text)
         .textSelection(.enabled)
     }
 }
 
-/// SourceRow is one source: its name, what Flare takes, the license and the
-/// credit line, under a rule.
+/// SourceRow is one source of the list: its name, what Flare takes, the
+/// license and the credit line.
 private struct SourceRow: View {
     let source: DataSource
 
@@ -64,10 +60,7 @@ private struct SourceRow: View {
             }
             line(source.credit, color: Theme.muted)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .top) { Rule() }
     }
 
     private func line(_ words: String, color: Color) -> some View {

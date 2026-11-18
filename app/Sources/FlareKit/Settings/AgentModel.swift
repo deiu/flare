@@ -27,6 +27,46 @@ public protocol AccessConfirming {
     func confirmAccess() async -> Bool
 }
 
+/// AgentSetup is what `flare-engine agent setup --format json` prints: the
+/// setup of each agent that reads a text, one text for each (R700). The
+/// engine writes the texts, so the app adds no configuration of its own.
+public struct AgentSetup: Decodable, Equatable, Sendable {
+    public let claudeCode: String
+    public let cursor: String
+    public let codex: String
+
+    enum CodingKeys: String, CodingKey {
+        case claudeCode = "claude_code"
+        case cursor
+        case codex
+    }
+
+    public init(claudeCode: String, cursor: String, codex: String) {
+        self.claudeCode = claudeCode
+        self.cursor = cursor
+        self.codex = codex
+    }
+}
+
+/// AgentChoice is the agent that the picker "Connect an agent" shows the
+/// setup of (R700).
+public enum AgentChoice: String, CaseIterable, Sendable {
+    case claudeDesktop
+    case claudeCode
+    case cursor
+    case codex
+
+    /// The words of the picker.
+    public var title: String {
+        switch self {
+        case .claudeDesktop: "Claude Desktop"
+        case .claudeCode: "Claude Code"
+        case .cursor: "Cursor"
+        case .codex: "Codex / ChatGPT"
+        }
+    }
+}
+
 /// AgentModel is the Agent access tab: whether access is on, since when, the
 /// lines that connect an agent, and the turn on and turn off actions.
 @MainActor
@@ -50,9 +90,17 @@ public final class AgentModel: ObservableObject {
     /// The time that access was turned on; nil while it is off, or when the
     /// engine did not say.
     @Published public private(set) var since: Date?
-    /// The lines of `flare-engine agent setup`, as the engine printed them;
-    /// nil until they are read, or when they cannot be shown.
-    @Published public private(set) var setupLines: String?
+    /// The setups of `flare-engine agent setup --format json`; nil until
+    /// they are read, or when the read failed.
+    @Published public private(set) var setup: AgentSetup?
+    /// The agent that the picker shows. The first read sets it to Claude
+    /// Desktop when its button can show, else to Claude Code (R700, builder),
+    /// and a choice of the person is never changed by a later read.
+    @Published public var choice: AgentChoice = .claudeCode {
+        didSet { if !settingDefault { picked = true } }
+    }
+    private var picked = false
+    private var settingDefault = false
     /// Why the last action changed nothing, or why the tab cannot show the
     /// state. The words are those of the Code folders tab, so both tabs say
     /// a refusal of `--app` in the same way.
@@ -103,6 +151,11 @@ public final class AgentModel: ObservableObject {
     /// it each time it shows, because a terminal can turn access on or off.
     public func load() async {
         refreshDesktop()
+        if !picked {
+            settingDefault = true
+            choice = desktop == .ready ? .claudeDesktop : .claudeCode
+            settingDefault = false
+        }
         // A read changes nothing, so it does not turn the switch off. An
         // action shows the state itself when it ends, so a load that starts
         // while one runs has nothing to add, and its answer could be older
@@ -117,20 +170,64 @@ public final class AgentModel: ObservableObject {
         if show(result) != nil {
             problem = nil
         }
-        // The lines name the engine in the app bundle, which does not move
+        // The texts name the engine in the app bundle, which does not move
         // while the app runs, so one read is enough.
-        guard setupLines == nil else { return }
-        let setup = await runner.agentSetup()
+        guard setup == nil else { return }
+        let read = await runner.agentSetup()
         guard !Task.isCancelled, actions == started, !busy else { return }
-        switch setup {
-        case .success(let lines) where Self.hasControl(lines) || engineHasControl:
-            problem = .failed("Flare does not show the setup lines, because the path of the app holds a control character.")
-        case .success(let lines):
-            setupLines = lines
+        switch read {
+        case .success(let texts):
+            setup = texts
         case .failure(.locked):
             problem = .locked
         case .failure(.failed(let line)):
             problem = .failed(line)
+        }
+    }
+
+    /// The words of the pane for a setup that holds a control character.
+    public nonisolated static let controlWords =
+        "Flare does not show this setup, because the path of the app holds a control character."
+
+    /// setupText is the text that the chosen agent needs: what the engine
+    /// gave for it, or nil for Claude Desktop (its button is the setup), for
+    /// a text not read yet, and for a text with a control character. Such a
+    /// text would put keys into the person's terminal at the paste (ruling
+    /// R247); `isBlocked` says that this is the reason.
+    public func setupText(_ choice: AgentChoice) -> String? {
+        guard let text = rawText(choice), !isBlocked(choice) else { return nil }
+        return text
+    }
+
+    /// isBlocked says that the engine gave a text for `choice` that Flare
+    /// does not show, because it holds a control character other than the
+    /// newlines between its lines. A newline in the path passes that check
+    /// in the shell line, so `engineHasControl` checks the path itself, for
+    /// every choice (R258). The JSON of Cursor and the TOML of Codex escape
+    /// most control characters, but Go's `json.Marshal` leaves U+007F and
+    /// U+0085 raw, so they are no safer than the shell line.
+    public func isBlocked(_ choice: AgentChoice) -> Bool {
+        guard let text = rawText(choice) else { return false }
+        return Self.hasControl(text) || engineHasControl
+    }
+
+    private func rawText(_ choice: AgentChoice) -> String? {
+        switch choice {
+        case .claudeDesktop: nil
+        case .claudeCode: setup?.claudeCode
+        case .cursor: setup?.cursor
+        case .codex: setup?.codex
+        }
+    }
+
+    /// setupLead is the line above the text of a choice; nil for Claude
+    /// Desktop. The words are the mockup's.
+    public func setupLead(_ choice: AgentChoice) -> String? {
+        switch choice {
+        case .claudeDesktop: nil
+        case .claudeCode: "Run this in a terminal:"
+        case .cursor: "Add this to ~/.cursor/mcp.json:"
+        case .codex: "Add this to ~/.codex/config.toml:"
         }
     }
 
@@ -272,14 +369,9 @@ public final class AgentModel: ObservableObject {
         return "\(Copied.shellQuote(path)) agent enable"
     }
 
-    /// hasControl says whether the setup lines hold a control character
-    /// other than the newlines between them. The engine quotes the path for
-    /// JSON and TOML, which escape such characters, but not for the shell
-    /// line of Claude Code.
-    ///
-    /// A newline in the engine path passes that check, because the lines
-    /// are split at newlines first, so `engineHasControl` checks the path
-    /// itself.
+    /// hasControl says whether a setup text holds a control character other
+    /// than the newlines between its lines. A newline in the engine path
+    /// passes it, because the text is split at newlines first.
     static func hasControl(_ lines: String) -> Bool {
         lines.split(separator: "\n", omittingEmptySubsequences: false).contains { FoldersModel.hasControl(String($0)) }
     }

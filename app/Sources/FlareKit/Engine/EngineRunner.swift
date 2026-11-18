@@ -468,9 +468,9 @@ public protocol SettingsRunning: Sendable {
     /// on --app`, or off with `worktrees off --app` (R660). The caller runs
     /// it only for a press of the person on the switch.
     func worktrees(_ on: Bool) async -> CommandResult
-    /// agentSetup runs `agent setup` and gives what it printed: the lines
-    /// that connect the common agents to this engine.
-    func agentSetup() async -> Result<String, CommandError>
+    /// agentSetup runs `agent setup --format json` and gives the three
+    /// setups that connect the common agents to this engine (R700).
+    func agentSetup() async -> Result<AgentSetup, CommandError>
 }
 
 extension EngineRunner: SettingsRunning {
@@ -526,9 +526,9 @@ extension EngineRunner: SettingsRunning {
     /// `--app` there is an unknown flag (ruling R234).
     static let agentDisableArguments = ["agent", "disable"]
 
-    /// The command that prints the configuration lines for the common
-    /// agents, with the path of this engine.
-    static let agentSetupArguments = ["agent", "setup"]
+    /// The command that prints the configuration of the common agents, one
+    /// text for each, with the path of this engine.
+    static let agentSetupArguments = ["agent", "setup", "--format", "json"]
 
     public func agent(_ on: Bool) async -> CommandResult {
         let arguments = on ? Self.agentEnableArguments : Self.agentDisableArguments
@@ -549,18 +549,19 @@ extension EngineRunner: SettingsRunning {
         return commandResult(end, what: "the worktree setting")
     }
 
-    public func agentSetup() async -> Result<String, CommandError> {
+    public func agentSetup() async -> Result<AgentSetup, CommandError> {
         switch await run(Self.agentSetupArguments, timeout: Self.settingsTimeout, what: "setup read") {
         case .exited(0, let stdout, _):
-            // The lines are the engine's own text (internal/agent/setup.go),
-            // shown as printed; only the line end after the last line goes.
-            let text = String(decoding: stdout, as: UTF8.self).trimmingCharacters(in: .newlines)
-            guard !text.isEmpty else { return .failure(.failed("Flare could not read the setup lines")) }
-            return .success(text)
+            // The texts are the engine's own (internal/agent/setup.go); the
+            // app writes no configuration text of its own.
+            guard let setup = try? JSONDecoder().decode(AgentSetup.self, from: stdout) else {
+                return .failure(.failed("Flare could not read the setup"))
+            }
+            return .success(setup)
         case .exited(3, _, _):
             return .failure(.locked)
         case .exited(let code, _, let stderr):
-            return .failure(.failed(lastLine(of: stderr) ?? "Flare could not read the setup lines (exit \(code))"))
+            return .failure(.failed(lastLine(of: stderr) ?? "Flare could not read the setup (exit \(code))"))
         case .failed(let message):
             return .failure(.failed(message))
         }

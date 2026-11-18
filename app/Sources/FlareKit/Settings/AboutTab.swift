@@ -1,56 +1,39 @@
 import AppKit
 import SwiftUI
 
-// The About tab of the Settings window (owner request of 2026-11-11): the
-// app name, its version, the update controls of a release build (R678) and
-// how to reach the author. It runs no engine command, so it shows in every
-// build. It says nothing about a license, because the owner has not chosen
-// one yet.
+// The About tab of the Settings window (owner request of 2026-11-11), a
+// grouped form (R699): the app name and its version, the group "Updates" of
+// a release build (R678), and how to reach the author. It runs no engine
+// command, so it shows in every build. It says nothing about a license,
+// because the owner has not chosen one yet.
 
-/// UpdatesRows are the update controls of the About tab: the button that
-/// checks now and the switch for the scheduled check (R678). They observe the
+/// UpdatesGroup is the group "Updates" of the About form: the button that
+/// checks now and the switch for the scheduled check (R678). It observes the
 /// model, so the button follows `canCheck` and the switch its state. Neither
 /// change makes a row taller: the button only dims, and the switch only
 /// moves.
-struct UpdatesRows: View {
+struct UpdatesGroup: View {
     @ObservedObject var model: UpdateModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 12) {
-                Text("Updates")
-                    .font(Theme.text(.bodyMedium))
-                    .foregroundStyle(Theme.text)
-                Spacer(minLength: 0)
+        Section {
+            HStack {
                 Button(UpdateWords.checkNow) { model.checkNow() }
                     .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
                     .disabled(!model.canCheck)
                     .fixedSize()
-            }
-            .modifier(AboutRow())
-            HStack(alignment: .center, spacing: 12) {
-                Text(UpdateWords.automatic)
-                    .font(Theme.text(.bodyMedium))
-                    .foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
+            }
+            // A labeled row and not a bare Toggle, as the login switch of
+            // the General tab, so the row has one height on every layout pass
+            // (R662).
+            LabeledContent(UpdateWords.automatic) {
                 Toggle(UpdateWords.automatic, isOn: $model.automaticallyChecks)
                     .labelsHidden()
-                    .toggleStyle(.switch)
             }
-            .modifier(AboutRow())
+        } header: {
+            FormHeader("Updates")
         }
-    }
-}
-
-/// AboutRow is the frame of a row of the About tab under the first one: the
-/// padding of the rows of every other tab, and a rule on top (R731).
-private struct AboutRow: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .overlay(alignment: .top) { Rule() }
     }
 }
 
@@ -78,71 +61,61 @@ struct AboutTab: View {
     }
 
     var body: some View {
-        // The tab has no scroll: its icon, version and address are fixed
-        // when the tab is made, and the update rows are there or not for the
-        // whole life of the app (`isOn` comes from the bundle). A change of
-        // the update state only dims the button or moves the switch, so no
-        // row changes its height while the tab shows, and the tab never
-        // grows in a window that does not follow it (R738).
-        SettingsTabFrame {
-            HStack(alignment: .center, spacing: 12) {
-                if let icon {
-                    Image(nsImage: icon)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: 48, height: 48)
+        // The form has the scroll of every tab, but the tab never grows
+        // while it shows: its icon, version and address are fixed when the
+        // tab is made, and the group "Updates" is there or not for the whole
+        // life of the app (`isOn` comes from the bundle). A change of the
+        // update state only dims the button or moves the switch (R738).
+        SettingsForm {
+            Section {
+                HStack(alignment: .center, spacing: 12) {
+                    if let icon {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: 48, height: 48)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Flare")
+                            .font(Theme.text(.bodyMedium))
+                            .foregroundStyle(Theme.text)
+                        Text(version)
+                            .font(Theme.text(.caption))
+                            .foregroundStyle(Theme.muted)
+                    }
+                    Spacer(minLength: 0)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Flare")
-                        .font(Theme.text(.bodyMedium))
-                        .foregroundStyle(Theme.text)
-                    Text(version)
-                        .font(Theme.text(.caption))
-                        .foregroundStyle(Theme.muted)
-                }
-                Spacer(minLength: 0)
             }
-            // The same padding as the first row of every other tab, so the
-            // row starts at the same place (R731).
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
             // Under the version, because both are about the app itself.
             if let update, update.isOn {
-                UpdatesRows(model: update)
+                UpdatesGroup(model: update)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Made by Andrei Sambra")
-                    .font(Theme.text(.bodyMedium))
-                    .foregroundStyle(Theme.text)
-                // A mailto link opens the person's mail app; the app itself
-                // sends nothing. The help shows the address before the click.
-                Link(destination: Self.contact) {
-                    Text(Self.address)
-                        .font(Theme.text(.smallMedium))
-                        .foregroundStyle(Theme.accent)
-                        .hoverFill(outset: 6, outsetY: 3)
-                }
-                .buttonStyle(.plain)
-                .help(Self.contact.absoluteString)
-                // Text in a link cannot be selected, and with no mail
-                // account the link opens the Mail setup, so the address
-                // must be copyable another way.
-                .contextMenu {
-                    Button("Copy address") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(Self.address, forType: .string)
+            Section {
+                LabeledContent("Made by Andrei Sambra") {
+                    // A mailto link opens the person's mail app; the app
+                    // itself sends nothing. The help shows the address
+                    // before the click.
+                    Link(destination: Self.contact) {
+                        Text(Self.address)
+                            .font(Theme.text(.smallMedium))
+                            .foregroundStyle(Theme.accent)
+                            .hoverFill(outset: 6, outsetY: 3)
                     }
+                    .buttonStyle(.plain)
+                    .help(Self.contact.absoluteString)
+                    // Text in a link cannot be selected, and with no mail
+                    // account the link opens the Mail setup, so the address
+                    // must be copyable another way.
+                    .contextMenu {
+                        Button("Copy address") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(Self.address, forType: .string)
+                        }
+                    }
+                    .fixedSize()
                 }
-                .fixedSize()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            .overlay(alignment: .top) { Rule() }
         }
-        .background(Theme.surface)
-        .foregroundStyle(Theme.text)
     }
 
     /// The contact address of the author.
