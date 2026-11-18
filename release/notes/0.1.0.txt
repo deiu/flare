@@ -1,0 +1,8 @@
+The first release of Flare.
+Flare lives in the menu bar and tells you which known security flaws affect your Mac: your apps, Homebrew packages, Node, Python and Go, browser and editor extensions, macOS and Safari.
+It also checks the dependencies of the code folders that you choose, and the packages inside your Docker images.
+Each update shows how urgent it is (Urgent, High or Low), with the steps to fix it and the commands to copy. Flare never runs a command for you.
+Check again looks at one area after a fix and tells you if it is fixed.
+Your list of apps and packages never leaves your Mac. Flare downloads a public list of flaws and compares it on your Mac.
+If you turn on agent access, Claude, Cursor or Codex can read the results and help with the fix.
+Flare checks for its own updates once a day and installs one only when you choose to.

@@ -1,1 +1,26 @@
-[]
+[
+  {
+    "version": "0.1.0",
+    "build": 918,
+    "commit": "23a7b1d",
+    "date": "2026-11-18T12:57:35.014672Z",
+    "length": 16768147,
+    "sha256": "7f6d29f3481cd3295014df029328091bf27cc5fb72382f9f586ea3545dca0e66",
+    "ed_signature": "K6qUYOF8shgHSRleBMhBcHNwRYbpEwttm5qD52DbNTKV9KAXWi8LHJ3/KkZf7U2ZTAoLx1ZNaJuBDdKkJ/ntDg==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "The first release of Flare.",
+      "Flare lives in the menu bar and tells you which known security flaws affect your Mac: your apps, Homebrew packages, Node, Python and Go, browser and editor extensions, macOS and Safari.",
+      "It also checks the dependencies of the code folders that you choose, and the packages inside your Docker images.",
+      "Each update shows how urgent it is (Urgent, High or Low), with the steps to fix it and the commands to copy. Flare never runs a command for you.",
+      "Check again looks at one area after a fix and tells you if it is fixed.",
+      "Your list of apps and packages never leaves your Mac. Flare downloads a public list of flaws and compares it on your Mac.",
+      "If you turn on agent access, Claude, Cursor or Codex can read the results and help with the fix.",
+      "Flare checks for its own updates once a day and installs one only when you choose to."
+    ]
+  }
+]
