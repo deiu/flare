@@ -19,6 +19,11 @@ import Foundation
     /// went back. A view that opens slides in and a view that shows again
     /// fades (proposal 4.5).
     public private(set) var lastChangeOpened = true
+    /// What the Docker group view keeps while the person goes to the detail
+    /// of an entry and back: the open entry, the last check from the view and
+    /// the row of the images that Flare cannot check (R697). The popover sets
+    /// it back when the group view opens from its card.
+    @Published public var docker = DockerViewState()
 
     /// Makes a router. The app starts with the main view; a render test
     /// opens a view on top, because a click cannot reach the popover in
@@ -47,6 +52,13 @@ import Foundation
         // group under a gone entry: it shows again and is not opened twice,
         // or Back would seem to do nothing.
         stack = kept.last == .detail(next) ? kept : kept + [.detail(next)]
+        // A view that opens with no detail under it opens as from the card,
+        // so the Docker group starts with the entry of its card open, as
+        // "Details" on the card opens it (R697). A group view under the gone
+        // entry keeps its state, so its open entry stays.
+        if !kept.contains(where: { if case .detail = $0 { true } else { false } }) {
+            docker = DockerViewState()
+        }
         // The stack may be no longer than before, but a view opened, so it
         // slides in (proposal 4.5).
         lastChangeOpened = true
@@ -80,6 +92,32 @@ import Foundation
     /// The popover calls this once it has opened the Health tab.
     public func healthShown() {
         healthRequested = false
+    }
+}
+
+/// DockerViewState is the state of the Docker group view (R697) that lives
+/// in the router, so that the view keeps it across Back.
+public struct DockerViewState {
+    /// Which entry is open: the group's main entry, the one that the card
+    /// shows (R697, controller ruling 1), an entry that the person opened,
+    /// or none after the person closed the open one.
+    public enum Open: Equatable {
+        case main
+        case entry(Thing.ID)
+        case none
+    }
+
+    public var open: Open
+    /// The entry of the last press of "Check again" in the view, so that its
+    /// result still shows when its row leaves (DockerGroupView.lostResult).
+    public var checked: Thing?
+    /// True while the row of the images that Flare cannot check is open.
+    public var notCheckedOpen: Bool
+
+    public init(open: Open = .main, checked: Thing? = nil, notCheckedOpen: Bool = false) {
+        self.open = open
+        self.checked = checked
+        self.notCheckedOpen = notCheckedOpen
     }
 }
 

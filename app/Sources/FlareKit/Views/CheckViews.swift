@@ -26,10 +26,14 @@ struct CheckAgainLook: Equatable {
 /// while its check runs (spec 4, result 1).
 struct CheckAgainButton: View {
     let checking: Bool
+    /// `.inRow` inside an open entry of the Docker group view (R697).
+    var size: FlareButtonStyle.Size = .regular
     let action: () -> Void
 
     var body: some View {
-        IconButton(symbol: "arrow.clockwise", help: "Check again", spinning: checking, enabled: !checking, action: action)
+        IconButton(
+            symbol: "arrow.clockwise", help: "Check again", spinning: checking, enabled: !checking, size: size,
+            action: action)
     }
 }
 

@@ -324,7 +324,7 @@ public struct PopoverView: View {
         case .quit: quit()
         case .openCard:
             switch keyCard?.main {
-            case .details?: if let card = keyCard { router.stack.append(.detail(card.thing.id)) }
+            case .details?: if let card = keyCard { openCardDetails(card.thing.id) }
             case .next?: checks?.dismissHeld()
             case nil: break
             }
@@ -341,6 +341,16 @@ public struct PopoverView: View {
         case .back:
             if !router.stack.isEmpty { router.stack.removeLast() }
         }
+    }
+
+    /// openCardDetails opens the view of "Details" on the card. The Docker
+    /// group view starts again with the entry of the card open and no result
+    /// (R697, controller ruling 1); Back from an entry keeps its state.
+    private func openCardDetails(_ id: Thing.ID) {
+        if presenter.thing(id)?.kind == dockerGroupKind {
+            router.docker = DockerViewState()
+        }
+        router.stack.append(.detail(id))
     }
 
     /// cardContext gives the Docker group of a card's thing and the check
@@ -531,7 +541,8 @@ public struct PopoverView: View {
         // The steps move the card of the shown tab only; they make no
         // tab choice, because the person did not choose one.
         NextUpCard(
-            thing: thing, label: cardLabel(tab: tab, index: labelIndex), stepper: stepper,
+            thing: thing, label: cardLabel(tab: tab, index: labelIndex, isGroup: isDockerCard(thing)),
+            stepper: stepper,
             step: { direction in
                 // The card of a result that keeps its thing in the list
                 // is the stepper's card, so the step moves on from it. A
@@ -543,7 +554,7 @@ public struct PopoverView: View {
                 checks?.dismissHeld()
                 if heldCard == nil || heldCard?.id == stepper.current { presenter.stepCard(direction) }
             },
-            open: { router.stack.append(.detail(thing.id)) },
+            open: { openCardDetails(thing.id) },
             ignore: ignore.map { controller in
                 {
                     // An Ignore moves the card on (R547), so a held card
@@ -605,10 +616,10 @@ public struct PopoverView: View {
         }
     }
 
-    /// The Docker group view (ruling R569): the entries that show, with
-    /// Ignore on one entry at a time and the ignored entries at the end. The
-    /// back button returns to the view that opened it; the header counts the
-    /// entries.
+    /// The Docker group view (rulings R569 and R697): the entries that show,
+    /// one open at a time, with Ignore and Check again on the open entry and
+    /// the ignored entries at the end. The back button returns to the view
+    /// that opened it; the header counts the entries.
     private func dockerGroupView(_ group: ShownDockerGroup) -> some View {
         let ignoredEntries = ignoredRows(
             output: presenter.screen.ignored, pending: presenter.pendingIgnores, tab: nil
@@ -616,11 +627,20 @@ public struct PopoverView: View {
         return VStack(alignment: .leading, spacing: 0) {
             header(back: true, title: "Docker images", count: group.entries.count)
             Rule()
-            CappedScroll(maxHeight: Self.maxScrollHeight) {
+            // The open entry comes into view when the view shows, so the entry
+            // of the card is in sight also when it is far down the order of
+            // R569 (R697, controller ruling 1).
+            CappedScroll(
+                maxHeight: Self.maxScrollHeight, scrollTo: DockerGroupView.shownOpen(router.docker.open, in: group)
+            ) {
                 DockerGroupView(
-                    group: group, ignored: ignoredEntries, open: { router.stack.append(.detail($0)) },
+                    group: group, ignored: ignoredEntries, openDetail: { router.stack.append(.detail($0)) },
                     ignore: ignore.map { controller in { entry in Task { await controller.ignore(entry) } } },
-                    showAgain: showAgainAction)
+                    showAgain: showAgainAction,
+                    // The check of an entry runs as in its detail view: no
+                    // card holds it, so no tab and no group.
+                    checkAgain: checks == nil ? nil : { entry in checkAgain(entry)?() },
+                    check: { checks?.state(for: $0) }, state: $router.docker)
             }
         }
     }
@@ -984,12 +1004,23 @@ struct GearMenu: View {
 /// it has laid out its rows.
 struct CappedScroll<Content: View>: View {
     let maxHeight: CGFloat
+    /// The ID of a view of the content that the scroll brings into view when
+    /// it shows (the open entry of the Docker group view, R697), or nil.
+    var scrollTo: AnyHashable?
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         CappedHeight(maxHeight: maxHeight) {
-            ScrollView {
-                content()
+            // The reader adds no layout of its own, so the scroll keeps its
+            // ideal height (R662). With no anchor the scroll moves only as
+            // far as it must, so a view already in sight stays put.
+            ScrollViewReader { proxy in
+                ScrollView {
+                    content()
+                }
+                .onAppear {
+                    if let scrollTo { proxy.scrollTo(scrollTo) }
+                }
             }
         }
     }

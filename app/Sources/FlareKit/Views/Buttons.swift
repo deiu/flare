@@ -213,7 +213,8 @@ extension View {
     }
 }
 
-/// IconButton is a glyph button: 28 by 28 points, with a tooltip that is
+/// IconButton is a glyph button: 28 by 28 points (24 by 24 inside a row, as
+/// in an open entry of the Docker group view, R697), with a tooltip that is
 /// also its VoiceOver label, because an icon has no words. While `spinning`
 /// the small system spinner takes the place of the glyph (owner, 2026-11-17:
 /// a turning arrow does not read as work in progress), and with Reduce
@@ -234,6 +235,8 @@ struct IconButton: View {
     /// The words that stand in for the turn with Reduce motion on: what the
     /// running work is, such as "Checking…" or "Scanning…".
     var busyWords = "Checking…"
+    /// `.inRow` makes it 24 by 24 points, inside a row (proposal 4.3).
+    var size: FlareButtonStyle.Size = .regular
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -260,9 +263,10 @@ struct IconButton: View {
             // the gear's glyph is muted, so a plain glyph takes that color.
             // A neutral button keeps the color of FlareButtonStyle.
             .foregroundStyle(plain ? AnyShapeStyle(Theme.muted) : AnyShapeStyle(.foreground))
-            .frame(minWidth: 28)
+            .frame(minWidth: size.height)
         }
-        .buttonStyle(FlareButtonStyle(plain ? .plain : .neutral, iconOnly: look.words == nil, dimsWhenDisabled: !spinning))
+        .buttonStyle(
+            FlareButtonStyle(plain ? .plain : .neutral, size: size, iconOnly: look.words == nil, dimsWhenDisabled: !spinning))
         .disabled(!enabled)
         .help(help)
         .accessibilityLabel(help)

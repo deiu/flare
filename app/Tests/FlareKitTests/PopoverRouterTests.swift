@@ -41,8 +41,23 @@ import Testing
 @MainActor
 @Test func nextToTheViewUnderTheGoneItemDoesNotOpenItTwice() {
     let router = PopoverRouter(stack: [.detail("docker"), .detail("docker|containers|web:1")])
+    router.docker.open = .entry("docker|unused")
     router.next("docker", after: "docker|containers|web:1")
     #expect(router.stack == [.detail("docker")])
+    // The group view shows again as the person left it.
+    #expect(router.docker.open == .entry("docker|unused"))
+}
+
+// "Next" that opens the Docker group from a gone view of the main list opens
+// it as "Details" on the card does: with the entry of the card open, and
+// not with the entry that the person opened in an earlier visit (R697).
+@MainActor
+@Test func nextToTheDockerGroupOpensItOnTheEntryOfItsCard() {
+    let router = PopoverRouter(stack: [.detail("app|old")])
+    router.docker.open = .none
+    router.next("docker", after: "app|old")
+    #expect(router.stack == [.detail("docker")])
+    #expect(router.docker.open == .main)
 }
 
 // When the last row of the "Ignored" view leaves, after Show again or Undo,

@@ -357,15 +357,18 @@ func flawsOutput() throws -> ScanOutput {
     expectPopoverSized(image, minHeight: 300)
 }
 
-// A host browser like Arc: "Check for an update", the note under the counts,
-// the engine fixes named as Chrome versions and its own fix as its own.
+// A host browser like Arc: "Check for an update", the note under the count
+// chips, and its engine flaws with no fixed words in their rows, because the
+// note names the version (R696), in both appearances.
 @MainActor
 @Test func theDetailOfAHostBrowserRenders() async throws {
     let output = try flawsOutput()
-    let image = try await renderInWindow(
-        DetailView(thing: output.things[1], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
-        name: "detail-browser")
-    expectPopoverSized(image, minHeight: 450)
+    for (scheme, suffix) in [(ColorScheme.dark, ""), (ColorScheme.light, "-light")] {
+        let image = try await renderInWindow(
+            DetailView(thing: output.things[1], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true }),
+            name: "detail-browser\(suffix)", scheme: scheme)
+        expectPopoverSized(image, minHeight: 400)
+    }
 }
 
 // The full list of a host browser's 60 flaws is drawn and stops at the cap,
@@ -378,11 +381,45 @@ func flawsOutput() throws -> ScanOutput {
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
     let id = output.things[1].id
-    let image = try await renderInWindow(
-        PopoverView(presenter: presenter, router: PopoverRouter(stack: [.detail(id), .flaws(id)]), now: now, scanNow: {}),
-        name: "flaw-list")
-    #expect(image.height >= 560 * 2)
-    #expect(image.height <= 720 * 2)
+    for (scheme, suffix) in [(ColorScheme.dark, ""), (ColorScheme.light, "-light")] {
+        let image = try await renderInWindow(
+            PopoverView(presenter: presenter, router: PopoverRouter(stack: [.detail(id), .flaws(id)]), now: now, scanNow: {}),
+            name: "flaw-list\(suffix)", scheme: scheme)
+        #expect(image.height >= 560 * 2)
+        #expect(image.height <= 720 * 2)
+    }
+}
+
+// The fixed words of a flaw row show whole or not at all (controller ruling
+// on R696): a row whose second line has no room for them draws exactly as
+// the same row with no fixed words, and a short row draws them. A malicious
+// flaw says "Malicious" in warm red, in both appearances.
+@MainActor
+@Test func aFlawRowShowsItsFixedWordsWholeOrNotAtAll() throws {
+    let thing = try checkOutput().things[0]
+    func flaw(_ id: String, level: String, likely: Bool = false, fixed: String, malicious: Bool = false) throws -> Flaw {
+        try JSONDecoder().decode(Flaw.self, from: Data("""
+            {"id": "\(id)", "title": "Example flaw", "level": "\(level)", "likely": \(likely),
+             "fixed": "\(fixed)", "malicious": \(malicious)}
+            """.utf8))
+    }
+    func row(_ flaw: Flaw, _ name: String, scheme: ColorScheme = .dark) throws -> CGImage {
+        try render(FlawRow(flaw: flaw, thing: thing).padding(.horizontal, 16).background(Theme.surface), name: name, scheme: scheme)
+    }
+    // "2.0" is the version of the title, so the second row has no fixed words.
+    let long = "GHSA-x2m4-9fq7-w3hv-long-id"
+    let dropped = try row(try flaw(long, level: "critical", likely: true, fixed: "1.9.4"), "flaw-row-no-room")
+    let none = try row(try flaw(long, level: "critical", likely: true, fixed: "2.0"), "flaw-row-no-fix-words")
+    #expect(try differentPixels(dropped, none) == 0)
+    let short = try row(try flaw("CVE-1", level: "high", fixed: "1.9.4"), "flaw-row-room")
+    let shortNone = try row(try flaw("CVE-1", level: "high", fixed: "2.0"), "flaw-row-room-no-fix-words")
+    #expect(try differentPixels(short, shortNone) > 0)
+    for (scheme, suffix) in [(ColorScheme.dark, ""), (ColorScheme.light, "-light")] {
+        let malicious = try row(
+            try flaw("MAL-2026-1", level: "critical", fixed: "", malicious: true), "flaw-row-malicious\(suffix)",
+            scheme: scheme)
+        expectPopoverSized(malicious, minHeight: 30)
+    }
 }
 
 // A thing with 60 flaws and a long note: the content is longer than the
@@ -539,10 +576,11 @@ private func planPackageJSON(
 /// refresh with an override and a parent,
 /// and a new major with its release link, and the second folder is a folder
 /// of Dockerfiles with an other step. With more folders, each folder has one
-/// small update step, as a monorepo with many lock files. The
+/// small update step, as a monorepo with many lock files, and folders 5 and
+/// 12 also a remove step. The
 /// names are generic, because the PNG files go into Git
 /// (inventory-stays-on-the-mac).
-private func planOutput(folders: Int) throws -> ScanOutput {
+private func planOutput(folders: Int, dependabot: Bool = true) throws -> ScanOutput {
     let refreshed = [
         planPackageJSON("ws", "8.11.0", "8.17.1", via: "socket.io"),
         planPackageJSON("braces", "3.0.2", "3.0.3", via: "socket.io"),
@@ -594,10 +632,17 @@ private func planOutput(folders: Int) throws -> ScanOutput {
                     "packages": [\(planPackageJSON("node", "18", "22"))]}]}
         """
     func member(_ i: Int) -> String {
-        """
+        let remove = """
+            {"kind": "remove", "title": "Remove the malicious packages", "commands": [],
+             "notes": ["Remove the malicious packages from the project, and change to a safe version if one exists.",
+                       "Rotate the secrets on this Mac, because install scripts can already have run."],
+             "packages": [\(planPackageJSON("evil-pkg", "1.0.1", "", malicious: true, line: 6))]},
+            """
+        return """
         {"folder": "/Users/me/dev/web/packages/lib-\(i)", "relative": "packages/lib-\(i)", "tool": "npm",
          "lock_file": "package-lock.json", "closing": "Then run your tests, commit package.json and package-lock.json, and press Scan now.",
-         "steps": [{"kind": "update", "title": "Update the direct packages in their major version",
+         "steps": [\([5, 12].contains(i) ? remove : "")
+                   {"kind": "update", "title": "Update the direct packages in their major version",
                     "commands": ["npm install 'lodash@4.17.21'"], "notes": [],
                     "packages": [\(planPackageJSON("lodash", "4.17.20", "4.17.21", line: 5))]}]}
         """
@@ -611,7 +656,7 @@ private func planOutput(folders: Int) throws -> ScanOutput {
            "effort": {"code": "code_change", "label": "Code change"},
            "action": {"type": "remove_dependency", "title": "Remove evil-pkg"},
            "flaws": 14, "critical": 2, "counts": {"exploited": 0, "likely": 0, "critical": 2, "high": 5, "medium": 6, "low": 1, "unknown": 0},
-           "dependabot_url": "https://github.com/example/web/security/dependabot",
+           \(dependabot ? #""dependabot_url": "https://github.com/example/web/security/dependabot","# : "")
            "plan": [\(plan.joined(separator: ","))]}
         ],
         "texts": {"malicious": "This package was published to steal data or run harmful code. Remove it today."}}
@@ -624,34 +669,65 @@ private func planOutput(folders: Int) throws -> ScanOutput {
 /// the length of the content would then pass whatever the content is.
 private let uncapped: CGFloat = 100_000
 
-// A repo with a fix plan: the plan in place of the action block, the first
-// folder open with every step kind, the override snippet open, and the
-// second folder folded.
+// A repo with a fix plan: the plan in place of the action block, folded to
+// its steps (R698). The first folder shows its four step rows with the
+// first step open, which holds the malicious package and keeps its notes
+// open; the second folder is folded. With each step open the picture was
+// more than 1,100 points tall.
 @MainActor
-@Test func theDetailOfARepoWithAPlanRenders() async throws {
+@Test(arguments: [ColorScheme.dark, .light])
+func theDetailOfARepoWithAPlanRenders(scheme: ColorScheme) async throws {
     let output = try planOutput(folders: 2)
     let image = try await renderInWindow(
         DetailView(
             thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
-            overridesOpen: true, heightCap: uncapped),
-        name: "repo-plan")
-    expectPopoverSized(image, minHeight: 900)
+            foldsOpen: true, heightCap: uncapped),
+        name: scheme == .light ? "repo-plan-light" : "repo-plan", scheme: scheme)
+    expectPopoverSized(image, minHeight: 450)
+    #expect(image.height <= 850 * 2)
 }
 
-// A monorepo with 24 lock folders: only the first folder is open, and the
-// other 23 fold under one line, so the picture stays about as tall as one
-// folder (review focus 1). With every folder open it would be more than
-// 3,000 points tall.
+// The third step of the plan open (R698): opening it closed the first, so
+// only the refresh step shows its command, its packages one line each with
+// "Show all 7 packages", and its folded notes and override snippet, here
+// opened, under one row each. Steps 2 and 4 draw the lines with "dev", a
+// manifest link and "Release notes", the longest package lines of the
+// fixture. An editor is given, so the manifest links are links.
 @MainActor
-@Test func theDetailOfAMonorepoFoldsItsFolders() async throws {
+@Test(arguments: [(2, ColorScheme.dark), (2, .light), (1, .dark), (3, .dark)] as [(Int, ColorScheme)])
+func thePlanDrawsAnOpenThirdStep(step: Int, scheme: ColorScheme) async throws {
+    let output = try planOutput(folders: 2)
+    var steps = PlanStepFolds(folders: output.things[0].plan)
+    steps.open(folder: 0, step: step)
+    #expect(steps.isOpen(folder: 0, step: step))
+    #expect(!steps.isOpen(folder: 0, step: 0))
+    let chooser = editorChooser([("/Applications/Cursor.app", "com.todesktop.cursor")])
+    let image = try await renderInWindow(
+        DetailView(
+            thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+            foldsOpen: true, planSteps: steps, chooser: chooser, heightCap: uncapped),
+        name: "repo-plan-step\(step + 1)" + (scheme == .light ? "-light" : ""), scheme: scheme)
+    expectPopoverSized(image, minHeight: 450)
+    #expect(image.height <= 1_200 * 2)
+}
+
+// A monorepo with 24 lock folders: only one folder is open, the first with
+// a remove step (lib-5), with that step open, and each of the other 23 is
+// one folded row with its count of steps (mockup 4.1, controller ruling on
+// Task 6), and lib-12 adds "remove" (controller ruling of 2026-11-16 on
+// R698), so the picture is about 1,450 points tall (review focus 1). With
+// every folder open it would be more than 3,000 points tall.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theDetailOfAMonorepoFoldsItsFolders(scheme: ColorScheme) async throws {
     let output = try planOutput(folders: 24)
     let image = try await renderInWindow(
         DetailView(
             thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
             heightCap: uncapped),
-        name: "repo-plan-folded")
+        name: scheme == .light ? "repo-plan-folded-light" : "repo-plan-folded", scheme: scheme)
     expectPopoverSized(image, minHeight: 400)
-    #expect(image.height <= 800 * 2)
+    #expect(image.height <= 1_500 * 2)
 }
 
 /// longStepOutput has one repo whose plan has one refresh step of 85
@@ -681,51 +757,67 @@ private func longStepOutput() throws -> ScanOutput {
     return try decodeScanOutput(Data(json.utf8))
 }
 
-// A refresh of 85 packages: the command and the open override show four
-// lines each with a button, and the step shows five packages, so the view
-// stays under 1,000 points. Without the caps it is more than 2,500 points.
+// A refresh of 85 packages, the first and only step, so it is open: the
+// command and the open override show four lines each with a button, the
+// step shows four packages one line each, and its note folds under one row,
+// here opened. Without the caps it is more than 2,500 points.
 @MainActor
-@Test func aStepOf85PackagesIsCapped() async throws {
+@Test(arguments: [ColorScheme.dark, .light])
+func aStepOf85PackagesIsCapped(scheme: ColorScheme) async throws {
     let output = try longStepOutput()
     #expect(output.things[0].plan[0].steps[0].commands[0].count > 1_000)
     let image = try await renderInWindow(
         DetailView(
             thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
-            overridesOpen: true, heightCap: uncapped),
-        name: "repo-plan-long")
+            foldsOpen: true, heightCap: uncapped),
+        name: scheme == .light ? "repo-plan-long-light" : "repo-plan-long", scheme: scheme)
     expectPopoverSized(image, minHeight: 500)
-    #expect(image.height <= 1_200 * 2)
+    #expect(image.height <= 1_100 * 2)
+}
+
+/// editorChooser is a chooser on a fake Mac that lists the editors of
+/// `apps` for the folder and for text, with the first used last, and a
+/// dictionary store keeps the choices, so a render reads nothing of this Mac
+/// and writes nothing to it.
+private func editorChooser(_ apps: [(path: String, id: String)]) -> EditorChooser {
+    let urls = apps.map { URL(fileURLWithPath: $0.path) }
+    var mac = FakeMac(apps: urls, textApps: urls)
+    for app in apps { mac.ids[app.path] = app.id }
+    mac.used[apps[0].path] = Date(timeIntervalSince1970: 1_793_000_000)
+    return EditorChooser(environment: mac, store: DictStore())
 }
 
 // The buttons of a repo under its title: "Open in Cursor" with the menu of
-// the other editor, "Copy prompt" and "Dependabot ↗", and in the plan the
-// package rows with their manifest line and "Open the manifest". A fake Mac
-// lists Cursor and Zed for the folder and for text, with Cursor used last,
-// and a dictionary store keeps the choices, so the
-// render reads nothing of this Mac and writes nothing to it. The menu is an
-// AppKit control, so the picture is drawn in a window.
+// the other editor and "Open Dependabot on GitHub" (R698), then "Copy
+// prompt"; in the plan, the package rows with their "line N" links. The
+// menu is an AppKit control, so the picture is drawn in a window. With no
+// editor there is no menu, so Dependabot keeps a link of its own in the row.
 @MainActor
 @Test func theButtonsOfARepoRender() async throws {
     let output = try planOutput(folders: 2)
-    let editors = [URL(fileURLWithPath: "/Applications/Zed.app"), URL(fileURLWithPath: "/Applications/Cursor.app")]
-    var mac = FakeMac(apps: editors, textApps: editors)
-    mac.ids["/Applications/Zed.app"] = "dev.zed.Zed"
-    mac.ids["/Applications/Cursor.app"] = "com.todesktop.cursor"
-    mac.used["/Applications/Cursor.app"] = Date(timeIntervalSince1970: 1_793_000_000)
-    let chooser = EditorChooser(environment: mac, store: DictStore())
+    let chooser = editorChooser([
+        ("/Applications/Cursor.app", "com.todesktop.cursor"), ("/Applications/Zed.app", "dev.zed.Zed"),
+    ])
     let image = try await renderInWindow(
         DetailView(
             thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
             chooser: chooser, heightCap: uncapped
         ).frame(width: popoverWidth),
         name: "repo-buttons")
-    expectPopoverSized(image, minHeight: 900)
+    expectPopoverSized(image, minHeight: 700)
+    let noEditor = try await renderInWindow(
+        DetailView(
+            thing: output.things[0], sentence: { output.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
+            heightCap: 400
+        ).frame(width: popoverWidth),
+        name: "repo-buttons-no-editor")
+    expectPopoverSized(noEditor, minHeight: 300)
 }
 
 // A pip folder (ruling R176): the step changes the pins and has no command,
 // and its check shows after the notes under "Optional check", with a Copy
-// button as a command has. The picture, with no height cap, is about 680 points tall; without the
-// check block it is under 600.
+// button as a command has. The picture, with no height cap, is about 650
+// points tall; without the check block it is under 600.
 @MainActor
 @Test func theCheckOfAPipStepRenders() async throws {
     let json = """
@@ -1252,10 +1344,11 @@ private func dockerPresenter(_ output: ScanOutput) -> (Presenter, Date) {
     return (presenter, now)
 }
 
-// The group view, layout A: the Dockerfiles of each repo by FROM line, then
-// the containers, the packages with no fix, the unused images and the lines
-// that Flare cannot check, each entry with its commands and Copy, and
-// "Ignore". A command with a folder shows "In <folder>" above it.
+// The group view (R697): the counts of the group, the Dockerfiles of each
+// repo, the containers, the packages with no fix and the unused images, one
+// row each, with the first entry open (its steps and its buttons), then the
+// one folded row of the images that Flare cannot check, and the ignored
+// entries.
 @MainActor
 @Test func theDockerGroupRenders() async throws {
     let (presenter, now) = dockerPresenter(try dockerOutput(ignored: true))
@@ -1269,15 +1362,202 @@ private func dockerPresenter(_ output: ScanOutput) -> (Presenter, Date) {
         name: "docker-group")
     expectPopoverSized(image, minHeight: 500)
     // The whole body with no cap, so the picture also shows the sections
-    // under the fold: the unused images, the lines that Flare cannot check
-    // and the ignored entries.
+    // under the fold: the unused images, the row of the images that Flare
+    // cannot check and the ignored entries.
     let shown = try #require(presenter.dockerGroup("docker"))
     let rows = ignoredRows(output: presenter.screen.ignored, pending: [], tab: nil)
-    let whole = try await renderInWindow(
-        DockerGroupView(group: shown, ignored: rows, open: { _ in }, ignore: { _ in }, showAgain: { _ in })
+    for scheme in [ColorScheme.dark, .light] {
+        let whole = try await renderInWindow(
+            DockerGroupView(
+                group: shown, ignored: rows, openDetail: { _ in }, ignore: { _ in }, showAgain: { _ in },
+                checkAgain: { _ in }
+            )
             .background(Theme.surface),
-        name: "docker-group-whole")
-    expectPopoverSized(whole, minHeight: 700)
+            name: scheme == .dark ? "docker-group-whole" : "docker-group-whole-light", scheme: scheme)
+        expectPopoverSized(whole, minHeight: 400)
+    }
+}
+
+// The third entry open after a click (mockup 5.1): its commands with Copy,
+// the folder line, its step and its buttons, and the result of a check of
+// it under them; the other rows closed, and "1 image that Flare cannot
+// check" folded. Then the same row open, which lists the FROM line with
+// its pull command.
+@MainActor
+@Test func theDockerGroupDrawsAnOpenEntry() async throws {
+    let (presenter, _) = dockerPresenter(try dockerOutput())
+    let shown = try #require(presenter.dockerGroup("docker"))
+    let third = shown.entries[2]
+    let notFixed = CheckState.done(.notFixed(count: 1), name: third.name, imagesLeft: nil)
+    for scheme in [ColorScheme.dark, .light] {
+        let image = try await renderInWindow(
+            DockerGroupView(
+                group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil,
+                checkAgain: { _ in }, check: { $0 == third.id ? notFixed : nil }, state: .constant(DockerViewState(open: .entry(third.id)))
+            )
+            .background(Theme.surface),
+            name: scheme == .dark ? "docker-group-open" : "docker-group-open-light", scheme: scheme)
+        expectPopoverSized(image, minHeight: 400)
+    }
+    let notChecked = try await renderInWindow(
+        DockerGroupView(
+            group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil,
+            state: .constant(DockerViewState(open: .entry(third.id), notCheckedOpen: true))
+        )
+        .background(Theme.surface),
+        name: "docker-group-not-checked-open")
+    expectPopoverSized(notChecked, minHeight: 400)
+    // A check from the view that fixed its entry: the row is gone, and the
+    // result shows at the top.
+    let gone = try decodeScanOutput(Data(
+        """
+        {"schema": 4, "generated": "2026-11-16T09:00:00Z", "things": [
+          {"id": "docker|containers|gone:1", "place": "mac", "kind": "docker_entry", "name": "gone:1",
+           "location": "", "when": "today", "reason": {"code": "critical", "label": "Critical flaw"},
+           "not_sure": false, "effort": {"code": "pull", "label": "Pull a new copy"},
+           "action": {"type": "rebuild_image", "title": "Pull gone:1"}, "flaws": 1, "critical": 1}]}
+        """.utf8)).things[0]
+    let fixed = CheckState.done(.fixed, name: gone.name, imagesLeft: nil)
+    let top = try await renderInWindow(
+        DockerGroupView(
+            group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil, checkAgain: { _ in },
+            check: { $0 == gone.id ? fixed : nil }, state: .constant(DockerViewState(checked: gone))
+        )
+        .background(Theme.surface),
+        name: "docker-group-fixed-at-top")
+    expectPopoverSized(top, minHeight: 400)
+}
+
+/// dockerAdviceOutput is the Docker fixture with the entries of the Docker
+/// pull advice (R689: a tag to move and a copy to wait for, with no
+/// command) and of a Compose base file (R707: one command for each project
+/// file, and no command with a step in words). The tag to move is the main
+/// entry, so the card shows a step in place of a command, unless `main`
+/// names another entry to put first in the engine's order. The names are
+/// generic, because the PNG files go into Git.
+private func dockerAdviceOutput(main: String? = nil) throws -> ScanOutput {
+    let url = try #require(
+        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    var things = try #require(json["things"] as? [[String: Any]])
+    var docker = try #require(things[0]["docker"] as? [String: Any])
+    func entry(
+        _ id: String, kind: String, title: String, effort: (String, String), steps: [String],
+        commands: [(String, String)] = [], containers: [[String: Any]] = []
+    ) -> [String: Any] {
+        [
+            "id": id, "place": "mac", "kind": "docker_entry", "name": id.split(separator: "|").last.map(String.init) ?? id,
+            "location": "", "when": "today", "reason": ["code": "exploited", "label": "Used in real attacks"],
+            "not_sure": false,
+            "effort": ["code": effort.0, "label": effort.1],
+            "action": ["type": "rebuild_image", "title": title, "steps": steps, "command": commands.first?.1 ?? ""],
+            "flaws": 1, "critical": 0, "finding_keys": ["k|\(id)"],
+            "docker_entry": [
+                "entry": kind, "containers": containers,
+                "commands": commands.map { ["folder": $0.0, "command": $0.1] },
+            ],
+        ]
+    }
+    let move = entry(
+        "docker|containers|node:16", kind: "containers", title: "Move node:16 to node:22",
+        effort: ("move_tag", "Move to a supported tag"),
+        steps: [
+            "The release of node:16 is out of support, so its maker no longer gives it security fixes and a pull cannot fix its flaws.",
+            "Start web again from node:22 in place of node:16.",
+        ],
+        containers: [["name": "web", "state": "running"]])
+    let wait = entry(
+        "docker|compose|cache:2", kind: "compose", title: "Wait for a new copy of cache:2",
+        effort: ("wait_rebuild", "Wait for a new copy"),
+        steps: [
+            "You pulled cache:2 on 2 November 2026. The flaws are still in that copy, so a new pull helps only after the image is rebuilt."
+        ])
+    let twoFiles = entry(
+        "docker|compose|base:3", kind: "compose", title: "Pull base:3 and rebuild web",
+        effort: ("pull", "Pull a new copy"), steps: [],
+        commands: [
+            ("/tmp/flare-fixture/003/app", "docker compose -f 'compose.yml' build --pull 'web'"),
+            ("/tmp/flare-fixture/003/app", "docker compose -f 'compose.dev.yml' build --pull 'web-dev'"),
+        ])
+    let baseFile = entry(
+        "docker|compose|base:4", kind: "compose", title: "Pull base:4 and rebuild api",
+        effort: ("pull", "Pull a new copy"),
+        steps: [
+            "compose.base.yml is a base file: compose.yml and compose.dev.yml extend its service api, and Flare cannot tell which one you run. Run docker compose build --pull for the file that you use."
+        ])
+    // Long words: a long registry ref in the title, an effort label of a code
+    // that this app does not know, and many containers. Nothing may overlap
+    // and no line may end cut.
+    let long = entry(
+        "docker|containers|registry.example.com:5000/platform/team/service-with-a-long-name:2026.11.16-build.4821",
+        kind: "containers",
+        title: "Pull registry.example.com:5000/platform/team/service-with-a-long-name:2026.11.16-build.4821 and start its containers again",
+        effort: ("rebuild_from_upstream_mirror", "Rebuild from the upstream mirror first"), steps: [],
+        commands: [("", "docker pull 'registry.example.com:5000/platform/team/service-with-a-long-name:2026.11.16-build.4821'")],
+        containers: (1...7).map { ["name": "service-worker-\($0)", "state": $0 % 2 == 0 ? "exited" : "running"] })
+    var containers = try #require(docker["containers"] as? [[String: Any]])
+    containers.insert(move, at: 0)
+    docker["containers"] = containers + [wait, twoFiles, baseFile, long]
+    var order = try #require(docker["order"] as? [String])
+    order.insert("docker|containers|node:16", at: 0)
+    order += ["docker|compose|cache:2", "docker|compose|base:3", "docker|compose|base:4", long["id"] as! String]
+    if let main {
+        order = [main] + order.filter { $0 != main }
+    }
+    docker["order"] = order
+    things[0]["docker"] = docker
+    json["things"] = things
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+}
+
+// The entries of the pull advice and of a Compose base file in the group
+// view and on the card: a tag to move open with its steps and no command,
+// an entry with one command for each project file open with both, and the
+// card of a group whose main entry has no command, which shows its first
+// step and counts the rest. Each in both appearances.
+@MainActor
+@Test func theDockerGroupDrawsTheEntriesOfThePullAdvice() async throws {
+    let (presenter, _) = dockerPresenter(try dockerAdviceOutput())
+    let shown = try #require(presenter.dockerGroup("docker"))
+    #expect(shown.main.id == "docker|containers|node:16")
+    for scheme in [ColorScheme.dark, .light] {
+        let suffix = scheme == .dark ? "" : "-light"
+        let longID =
+            "docker|containers|registry.example.com:5000/platform/team/service-with-a-long-name:2026.11.16-build.4821"
+        for (id, name) in [
+            ("docker|containers|node:16", "docker-advice-move"), ("docker|compose|base:3", "docker-advice-files"),
+            ("docker|compose|cache:2", "docker-advice-wait"), ("docker|compose|base:4", "docker-advice-base-file"),
+            (longID, "docker-advice-long"),
+        ] {
+            let image = try await renderInWindow(
+                DockerGroupView(
+                    group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil,
+                    checkAgain: { _ in }, state: .constant(DockerViewState(open: .entry(id)))
+                )
+                .background(Theme.surface),
+                name: name + suffix, scheme: scheme)
+            expectPopoverSized(image, minHeight: 400)
+        }
+        let card = NextUpCard(
+            thing: try #require(presenter.thing("docker")), label: "Do this first · Docker images", open: {},
+            ignore: {}, group: shown, checkAgain: {})
+        expectPopoverSized(
+            try render(card.background(Theme.surface), name: "card-docker-advice" + suffix, scheme: scheme),
+            minHeight: 140)
+    }
+}
+
+// The group view opens with the entry of its card open and scrolls it into
+// sight, also when that entry is far down the order of the view: here the
+// unused images are the main entry, under every other section.
+@MainActor
+@Test func theGroupViewOpensOnTheEntryOfItsCard() async throws {
+    let (presenter, now) = dockerPresenter(try dockerAdviceOutput(main: "docker|unused"))
+    #expect(presenter.dockerGroup("docker")?.main.id == "docker|unused")
+    let image = try await renderInWindow(
+        PopoverView(presenter: presenter, router: PopoverRouter(stack: [.detail("docker")]), now: now, scanNow: {}),
+        name: "docker-group-main-far-down")
+    expectPopoverSized(image, minHeight: 400)
 }
 
 // An entry on its own: its commands each in a block with Copy, and "In
@@ -1304,14 +1584,15 @@ private func dockerPresenter(_ output: ScanOutput) -> (Presenter, Date) {
     expectPopoverSized(image, minHeight: 400)
     let shown = try #require(presenter.dockerGroup("docker"))
     let whole = try await renderInWindow(
-        DockerGroupView(group: shown, ignored: [], open: { _ in }, ignore: { _ in }, showAgain: nil)
+        DockerGroupView(group: shown, ignored: [], openDetail: { _ in }, ignore: { _ in }, showAgain: nil)
             .background(Theme.surface),
         name: "docker-off-whole")
-    expectPopoverSized(whole, minHeight: 600)
+    expectPopoverSized(whole, minHeight: 400)
 }
 
-// The Urgent tab with the group row: the card has the summary line and the
-// steps of the main entry, with no Ignore, and "Then" has no other thing.
+// The Urgent tab with the group row: the card has the label "Docker
+// images", the first command of the main entry and the line that counts the
+// rest (R697), with no Ignore, and "Then" has no other thing.
 @MainActor
 @Test func theUrgentTabWithTheDockerRowRenders() async throws {
     let (presenter, now) = dockerPresenter(try dockerOutput())
@@ -1658,17 +1939,20 @@ func writeTheSiteImages() async throws {
     let urgent = try render(urgentView, name: "site-urgent")
     try writeSiteImage(urgent, name: "urgent")
 
-    // The fix plan of a repo.
+    // The fix plan of a repo, with its second step open (R698), so the page
+    // shows the cooldown command of that step (R728).
     let plan = try planOutput(folders: 2)
+    var planSteps = PlanStepFolds(folders: plan.things[0].plan)
+    planSteps.open(folder: 0, step: 1)
     let planImage = try await renderInWindow(
         DetailView(
             thing: plan.things[0], sentence: { plan.texts[$0] }, back: {}, showFlaws: {}, exists: { _ in true },
-            overridesOpen: true, heightCap: uncapped),
+            foldsOpen: true, planSteps: planSteps, heightCap: uncapped),
         name: "site-plan")
-    // The plan of a big repo is tall; the page shows its first two steps, and
-    // the crop sits in the gap between step 2 and step 3, so the page shows
-    // the whole cooldown command of step 2 (R728). A change of the fixture
-    // above step 3 moves the gap: look at plan.png after `make site-images`.
+    // The plan of a big repo is tall; the crop keeps its top, which holds
+    // the open step 2 with its whole cooldown command (R728). A change of
+    // the fixture or of the folds moves it: look at plan.png after
+    // `make site-images`.
     let planTop = try #require(
         planImage.cropping(to: CGRect(x: 0, y: 0, width: planImage.width, height: min(planImage.height, 1944))))
     try writeSiteImage(planTop, name: "plan")

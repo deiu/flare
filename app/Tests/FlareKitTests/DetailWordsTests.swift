@@ -83,53 +83,83 @@ func eachThingGetsItsOpenButton(
     }
 }
 
-// The counts line names only the counts that are not zero, the most urgent
-// first; only the part of the flaws used in real attacks is warm red. The
-// words are the contract here: they are what the person reads.
-@Test(arguments: [
-    ("levels only", 8, 0, #", "counts": {"exploited": 0, "likely": 0, "critical": 0, "high": 3, "medium": 5, "low": 0, "unknown": 0}"#,
-     "8 flaws", [CountsPart(words: "3 high", urgent: false), CountsPart(words: "5 medium", urgent: false)]),
-    ("every part", 10, 1, #", "counts": {"exploited": 2, "likely": 1, "critical": 1, "high": 2, "medium": 3, "low": 3, "unknown": 1}"#,
-     "10 flaws", [
-        CountsPart(words: "2 used in real attacks", urgent: true), CountsPart(words: "1 likely to be used soon", urgent: false),
-        CountsPart(words: "1 critical", urgent: false), CountsPart(words: "2 high", urgent: false),
-        CountsPart(words: "3 medium", urgent: false), CountsPart(words: "3 low", urgent: false),
-        CountsPart(words: "1 not rated", urgent: false),
-     ]),
-    ("one flaw", 1, 0, #", "counts": {"exploited": 0, "likely": 0, "critical": 0, "high": 0, "medium": 0, "low": 1, "unknown": 0}"#,
-     "1 flaw", [CountsPart(words: "1 low", urgent: false)]),
-    ("an older engine with no counts", 583, 64, "", "583 flaws", [CountsPart(words: "64 critical", urgent: false)]),
-    ("a kept old thing with all-zero counts", 583, 64,
+// The chips of "What this fixes" count only what is urgent: the total, then
+// the flaws used in real attacks (warm red), likely soon, critical and high
+// (R696). The full flaw page shows its total in its header, so its chips
+// leave the total out and add the lower levels as one chip (mockup 3.4). A
+// thing from an older engine, or one kept with all-zero counts, knows only
+// its number of critical flaws, so the chips say that much and no "lower".
+// The words are the contract here: they are what the person reads.
+// The rows have an explicit type, as in PlacesTests, so the macro does not
+// have to infer it.
+private let chipRows: [(String, Int, Int, Bool, String, [CountChip])] = [
+    ("the five flaws of the mockup", 5, 1, false,
+     #", "counts": {"exploited": 1, "likely": 1, "critical": 1, "high": 2, "medium": 1, "low": 0, "unknown": 0}"#,
+     [CountChip(words: "5 flaws", urgent: false), CountChip(words: "1 used in real attacks", urgent: true),
+      CountChip(words: "1 likely soon", urgent: false), CountChip(words: "1 critical", urgent: false),
+      CountChip(words: "2 high", urgent: false)]),
+    ("the page of 60 flaws", 60, 8, true,
+     #", "counts": {"exploited": 1, "likely": 1, "critical": 8, "high": 24, "medium": 15, "low": 8, "unknown": 4}"#,
+     [CountChip(words: "1 used in real attacks", urgent: true), CountChip(words: "1 likely soon", urgent: false),
+      CountChip(words: "8 critical", urgent: false), CountChip(words: "24 high", urgent: false),
+      CountChip(words: "27 lower", urgent: false)]),
+    ("one low flaw", 1, 0, false,
+     #", "counts": {"exploited": 0, "likely": 0, "critical": 0, "high": 0, "medium": 0, "low": 1, "unknown": 0}"#,
+     [CountChip(words: "1 flaw", urgent: false)]),
+    ("an older engine with only critical", 583, 64, false, "",
+     [CountChip(words: "583 flaws", urgent: false), CountChip(words: "64 critical", urgent: false)]),
+    ("the page of an older engine", 583, 64, true, "", [CountChip(words: "64 critical", urgent: false)]),
+    ("a kept old thing with all-zero counts", 583, 64, false,
      #", "counts": {"exploited": 0, "likely": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}"#,
-     "583 flaws", [CountsPart(words: "64 critical", urgent: false)]),
-] as [(String, Int, Int, String, String, [CountsPart])])
-func theCountsLineNamesTheCountsThatAreNotZero(
-    name: String, flaws: Int, critical: Int, extra: String, total: String, parts: [CountsPart]
+     [CountChip(words: "583 flaws", urgent: false), CountChip(words: "64 critical", urgent: false)]),
+    ("a thing whose counts are all 0", 3, 0, false,
+     #", "counts": {"exploited": 0, "likely": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}"#,
+     [CountChip(words: "3 flaws", urgent: false)]),
+]
+
+@Test(arguments: chipRows)
+func theChipsCountOnlyWhatIsUrgent(
+    name: String, flaws: Int, critical: Int, lower: Bool, extra: String, want: [CountChip]
 ) throws {
-    let line = countsLine(try thing(flaws: flaws, critical: critical, extra: extra))
-    #expect(line.total == total, "\(name)")
-    #expect(line.parts == parts, "\(name)")
+    #expect(countChips(try thing(flaws: flaws, critical: critical, extra: extra), lower: lower) == want, "\(name)")
 }
 
-// The fixed version of an engine flaw of a host browser is a version of the
-// upstream browser, so the words name it; the app's own flaws on the same
-// thing keep their own version.
-@Test(arguments: [
-    ("a Chromium engine flaw", "157.0.8103.38", "Chrome", "Fixed in Chrome 157.0.8103.38"),
-    ("a Gecko engine flaw", "140.0", "Firefox", "Fixed in Firefox 140.0"),
-    ("the host's own flaw", "1.170.0", "", "Fixed in 1.170.0"),
-    ("an engine flaw with no fix", "", "Chrome", "No fix yet"),
-    ("no fix", "", "", "No fix yet"),
-] as [(String, String, String, String)])
-func theFixedVersionNamesTheBrowserOfAnEngineFix(name: String, fixed: String, fixedIn: String, want: String) {
-    #expect(fixedWords(fixed, fixedIn: fixedIn) == want, "\(name)")
+/// flaw makes a flaw with the fields that the fixed words read.
+private func flaw(fixed: String, fixedIn: String = "", malicious: Bool = false) throws -> Flaw {
+    let json = """
+        {"id": "CVE-1", "title": "x", "fixed": "\(fixed)", "fixed_in": "\(fixedIn)", "malicious": \(malicious)}
+        """
+    return try JSONDecoder().decode(Flaw.self, from: Data(json.utf8))
 }
 
-// A malicious package has no fixed version; the row says to remove it
-// instead of "No fix yet", which would contradict the action of the thing.
-@Test func aMaliciousFlawSaysToRemoveThePackage() {
-    #expect(fixedWords("", fixedIn: "", malicious: true) == "Remove this package")
-    #expect(fixedWords("", fixedIn: "", malicious: false) == "No fix yet")
+// A flaw row names its fixed version only when the version differs from the
+// one that the title of the thing names (R696); the version must be a whole
+// word of the title, so "2.0" is not the version of "to 2.0.1" or "to
+// 12.0". An engine flaw of a host browser names no fix in its row, because
+// the note above the rows names the browser's version and the same long
+// version on every row was noise. A flaw with no fix still says so, because
+// the title promises a fix for the others, and a malicious package says to
+// remove it, as its action does. The tooltip keeps the fix of every flaw.
+private let fixedRows: [(String, String, String, String, Bool, String?, String)] = [
+    ("the version of the title", "Update Example Editor to 3.0.0", "3.0.0", "", false, nil, "fixed in 3.0.0"),
+    ("an older fix", "Update Example Editor to 3.0.0", "2.9.4", "", false, "fixed in 2.9.4", "fixed in 2.9.4"),
+    ("the start of a longer version", "Update Example Notes to 2.0.1", "2.0", "", false, "fixed in 2.0", "fixed in 2.0"),
+    ("the end of a longer version", "Update Example Notes to 12.0", "2.0", "", false, "fixed in 2.0", "fixed in 2.0"),
+    ("a version with a v", "Update node to v20.11.1", "20.11.1", "", false, nil, "fixed in 20.11.1"),
+    ("a Chromium engine flaw", "Check Example Browser for an update", "157.0.8103.38", "Chrome", false, nil,
+     "fixed in Chrome 157.0.8103.38"),
+    ("an engine flaw with no fix", "Check Example Browser for an update", "", "Chrome", false, nil, "no fix yet"),
+    ("no fix", "Update Example Editor to 3.0.0", "", "", false, "no fix yet", "no fix yet"),
+    ("a malicious package", "Remove evil-pkg", "", "", true, "remove this package", "remove this package"),
+]
+
+@Test(arguments: fixedRows)
+func aFlawShowsItsFixedVersionOnlyWhenItDiffers(
+    name: String, title: String, fixed: String, fixedIn: String, malicious: Bool, row: String?, tooltip: String
+) throws {
+    let f = try flaw(fixed: fixed, fixedIn: fixedIn, malicious: malicious)
+    #expect(flawFixedWords(f, thing: try thing(title: title)) == row, "\(name)")
+    #expect(flawFixWords(f) == tooltip, "\(name)")
 }
 
 // Only a web link opens: a record could hold a link of another scheme that
@@ -154,17 +184,19 @@ func onlyWebLinksOpen(name: String, text: String, opens: Bool) {
 // and a malicious package shows only its version: its tag says what to do.
 @Test(arguments: [
     ("a fix", "4.17.20", "4.17.21", false, "4.17.20 → 4.17.21"),
-    ("no fix", "2.3.0", "", false, "2.3.0, no fix yet"),
+    ("no fix", "2.3.0", "", false, "2.3.0 · no fix yet"),
     ("malicious", "1.0.1", "", true, "1.0.1"),
 ])
 func aPackageRowSaysWhereItsVersionGoes(name: String, from: String, to: String, malicious: Bool, want: String) {
     #expect(planVersionWords(from: from, to: to, malicious: malicious) == want, "\(name)")
 }
 
-// A direct package names its manifest, and the line only when the engine
-// found it: a line 0 would send the person to a line that is not there.
+// A direct package links its manifest with the short words "line N" (R698),
+// and with the file name when the engine found no line: a line 0 would send
+// the person to a line that is not there, and the file must stay one click
+// away.
 @Test(arguments: [
-    ("a line", "/r/web/package.json", 9, "package.json, line 9"),
+    ("a line", "/r/web/package.json", 9, "line 9"),
     ("no line found", "/r/web/package.json", 0, "package.json"),
     ("no manifest", "", 0, nil),
 ] as [(String, String, Int, String?)])

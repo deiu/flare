@@ -3,8 +3,9 @@ import CoreServices
 import Foundation
 
 // The small decisions of the detail view and its flaw list (stage 1 polish
-// plan, Task 3): which open button a thing gets, the words of its counts
-// line, how a fixed version reads and which links may open. They are plain
+// plan, Task 3; redesign, R696 and R698): which open button a thing gets,
+// the count chips, how a fixed version reads, the words of a package of the
+// fix plan and which links may open. They are plain
 // functions, so a table test checks each branch and the views only call
 // them. The engine has made every rule that decides urgency; these only
 // choose words and buttons.
@@ -134,82 +135,128 @@ func releaseNotesLink(for thing: Thing) -> URL? {
     thing.kind == "app" ? thing.releaseNotesURL : nil
 }
 
-/// CountsPart is one part of the counts line. Only the part of the flaws
-/// used in real attacks is urgent, and so warm red (README, "The urgent
-/// color").
-struct CountsPart: Equatable {
+/// CountChip is one chip of the counts of "What this fixes" (R696). Only
+/// the chip of the flaws used in real attacks is urgent, and so warm red
+/// (R690).
+struct CountChip: Equatable {
     let words: String
     let urgent: Bool
 }
 
-/// countsLine gives the counts line of the detail view: the number of flaws,
-/// then each count that is not zero, the most urgent first. A thing from an
-/// older engine has no counts; it still has the number of critical flaws,
-/// so the line says that much and nothing it does not know. Flaws with no
-/// level are named too, so the parts of the levels add up to the total.
-func countsLine(_ thing: Thing) -> (total: String, parts: [CountsPart]) {
+/// countChips gives the chips of the counts: the number of flaws, then the
+/// flaws used in real attacks, likely to be used soon, critical and high,
+/// each only when it is above 0 (R696). The levels under high are not
+/// urgent, so the detail view leaves them to the flaw rows. The full flaw
+/// page asks for `lower`: its header already has the number of flaws, so
+/// its chips leave the total out and add one chip for the medium, low and
+/// not rated flaws, so its chips still account for every flaw (mockup 3.4).
+/// A thing from an older engine has no counts; it still has the number of
+/// critical flaws, so the chips say that much and nothing it does not know,
+/// and no "lower" chip.
+func countChips(_ thing: Thing, lower: Bool) -> [CountChip] {
     // A thing kept from before the counts existed decodes with every count
     // at zero (the engine writes the counts with no omitempty), so all-zero
     // counts on flaws that exist mean "no counts", not "no flaws".
-    let fallback = FlawCounts(critical: thing.critical)
-    let c = thing.counts.flatMap { $0.isEmpty && thing.flaws > 0 ? nil : $0 } ?? fallback
-    let total = thing.flaws == 1 ? "1 flaw" : "\(thing.flaws) flaws"
-    let parts: [(Int, String, Bool)] = [
+    let known = thing.counts.flatMap { $0.isEmpty && thing.flaws > 0 ? nil : $0 }
+    let c = known ?? FlawCounts(critical: thing.critical)
+    var chips: [CountChip] = []
+    if !lower {
+        chips.append(CountChip(words: thing.flaws == 1 ? "1 flaw" : "\(thing.flaws) flaws", urgent: false))
+    }
+    let urgent: [(Int, String, Bool)] = [
         (c.exploited, "used in real attacks", true),
-        (c.likely, "likely to be used soon", false),
+        (c.likely, "likely soon", false),
         (c.critical, "critical", false),
         (c.high, "high", false),
-        (c.medium, "medium", false),
-        (c.low, "low", false),
-        (c.unknown, "not rated", false),
     ]
-    return (total, parts.filter { $0.0 > 0 }.map { CountsPart(words: "\($0.0) \($0.1)", urgent: $0.2) })
+    chips += urgent.filter { $0.0 > 0 }.map { CountChip(words: "\($0.0) \($0.1)", urgent: $0.2) }
+    let rest = c.medium + c.low + c.unknown
+    if lower, known != nil, rest > 0 {
+        chips.append(CountChip(words: "\(rest) lower", urgent: false))
+    }
+    return chips
 }
 
-/// fixedWords gives the words of the fixed version of a flaw. The version
-/// of an engine flaw of a host browser is a Chrome or Firefox version, which
-/// the person never sees on the app, so the engine's `fixed_in` names the
-/// browser; any other version is the thing's own. A malicious package has
-/// no fixed version and the fix is to remove it, so "No fix yet" would
-/// contradict the action of the thing.
-func fixedWords(_ fixed: String, fixedIn: String, malicious: Bool = false) -> String {
-    if malicious {
-        return "Remove this package"
+/// flawFixedWords gives the last words of the second line of a flaw row
+/// (R696), or nil when they would say nothing new. A flaw fixed in the
+/// version that the title of the thing names gives nil, because the header
+/// already says it; the version must be a whole word of the title, so "2.0"
+/// is not the version of "to 2.0.1". An engine flaw of a host browser gives
+/// nil too: its fix is a Chrome or Firefox version, which the person never
+/// sees on the app, the note above the rows names the newest one, and the
+/// same long version on every row was noise (controller ruling on R696).
+/// The tooltip of the row keeps it (flawFixWords). A flaw with no fix says so,
+/// because the title names a fix of the other flaws.
+func flawFixedWords(_ flaw: Flaw, thing: Thing) -> String? {
+    if !flaw.fixedIn.isEmpty && !flaw.malicious {
+        return nil
     }
-    if fixed.isEmpty {
-        return "No fix yet"
+    if !flaw.malicious, !flaw.fixed.isEmpty, titleVersions(thing.action.title).contains(flaw.fixed) {
+        return nil
     }
-    if !fixedIn.isEmpty {
-        return "Fixed in \(fixedIn) \(fixed)"
+    return flawFixWords(flaw)
+}
+
+/// flawFixWords gives the fix of a flaw in words, whatever the title says:
+/// the tooltip of a row has them whole, also where the row leaves them out.
+/// A malicious package has no fixed version and the fix is to remove it, so
+/// "no fix yet" would contradict the action of the thing. An engine flaw of
+/// a host browser names the browser whose version it is.
+func flawFixWords(_ flaw: Flaw) -> String {
+    if flaw.malicious {
+        return "remove this package"
     }
-    return "Fixed in \(fixed)"
+    if flaw.fixed.isEmpty {
+        return "no fix yet"
+    }
+    if !flaw.fixedIn.isEmpty {
+        return "fixed in \(flaw.fixedIn) \(flaw.fixed)"
+    }
+    return "fixed in \(flaw.fixed)"
+}
+
+/// titleVersions gives the words of a title that can be a version, with
+/// the punctuation around them and a leading "v" taken off, so that "to
+/// v20.11.1." gives "20.11.1".
+private func titleVersions(_ title: String) -> Set<String> {
+    let edges = CharacterSet(charactersIn: ",;:()[]\"'").union(.whitespaces)
+    return Set(
+        title.split(whereSeparator: \.isWhitespace).map { word in
+            var token = word.trimmingCharacters(in: edges)
+            // A sentence can end on the version; a version never ends on a dot.
+            while token.hasSuffix(".") { token.removeLast() }
+            if token.hasPrefix("v"), token.dropFirst().first?.isNumber == true { token.removeFirst() }
+            return token
+        })
 }
 
 /// planVersionWords says where the version of a package of the fix plan
 /// goes: "4.17.20 → 4.17.21". A package with no fix gets no arrow, because an
-/// arrow to nothing reads as a broken row. A malicious package shows only its
-/// version, because its tag already says to remove it.
+/// arrow to nothing reads as a broken row, and says "no fix yet" after a dot
+/// as mockup 4.1 does. A malicious package shows only its version, because
+/// its tag already says to remove it.
 func planVersionWords(from: String, to: String, malicious: Bool) -> String {
     if malicious {
         return from
     }
     if to.isEmpty {
-        return "\(from), no fix yet"
+        return "\(from) · no fix yet"
     }
     return "\(from) \u{2192} \(to)"
 }
 
-/// manifestWords names the manifest of a direct package of the fix plan,
-/// with its line when the engine found it: "package.json, line 9". A line of
-/// 0 means that the engine did not find the package in the file, so no line
-/// shows (repo fix plan design, section 4.0). An indirect package has no
-/// manifest and gets nil.
+/// manifestWords gives the words of the small link to the manifest of a
+/// direct package of the fix plan (R698): "line 9" when the engine found the
+/// line, as the package line already names the package. A line of 0 means
+/// that the engine did not find the package in the file, so the link names
+/// the file instead, which keeps the file one click away (repo fix plan
+/// design, section 4.0). An indirect package has no manifest and gets nil.
 func manifestWords(_ manifest: String, line: Int) -> String? {
     guard !manifest.isEmpty else {
         return nil
     }
     let name = (manifest as NSString).lastPathComponent
-    return line > 0 ? "\(name), line \(line)" : name
+    return line > 0 ? "line \(line)" : name
 }
 
 /// webLink gives the URL of a link that the app may open, or nil. Only an
