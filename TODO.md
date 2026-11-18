@@ -110,7 +110,6 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 - **Done (2026-11-18):** the one-time steps of `docs/QA.md` section 4ae, Part A; 0.1.0 released (tag `v0.1.0`), installed by the owner, then 0.1.1 released (tag `v0.1.1`), and the owner updated the installed 0.1.0 to 0.1.1 with "Check for updates" in About: the updater is proven. The notary profile `flare-notary` is not seen by `security find-generic-password` on this Mac, but both builds notarized with it.
 - **Owner, next:** the Pages project for `flarescan.dev` and Email Address Obfuscation off (`docs/RELEASES.md` section 2, steps 6 and 7, and section 4ae, Part B, step 11).
 - **Not built:** Task 10, the Intel build (R685), has not started. The words of the homepage (spec 4) are a draft for the owner. Main's homepage says "macOS 15 or later" and does not name Apple silicon, while a release has no Intel build yet (final review I1; `docs/QA.md` section 4ae, Part B, step 12).
-- **Owner decision:** whether `docs/conventions/inventory-stays-on-the-mac.md` also names `flare-release` (`docs/DECISIONS.md` section 4, item 50).
 - **Owner:** the notifications of R703 and the Docker line of the bottom line, which the same merge kept: `docs/QA.md` section 4ah (`docs/DECISIONS.md` section 4, item 51).
 
 ## 3m. The port of R696 to R701: built, waiting for the owner's check
