@@ -1643,9 +1643,11 @@ func writeTheSiteImages() async throws {
             overridesOpen: true, heightCap: uncapped),
         name: "site-plan")
     // The plan of a big repo is tall; the page shows its first two steps, and
-    // the crop sits in the gap between step 2 and step 3.
+    // the crop sits in the gap between step 2 and step 3, so the page shows
+    // the whole cooldown command of step 2 (R728). A change of the fixture
+    // above step 3 moves the gap: look at plan.png after `make site-images`.
     let planTop = try #require(
-        planImage.cropping(to: CGRect(x: 0, y: 0, width: planImage.width, height: min(planImage.height, 1590))))
+        planImage.cropping(to: CGRect(x: 0, y: 0, width: planImage.width, height: min(planImage.height, 1944))))
     try writeSiteImage(planTop, name: "plan")
 
     // The result of "Check again" after a fix.
@@ -1654,7 +1656,20 @@ func writeTheSiteImages() async throws {
         thing: checkThings.things[0], label: "Do this first", open: {}, ignore: {},
         check: .done(.fixed, name: "Example Notes", imagesLeft: nil), checkAgain: {}, nextThing: {})
     let check = try render(card.background(Theme.surface), name: "site-check")
-    try writeSiteImage(check, name: "check")
+    // The page gives each picture its own round corners and shadow, so the
+    // card's own line and the margin of the popover around it showed as a
+    // second, uneven frame (owner, 2026-11-18). The crop keeps the inside
+    // of the line: the margin is 8 points at the sides, 2 at the top and 4
+    // at the bottom (NextUpCard), the line is 1 point, and the render has 2
+    // pixels to a point. The page's corners (14 px) are rounder than the
+    // card's (10 pt), so they hide the corners of the line.
+    let inset = (side: 9 * 2, top: 3 * 2, bottom: 5 * 2)
+    let checkInside = try #require(
+        check.cropping(
+            to: CGRect(
+                x: inset.side, y: inset.top, width: check.width - 2 * inset.side,
+                height: check.height - inset.top - inset.bottom)))
+    try writeSiteImage(checkInside, name: "check")
 
     // The Agent tab with access on.
     let runner = FakeSettingsRunner(stored: [])
