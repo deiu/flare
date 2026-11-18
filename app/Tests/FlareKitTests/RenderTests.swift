@@ -580,7 +580,16 @@ private func planPackageJSON(
 /// 12 also a remove step. The
 /// names are generic, because the PNG files go into Git
 /// (inventory-stays-on-the-mac).
-private func planOutput(folders: Int, dependabot: Bool = true) throws -> ScanOutput {
+private func planOutput(folders: Int, dependabot: Bool = true, current: Bool = false) throws -> ScanOutput {
+    // The homepage shows the update step of this plan to visitors, so the
+    // site picture asks for current versions (`current`). The other tests
+    // keep the old versions; each pair has the same length, so the two forms
+    // draw the same lines.
+    let direct = current
+        ? (lodash: ("4.17.21", "4.17.23"), express: ("4.21.2", "4.22.1"), eslint: ("2.31.0", "2.32.0"))
+        : (lodash: ("4.17.20", "4.17.21"), express: ("4.18.2", "4.21.2"), eslint: ("2.27.5", "2.31.0"))
+    let install =
+        "npm install 'lodash@\(direct.lodash.1)' 'express@\(direct.express.1)' 'eslint-plugin-import@\(direct.eslint.1)'"
     let refreshed = [
         planPackageJSON("ws", "8.11.0", "8.17.1", via: "socket.io"),
         planPackageJSON("braces", "3.0.2", "3.0.3", via: "socket.io"),
@@ -605,12 +614,12 @@ private func planOutput(folders: Int, dependabot: Bool = true) throws -> ScanOut
            "packages": [\(planPackageJSON("evil-pkg", "1.0.1", "", malicious: true, line: 14)),
                         \(planPackageJSON("old-parser", "2.3.0", "", via: "legacy-kit"))]},
           {"kind": "update", "title": "Update the direct packages in their major version",
-           "commands": ["npm install 'lodash@4.17.21' 'express@4.21.2' 'eslint-plugin-import@2.31.0'"], "notes": [],
-           "cooldown_commands": ["npm install 'lodash@4.17.21' 'express@4.21.2' 'eslint-plugin-import@2.31.0' --before=2026-10-22"],
+           "commands": ["\(install)"], "notes": [],
+           "cooldown_commands": ["\(install) --before=2026-10-22"],
            "cooldown_days": 14,
-           "packages": [\(planPackageJSON("lodash", "4.17.20", "4.17.21", line: 9)),
-                        \(planPackageJSON("express", "4.18.2", "4.21.2", line: 8)),
-                        \(planPackageJSON("eslint-plugin-import", "2.27.5", "2.31.0", dev: true, line: 21))]},
+           "packages": [\(planPackageJSON("lodash", direct.lodash.0, direct.lodash.1, line: 9)),
+                        \(planPackageJSON("express", direct.express.0, direct.express.1, line: 8)),
+                        \(planPackageJSON("eslint-plugin-import", direct.eslint.0, direct.eslint.1, dev: true, line: 21))]},
           {"kind": "refresh", "title": "Refresh the indirect packages",
            "commands": ["npm update 'ws' 'braces' 'cookie' 'path-to-regexp' 'micromatch' 'send' 'body-parser'"],
            "notes": [
@@ -922,6 +931,45 @@ private func nineUrgentThings() -> [MainThing] {
         MainThing(
             id: "runtime|python", kind: "runtime", name: "python 3.9", reason: ("out_of_support", "Out of support"),
             title: "Update python to 3.12.6 (a new major version)"),
+        MainThing(id: "app|mail", name: "Example Mail", title: "Update Example Mail to 9.1"),
+    ]
+}
+
+/// siteUrgentThings are the nine things of the homepage pictures. The page
+/// shows them to visitors, so they hold plain, current data, and
+/// nineUrgentThings keeps the long names that the truncation tests need. The
+/// kinds, efforts and order are the same, so the counts in the pictures
+/// stay the same; the editor has a critical flaw, because a malicious package
+/// in a Mac app reads as a strange claim on the homepage.
+private func siteUrgentThings() -> [MainThing] {
+    [
+        MainThing(
+            id: "macos", kind: "macos", name: "macOS", reason: ("exploited", "Used in real attacks"),
+            effort: ("restart", "Restart, about 20 min"), title: "Update macOS to 27.2.1",
+            steps: ["Open System Settings › General › Software Update.", "Install 27.2.1 and restart."]),
+        MainThing(
+            id: "image|postgres", kind: "image", name: "postgres:17",
+            reason: ("exploited", "Used in real attacks"), effort: ("rebuild", "Rebuild"),
+            title: "Rebuild postgres:17",
+            steps: ["Pull the new base image.", "Rebuild the image and restart its containers."],
+            command: "docker pull postgres:17"),
+        MainThing(
+            id: "app|editor", name: "Example Editor",
+            reason: ("critical", "Critical flaw"), effort: ("relaunch", "Relaunch, 1 min"),
+            title: "Update Example Editor to 3.0.0"),
+        MainThing(
+            id: "runtime|node", kind: "runtime", name: "node 26", reason: ("reachable", "Reachable from the internet"),
+            title: "Update node 26 to 26.3.1", command: "nvm install 26.3.1"),
+        MainThing(id: "app|notes", name: "Example Notes", title: "Update Example Notes to 2.0"),
+        MainThing(
+            id: "app|browser", name: "Example Browser", reason: ("may_be_behind", "May be behind on security fixes"),
+            notSure: true, effort: ("check_update", "Check for an update"), title: "Check Example Browser for an update"),
+        MainThing(
+            id: "homebrew", kind: "homebrew", name: "Homebrew", reason: ("security_fix", "Security fix"),
+            effort: ("one_command", "One command"), title: "Upgrade Homebrew packages", command: "brew upgrade"),
+        MainThing(
+            id: "runtime|python", kind: "runtime", name: "python 3.9", reason: ("out_of_support", "Out of support"),
+            title: "Update python to 3.14.2"),
         MainThing(id: "app|mail", name: "Example Mail", title: "Update Example Mail to 9.1"),
     ]
 }
@@ -1907,7 +1955,7 @@ private func writeSiteImage(_ image: CGImage, name: String, filePath: String = #
 @Test(.enabled(if: siteImagesEnabled))
 func writeTheSiteImages() async throws {
     // The popover on its first card, and stepped to the second one.
-    let output = try mainOutput(nineUrgentThings(), progress: #"{"mac": {"done": 3, "left": 9}}"#)
+    let output = try mainOutput(siteUrgentThings(), progress: #"{"mac": {"done": 3, "left": 9}}"#)
     let presenter = Presenter()
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
@@ -1923,13 +1971,13 @@ func writeTheSiteImages() async throws {
         MainThing(id: "app|mail", when: "this_week", name: "Example Mail", title: "Update Example Mail to 9.1"),
         MainThing(
             id: "runtime|python", when: "this_week", kind: "runtime", name: "python 3.9",
-            reason: ("out_of_support", "Out of support"), title: "Update python to 3.12.6 (a new major version)"),
+            reason: ("out_of_support", "Out of support"), title: "Update python to 3.14.2"),
         MainThing(
             id: "homebrew", when: "this_week", kind: "homebrew", name: "Homebrew",
             reason: ("security_fix", "Security fix"), effort: ("one_command", "One command"),
             title: "Upgrade Homebrew packages", command: "brew upgrade"),
     ]
-    let highOutput = try mainOutput(Array(nineUrgentThings().prefix(2)) + highThings)
+    let highOutput = try mainOutput(Array(siteUrgentThings().prefix(2)) + highThings)
     let highPresenter = Presenter()
     highPresenter.apply(.output(highOutput), now: now)
     highPresenter.chooseTab(.high)
@@ -1941,7 +1989,7 @@ func writeTheSiteImages() async throws {
 
     // The fix plan of a repo, with its second step open (R698), so the page
     // shows the cooldown command of that step (R728).
-    let plan = try planOutput(folders: 2)
+    let plan = try planOutput(folders: 2, current: true)
     var planSteps = PlanStepFolds(folders: plan.things[0].plan)
     planSteps.open(folder: 0, step: 1)
     let planImage = try await renderInWindow(
