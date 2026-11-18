@@ -111,11 +111,12 @@ private struct Rig {
     init(
         now: Date, lastRun: Date?, lastScan: Date? = nil, permission: NotifyPermission = .allowed,
         summaries results: [SummaryResult] = [], fallback: SummaryResult, scanGate: Gate? = nil,
-        scanResult: ScanResult? = nil, scanMayRecord: @escaping @MainActor () async -> Bool = { false }
+        scanResult: ScanResult? = nil, scanMayRecord: @escaping @MainActor () async -> Bool = { false },
+        display: FakeDisplay? = nil
     ) throws {
         self.now = Now(now)
         notifier = FakeNotifier(permission)
-        teller = Teller(notifier: notifier, clock: TestClock())
+        teller = Teller(notifier: notifier, display: display, clock: TestClock())
         scans = ScriptedRunner([], fallback: try scanResult ?? .output(output(at: now)), gate: scanGate)
         scheduler = Scheduler(runner: scans, clock: TestClock(), mayRecord: scanMayRecord)
         summaries = ScriptedSummaryRunner(results, fallback: fallback, scans: scans)
@@ -162,6 +163,50 @@ private struct Rig {
     // A fresh saved scan is used as it is: no scan ran for the summary.
     #expect(rig.scans.calls == 0)
     #expect(rig.presenter.screen.footerError == nil)
+}
+
+// R735: a summary that falls due in a maintenance wake, with the display
+// asleep, would reach only the Notification Center list. The engine does not
+// run, so nothing is recorded and the day does not count; the display wake
+// runs it after the catch up scan, and its banner shows.
+@MainActor
+@Test func aDueSummaryWaitsForTheDisplayToWake() async throws {
+    let display = FakeDisplay(awake: false)
+    let rig = try Rig(
+        now: at(6, 9), lastRun: at(5, 9), lastScan: at(6, 8), fallback: .summary(try dueSummary()),
+        display: display)
+    await rig.loop.check()
+    #expect(rig.summaries.calls == 0)
+    #expect(rig.store.string(forKey: "summaryLastRun") == String(at(5, 9).timeIntervalSince1970))
+
+    display.isAwake = true
+    await displayWoke(teller: rig.teller, scans: rig.scheduler, summary: rig.loop.check, summaryBusy: { false }, sleep: { _ in })
+    #expect(rig.summaries.records == [true])
+    #expect(rig.summaries.scansBefore == [1], "the summary did not wait for the catch up scan")
+    #expect(rig.notifier.posted.count == 1)
+}
+
+// R735: the engine recorded the summary, and the display went to sleep while
+// it ran. The summary is not lost: the day counts, the footer says nothing,
+// and the banner posts at the display wake.
+@MainActor
+@Test func aSummaryRecordedAsTheDisplaySleptPostsAtTheDisplayWake() async throws {
+    let display = FakeDisplay(awake: true)
+    let rig = try Rig(
+        now: at(6, 9), lastRun: at(5, 9), lastScan: at(6, 8), fallback: .summary(try dueSummary()),
+        display: display)
+    rig.summaries.onRun = { display.isAwake = false }
+    await rig.loop.check()
+    #expect(rig.summaries.records == [true])
+    #expect(rig.notifier.posted.isEmpty)
+    #expect(rig.presenter.screen.footerError == nil)
+
+    display.isAwake = true
+    await displayWoke(teller: rig.teller, scans: rig.scheduler, summary: rig.loop.check, summaryBusy: { false }, sleep: { _ in })
+    #expect(rig.notifier.posted == [try #require(summaryNotification(try dueSummary(), things: []))])
+    // The day counted when the engine recorded, so the check at the wake
+    // runs no second summary.
+    #expect(rig.summaries.calls == 1)
 }
 
 // Plan Review Focus 5: a Mac that slept through three summary times gets one

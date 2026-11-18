@@ -4,8 +4,8 @@ import Foundation
 // shows the banner of a scan that recorded (app stages 3 and 4 plan, Task 5;
 // rulings R180, R187 and R188). The spec's anti-goal rules it: the app must
 // never record a notification as sent that the person did not see. Flare's
-// own switch "Notifications" (R669) joins the permission here, in the one
-// gate, so no caller can forget it.
+// own switch "Notifications" (R669) and the state of the display (R735) join
+// the permission here, in the one gate, so no caller can forget them.
 
 /// Teller reads the notification permission for each run that may record,
 /// and posts the banner of each scan that recorded. It never sees the output
@@ -31,7 +31,23 @@ public final class Teller: ObservableObject {
     /// ends would stop every scan.
     nonisolated public static let permissionLimit: Duration = .seconds(10)
 
+    /// heldForDisplay is true when the gate said no only because the
+    /// display slept, since the app last took it (R735). The app takes it
+    /// when the display wakes, and then runs the scan and the summary that
+    /// the display held back.
+    public private(set) var heldForDisplay = false
+
+    /// heldPosts are the notifications that the engine recorded and that
+    /// were ready while the display slept, in the order they were held
+    /// (R735). The engine's record cannot be taken back, so they wait for
+    /// the display wake (`releaseHeld`). A newer one with the same ID takes
+    /// the place of the older one, so a repeat is not posted twice.
+    public private(set) var heldPosts: [NotificationContent] = []
+
     private let notifier: (any Notifying)?
+    /// The displays of the Mac; nil counts as awake, for the tests and the
+    /// previews, so they never read the real displays.
+    private let display: (any DisplayState)?
     /// Where the switch is kept; nil keeps it in memory only, for tests and
     /// previews, so they never read the app's defaults.
     private let store: (any ChoiceStore)?
@@ -42,14 +58,16 @@ public final class Teller: ObservableObject {
 
     /// Makes a teller for `notifier`; nil is a build without an app bundle,
     /// which can never show a notification, so its runs never record. The
-    /// switch is read from and saved to `store`; nil reads as on. The
-    /// `clock` times the wait for the permission (`limit`).
+    /// switch is read from and saved to `store`; nil reads as on. The gate
+    /// reads `display`; nil counts as awake. The `clock` times the wait for
+    /// the permission (`limit`).
     public init(
-        notifier: (any Notifying)?, store: (any ChoiceStore)? = nil,
+        notifier: (any Notifying)?, store: (any ChoiceStore)? = nil, display: (any DisplayState)? = nil,
         clock: some Clock<Duration> = ContinuousClock(), limit: Duration = Teller.permissionLimit
     ) {
         self.notifier = notifier
         self.store = store
+        self.display = display
         switchOn = store.map(NotificationSetting.isOn(in:)) ?? true
         self.sleep = { try await clock.sleep(for: $0) }
         self.limit = limit
@@ -128,18 +146,161 @@ public final class Teller: ObservableObject {
     }
 
     /// mayRecord is the gate of every run that records: true only when
-    /// Flare's own switch is on (R669) and macOS says now that Flare may show
-    /// its notifications (ruling R180). The answer is never kept, because the
-    /// person can turn notifications off at any time. When macOS does not
-    /// answer within `limit`, the run records nothing that tells (ruling
-    /// R210): such a scan loses no alert, and the next one asks again. A scan
-    /// that may not record still keeps its state (`--keep-state`, R670).
+    /// Flare's own switch is on (R669), macOS says now that Flare may show
+    /// its notifications (ruling R180) and a display is awake (R735). The
+    /// answer is never kept, because the person can turn notifications off
+    /// at any time. When macOS does not answer within `limit`, the run
+    /// records nothing that tells (ruling R210): such a scan loses no alert,
+    /// and the next one asks again. A scan that may not record still keeps
+    /// its state (`--keep-state`, R670). Each read also settles the held
+    /// posts (`settleHeld`), so the next scan posts what a display wake left.
     public func mayRecord() async -> Bool {
-        guard switchOn, let notifier, let now = await readPermission(notifier) else { return false }
+        let answer = await gate()
+        await settleHeld(answer)
+        return answer == .open
+    }
+
+    /// mayRecordScan is `mayRecord` for the scheduler's scans. An open gate
+    /// also clears the display hold (R735): this scan records what the held
+    /// one would have told, so a catch up scan at the display wake would only
+    /// repeat it. The summary and the blind alert read `mayRecord`, which
+    /// keeps the hold, because they record no alert of a scan.
+    public func mayRecordScan() async -> Bool {
+        let open = await mayRecord()
+        if open { heldForDisplay = false }
+        return open
+    }
+
+    /// GateAnswer is the answer of the one gate. `displayAsleep` is a "no"
+    /// whose only cause is a sleeping display, and `noAnswer` is a read of
+    /// the permission that got no answer within `limit` (ruling R210). A
+    /// poster can wait out both. `closed` is a "no" of the switch or of
+    /// macOS.
+    private enum GateAnswer {
+        case open, displayAsleep, noAnswer, closed
+    }
+
+    /// gate is the one gate behind `mayRecord`, `tell` and `releaseHeld`.
+    private func gate() async -> GateAnswer {
+        guard switchOn, let notifier else { return .closed }
+        guard let now = await readPermission(notifier) else {
+            // macOS said nothing, so the run records nothing (R210). In a
+            // maintenance wake the notification center can be slow too, and
+            // the run must still count as held, so the display wake catches
+            // up.
+            if !(display?.isAwake ?? true) { heldForDisplay = true }
+            return .noAnswer
+        }
         keep(now)
         // The read can take up to `limit`, and the person can turn the
         // switch off in that time.
-        return now == .allowed && switchOn
+        guard now == .allowed && switchOn else { return .closed }
+        // macOS puts a notification only in the Notification Center list
+        // while the display sleeps, as in a maintenance wake. The display is
+        // read after the permission, because the read can take up to
+        // `limit`. The permission stays as macOS said it, so the popover
+        // does not say "Notifications are off" because the display slept.
+        guard display?.isAwake ?? true else {
+            heldForDisplay = true
+            return .displayAsleep
+        }
+        return .open
+    }
+
+    /// TellResult is what became of a notification that the engine has
+    /// recorded as sent.
+    public enum TellResult: Sendable, Equatable {
+        /// macOS took the post.
+        case told
+        /// The display slept, so the post waits for an open gate (R735). It
+        /// counts as told: the person gets it when the display wakes.
+        case held
+        /// The person may have missed it: the post failed (R187), the switch
+        /// or the permission said no (R212, R669), or macOS did not answer
+        /// (R210).
+        case missed
+    }
+
+    /// tell posts a notification that the engine has recorded, right after
+    /// a new read of the gate (ruling R212). The run can take minutes, and in
+    /// that time the person can turn notifications off, and the display can
+    /// go to sleep. A display that sleeps is the one "no" that keeps the
+    /// notification: it waits in `heldPosts` for an open gate (R735). The
+    /// scan banner and the daily summary use it, so no poster of a recorded
+    /// notification can forget the gate or the hold.
+    public func tell(_ content: NotificationContent) async -> TellResult {
+        let answer = await gate()
+        switch answer {
+        case .open:
+            // The ID of the summary (`summary`) and of a banner of one alert
+            // (`alert.<vuln ID>`) is stable, so a held copy with this ID is
+            // older and must not post after it. A banner of several alerts
+            // has the ID of its own scan (`alerts.<generated time>`), so it
+            // never meets a held copy.
+            heldPosts.removeAll { $0.id == content.id }
+            await settleHeld(answer)
+            return await post(content) ? .told : .missed
+        case .displayAsleep:
+            heldPosts.removeAll { $0.id == content.id }
+            heldPosts.append(content)
+            return .held
+        case .noAnswer, .closed:
+            await settleHeld(answer)
+            return .missed
+        }
+    }
+
+    /// onHeldMissed is called when a held post may be missed: macOS refused
+    /// it, or the switch or the permission said no before it could post. The
+    /// engine recorded it, so the app says so in the footer (R187, R735).
+    public var onHeldMissed: @MainActor () -> Void = {}
+
+    /// releaseHeld reads the gate at the display wake, so the held posts go
+    /// out at once (R735). They need no network, so they do not wait for the
+    /// quiet time of the catch up scan.
+    public func releaseHeld() async {
+        guard !heldPosts.isEmpty else { return }
+        await settleHeld(await gate())
+    }
+
+    /// settleHeld does what an answer of the gate means for the held posts.
+    /// An open gate posts them, in the order they were held. A display that
+    /// still sleeps, or macOS with no answer, keeps them for the next read.
+    /// A switch that is off or a permission that is gone drops them. When
+    /// one may be missed, `onHeldMissed` sets the footer, and the display
+    /// hold is cleared: the catch up scan of the display wake would give an
+    /// output that clears that footer at once, and the alerts that it would
+    /// give come at the next scan that records.
+    private func settleHeld(_ answer: GateAnswer) async {
+        guard !heldPosts.isEmpty else { return }
+        switch answer {
+        case .displayAsleep, .noAnswer:
+            return
+        case .closed:
+            heldPosts = []
+            heldForDisplay = false
+            onHeldMissed()
+        case .open:
+            // One at a time from the list, so a `tell` that comes while a
+            // post waits still finds the ones not yet posted and drops an
+            // older copy of its own content.
+            var allTold = true
+            while !heldPosts.isEmpty {
+                let content = heldPosts.removeFirst()
+                if !(await post(content)) { allTold = false }
+            }
+            if !allTold {
+                heldForDisplay = false
+                onHeldMissed()
+            }
+        }
+    }
+
+    /// takeDisplayHold gives whether a run was held back because the
+    /// display slept, and clears it, so one display wake catches up once.
+    public func takeDisplayHold() -> Bool {
+        defer { heldForDisplay = false }
+        return heldForDisplay
     }
 
     /// scanFinished shows the banner of a scan that recorded. It gives false
@@ -147,8 +308,10 @@ public final class Teller: ObservableObject {
     /// recorded as sent: the post failed (ruling R187), the permission was
     /// gone when the banner was ready (ruling R212), or the scan recorded
     /// and gave no output that the app can read, so there is nothing to post
-    /// (ruling R209). The caller then sets the footer error. A scan that
-    /// records no notification never posts, even with a banner in its output: the engine did not record
+    /// (ruling R209). The caller then sets the footer error. A banner that
+    /// was ready while the display slept waits for the display wake and
+    /// counts as told (R735). A scan that records no notification never
+    /// posts, even with a banner in its output: the engine did not record
     /// that banner, so the next recording scan gives it again.
     public func scanFinished(_ result: ScanResult, recorded: Bool) async -> Bool {
         guard recorded else { return true }
@@ -158,12 +321,13 @@ public final class Teller: ObservableObject {
             // The gate read the permission before the scan, which can take
             // minutes. A person who turned banners off since then would get
             // the alert only in the Notification Center list, which is not a
-            // notification that the person saw (ruling R212). The read has
-            // the limit of the gate; no answer counts as not allowed. A switch
-            // that the person turned off while the scan ran posts nothing
-            // too, and the footer then says what may be missed (R669).
-            guard await mayRecord() else { return false }
-            return await post(content)
+            // notification that the person saw (ruling R212). A display that
+            // went to sleep holds the banner until it wakes (R735). The read
+            // has the limit of the gate; no answer counts as not allowed. A
+            // switch that the person turned off while the scan ran posts
+            // nothing too, and the footer then says what may be missed
+            // (R669).
+            return await tell(content) != .missed
         case .locked:
             // Another engine process held the lock, so this scan recorded
             // nothing (ruling R203).
@@ -180,8 +344,8 @@ public final class Teller: ObservableObject {
     }
 
     /// post shows one notification and gives false when macOS refused it or
-    /// the app has no notifier. The daily summary and the blind alert use it
-    /// too.
+    /// the app has no notifier. It reads no gate: `tell` and the held posts
+    /// read it first, and the blind alert reads `mayRecord` first.
     public func post(_ content: NotificationContent) async -> Bool {
         guard let notifier else { return false }
         do {

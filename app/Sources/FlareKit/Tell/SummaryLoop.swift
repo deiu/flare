@@ -41,6 +41,11 @@ public final class SummaryLoop {
     /// True while a check runs. The start loop, a wake and a locked retry
     /// each call check, and two checks side by side would run two summaries.
     private var checking = false
+
+    /// isChecking is true while a check runs, which can run `summary
+    /// --record`. The display wake reads it, so its catch up scan does not
+    /// meet the summary at the engine lock (R735).
+    public var isChecking: Bool { checking }
     /// True while a retry after a locked summary waits, so a second locked
     /// result does not add a second retry.
     private var retryPending = false
@@ -84,7 +89,8 @@ public final class SummaryLoop {
     /// start checks now, then sleeps until the next summary time, at most 15
     /// minutes, and checks again. A second call does nothing. The app also
     /// calls check when the Mac wakes, because a sleep of the Mac can pass
-    /// the summary time.
+    /// the summary time, and when the display wakes, because the gate holds
+    /// a summary while the display sleeps (R735).
     public func start() {
         guard !started else { return }
         started = true
@@ -233,8 +239,10 @@ public final class SummaryLoop {
             }
             // The run can take a minute, and a person who turned banners off
             // since the gate would get the summary only in the Notification
-            // Center list, as for a scan (ruling R212).
-            guard await teller.mayRecord(), await teller.post(content) else {
+            // Center list, as for a scan (ruling R212). A display that went
+            // to sleep holds the summary until it wakes, which counts as
+            // told (R735).
+            guard await teller.tell(content) != .missed else {
                 presenter.summaryNotShown(cause: nil)
                 return
             }

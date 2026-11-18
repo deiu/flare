@@ -10,17 +10,6 @@ import Testing
 // that the person never sees (the spec's anti-goal) or tells the person
 // twice.
 
-/// bannerOutput is a scan output with one alert and its banner, or with no
-/// banner, as the engine writes a scan with no due alert.
-private func bannerOutput(banner: Bool = true) throws -> ScanOutput {
-    let bannerField = banner ? #", "banner": {"title": "Chrome has a flaw used in attacks", "body": "Update Chrome", "count": 1}"# : ""
-    return try decodeScanOutput(Data(
-        """
-        {"schema": 4, "generated": "2026-11-06T09:00:00Z", "things": [],
-         "notifications": [{"vuln_id": "CVE-2026-0001", "title": "A flaw used in attacks",
-           "action": "Update Chrome", "finding_keys": ["vuln|chrome|1.0|CVE-2026-0001"]}]\(bannerField)}
-        """.utf8))
-}
 
 // Review Focus 1: with notifications denied or not yet allowed, and in a
 // build without a notifier, every scan runs without --notify.
@@ -350,4 +339,203 @@ func aRefreshSeesThePermissionOfSystemSettingsAndNeverAsks(
     gate.open()
     await eventually("the gate") { answer != nil }
     #expect(answer == false)
+}
+
+// R735: macOS shows no banner while the display sleeps, as in a maintenance
+// wake (DarkWake), so the gate says no then, even with the switch on and the
+// permission allowed. Only that cause is remembered as a hold for the display
+// wake: a denied permission or the switch off ask for no catch up. The
+// popover line "Notifications are off" reads the permission, so a display
+// that slept must not change it.
+@MainActor
+@Test(arguments: [
+    ("an awake display lets the run record", NotifyPermission.allowed, true, true, true, false, NotifyPermission.allowed),
+    ("a sleeping display holds the run", .allowed, true, false, false, true, .allowed),
+    ("a denied permission holds nothing", .denied, true, false, false, false, .denied),
+    ("the switch off holds nothing and reads nothing", .allowed, false, false, false, false, .notAsked),
+])
+func theGateNeedsAnAwakeDisplay(
+    name: String, permission: NotifyPermission, switchOn: Bool, awake: Bool, records: Bool, held: Bool,
+    seen: NotifyPermission
+) async {
+    let teller = Teller(
+        notifier: FakeNotifier(permission), store: DictStore(), display: FakeDisplay(awake: awake), clock: TestClock())
+    teller.setSwitch(switchOn)
+    #expect(await teller.mayRecord() == records, "\(name)")
+    #expect(teller.heldForDisplay == held, "\(name)")
+    #expect(teller.permission == seen, "\(name)")
+}
+
+// R735: the read of the permission can take up to 10 seconds, so the display
+// is read after it. A display that goes to sleep during the read holds the
+// run.
+@MainActor
+@Test func theDisplayIsReadAfterThePermission() async {
+    let notifier = FakeNotifier(.allowed)
+    notifier.permissionGate = Gate()
+    let display = FakeDisplay(awake: true)
+    let teller = Teller(notifier: notifier, display: display, clock: TestClock())
+    var answer: Bool?
+    Task { answer = await teller.mayRecord() }
+    await settle()
+    display.isAwake = false
+    notifier.permissionGate?.open()
+    await eventually("the gate") { answer != nil }
+    #expect(answer == false)
+    #expect(teller.heldForDisplay)
+}
+
+// R735: a notification that is held twice, as the same alert of two scans,
+// posts once at the display wake, with the newest content.
+@MainActor
+@Test func twoHoldsOfOneNotificationPostOnce() async {
+    let notifier = FakeNotifier(.allowed)
+    let display = FakeDisplay(awake: false)
+    let teller = Teller(notifier: notifier, display: display, clock: TestClock())
+    let first = heldContent("alert.CVE-1", "One flaw")
+    let other = heldContent("summary", "Daily summary")
+    let second = heldContent("alert.CVE-1", "Two flaws")
+    #expect(await teller.tell(first) == .held)
+    #expect(await teller.tell(other) == .held)
+    #expect(await teller.tell(second) == .held)
+
+    display.isAwake = true
+    await teller.releaseHeld()
+    #expect(notifier.posted == [other, second])
+}
+
+// R735: the held posts go out at the first open gate, whatever reads it, so
+// none waits for the next display wake. A newer notification with the ID of
+// a held one takes its place, so an old held summary never posts after a
+// newer one.
+@MainActor
+@Test func anOpenGatePostsTheHeldPostsAndDropsAnOlderCopy() async {
+    let notifier = FakeNotifier(.allowed)
+    let display = FakeDisplay(awake: false)
+    let teller = Teller(notifier: notifier, display: display, clock: TestClock())
+    let alert = heldContent("alert.CVE-1", "One flaw")
+    let oldSummary = heldContent("summary", "Yesterday")
+    let newSummary = heldContent("summary", "Today")
+    #expect(await teller.tell(alert) == .held)
+    #expect(await teller.tell(oldSummary) == .held)
+
+    display.isAwake = true
+    #expect(await teller.tell(newSummary) == .told)
+    #expect(notifier.posted == [alert, newSummary])
+}
+
+// R735: CoreGraphics can still say asleep when the display wake comes. The
+// held posts stay, and the next scan's read of the gate posts them.
+@MainActor
+@Test func aDisplayThatStillSleepsAtTheWakeKeepsTheHeldPostsForTheNextOpenGate() async {
+    let notifier = FakeNotifier(.allowed)
+    let display = FakeDisplay(awake: false)
+    let teller = Teller(notifier: notifier, display: display, clock: TestClock())
+    var missed = 0
+    teller.onHeldMissed = { missed += 1 }
+    let alert = heldContent("alert.CVE-1", "One flaw")
+    #expect(await teller.tell(alert) == .held)
+
+    await teller.releaseHeld()
+    #expect(notifier.posted.isEmpty)
+    display.isAwake = true
+    #expect(await teller.mayRecord())
+    #expect(notifier.posted == [alert])
+    #expect(missed == 0)
+}
+
+// R735 and R210: macOS that does not answer at the wake has not said no, so
+// the held posts stay for the next read, which posts them.
+@MainActor
+@Test func aGateWithNoAnswerAtTheWakeKeepsTheHeldPosts() async {
+    let notifier = FakeNotifier(.allowed)
+    let display = FakeDisplay(awake: false)
+    let clock = TestClock()
+    let teller = Teller(notifier: notifier, display: display, clock: clock, limit: .seconds(10))
+    var missed = 0
+    teller.onHeldMissed = { missed += 1 }
+    let alert = heldContent("alert.CVE-1", "One flaw")
+    #expect(await teller.tell(alert) == .held)
+
+    display.isAwake = true
+    notifier.permissionGate = Gate()
+    var released = false
+    Task {
+        await teller.releaseHeld()
+        released = true
+    }
+    await clock.waitForSleepers(1)
+    clock.advance(by: .seconds(10))
+    await eventually("the gate to give up") { released }
+    #expect(teller.heldPosts == [alert])
+    #expect(missed == 0)
+
+    notifier.permissionGate = nil
+    #expect(await teller.mayRecord())
+    #expect(notifier.posted == [alert])
+}
+
+// R735: a summary that comes while the held posts go out one by one drops
+// the older held summary, also when a held post before it still waits for
+// macOS. Else the older summary would post after the newer one, with the
+// same request ID, and take its place in Notification Center.
+@MainActor
+@Test func aTellDuringAReleaseDropsTheOlderHeldCopy() async {
+    let notifier = FakeNotifier(.allowed)
+    let display = FakeDisplay(awake: false)
+    let teller = Teller(notifier: notifier, display: display, clock: TestClock())
+    let alert = heldContent("alert.CVE-1", "One flaw")
+    let oldSummary = heldContent("summary", "Yesterday")
+    let newSummary = heldContent("summary", "Today")
+    #expect(await teller.tell(alert) == .held)
+    #expect(await teller.tell(oldSummary) == .held)
+
+    display.isAwake = true
+    let slowPost = Gate()
+    notifier.postGate = slowPost
+    var released = false
+    Task {
+        await teller.releaseHeld()
+        released = true
+    }
+    await settle()
+    #expect(await teller.tell(newSummary) == .told)
+    slowPost.open()
+    await eventually("the release") { released }
+    #expect(notifier.posted == [newSummary, alert])
+}
+
+// R735 and R210: macOS can be slow to answer in a maintenance wake too. The
+// run records nothing then, and it still counts as held for the display, so
+// the display wake catches up.
+@MainActor
+@Test func aGateWithNoAnswerInTheDarkStillHoldsTheRun() async {
+    let notifier = FakeNotifier(.allowed)
+    notifier.permissionGate = Gate()
+    let clock = TestClock()
+    let teller = Teller(notifier: notifier, display: FakeDisplay(awake: false), clock: clock, limit: .seconds(10))
+    var answer: Bool?
+    Task { answer = await teller.mayRecord() }
+    await clock.waitForSleepers(1)
+    clock.advance(by: .seconds(10))
+    await eventually("the gate to give up") { answer != nil }
+    #expect(answer == false)
+    #expect(teller.heldForDisplay)
+}
+
+// R735: a scan that may record tells what a held scan would have told, so it
+// clears the hold, and the display wake runs no catch up scan after it. The
+// summary and the blind alert record no alert of a scan, so their read keeps
+// the hold.
+@MainActor
+@Test(arguments: [("a scan clears the hold", true, false), ("the summary keeps the hold", false, true)])
+func onlyAScanThatMayRecordClearsTheDisplayHold(name: String, scan: Bool, stillHeld: Bool) async {
+    let display = FakeDisplay(awake: false)
+    let teller = Teller(notifier: FakeNotifier(.allowed), display: display, clock: TestClock())
+    #expect(await teller.mayRecordScan() == false)
+    #expect(teller.heldForDisplay)
+    display.isAwake = true
+    let open = scan ? await teller.mayRecordScan() : await teller.mayRecord()
+    #expect(open, "\(name)")
+    #expect(teller.heldForDisplay == stillHeld, "\(name)")
 }

@@ -164,8 +164,10 @@ final class AppModel: ObservableObject {
     let router = PopoverRouter()
     /// The teller decides when a scan may record its notifications as sent,
     /// and shows the banner of a scan that recorded. It keeps the switch
-    /// "Notifications" of the General tab in the app's defaults (R669).
-    let teller = Teller(notifier: AppDelegate.notifier, store: DefaultsChoiceStore())
+    /// "Notifications" of the General tab in the app's defaults (R669), and
+    /// reads the real displays, because macOS shows no banner while they
+    /// sleep (R735).
+    let teller = Teller(notifier: AppDelegate.notifier, store: DefaultsChoiceStore(), display: SystemDisplay())
     /// The editor list of a repo reads the real Mac (Launch Services) and
     /// keeps the choices of the person in the app's UserDefaults (repo fix
     /// plan design, section 4.5).
@@ -207,12 +209,20 @@ final class AppModel: ObservableObject {
     private let summaries: SummaryLoop?
     /// The observer of the Mac's wake, kept for the life of the app.
     private var wakeObserver: (any NSObjectProtocol)?
+    /// The observer of the display's wake, kept for the life of the app.
+    private var displayWakeObserver: (any NSObjectProtocol)?
     /// The observers that read the notification permission and the login
     /// state again, kept for the life of the app.
     private var permissionObservers: [any NSObjectProtocol] = []
 
     init() {
         blind = BlindWatch(store: DefaultsChoiceStore(), teller: teller)
+        // A held post that may be missed has no scan result of its own, so
+        // its footer line must not read an older scan error as its cause.
+        // summaryNotShown with no cause adds the line of R187 ("could not
+        // show a notification") and keeps an older footer in front as it is
+        // (R735).
+        teller.onHeldMissed = { [presenter] in presenter.summaryNotShown(cause: nil) }
         // A click on a notification opens the popover at its thing (rulings
         // R182 and R183). The model is made before the app finishes
         // launching, before the menu bar icon exists, and the notifier gives
@@ -248,12 +258,15 @@ final class AppModel: ObservableObject {
         }
         notice = nil
         let runner = EngineRunner(executable: engine)
-        // A scan passes --notify only when the switch is on and macOS says,
-        // right before that scan, that Flare may show its notifications
-        // (ruling R180, R669). Every other scan passes --keep-state: it saves
-        // the things, so "done" and the progress work with notifications off
-        // too, and it records no notification (R670).
-        let scheduler = FlareKit.Scheduler(runner: runner, clock: ContinuousClock(), mayRecord: teller.mayRecord)
+        // A scan passes --notify only when the switch is on, macOS says,
+        // right before that scan, that Flare may show its notifications, and
+        // a display is awake (rulings R180, R669 and R735). Every other scan
+        // passes --keep-state: it saves the things, so "done" and the
+        // progress work with notifications off too, and it records no
+        // notification (R670). A scan that may record also clears the hold of
+        // a sleeping display, because it tells what the held one would have
+        // (R735).
+        let scheduler = FlareKit.Scheduler(runner: runner, clock: ContinuousClock(), mayRecord: teller.mayRecordScan)
         // The watch gets the watch list, the feed check and the Docker stream
         // from the engine (the data folder comes in the list), and asks the
         // scheduler for scans. The switch is read from the same defaults as
@@ -429,6 +442,19 @@ final class AppModel: ObservableObject {
                 scheduler.woke()
                 eventWatch.woke()
                 await summaries.check()
+            }
+        }
+        // The gate held back each run that would tell while the display
+        // slept, because macOS shows no banner then (R735). The display wakes
+        // at a full wake of the Mac and after the display sleep of an idle
+        // Mac, which is no wake of the Mac, so this needs its own observer.
+        displayWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main
+        ) { [teller] _ in
+            Task { @MainActor in
+                await displayWoke(
+                    teller: teller, scans: scheduler, summary: summaries.check,
+                    summaryBusy: { summaries.isChecking }, sleep: { try await ContinuousClock().sleep(for: $0) })
             }
         }
         // macOS asks the person at the first launch, while the switch

@@ -282,6 +282,9 @@ final class FakeNotifier: Notifying {
     /// When set, permission() waits for this gate, so a test can stand in
     /// for a notification center that does not answer.
     var permissionGate: Gate?
+    /// When set, the next post waits for this gate, so a test can stand in
+    /// for a post that macOS takes a while to take. Only one post waits.
+    var postGate: Gate?
     /// The notifications that were posted, in order.
     private(set) var posted: [NotificationContent] = []
     /// The number of times the app asked the person.
@@ -307,6 +310,10 @@ final class FakeNotifier: Notifying {
     }
 
     func post(_ content: NotificationContent) async throws {
+        if let gate = postGate {
+            postGate = nil
+            await gate.wait()
+        }
         if failPosts { throw PostFailed() }
         posted.append(content)
     }
@@ -365,4 +372,33 @@ func meanLightness(_ image: CGImage) -> Double {
         }
     }
     return count == 0 ? 0 : sum / Double(count)
+}
+
+/// FakeDisplay stands in for the displays of the Mac (R735); the test puts
+/// it to sleep and wakes it by hand.
+@MainActor
+final class FakeDisplay: DisplayState {
+    var isAwake: Bool
+
+    init(awake: Bool) {
+        isAwake = awake
+    }
+}
+
+/// bannerOutput is a scan output with one alert and its banner, or with no
+/// banner, as the engine writes a scan with no due alert.
+func bannerOutput(banner: Bool = true) throws -> ScanOutput {
+    let bannerField = banner ? #", "banner": {"title": "Chrome has a flaw used in attacks", "body": "Update Chrome", "count": 1}"# : ""
+    return try decodeScanOutput(Data(
+        """
+        {"schema": 4, "generated": "2026-11-06T09:00:00Z", "things": [],
+         "notifications": [{"vuln_id": "CVE-2026-0001", "title": "A flaw used in attacks",
+           "action": "Update Chrome", "finding_keys": ["vuln|chrome|1.0|CVE-2026-0001"]}]\(bannerField)}
+        """.utf8))
+}
+
+/// heldContent is a notification with `id` and `title`, for the tests of the
+/// held posts.
+func heldContent(_ id: String, _ title: String) -> NotificationContent {
+    NotificationContent(id: id, thread: "alerts", title: title, body: "Update Chrome", thingID: nil)
 }

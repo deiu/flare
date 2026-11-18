@@ -152,7 +152,8 @@ public final class Scheduler: ScanRequesting, CheckRequesting {
     /// events after `quiet` with no new event. After each locked scan (exit
     /// code 3), it tries again after `lockedRetry`. `mayRecord` says whether
     /// a scan may record its notifications as sent: true only when macOS lets
-    /// the app show them at that moment (ruling R180). The default says no,
+    /// the app show them at that moment as banners that the person can see
+    /// (rulings R180 and R735). The default says no,
     /// so a scheduler that is given no gate records no notification, and its
     /// scans keep their state (R670). The app gives `ContinuousClock`, which
     /// counts the time that the Mac sleeps, so a day of sleep counts as a day

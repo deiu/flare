@@ -1070,6 +1070,20 @@ At your request of 2026-11-17, the card of the Docker images group has "Copy pro
 2. Press it and paste the text in a note. It names the image of the card and its `flare_update` ID, and gives the `cd '<folder>' && docker compose ...` lines of the card in the same order.
 3. Open "Details", then the same image. Its "Copy prompt" gives the same text.
 
+## 4at. Notifications while the display sleeps, please verify
+
+At your report of 2026-11-18, Flare records no notification while the display sleeps (R735). A notification that the engine already recorded waits and posts at the first open gate: most often when the display wakes, else at the next scan when the display still reads asleep then. A run that the display held back gets a scan 60 seconds after the display wakes (the quiet time after a wake). Before the steps, install the new build (`make app`, then `make install`).
+
+1. In System Settings, Notifications, Flare, check that the style is Banners or Alerts, and that "Allow notifications when the screen is locked" is on. One recorded alert (2026-11-11 11:15) was posted while the display was on, and the logs no longer say why it showed no banner.
+2. With the display awake, set the summary time in Flare's Settings two minutes ahead. At that time a summary banner shows, if the engine has a due summary.
+3. On another day (a new time waits for tomorrow after the summary of the day, R237), set the summary time two minutes ahead and put the display to sleep before that time (run `pmset displaysleepnow` in Terminal). Wake the display after that time. Expect a summary banner about a minute after the wake, after the scan that the wake starts (this scan can take one more minute), and the Health tab line "Reason: the display woke".
+4. Repeat step 3 on another day with the lid closed and no other display, so that the Mac sleeps. Open the lid after the summary time. Expect the same banner. When the Mac made a maintenance wake at the summary time, the Health tab says "Reason: the display woke". When it slept through the time, the summary comes through the wake of the Mac, and the Health tab can give another reason. If the scan at the wake fails for want of the network, the footer says so and Flare tries again after 30 minutes; please tell us if that happens.
+5. Press "Scan now" while a Today item has an alert that is due, then put the display to sleep before the scan ends (`pmset displaysleepnow`). Wake the display after the scan ended. Expect the banner of the scan within seconds of the wake, and no footer that says a notification may be missed. It is not easy to make an alert due on purpose; do this step when a new alert comes.
+6. A held summary: on another day, set the summary time one minute ahead and put the display to sleep a few seconds after that time, while the summary runs (`pmset displaysleepnow`). Wake the display. Expect the summary banner within seconds of the wake, and no footer that says a notification may be missed. The timing is hard to hit; when the banner shows before the display sleeps, try again on another day.
+7. After each wake, the popover does not say "Notifications are off".
+
+Note: if a held banner does not show right at the display wake (in steps 5 and 6), but shows at the next scan, macOS was not ready for a banner at the moment of the wake. Please tell us; the next fix is a wait of a few seconds before Flare posts the held notifications.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

@@ -387,7 +387,10 @@ public enum IconState: Sendable, Equatable {
     /// a scan) stays in front, as in notificationFailed, because it says
     /// what to fix. The line is added once: a summary that fails at each
     /// check leaves the footer as it is. It stays until the next scan
-    /// result, as the line of a scan does.
+    /// result, as the line of a scan does. The app also calls it with no
+    /// cause for a held post of a scan banner or a summary that may be missed
+    /// (R735), because the line is true for any notification that the engine
+    /// recorded and it reads no older footer as its cause.
     public func summaryNotShown(cause: String?) {
         let line = cause.map { Self.withCause($0, Self.mayHaveMissedLine) } ?? Self.notShownLine
         guard let shown = screen.footerError else {
