@@ -39,6 +39,12 @@ public struct Screen: Sendable, Equatable {
     /// which has this text (R693). It travels with `footerError`: each step
     /// that keeps the error keeps it, and each that sets another clears it.
     public var footerErrorDetail: String?
+    /// True when the last scan failed. Only `Presenter.apply(.failed)` sets
+    /// `footerErrorDetail`, so a locked scan and a notification line are
+    /// not a failed scan; Health reads this so its verdict agrees with the
+    /// bottom line's "The last scan failed." (controller ruling of
+    /// 2026-11-16 on R701).
+    public var scanFailed: Bool { footerErrorDetail != nil }
     /// The reasons of the inputs that the last output did not check, from
     /// its `not_checked` list, the list that the Health tab reads.
     /// `bottomMessage` decides which of them gives a message (Docker off, and
@@ -346,12 +352,12 @@ public enum IconState: Sendable, Equatable {
     /// record and gave nothing that the app can read (rulings R209 and
     /// R213). The engine usually recorded nothing then, so the words say
     /// "may".
-    public static let mayHaveMissedLine = "Flare may have missed a notification."
+    public nonisolated static let mayHaveMissedLine = "Flare may have missed a notification."
 
     /// notShownLine is the footer after the engine recorded a notification
     /// that macOS did not show (ruling R187): the post failed, or the person
     /// turned notifications off while the run went on (ruling R212).
-    public static let notShownLine = "Flare could not show a notification. Open Flare to see what is new."
+    public nonisolated static let notShownLine = "Flare could not show a notification. Open Flare to see what is new."
 
     /// notificationFailed says in the footer that the person may have missed
     /// a notification that the engine recorded as sent (rulings R187 and

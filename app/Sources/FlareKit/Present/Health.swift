@@ -3,8 +3,11 @@ import Foundation
 // The Health page (app stages 3 and 4 plan, Task 18; ruling R196): what the
 // last scan output says about the scan itself. The popover footer shows one
 // warning at most, and error lines alone give none, because the owner's Mac
-// always has one (R73); this page shows all of it. It holds no view code and
-// never reads the clock, so a test can check it from an output alone.
+// always has one (R73); this page shows all of it. Since the redesign (R701)
+// the tab starts with a verdict, then the facts, then one row per kind of
+// problem and per reason of not checked inputs, each opening to its raw
+// lines. It holds no view code and never reads the clock, so a test can
+// check it from an output alone.
 
 /// HealthPage is what the Health tab of the Settings window shows.
 public struct HealthPage: Sendable, Equatable {
@@ -15,9 +18,9 @@ public struct HealthPage: Sendable, Equatable {
         /// The plain sentence of the code from the engine's `texts`, or
         /// `HealthPage.generalSentence` when the engine gave none.
         public let sentence: String
-        /// True when the sentence is the engine's own. A group with the
-        /// general sentence also shows its code, so the person can look it
-        /// up.
+        /// True when the sentence is the engine's own. The row of a group
+        /// with no sentence of its own says "Other reasons", and its code is
+        /// only in the technical details, so no code shows as text (R701).
         public let known: Bool
         public let items: [NotCheckedEntry]
     }
@@ -110,6 +113,28 @@ func dataAgeWords(feedGenerated: Date?, feedExpires: Date?, now: Date) -> String
     return age.words
 }
 
+/// dataAgeValue gives the age of the data as the value of the row
+/// "Vulnerability data" (R701): the words of dataAgeWords without "The
+/// vulnerability data is", because the label says what the value is about
+/// (builder words after mockup 6.4).
+func dataAgeValue(_ page: HealthPage, now: Date) -> String {
+    guard let feed = page.feedGenerated else {
+        return "Age not known"
+    }
+    // An expired feed that is not old by age says so, as dataAgeWords does
+    // (R318), because "less than a day old" next to a red light warns about
+    // nothing.
+    if !feedAge(feed, now: now).stale, feedHasExpired(page.feedExpires, now: now) {
+        return "Outdated"
+    }
+    let days = max(0, Int(now.timeIntervalSince(feed) / Presenter.secondsPerDay))
+    switch days {
+    case 0: return "Less than a day old"
+    case 1: return "1 day old"
+    default: return "\(days) days old"
+    }
+}
+
 /// healthPage makes the Health page of `output`, or the page before the
 /// first output when it is nil.
 public func healthPage(_ output: ScanOutput?) -> HealthPage {
@@ -156,9 +181,9 @@ public func healthPage(_ output: ScanOutput?) -> HealthPage {
 }
 
 /// HealthPart is a part of the Health tab that the Settings window can
-/// open at (R676): the top, which holds the Last scan section with its age
-/// line, its causes and the footer error, the parts that failed, or the
-/// group of one reason of the inputs that Flare did not check.
+/// open at (R676): the top, which holds the verdict and the facts, the
+/// group "Problems" (R701; the case keeps the name of the part that it held
+/// first), or the row of one reason of the inputs that Flare did not check.
 public enum HealthPart: Hashable, Sendable {
     case top
     case failedAreas
@@ -167,9 +192,10 @@ public enum HealthPart: Hashable, Sendable {
 
 /// footerPart is the part of the Health tab that the footer line of the
 /// popover is about, where its "Learn more" link opens the tab (R676). A
-/// footer error shows first in the footer, and the tab shows it in the
-/// Last scan section, so it opens at the top; else the warning names its
-/// part. With neither, the tab opens at the top.
+/// footer error shows first in the footer; its row is in "Problems", right
+/// under the verdict that counts it and the three facts, so the tab opens
+/// at the top, where the verdict says that something is wrong. Else the
+/// warning names its part. With neither, the tab opens at the top.
 func footerPart(_ screen: Screen) -> HealthPart {
     if screen.footerError != nil {
         return .top
@@ -275,8 +301,8 @@ enum DataCause: Sendable, Equatable {
     /// so the data may be old. The age of the feed says nothing about its
     /// publisher then.
     case notScannedSince(Date)
-    /// The last scan could not update some feed shards; the "Data not
-    /// updated" part of the tab gives each reason.
+    /// The last scan could not update some feed shards; the row of this
+    /// cause opens to each shard with its reason.
     case partsNotUpdated
     /// The feed passed the signed end `expires` that its publisher gave
     /// it, and the read at `checked` found no newer feed than the one
@@ -314,7 +340,7 @@ func dataCauses(page: HealthPage, laterScanGaveNoOutput: Bool, now: Date) -> [Da
     }
     if laterScanGaveNoOutput || now.timeIntervalSince(lastScan) > Screen.overdueAfter {
         // The stale shards of the shown output are old news then; the next
-        // scan that "Scan now" starts tells them again.
+        // scan that "Scan Now" starts tells them again.
         return [.notScannedSince(lastScan)]
     }
     // The engine sets `generated` when the scan starts and `feedChecked`
@@ -336,18 +362,6 @@ func dataCauses(page: HealthPage, laterScanGaveNoOutput: Bool, now: Date) -> [Da
     return causes
 }
 
-/// offersScanNow tells whether the tab shows "Scan now" below the causes:
-/// only when a scan can help. A feed that only its publisher can make newer
-/// gets no button, because a scan would find the same feed.
-func offersScanNow(_ causes: [DataCause]) -> Bool {
-    causes.contains {
-        switch $0 {
-        case .feedNotPublished, .feedExpired: false
-        case .notScannedSince, .partsNotUpdated, .feedNotRead: true
-        }
-    }
-}
-
 /// dataCauseWords gives the words of one cause. The date of the feed is a
 /// date and not an age, so the person can compare it with the publisher's
 /// own record; the time of the scan has the header's words.
@@ -363,10 +377,9 @@ func dataCauseWords(_ cause: DataCause, now: Date) -> String {
         // from the terminal or an agent may have updated the database, so
         // the words say only that no scan finished here.
         return "The last scan that finished was \(checkedAgo(checked, now: now)). No scan has finished since then, "
-            + "so this data may be old. Press Scan now to scan again."
+            + "so this data may be old. Press Scan Now to scan again."
     case .partsNotUpdated:
-        return "Flare could not update some of this data. The reasons are under \u{201C}Data not updated\u{201D}. "
-            + "Press Scan now to try again."
+        return "Flare could not update some of this data. Press Scan Now to try again."
     case .feedExpired(let expires, let published, let checked):
         // The words of the feed hosting design, section 5.3. Both dates are
         // signed by the publisher, so a host cannot make old data look new.
@@ -380,7 +393,7 @@ func dataCauseWords(_ cause: DataCause, now: Date) -> String {
         // Flare "could not read" the feed. But this cause also shows when
         // no scan ran, for example while the Mac was asleep, so the words
         // say only when the last read was, with the header's age words.
-        return "Flare last read the feed \(checkedAgo(since, now: now)). Press Scan now to read it again."
+        return "Flare last read the feed \(checkedAgo(since, now: now)). Press Scan Now to read it again."
     }
 }
 
@@ -444,4 +457,291 @@ func freshness(page: HealthPage, laterScanGaveNoOutput: Bool, now: Date) -> Fres
         return .aging
     }
     return .fresh
+}
+
+/// HealthVerdict is the first row of the Health tab (R701): the light of
+/// R309 and one sentence that follows it, so a person reads first whether
+/// Flare works, and then why not.
+struct HealthVerdict: Equatable {
+    /// The light of R309, or nil when Flare cannot back a color.
+    let light: Freshness?
+    /// "Flare is working" or "Flare needs attention".
+    let words: String
+    /// The count of the problem rows: "<N> problems. Flare can miss a
+    /// recent flaw." under "Flare needs attention", "<N> notes below." under
+    /// "Flare is working", or nil with no row.
+    let line: String?
+
+    /// heading names the group of rows under the facts: "Notes" under
+    /// "Flare is working", so it agrees with "N notes below.", and
+    /// "Problems" under "Flare needs attention" (controller ruling of the
+    /// Task 9 review).
+    var heading: String {
+        words == Self.working ? "Notes" : "Problems"
+    }
+
+    static let working = "Flare is working"
+    static let attention = "Flare needs attention"
+}
+
+/// healthVerdict gives the verdict of the tab (R701, with the controller's
+/// ruling of the Task 9 review). It keeps the three lights of R309, as the
+/// proposal's author decided its open question 2. "Flare needs attention"
+/// when the light is red, when an area failed (a part of the Mac was not
+/// checked), when no output exists, or when the last scan failed
+/// (`scanFailed`, `Screen.scanFailed`), so the tab agrees with the bottom
+/// line's "The last scan failed." (controller ruling of 2026-11-16). A
+/// locked scan and a notification that Flare could not show are not a
+/// failed scan: the next scan runs, and neither says anything about the
+/// results. Else "Flare is working", also with error lines, because the
+/// owner's Mac has an error line on every scan (R73), and with a yellow
+/// light, which is data that starts to age.
+///
+/// Under "Flare is working" the rows are notes, so the count line never
+/// says that Flare can miss a flaw. Under "Flare needs attention" it does,
+/// except when every row is about a notification that Flare could not show,
+/// which says nothing about a flaw.
+func healthVerdict(
+    page: HealthPage, problems: [HealthProblem], laterScanGaveNoOutput: Bool, scanFailed: Bool, now: Date
+) -> HealthVerdict {
+    let light = freshness(page: page, laterScanGaveNoOutput: laterScanGaveNoOutput, now: now)
+    let failedArea = problems.contains {
+        if case .partFailed = $0.kind { true } else { false }
+    }
+    let attention = light == .stale || failedArea || page.lastScan == nil || scanFailed
+    let count = problems.count
+    guard count > 0 else {
+        return HealthVerdict(light: light, words: attention ? HealthVerdict.attention : HealthVerdict.working, line: nil)
+    }
+    guard attention else {
+        return HealthVerdict(
+            light: light, words: HealthVerdict.working, line: "\(count) \(count == 1 ? "note" : "notes") below.")
+    }
+    let counted = "\(count) \(count == 1 ? "problem" : "problems")."
+    let line = problems.allSatisfy(isNotificationOnly) ? counted : counted + " Flare can miss a recent flaw."
+    return HealthVerdict(light: light, words: HealthVerdict.attention, line: line)
+}
+
+/// HealthProblemKind is the kind of one row of the group "Problems" (R701).
+/// Each kind is one row: the data causes are one row each, because each
+/// says a different thing about what can help.
+enum HealthProblemKind: Equatable {
+    /// One cause of old or not updated data.
+    case data(DataCause)
+    /// One or more areas whose scanner failed as a whole: `area` is the
+    /// names of the areas, joined, so two failed areas are one row.
+    case partFailed(area: String)
+    /// The error lines of the last scan.
+    case errors(count: Int)
+    /// The error of a later scan that the popover's bottom line shows: a
+    /// scan that failed, met the lock, or could not show a notification.
+    case lastScanFailed
+}
+
+/// HealthProblem is one row of the group "Problems": the plain words that
+/// the row shows, and the raw lines that it opens to (R701). The raw lines
+/// are those that the tab showed before the redesign, so nothing is lost:
+/// the words of a data cause, the stale shards, the failed areas, the error
+/// lines and the raw text of a failed scan.
+struct HealthProblem: Equatable {
+    let kind: HealthProblemKind
+    let words: String
+    let detail: [String]
+}
+
+/// healthProblems gives the rows of "Problems", one per kind, in the order
+/// data, failed parts, errors, last scan.
+///
+/// The data rows are the causes of dataCauses, and a row for the stale
+/// shards whenever the output has any, also on data that is not old yet:
+/// the tab showed "Data not updated" for every stale shard before the
+/// redesign, and a part of the data that Flare could not update can miss a
+/// flaw (doubt-means-not-sure). A footer error is a row also without a raw
+/// text, such as a locked scan, because "Learn more" next to it opens this
+/// tab.
+func healthProblems(page: HealthPage, screen: Screen, now: Date) -> [HealthProblem] {
+    var causes = dataCauses(page: page, laterScanGaveNoOutput: screen.laterScanGaveNoOutput, now: now)
+    if !page.stale.isEmpty, !causes.contains(.partsNotUpdated) {
+        causes.append(.partsNotUpdated)
+    }
+    var rows = causes.map { cause in
+        HealthProblem(
+            kind: .data(cause), words: dataCauseTitle(cause, page: page, now: now),
+            detail: cause == .partsNotUpdated
+                ? page.stale.map { "\($0.name): \($0.reason)" } : [dataCauseWords(cause, now: now)])
+    }
+    let areas = page.failedAreas
+    if let first = areas.first {
+        rows.append(
+            HealthProblem(
+                kind: .partFailed(area: areas.formatted(.list(type: .and))),
+                words: areas.count == 1
+                    ? "The \(first) scan did not finish" : "\(areas.count) parts of the scan did not finish",
+                detail: areas.map { "The \($0) scan did not finish." }))
+    }
+    let errors = page.errors
+    if !errors.isEmpty {
+        rows.append(
+            HealthProblem(
+                kind: .errors(count: errors.count),
+                words: errors.count == 1 ? "1 error in the last scan" : "\(errors.count) errors in the last scan",
+                detail: errors))
+    }
+    if let error = screen.footerError {
+        rows.append(
+            HealthProblem(kind: .lastScanFailed, words: error, detail: screen.footerErrorDetail.map { [$0] } ?? []))
+    }
+    return rows
+}
+
+/// dataCauseTitle gives the short words of a data cause, the row of
+/// "Problems" (builder words after mockup 6.4). The full sentence of
+/// dataCauseWords is the row's raw line, one click away.
+func dataCauseTitle(_ cause: DataCause, page: HealthPage, now: Date) -> String {
+    switch cause {
+    case .feedNotPublished(let published, _):
+        return "The feed has had no new data since \(published.formatted(.dateTime.day().month(.wide)))"
+    case .feedExpired(let expires, _, _):
+        return "The vulnerability data became outdated on \(expires.formatted(.dateTime.day().month(.wide)))"
+    case .notScannedSince(let checked):
+        // The time alone repeats the "Last scan" row above, so the words
+        // say first why it is a problem.
+        return "The data may be old: the last scan that finished was \(checkedAgo(checked, now: now))"
+    case .partsNotUpdated:
+        return "Flare could not update the \(page.stale.map(\.name).formatted(.list(type: .and))) data"
+    case .feedNotRead(let since):
+        return "Flare last read the feed \(checkedAgo(since, now: now))"
+    }
+}
+
+/// problemNote gives the second line of a problem row, or nil: only a feed
+/// that its publisher has to make newer has one, so the person knows at a
+/// glance that a scan cannot help (mockup 6.4).
+func problemNote(_ kind: HealthProblemKind) -> String? {
+    switch kind {
+    case .data(.feedNotPublished), .data(.feedExpired):
+        "The publisher of the feed has to publish a new one. A scan cannot fix this."
+    default:
+        nil
+    }
+}
+
+/// otherReasonsWords names a group of not checked inputs whose reason has
+/// no sentence, from a newer engine (builder words, R701), so no reason
+/// code shows as text.
+let otherReasonsWords = "Other reasons"
+
+/// otherReasonsNote gives the second line of an "Other reasons" row: its
+/// count and its code, so two reasons with no sentence can be told apart
+/// (controller ruling of the Task 9 review, which narrows "no code shows as
+/// text" of R701 for these rows). A row with a sentence gets nil.
+func otherReasonsNote(_ row: (reason: String, words: String, count: Int)) -> String? {
+    guard row.words == otherReasonsWords else { return nil }
+    return "\(row.count) \(row.count == 1 ? "input" : "inputs"), code \(row.reason)"
+}
+
+/// offersScanNow tells whether the verdict shows "Scan Now": only when a
+/// scan can help (R297, kept by the controller's ruling of the Task 9
+/// review). A scan can help with no output, a last scan past the scan
+/// interval, an area that failed, a later scan that failed or met the lock,
+/// and old or not updated data whose cause is a scan (notScannedSince,
+/// feedNotRead, partsNotUpdated). It cannot help a feed that only its
+/// publisher can make newer, error lines alone, or a notification that
+/// Flare could not show, and a clean page needs no scan.
+func offersScanNow(page: HealthPage, problems: [HealthProblem], now: Date) -> Bool {
+    guard let lastScan = page.lastScan else {
+        return true
+    }
+    if now.timeIntervalSince(lastScan) > Screen.overdueAfter {
+        return true
+    }
+    return problems.contains { problem in
+        switch problem.kind {
+        case .data(.notScannedSince), .data(.feedNotRead), .data(.partsNotUpdated), .partFailed: true
+        case .lastScanFailed: !isNotificationOnly(problem)
+        case .data(.feedNotPublished), .data(.feedExpired), .errors: false
+        }
+    }
+}
+
+/// isNotificationOnly tells whether a problem row is only about a
+/// notification that Flare could not show: the footer error of a run that
+/// recorded a notification macOS did not show, with no scan error in front
+/// of it. A scan cannot help it, and it says nothing about a missed flaw.
+func isNotificationOnly(_ problem: HealthProblem) -> Bool {
+    problem.kind == .lastScanFailed
+        && [Presenter.notShownLine, Presenter.mayHaveMissedLine].contains(problem.words)
+}
+
+extension HealthPage {
+    /// sentence gives the engine's sentence of `reason`, or nil when the
+    /// engine gave none.
+    func sentence(of reason: String) -> String? {
+        notChecked.first { $0.reason == reason && $0.known }?.sentence
+    }
+}
+
+/// notCheckedRows gives the rows of "Not checked", one per reason in the
+/// engine's order: the sentence that `sentence` gives for the reason, else
+/// "Other reasons", and the count of its inputs. A row never shows the code
+/// itself (R701); every input still shows when its row opens.
+func notCheckedRows(
+    page: HealthPage, sentence: (String) -> String?
+) -> [(reason: String, words: String, count: Int)] {
+    page.notChecked.map { group in
+        let words = sentence(group.reason) ?? ""
+        return (group.reason, words.isEmpty ? otherReasonsWords : words, group.items.count)
+    }
+}
+
+/// technicalDetails gives one text with every raw line of the tab, for
+/// "Copy the technical details": a person can paste it into a report. It
+/// holds the times as ISO dates, the feed source, each problem with its raw
+/// lines, and each not checked input with its reason code, kind and place.
+/// The text goes only to the clipboard of this Mac, by the person's click.
+func technicalDetails(page: HealthPage, screen: Screen, now: Date) -> String {
+    let iso = ISO8601DateFormatter()
+    let problems = healthProblems(page: page, screen: screen, now: now)
+    let verdict = healthVerdict(
+        page: page, problems: problems, laterScanGaveNoOutput: screen.laterScanGaveNoOutput,
+        scanFailed: screen.scanFailed, now: now)
+    var lines = ["Flare health, \(iso.string(from: now))", "Verdict: \(verdict.words)"]
+    if let light = verdict.light {
+        lines.append("Light: \(light)")
+    }
+    if let lastScan = page.lastScan {
+        lines.append("Last scan: \(iso.string(from: lastScan))")
+        lines.append("Vulnerability data: \(dataAgeWords(page, now: now))")
+    } else {
+        lines.append("Last scan: \(noOutputWords(screen))")
+    }
+    let times: [(String, Date?)] = [
+        ("Feed published", page.feedGenerated), ("Feed expires", page.feedExpires),
+        ("Feed last read", page.feedChecked),
+    ]
+    for (label, time) in times {
+        if let time {
+            lines.append("\(label): \(iso.string(from: time))")
+        }
+    }
+    if let source = page.feedSource, !source.isEmpty {
+        lines.append("Feed source: \(source)")
+    }
+    if !problems.isEmpty {
+        lines.append("")
+        lines.append("Problems:")
+        for problem in problems {
+            lines.append("- \(problem.words)")
+            lines += problem.detail.map { "    \($0)" }
+        }
+    }
+    if !page.notChecked.isEmpty {
+        lines.append("")
+        lines.append("Not checked:")
+        for group in page.notChecked {
+            lines.append("- \(group.reason) (\(group.items.count)): \(group.sentence)")
+            lines += group.items.map { "    \($0.kind) \($0.name) \($0.location)" }
+        }
+    }
+    return lines.joined(separator: "\n")
 }

@@ -64,13 +64,17 @@ public struct ScanReasonRecord: Codable, Sendable, Equatable {
     }
 }
 
-/// reasonLine is the Health line "Reason: <words>" for the scan shown at
-/// `lastScan`: the words in enum order, joined with ", ". It is nil unless
-/// the record was saved with that scan's time, or when it holds no reason.
-func reasonLine(_ record: ScanReasonRecord?, lastScan: Date?) -> String? {
+/// reasonWords is the value of the Health row "Why the last scan ran" for
+/// the scan shown at `lastScan` (R592, R701): the words in enum order,
+/// joined with ", ", with a capital first letter because they stand alone
+/// as a value. It is nil unless the record was saved with that scan's time,
+/// or when it holds no reason, and the row then does not show: a scan from a
+/// terminal or an agent has no reason that the app knows.
+func reasonWords(_ record: ScanReasonRecord?, lastScan: Date?) -> String? {
     guard let record, let lastScan, record.generated == lastScan else { return nil }
-    let words = ScanReason.allCases.filter { record.reasons.contains($0) }.map(\.words)
-    return words.isEmpty ? nil : "Reason: " + words.joined(separator: ", ")
+    let words = ScanReason.allCases.filter { record.reasons.contains($0) }.map(\.words).joined(separator: ", ")
+    guard let first = words.first else { return nil }
+    return first.uppercased() + words.dropFirst()
 }
 
 /// EventScanSetting is the switch "Scan when something changes" (R598). It
