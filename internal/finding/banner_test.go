@@ -5,7 +5,7 @@ import "testing"
 func TestOneBannerPerScan(t *testing.T) {
 	malicious := Notification{VulnID: "MAL-1", Title: "A malicious package is installed.", Action: "Remove it.", Malicious: true}
 	kev := Notification{VulnID: "CVE-2026-1", Title: "Attackers use a flaw in Foo.", Action: "Update Foo.", KEV: true, Exploited: true}
-	blind := Notification{VulnID: BlindVulnID, Title: "Flare has not finished a scan for 4 days.", Action: "Open Flare."}
+	blind := Notification{VulnID: BlindVulnID, Title: "No scan has finished for 4 days", Action: "Open Flare."}
 	// A reminder repeats an alert, so it always has Exploited or Malicious
 	// set, as the alert had.
 	reminder := Notification{VulnID: "CVE-2026-0", Title: "Attackers still use a flaw in Bar.", Action: "Update.", Reminder: true, Exploited: true}
@@ -22,10 +22,20 @@ func TestOneBannerPerScan(t *testing.T) {
 			t.Fatalf("banner = %+v", b)
 		}
 	})
+	// The title of several alerts has no "Flare" (macOS prints the app name
+	// above it), no period and no word that reads like a tab: "now" (the
+	// owner's words, ruling R703).
+	t.Run("two alerts say now in the title", func(t *testing.T) {
+		b := BannerFor([]Notification{kev, malicious})
+		want := Banner{Title: "2 problems need action now", Body: malicious.Title + ", and 1 more.", Count: 2}
+		if b == nil || *b != want {
+			t.Fatalf("banner = %+v, want %+v", b, want)
+		}
+	})
 	t.Run("three alerts group under the malicious one", func(t *testing.T) {
 		b := BannerFor([]Notification{blind, kev, malicious})
 		want := Banner{
-			Title: "Flare found 3 problems that need action today.",
+			Title: "3 problems need action now",
 			Body:  malicious.Title + ", and 2 more.",
 			Count: 3,
 		}

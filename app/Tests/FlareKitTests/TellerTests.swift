@@ -386,14 +386,16 @@ func theGateNeedsAnAwakeDisplay(
 }
 
 // R735: a notification that is held twice, as the same alert of two scans,
-// posts once at the display wake, with the newest content.
+// posts once at the display wake, with the newest content. A held post keeps
+// its kind, so a summary that waited for the display still has no sound and
+// no banner over an open popover when it posts (R703).
 @MainActor
 @Test func twoHoldsOfOneNotificationPostOnce() async {
     let notifier = FakeNotifier(.allowed)
     let display = FakeDisplay(awake: false)
     let teller = Teller(notifier: notifier, display: display, clock: TestClock())
     let first = heldContent("alert.CVE-1", "One flaw")
-    let other = heldContent("summary", "Daily summary")
+    let other = heldContent("summary", "Daily summary", kind: .summary)
     let second = heldContent("alert.CVE-1", "Two flaws")
     #expect(await teller.tell(first) == .held)
     #expect(await teller.tell(other) == .held)
@@ -402,6 +404,7 @@ func theGateNeedsAnAwakeDisplay(
     display.isAwake = true
     await teller.releaseHeld()
     #expect(notifier.posted == [other, second])
+    #expect(notifier.posted.map(\.kind) == [.summary, .alert])
 }
 
 // R735: the held posts go out at the first open gate, whatever reads it, so

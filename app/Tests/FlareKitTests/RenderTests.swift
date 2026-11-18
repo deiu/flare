@@ -127,6 +127,28 @@ private func detailOutput() throws -> ScanOutput {
     expectPopoverSized(image, minHeight: 120)
 }
 
+// A ready update takes the bottom line of the main view with its button
+// "Update…" (R693, R678), and the gear menu offers the same.
+@MainActor
+@Test func thePopoverDrawsTheUpdateLine() throws {
+    let presenter = Presenter()
+    let output = try smallOutput()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    func popover() -> some View {
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, update: "0.3.0")
+    }
+    let image = try render(popover(), name: "update-line")
+    _ = try render(popover(), name: "update-line-light", scheme: .light)
+    expectPopoverSized(image, minHeight: 120)
+    // The line takes its own 40 points, so the popover with no update is
+    // shorter.
+    let none = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, update: nil),
+        name: "update-line-none")
+    #expect(image.height > none.height)
+}
+
 // While a scan runs, a small system spinner takes the place of the "Scan
 // now" arrow of the header, and the button takes no click (R713; owner,
 // 2026-11-17). A person reads this picture for the spinner next to the gear:
@@ -956,7 +978,7 @@ private func hasPlaceholderYellow(_ image: CGImage, rows: Int) -> Bool {
     return false
 }
 
-// The one line at the bottom draws each of its six messages (R693, R712). A
+// The one line at the bottom draws each of its seven messages (R693, R712). A
 // failed scan says "The last scan failed." whatever its raw text, so a long
 // raw text no longer makes the line taller: it is in the Health tab.
 @MainActor
@@ -968,6 +990,7 @@ private func hasPlaceholderYellow(_ image: CGImage, rows: Int) -> Bool {
         ("data", .data(words: "The vulnerability data is 11 days old", part: .top)),
         ("update", .update(version: "1.4.0")),
         ("notifications-off", .notificationsOff(.turnOn)),
+        ("docker-off", .dockerOff),
         (
             "not-checked",
             .notChecked(

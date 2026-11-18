@@ -270,10 +270,19 @@ func TestTheSummaryBanner(t *testing.T) {
 			finding.Summary{Due: false, New: []finding.Notification{critical}, Open: 1}, nil},
 		{"a weekly summary with one open problem",
 			finding.Summary{Due: true, Weekly: true, Open: 1},
-			&finding.Banner{Title: "Weekly reminder: 1 problem is still open.", Body: "Open Flare to see what to do.", Count: 1}},
+			&finding.Banner{Title: "Weekly reminder: 1 problem is still open", Body: "", Count: 1}},
 		{"a weekly summary with three open problems",
 			finding.Summary{Due: true, Weekly: true, Open: 3},
-			&finding.Banner{Title: "Weekly reminder: 3 problems are still open.", Body: "Open Flare to see what to do.", Count: 3}},
+			&finding.Banner{Title: "Weekly reminder: 3 problems are still open", Body: "", Count: 3}},
+		// The weekly reminder names the most urgent open item, so that its
+		// banner says what to do (the owner's words, ruling R703). With no
+		// name it has no body.
+		{"a weekly summary names the most urgent item",
+			finding.Summary{Due: true, Weekly: true, Open: 12, Top: "Update macOS to 15.8.3"},
+			&finding.Banner{Title: "Weekly reminder: 12 problems are still open", Body: "The most urgent: Update macOS to 15.8.3.", Count: 12}},
+		{"a weekly summary with one open problem names it",
+			finding.Summary{Due: true, Weekly: true, Open: 1, Top: "Update Foo to 2.0"},
+			&finding.Banner{Title: "Weekly reminder: 1 problem is still open", Body: "The most urgent: Update Foo to 2.0.", Count: 1}},
 		{"one new item gives its title and action",
 			finding.Summary{Due: true, New: []finding.Notification{critical}, Open: 2},
 			&finding.Banner{Title: "Daily summary: 1 new problem", Body: critical.Title + "\n" + critical.Action, Count: 1}},

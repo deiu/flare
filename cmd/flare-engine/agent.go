@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -74,7 +75,11 @@ func writeCode(stderr io.Writer, cmd string, err error) int {
 	return exitFatal
 }
 
-const agentUsage = "usage: flare-engine agent <enable [--app]|disable|setup> [--data DIR]"
+const agentUsage = "usage: flare-engine agent <enable [--app]|disable|setup [--format text|json]> [--data DIR]"
+
+// enginePath gives the path of this program, which `agent setup` names in the
+// lines it prints. Tests replace it, because the test binary is no engine.
+var enginePath = os.Executable
 
 // agentCmd runs `flare-engine agent`: it turns agent access on (after the
 // warning and a typed yes) or off, or prints the configuration lines for the
@@ -90,6 +95,12 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 	app := new(bool)
 	if args[0] == "enable" {
 		app = set.Bool("app", false, "skip the warning and the typed yes; works only when the Flare app starts the engine")
+	}
+	// Only setup has --format: the app reads the JSON form, a terminal the
+	// text (R700).
+	format := new(string)
+	if args[0] == "setup" {
+		format = set.String("format", "text", "output format: text or json")
 	}
 	dataDir, code := dataFlags(set, args[1:], stderr)
 	if code >= 0 {
@@ -126,7 +137,11 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintln(stdout, "agent access is off")
 	case "setup":
-		path, err := os.Executable()
+		if *format != "text" && *format != "json" {
+			fmt.Fprintf(stderr, "flare-engine agent setup: unknown format %q, use text or json\n", *format)
+			return exitUsage
+		}
+		path, err := enginePath()
 		if err == nil {
 			path, err = filepath.Abs(path)
 		}
@@ -134,7 +149,14 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "flare-engine agent setup: cannot find this program's path: %v\n", err)
 			return exitFatal
 		}
-		if err := agent.Setup(stdout, path); err != nil {
+		if *format == "json" {
+			out, err := json.Marshal(agent.Snippets(path))
+			if err != nil {
+				fmt.Fprintf(stderr, "flare-engine agent setup: %v\n", err)
+				return exitFatal
+			}
+			fmt.Fprintf(stdout, "%s\n", out)
+		} else if err := agent.Setup(stdout, path); err != nil {
 			return exitFatal
 		}
 	default:

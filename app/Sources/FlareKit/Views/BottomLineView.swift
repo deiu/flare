@@ -3,7 +3,8 @@ import SwiftUI
 // The one line at the bottom of the popover (redesign proposal 5.2, mockup
 // 1.5; R693). It takes the place of the note of an Ignore, the line
 // "Notifications are off" and the footer, which could stack as three bars.
-// It also draws the note of the Chrome folder that Flare cannot read (R712).
+// It also draws "Docker was not running" and the note of the Chrome folder
+// that Flare cannot read (R712).
 // `bottomMessage` decides what it says; this file only draws it.
 
 /// BottomLineView draws one message of the bottom line: its glyph, its
@@ -64,8 +65,9 @@ struct BottomLineView: View {
         switch message {
         case .ignored(let note): note.text
         case .error(let words, _), .data(let words, _), .notChecked(let words, _): words
-        case .update(let version): BottomLineWords.updateReady(version)
+        case .update(let version): UpdateWords.ready(version)
         case .notificationsOff: NotificationsOff.sentence
+        case .dockerOff: BottomLineWords.dockerOff
         }
     }
 
@@ -82,7 +84,7 @@ struct BottomLineView: View {
             // not read as a done ignore (R550).
             note.undo == nil ? ("exclamationmark.circle", Theme.urgent) : ("eye.slash", Theme.quiet)
         case .error: ("exclamationmark.circle", Theme.urgent)
-        case .data, .notChecked: ("exclamationmark.triangle", Theme.apricot)
+        case .data, .dockerOff, .notChecked: ("exclamationmark.triangle", Theme.apricot)
         case .update: ("arrow.down.circle", Theme.quiet)
         case .notificationsOff: ("bell.slash", Theme.quiet)
         }
@@ -94,12 +96,12 @@ struct BottomLineView: View {
             if let id = note.undo {
                 lineButton("Undo", help: "Show it again in its tab") { undo(id) }
             }
-        case .error(_, let part), .data(_, let part), .notChecked(_, let part):
-            if let learnMore {
+        case .error, .data, .dockerOff, .notChecked:
+            if let learnMore, let part = message.learnMorePart {
                 LearnMoreLink { learnMore(part) }
             }
         case .update:
-            lineButton(BottomLineWords.update, help: "Install the new version of Flare") { action(message) }
+            lineButton(UpdateWords.update, help: "Install the new version of Flare") { action(message) }
         case .notificationsOff(let off):
             lineButton(off.button, help: off.help) { action(message) }
         }

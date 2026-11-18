@@ -1,8 +1,8 @@
 #!/bin/bash
-# Builds build/Flare.app: the Swift app with the Go engine inside it, and
-# build/Flare.mcpb, the Claude Desktop Extension (scripts/build-mcpb.sh),
-# which it also puts in the app. It never installs, copies to
-# /Applications, launches or runs anything.
+# Builds build/Flare.app: the Swift app with the Go engine and
+# Sparkle.framework inside it, and build/Flare.mcpb, the Claude Desktop
+# Extension (scripts/build-mcpb.sh), which it also puts in the app. It never
+# installs, copies to /Applications, launches or runs anything.
 #
 #   scripts/build-app.sh             local build: Apple Development identity,
 #                                    else ad hoc
@@ -21,6 +21,12 @@
 # build never checks for updates (spec 5). The engine is built with -s -w, which
 # drops its symbol table and debug info (owner decision, 2026-11-16); Go keeps
 # the function table, so stack traces stay.
+#
+# An ad hoc build (no Apple Development identity) signs the app with the one
+# entitlement com.apple.security.cs.disable-library-validation, so that the
+# app, under the hardened runtime, can load Sparkle.framework, which has no
+# team either (R741). Such a build fails the team check of the engine (R189,
+# R236) and never ships; a build with an identity never gets the entitlement.
 #
 # Notarized mode (owner decision, 2026-11-06) signs only with a "Developer ID
 # Application" identity of the team in FLARE_TEAM_ID (default 9NH9RD9DM5, the
@@ -172,7 +178,9 @@ echo "feed: $feed_line"
 # Every build signs with the hardened runtime, so no program can load its
 # own code into Flare or the engine with DYLD_INSERT_LIBRARIES. The engine
 # trusts its parent only by the parent's signature (ruling R236). Neither
-# program needs an entitlement: no JIT, no plug-ins, no Apple Events.
+# program needs an entitlement: no JIT, no plug-ins, no Apple Events. The one
+# exception is an ad hoc build, which gives the app one entitlement so that
+# it can load Sparkle (R741, at the signing below).
 codesign_flags=(--options runtime)
 if [ "$notarize" = 1 ]; then
 	# Match the team inside the name, so another team's identity is never used.
@@ -199,23 +207,43 @@ else
 	fi
 fi
 
+# The build number and the commit are read before the builds, so that they
+# name the files that the builds read. A commit that lands during the minutes
+# of the build would otherwise leave a binary of the old files under the
+# number of the new commit (checked again after the signing, for a release).
+build="$(git rev-list --count HEAD)"
+commit="$(git describe --always --dirty)"
+head_at_start="$(git rev-parse HEAD)"
+
 go build "${engine_flags[@]+"${engine_flags[@]}"}" -o bin/flare-engine ./cmd/flare-engine
 swift build -c release --package-path app
 bin_dir="$(swift build -c release --package-path app --show-bin-path)"
 
-# A local build must never leave a stale notarized zip beside it.
-rm -rf "$app" "$repo/build/Flare.zip"
+# A local build must never leave a stale notarized zip beside it, and no
+# build may find the entitlements file of an earlier ad hoc build.
+entitlements="$repo/build/Flare-adhoc.entitlements"
+rm -rf "$app" "$repo/build/Flare.zip" "$entitlements"
 mkdir -p "$app/Contents/MacOS"
 cp "$bin_dir/Flare" "$app/Contents/MacOS/Flare"
 # The app finds the engine with Bundle.main.url(forAuxiliaryExecutable:).
 cp bin/flare-engine "$app/Contents/MacOS/flare-engine"
+# Every build embeds Sparkle, because the binary links it; a local build
+# just never starts the updater (R678). ditto keeps the symbolic links of the
+# versioned framework, which cp -R does not promise.
+mkdir -p "$app/Contents/Frameworks"
+ditto "$bin_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+# The binary finds the framework only through the rpath of the target's
+# linker setting. Without it the app would build and sign and then fail at
+# launch, so stop here.
+if ! otool -l "$app/Contents/MacOS/Flare" | grep -q "path @executable_path/../Frameworks "; then
+	echo "error: the Flare binary has no rpath @executable_path/../Frameworks; it could not load Sparkle" >&2
+	exit 1
+fi
 
 # The committed plist is the template; only the bundle copy gets the version.
 # macOS expects dotted numbers in both version keys, so the commit goes in a
 # key of its own; --dirty marks a build from a changed tree (ruling R134).
 cp app/Info.plist "$app/Contents/Info.plist"
-build="$(git rev-list --count HEAD)"
-commit="$(git describe --always --dirty)"
 if [ -n "$release" ]; then
 	scripts/app-plist.sh "$app/Contents/Info.plist" "$version" "$build" "$commit" --release release/config.json
 	updates="on ($(plutil -extract SUFeedURL raw -o - "$app/Contents/Info.plist"))"
@@ -235,11 +263,75 @@ cp app/Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 scripts/build-mcpb.sh "$version"
 cp build/Flare.mcpb "$app/Contents/Resources/Flare.mcpb"
 
-# Sign the inner engine first, then the bundle. No --deep, so each
-# signature stays its own.
+# Sign from the inside out: Sparkle's inner parts, then the framework, then
+# the engine, then the bundle. No --deep, so each signature stays its own
+# (R678). Sparkle ships its helpers with an ad hoc signature, which
+# notarization refuses, so each one gets the identity and the flags of this
+# build. The list and its order are those of Sparkle's "Sandboxing and code
+# signing" page for Sparkle 2.6 and later, which matches the parts of the
+# pinned 2.6.4; the Downloader keeps the entitlements that Sparkle gave it
+# (--preserve-metadata=entitlements).
+sparkle="$app/Contents/Frameworks/Sparkle.framework"
+codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$sparkle/Versions/B/XPCServices/Installer.xpc"
+codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --preserve-metadata=entitlements --sign "$identity" "$sparkle/Versions/B/XPCServices/Downloader.xpc"
+codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$sparkle/Versions/B/Autoupdate"
+codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$sparkle/Versions/B/Updater.app"
+codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$sparkle"
 codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$app/Contents/MacOS/flare-engine"
-codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity" "$app"
+# The hardened runtime makes macOS load only code of the app's own team.
+# Sparkle signed ad hoc has no team, so an ad hoc app could not load it and
+# would not launch. Only an ad hoc build turns that check off, for the app
+# alone (R741); the engine and the Sparkle parts load no other code.
+app_flags=("${codesign_flags[@]+"${codesign_flags[@]}"}")
+validation_line=""
+if [ "$identity" = "-" ]; then
+	cat >"$entitlements" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+</dict>
+</plist>
+PLIST
+	app_flags+=(--entitlements "$entitlements")
+	validation_line="library validation: off (ad hoc build, R741; it never ships)"
+fi
+codesign --force "${app_flags[@]+"${app_flags[@]}"}" --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
+# A check of the signed result, not only of the branch above: a build that
+# has an identity, and so may be notarized or given to someone, must never
+# carry the entitlement, whatever led to it.
+if [ "$identity" != "-" ] || [ "$notarize" = 1 ]; then
+	# The entitlements go into a variable first, so that a codesign that
+	# cannot read them stops the build; in a pipe, its failure would only
+	# make the search miss, and the build would go on (fail closed).
+	ents="$(codesign -d --entitlements - --xml "$app" 2>/dev/null)" || {
+		echo "error: cannot read the entitlements of the signed app" >&2
+		exit 1
+	}
+	case "$ents" in
+	*disable-library-validation*)
+		echo "error: a build signed with an identity carries com.apple.security.cs.disable-library-validation" >&2
+		exit 1
+		;;
+	esac
+fi
+
+# A release names its commit in the plist, the record and the tag. Refuse,
+# before any upload to Apple, when the checkout moved or changed since the
+# build began: the binary would not be the code of that commit.
+if [ -n "$release" ]; then
+	if [ "$(git rev-parse HEAD)" != "$head_at_start" ]; then
+		echo "error: HEAD changed during the build; the app does not match its commit. Run the release again" >&2
+		exit 1
+	fi
+	if [ -n "$(git status --porcelain)" ]; then
+		echo "error: the tree changed during the build; the app does not match its commit. Run the release again" >&2
+		exit 1
+	fi
+fi
 
 result="not notarized"
 if [ "$notarize" = 1 ]; then
@@ -297,4 +389,7 @@ echo "commit: $commit"
 echo "identity: $label"
 echo "feed: $feed_line"
 echo "updates: $updates"
+if [ -n "$validation_line" ]; then
+	echo "$validation_line"
+fi
 echo "notarization: $result"

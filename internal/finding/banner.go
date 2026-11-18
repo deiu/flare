@@ -33,7 +33,7 @@ func BannerFor(alerts []Notification) *Banner {
 		return &Banner{Title: top.Title, Body: top.Action, Count: 1}
 	}
 	return &Banner{
-		Title: fmt.Sprintf("Flare found %d problems that need action today.", len(ordered)),
+		Title: fmt.Sprintf("%d problems need action now", len(ordered)),
 		Body:  fmt.Sprintf("%s, and %d more.", top.Title, len(ordered)-1),
 		Count: len(ordered),
 	}

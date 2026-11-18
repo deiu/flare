@@ -34,7 +34,7 @@ help:
 	@echo "make check           test-go, test-swift and docs (the full gate)"
 	@echo "make fixture         write the app fixture from a scan of golden inputs"
 	@echo "make live PKG=x      live test of one source package (downloads a lot)"
-	@echo "make clean           remove build/ and app/.build/"
+	@echo "make clean           remove build/ (but not build/release/) and app/.build/"
 
 engine:
 	go build -o bin/flare-engine ./cmd/flare-engine
@@ -200,6 +200,9 @@ live:
 	FLARE_LIVE=1 go test ./internal/source/$(PKG)/
 
 # bin/ stays: the agent MCP config and the command line use bin/flare-engine,
-# so a clean must not break them.
+# so a clean must not break them. build/release/ stays too: between the
+# upload and step 10 of /release it holds the only record of a release that
+# is live (final review M6).
 clean:
-	rm -rf build app/.build
+	find build -mindepth 1 -maxdepth 1 ! -name release -exec rm -rf {} + 2>/dev/null || true
+	rm -rf app/.build

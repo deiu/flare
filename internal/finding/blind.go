@@ -48,15 +48,15 @@ func Blind(feedTime, lastComplete time.Time, st BlindState, now time.Time) (*Not
 		return nil, st
 	}
 	st.Alerted = true
-	title := fmt.Sprintf("Flare has not finished a scan for %d days.", int(scanAge/(24*time.Hour)))
+	title := fmt.Sprintf("No scan has finished for %d days", int(scanAge/(24*time.Hour)))
 	if feedAge >= scanAge {
-		title = fmt.Sprintf("Flare has had no new security data for %d days.", int(feedAge/(24*time.Hour)))
+		title = fmt.Sprintf("No new security data for %d days", int(feedAge/(24*time.Hour)))
 	}
 	return &Notification{
 		VulnID:      BlindVulnID,
 		Title:       title,
 		Severity:    "high",
-		Action:      "Flare can miss new problems. Open Flare to see why.",
+		Action:      "Flare can miss new problems. The Health page says why.",
 		FindingKeys: []string{},
 	}, st
 }

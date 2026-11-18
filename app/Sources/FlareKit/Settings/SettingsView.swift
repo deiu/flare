@@ -22,6 +22,9 @@ public struct SettingsView: View {
     let timeChanged: () -> Void
     let scanOnChange: (Bool) -> Void
     let appearanceChanged: (AppearanceChoice) -> Void
+    /// The update model, or nil; the About tab shows its rows only when the
+    /// build has update keys (R677).
+    let update: UpdateModel?
 
     /// Makes the window's content. `navigation` holds the tab that shows,
     /// for the life of the app. The General tab keeps the summary time in
@@ -35,7 +38,8 @@ public struct SettingsView: View {
     /// and reads the reasons of the last scan from `store`; nil leaves the
     /// tab out. `scanOnChange` is called with the new state of the switch
     /// "Scan when something changes", and `appearanceChanged` with the new
-    /// choice of the setting "Appearance", to apply it to the app.
+    /// choice of the setting "Appearance", to apply it to the app. `update`
+    /// gives the About tab its update rows (R678).
     public init(
         navigation: SettingsNavigation, store: some ChoiceStore, teller: Teller?, login: LoginModel,
         folders: FoldersModel? = nil, agent: AgentModel? = nil, presenter: Presenter? = nil,
@@ -43,8 +47,10 @@ public struct SettingsView: View {
         notificationsButton: @escaping (NotificationsOff) -> Void,
         timeChanged: @escaping () -> Void,
         scanOnChange: @escaping (Bool) -> Void = { _ in },
-        appearanceChanged: @escaping (AppearanceChoice) -> Void = { _ in }
+        appearanceChanged: @escaping (AppearanceChoice) -> Void = { _ in },
+        update: UpdateModel? = nil
     ) {
+        self.update = update
         self.navigation = navigation
         self.store = store
         self.teller = teller
@@ -87,9 +93,9 @@ public struct SettingsView: View {
             SourcesTab()
                 .tabItem { Label("Sources", systemImage: "books.vertical") }
                 .tag(SettingsTab.sources)
-            // About is static too (the version comes from the bundle), so it
-            // shows in every build.
-            AboutTab()
+            // About runs no engine command (the version comes from the
+            // bundle), so it shows in every build.
+            AboutTab(update: update)
                 .tabItem { Label("About", systemImage: "info.circle") }
                 .tag(SettingsTab.about)
         }

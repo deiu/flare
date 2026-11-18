@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/deiu/flare/internal/edb"
-	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/finding"
 )
 
@@ -120,17 +119,21 @@ func SummaryBanner(s finding.Summary) *finding.Banner {
 		return nil
 	}
 	if len(s.New) == 0 {
-		title := fmt.Sprintf("Weekly reminder: %d problems are still open.", s.Open)
+		title := fmt.Sprintf("Weekly reminder: %d problems are still open", s.Open)
 		if s.Open == 1 {
-			title = "Weekly reminder: 1 problem is still open."
+			title = "Weekly reminder: 1 problem is still open"
 		}
-		return &finding.Banner{Title: title, Body: "Open Flare to see what to do.", Count: s.Open}
+		body := ""
+		if s.Top != "" {
+			body = "The most urgent: " + s.Top + "."
+		}
+		return &finding.Banner{Title: title, Body: body, Count: s.Open}
 	}
 	// The command writes New next to the banner, so the sort works on a
 	// copy and the app reads New in the engine's order.
 	ordered := append([]finding.Notification(nil), s.New...)
 	sort.SliceStable(ordered, func(i, j int) bool {
-		ri, rj := summaryRank(ordered[i]), summaryRank(ordered[j])
+		ri, rj := finding.SummaryRank(ordered[i]), finding.SummaryRank(ordered[j])
 		if ri != rj {
 			return ri < rj
 		}
@@ -145,29 +148,4 @@ func SummaryBanner(s finding.Summary) *finding.Banner {
 		Body:  fmt.Sprintf("%s, and %d more.", top.Title, len(ordered)-1),
 		Count: len(ordered),
 	}
-}
-
-// summaryRank orders the items of a summary by threat: a malicious package,
-// then a flaw that attackers use, then a critical flaw, then the rest. A
-// reminder comes after every other item, because news must come before what
-// the person was told already. It mirrors alertRank in
-// internal/finding/banner.go, which orders the alerts of a scan. The order is
-// a copy and not a call, because the two differ on purpose (ruling R185). A
-// summary has no "Flare cannot see" item, so it ranks a critical flaw in its
-// place. And a reminder is last here, while alertRank puts it before an alert
-// with no threat flag: the plain items of a summary are new critical flaws or
-// the engine group of a host browser, and a reminder only repeats what the
-// person was told. Any other change to one order must go to the other.
-func summaryRank(n finding.Notification) int {
-	switch {
-	case n.Reminder:
-		return 4
-	case n.Malicious:
-		return 0
-	case n.Exploited:
-		return 1
-	case n.Severity == feed.SeverityCritical:
-		return 2
-	}
-	return 3
 }

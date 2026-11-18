@@ -68,11 +68,15 @@ public struct PopoverView: View {
     let settings: SettingsNavigation?
     let ignore: IgnoreController?
     let checks: CheckController?
-    /// The version of a ready update of Flare, or nil. Release Task 2 wires
-    /// it; until then the app gives none.
+    /// The version of a ready update of Flare (`UpdateModel.ready`), or nil.
+    /// A local build has no updater, so it always gives none (R677).
     let update: String?
     /// Installs the ready update.
     let installUpdate: () -> Void
+    /// Called with true when the popover opens and false when it leaves, so
+    /// the notifier can leave out the banner of a summary while the popover
+    /// shows it (ruling R703).
+    let panelOpen: (Bool) -> Void
     /// The file check of the card's open button (openTarget, R736). The
     /// site pictures give their own, because the apps of their outputs are
     /// not on the Mac that draws them.
@@ -105,13 +109,15 @@ public struct PopoverView: View {
     /// button, for the tests that are not about it. `checks` runs "Check again"
     /// and holds its results; with none, no view has the button. `update` is
     /// the version of a ready update, which the bottom line and the gear menu
-    /// offer, and `installUpdate` installs it.
+    /// offer, and `installUpdate` installs it. `panelOpen` is told when the
+    /// popover opens and when it leaves.
     public init(
         presenter: Presenter, router: PopoverRouter, now: Date, scanNow: @escaping () -> Void,
         notice: String? = nil, chooser: EditorChooser? = nil, agentAccess: AgentAccessState? = nil,
         teller: Teller? = nil, notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
         settings: SettingsNavigation? = nil, ignore: IgnoreController? = nil,
-        checks: CheckController? = nil, update: String? = nil, installUpdate: @escaping () -> Void = {}
+        checks: CheckController? = nil, update: String? = nil, installUpdate: @escaping () -> Void = {},
+        panelOpen: @escaping (Bool) -> Void = { _ in }
     ) {
         self.presenter = presenter
         self.router = router
@@ -127,6 +133,7 @@ public struct PopoverView: View {
         self.checks = checks
         self.update = update
         self.installUpdate = installUpdate
+        self.panelOpen = panelOpen
     }
 
     public var body: some View {
@@ -142,7 +149,20 @@ public struct PopoverView: View {
                 content
             }
         }
-        .onPanelLeave { checks?.clear() }
+        .onPanelLeave(
+            {
+                checks?.clear()
+                panelOpen(false)
+            }, onEnter: { panelOpen(true) })
+        // A click on "Flare cannot see" asks the router for the Health tab,
+        // and only a view can open the Settings window. The popover that the
+        // click opens may be made after the request, so the first check
+        // reads it too (ruling R703).
+        .onChange(of: router.healthRequested, initial: true) { _, requested in
+            guard requested else { return }
+            router.healthShown()
+            showHealth(at: .top)
+        }
     }
 
     private var content: some View {
@@ -201,7 +221,7 @@ public struct PopoverView: View {
         switch message {
         case .update: installUpdate()
         case .notificationsOff(let line): notificationsButton(line)
-        case .ignored, .error, .data, .notChecked: break
+        case .ignored, .error, .data, .dockerOff, .notChecked: break
         }
     }
 
@@ -938,6 +958,9 @@ struct GearMenu: View {
         .hoverFill(radius: 7)
         .help("Settings and Quit")
         .accessibilityLabel("Settings and Quit")
+        // The label keeps the words of R692; a ready update, which the menu
+        // lists first, is named in the hint so VoiceOver announces it.
+        .accessibilityHint(update.map { UpdateWords.ready($0) } ?? "")
     }
 
     /// An item of the menu with the key of its command, which the menu shows

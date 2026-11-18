@@ -801,7 +801,7 @@ func TestOnlyAFinishedScanRefreshesTheLastCompleteScan(t *testing.T) {
 			title = n.Title
 		}
 	}
-	if title != "Flare has not finished a scan for 4 days." {
+	if title != "No scan has finished for 4 days" {
 		t.Fatalf("title = %q", title)
 	}
 

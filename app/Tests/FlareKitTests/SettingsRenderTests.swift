@@ -360,6 +360,34 @@ func aSettingsTabScrollsWhenItGrowsInAWindowThatDoesNotGrow(tab: String, refused
     #expect(size.height <= 650)
 }
 
+// With the update keys (a release build) the About tab has the update rows
+// under the version (R678); the render above has no model and no rows (a
+// local build, R677). The tab is as tall as its rows (R738), so the rows
+// make it taller, and a button that cannot check is dimmed, so its picture
+// differs from the normal one.
+@MainActor
+@Test func theAboutTabDrawsTheUpdateControls() throws {
+    final class Driver: UpdateDriving {
+        var automaticallyChecks = true
+        var canCheck: Bool
+        init(canCheck: Bool) { self.canCheck = canCheck }
+        func checkForUpdates() {}
+    }
+    func tab(_ driver: Driver?) -> some View {
+        AboutTab(icon: NSImage(), version: "Version 0.1.0 (412)", update: UpdateModel(driver: driver))
+            .tint(Theme.accent)
+    }
+    let size = try renderSettings(tab(Driver(canCheck: true)), name: "settings-about-updates")
+    _ = try renderSettings(tab(Driver(canCheck: true)), name: "settings-about-updates-light", scheme: .light)
+    _ = try renderSettings(tab(Driver(canCheck: false)), name: "settings-about-updates-busy")
+    let plain = try renderSettings(tab(nil), name: "settings-about-updates-none")
+    #expect(size.width == settingsWidth && plain.width == settingsWidth)
+    #expect(size.height > plain.height)
+    let normal = try Data(contentsOf: settingsRenders.appending(path: "settings-about-updates.png"))
+    let busy = try Data(contentsOf: settingsRenders.appending(path: "settings-about-updates-busy.png"))
+    #expect(busy != normal)
+}
+
 /// renderMeasured draws `view` as renderSettings does, after the view had
 /// turns to lay out its scroll, and gives its size and the height of the
 /// content of its first scroll. The Health tab is as tall as its page up to
@@ -816,8 +844,14 @@ private func firstScroll(in view: NSView) -> NSScrollView? {
     let presenter = Presenter()
     let now = output.generated.addingTimeInterval(5 * 60)
     presenter.apply(.output(output), now: now)
+    // The link of the bottom line names the part; Docker off is its own
+    // message there (controller ruling of 2026-11-16 on R693).
+    let message = bottomMessage(
+        note: nil, screen: presenter.screen, mainView: true, update: nil, notifications: .allowed, notice: false)
+    let linked = try #require(message?.learnMorePart)
+    #expect(linked == .notChecked(reason: "docker_not_running"))
     let navigation = SettingsNavigation(tab: .health)
-    navigation.healthPart = footerPart(presenter.screen)
+    navigation.healthPart = linked
     let host = NSHostingView(
         rootView: HealthTab(presenter: presenter, now: { now }, navigation: navigation)
             .environment(\.colorScheme, .dark))

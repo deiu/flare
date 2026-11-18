@@ -40,9 +40,9 @@ public struct Screen: Sendable, Equatable {
     /// that keeps the error keeps it, and each that sets another clears it.
     public var footerErrorDetail: String?
     /// The reasons of the inputs that the last output did not check, from
-    /// its `not_checked` list, the list that the footer warning and the
-    /// Health tab read. `bottomMessage` decides which of them gives a note
-    /// (R712); the screen only carries them.
+    /// its `not_checked` list, the list that the Health tab reads.
+    /// `bottomMessage` decides which of them gives a message (Docker off, and
+    /// the Chrome note of R712); the screen only carries them.
     public var notCheckedReasons: Set<String>
     public var icon: IconState
     /// True from the start of a scan until its result, of any kind: the
@@ -500,16 +500,17 @@ public enum IconState: Sendable, Equatable {
         return screen
     }
 
-    // Only the first warning shows, in the order of what the person can fix
-    // fastest. Error lines alone give no warning: the engine reports errors
-    // on every normal scan of the owner's Mac (R73, Review Focus 1). Each
-    // warning names the part of the Health tab that says more, so the
-    // footer link opens there (R676); the words and the part come from one
-    // decision, so they cannot disagree.
+    // Only the first warning shows: old data, then a part of the scan that
+    // failed. Error lines alone give no warning: the engine reports errors
+    // on every normal scan of the owner's Mac (R73, Review Focus 1). Docker
+    // off is no warning here: Docker can be off for weeks, and it would hide
+    // the warnings below it and every message that the bottom line ranks
+    // after them, so the bottom line reads it from `notCheckedReasons`
+    // (controller ruling of 2026-11-16 on R693). Each warning names the part
+    // of the Health tab that says more, so the footer link opens there
+    // (R676); the words and the part come from one decision, so they cannot
+    // disagree.
     private static func warning(for output: ScanOutput, now: Date) -> (words: String, part: HealthPart)? {
-        if output.notChecked.contains(where: { $0.reason == dockerNotRunning }) {
-            return ("Docker was not running: images not checked", .notChecked(reason: dockerNotRunning))
-        }
         // Old data is the rule of the Health tab (dataIsOld): older than 3
         // days, or past the signed end of the feed (R318), so the footer and
         // the tab agree (R263). The words are the tab's age line
@@ -531,5 +532,5 @@ public enum IconState: Sendable, Equatable {
 
     /// The reason code of the inputs that Flare did not check because Docker
     /// did not run.
-    private static let dockerNotRunning = "docker_not_running"
+    nonisolated static let dockerNotRunning = "docker_not_running"
 }

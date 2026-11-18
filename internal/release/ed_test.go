@@ -43,10 +43,13 @@ func TestVerifyEdRefusesAChangedFile(t *testing.T) {
 }
 
 // This ties our encoding to Sparkle's own tool. It skips where the tool is not built.
+// Sparkle's package also holds an old DSA sign_update in bin/old_dsa_scripts/,
+// which the walk reaches first; only the one directly in a bin/ folder makes
+// EdDSA signatures, the same rule as scripts/release-build.sh.
 func TestSignUpdateSignaturesVerify(t *testing.T) {
 	var tool string
 	_ = filepath.WalkDir("../../app/.build/artifacts", func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && d.Name() == "sign_update" && tool == "" {
+		if err == nil && !d.IsDir() && d.Name() == "sign_update" && filepath.Base(filepath.Dir(p)) == "bin" && tool == "" {
 			tool = p
 		}
 		return nil

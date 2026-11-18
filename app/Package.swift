@@ -14,12 +14,31 @@ let package = Package(
     products: [
         .executable(name: "Flare", targets: ["Flare"]),
     ],
+    // Sparkle checks for and installs app updates in a release build
+    // (release design, section 5). It is pinned to one exact version, so a
+    // resolve never brings in code that nobody read (R678).
+    dependencies: [
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.6.4"),
+    ],
     targets: [
         // FlareKit holds everything that a unit test can reach: the model,
         // the engine runner, the presenter and the views. The executable
         // keeps only the SwiftUI entry point.
         .target(name: "FlareKit"),
-        .executableTarget(name: "Flare", dependencies: ["FlareKit"]),
+        // Only the executable links Sparkle; FlareKit reaches it through
+        // UpdateDriving, so FlareKit and the test bundle never link it (R678).
+        // scripts/build-app.sh puts Sparkle.framework in Contents/Frameworks,
+        // and the rpath lets the binary find it there.
+        .executableTarget(
+            name: "Flare",
+            dependencies: [
+                "FlareKit",
+                .product(name: "Sparkle", package: "Sparkle"),
+            ],
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
+            ]
+        ),
         .testTarget(
             name: "FlareKitTests",
             dependencies: ["FlareKit"],

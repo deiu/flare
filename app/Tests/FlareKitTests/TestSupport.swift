@@ -289,7 +289,7 @@ final class FakeNotifier: Notifying {
     private(set) var posted: [NotificationContent] = []
     /// The number of times the app asked the person.
     private(set) var asked = 0
-    var onOpen: (Thing.ID?) -> Void = { _ in }
+    var onOpen: (NotificationTarget) -> Void = { _ in }
 
     struct PostFailed: Error {}
 
@@ -397,8 +397,8 @@ func bannerOutput(banner: Bool = true) throws -> ScanOutput {
         """.utf8))
 }
 
-/// heldContent is a notification with `id` and `title`, for the tests of the
-/// held posts.
-func heldContent(_ id: String, _ title: String) -> NotificationContent {
-    NotificationContent(id: id, thread: "alerts", title: title, body: "Update Chrome", thingID: nil)
+/// heldContent is a notification with `id`, `title` and `kind`, for the
+/// tests of the held posts.
+func heldContent(_ id: String, _ title: String, kind: NotificationKind = .alert) -> NotificationContent {
+    NotificationContent(id: id, thread: "alerts", title: title, body: "Update Chrome", thingID: nil, kind: kind)
 }

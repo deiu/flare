@@ -30,6 +30,11 @@ type ReleaseFile struct {
 	ContentType  string
 	CacheControl string
 	Versioned    bool
+	// LengthOptional says that a public answer with no Content-Length is
+	// fine for this file (a header that is there must still match). The
+	// notes page is HTML, and Cloudflare may stream HTML with no length, which
+	// would fail a good upload (final review M8).
+	LengthOptional bool
 }
 
 // ReleaseStats counts what PutRelease did.
@@ -114,7 +119,11 @@ func CheckPublic(ctx context.Context, f *fetch.Client, base string, files []Rele
 		if !file.Versioned {
 			continue
 		}
-		n, perr := strconv.ParseInt(strings.TrimSpace(resp.Header.Get("Content-Length")), 10, 64)
+		raw := strings.TrimSpace(resp.Header.Get("Content-Length"))
+		if raw == "" && file.LengthOptional {
+			continue
+		}
+		n, perr := strconv.ParseInt(raw, 10, 64)
 		if perr != nil || n != int64(len(file.Body)) {
 			return fmt.Errorf("%w: %s has another length than the file that was sent", ErrPublicMismatch, file.Key)
 		}

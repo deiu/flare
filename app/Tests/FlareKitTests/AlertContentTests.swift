@@ -69,7 +69,7 @@ private func decodedThings() throws -> [Thing] {
     #expect(scanNotification(output) == NotificationContent(
         id: "alert.CVE-2026-0002", thread: "alerts",
         title: "web has a flaw used in attacks", body: "Update axios",
-        thingID: "repo|/Users/me/code/web"))
+        thingID: "repo|/Users/me/code/web", kind: .alert))
 }
 
 @Test func aSharedKeyOpensTheFirstThingInEngineOrder() throws {
@@ -88,11 +88,11 @@ private func decodedThings() throws -> [Thing] {
             alertJSON("CVE-2026-0001", keys: ["vuln|lodash|4.17.20|CVE-2026-0001"]),
             alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"]),
         ],
-        banner: #"{"title": "Flare found 2 problems that need action today.", "body": "A flaw used in attacks, and 1 more.", "count": 2}"#)
+        banner: #"{"title": "2 problems need action now", "body": "A flaw used in attacks, and 1 more.", "count": 2}"#)
     let content = try #require(scanNotification(output))
     #expect(content.id == "alerts.2026-11-06T09:00:00Z")
     #expect(content.thread == "alerts")
-    #expect(content.title == "Flare found 2 problems that need action today.")
+    #expect(content.title == "2 problems need action now")
     #expect(content.body == "A flaw used in attacks, and 1 more.")
     #expect(content.thingID == nil)
 }
@@ -109,19 +109,8 @@ private func decodedThings() throws -> [Thing] {
     let many = try #require(scanNotification(scanOutput(
         generated: "2026-11-09T09:00:00Z",
         alerts: [alert, alertJSON("CVE-2026-0001", keys: ["vuln|lodash|4.17.20|CVE-2026-0001"])],
-        banner: #"{"title": "Flare found 2 problems that need action today.", "body": "x", "count": 2}"#)))
+        banner: #"{"title": "2 problems need action now", "body": "x", "count": 2}"#)))
     #expect(many.id != first.id)
-}
-
-@Test func theEngineBlindAlertOpensTheMainView() throws {
-    // The engine's "Flare cannot see" alert has no finding keys, so it never
-    // meets a thing, although every thing has keys.
-    let output = try scanOutput(
-        alerts: [alertJSON("flare:blind", keys: [])],
-        banner: #"{"title": "Flare has not finished a scan for 3 days.", "body": "Flare can miss new problems. Open Flare to see why.", "count": 1}"#)
-    let content = try #require(scanNotification(output))
-    #expect(content.id == "alert.flare:blind")
-    #expect(content.thingID == nil)
 }
 
 @Test func aSummaryThatIsNotDueGivesNoNotification() throws {
@@ -139,7 +128,7 @@ private func decodedThings() throws -> [Thing] {
     #expect(summaryNotification(summary, things: try decodedThings()) == NotificationContent(
         id: "summary", thread: "summary",
         title: "Daily summary: 1 new problem", body: "A flaw used in attacks\nUpdate the package",
-        thingID: "repo|/Users/me/code/web"))
+        thingID: "repo|/Users/me/code/web", kind: .summary))
 }
 
 @Test func aSummaryWithManyNewItemsOpensTheMainView() throws {
@@ -162,10 +151,12 @@ private func decodedThings() throws -> [Thing] {
     let summary = try decodeSummary(Data(
         """
         {"due": true, "weekly": true, "new": null, "open": 1,
-         "banner": {"title": "Weekly reminder: 1 problem is still open.", "body": "Open Flare to see what to do.", "count": 1}}
+         "banner": {"title": "Weekly reminder: 1 problem is still open", "body": "The most urgent: Update Foo to 2.0.", "count": 1}}
         """.utf8))
     let content = try #require(summaryNotification(summary, things: try decodedThings()))
-    #expect(content.title == "Weekly reminder: 1 problem is still open.")
+    #expect(content.title == "Weekly reminder: 1 problem is still open")
+    #expect(content.body == "The most urgent: Update Foo to 2.0.")
+    #expect(content.kind == .summary)
     #expect(content.thingID == nil)
 }
 
@@ -215,4 +206,70 @@ func onlyAnAuthorizedStatusWithBannersLetsAScanRecord(
          "new": [\(String(decoding: item, as: UTF8.self).dropLast()), "finding_keys": \(String(decoding: keys, as: UTF8.self))}]}
         """.utf8))
     #expect(summaryNotification(summary, things: output.allThings)?.thingID == "docker|containers|web:1")
+}
+
+// Only a proven threat is worth a sound: the daily summary is news that the
+// person asked for at a time of their own, and "Flare cannot see" is not an
+// emergency. A summary also loses its banner while the popover is open,
+// because the popover shows the result (ruling R703, proposal 5.9). Every
+// kind keeps the default level "active", so none is hidden by a Focus that
+// lets it through.
+@Test(arguments: [
+    (NotificationKind.alert, false, true, true),
+    (.alert, true, true, true),
+    (.summary, false, false, true),
+    (.summary, true, false, false),
+    (.health, false, false, true),
+    (.health, true, false, true),
+])
+func onlyAnAlertHasASound(kind: NotificationKind, panelOpen: Bool, sound: Bool, banner: Bool) {
+    #expect(NotificationLook.of(kind, panelOpen: panelOpen) == NotificationLook(sound: sound, banner: banner))
+}
+
+// "Flare cannot see" opens the Health page and not the main view, from the
+// app's own alert (a scan that gave no output) and from the engine's alert
+// (a scan that did) alike. A banner of several alerts that holds it names no
+// one place, so it stays an alert that opens the main view.
+@Test func aBlindAlertOpensHealth() throws {
+    let app = blindNotification(days: 3)
+    #expect(app.kind == .health)
+    #expect(app.target == .health)
+    #expect(app.title == "No scan has finished for 3 days")
+    #expect(app.body == "Flare can miss new problems. The Health page says why.")
+
+    let output = try scanOutput(
+        alerts: [alertJSON("flare:blind", keys: [])],
+        banner: #"{"title": "No new security data for 3 days", "body": "Flare can miss new problems. The Health page says why.", "count": 1}"#)
+    let engine = try #require(scanNotification(output))
+    // It has no finding keys, so it never meets a thing, although every
+    // thing has keys; its ID is the alert's, as for any single alert.
+    #expect(engine.id == "alert.flare:blind")
+    #expect(engine.thingID == nil)
+    #expect(engine.kind == .health)
+    #expect(engine.target == .health)
+
+    let both = try scanOutput(
+        alerts: [alertJSON("flare:blind", keys: []), alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"])],
+        banner: #"{"title": "2 problems need action now", "body": "x", "count": 2}"#)
+    let several = try #require(scanNotification(both))
+    #expect(several.kind == .alert)
+    #expect(several.target == .main)
+}
+
+@Test func theTargetOfANotificationFollowsItsThingAndKind() throws {
+    func content(_ kind: NotificationKind, _ thing: Thing.ID?) -> NotificationContent {
+        NotificationContent(id: "x", thread: "t", title: "t", body: "b", thingID: thing, kind: kind)
+    }
+    #expect(content(.alert, "repo|/a").target == .thing("repo|/a"))
+    #expect(content(.summary, "repo|/a").target == .thing("repo|/a"))
+    #expect(content(.summary, nil).target == .main)
+    #expect(content(.health, nil).target == .health)
+    // What macOS hands back after a click: the kind and the thing, read from
+    // the userInfo that `post` wrote. A missing or unknown kind is the main
+    // view, never a crash.
+    #expect(NotificationTarget(userInfo: content(.health, nil).userInfo) == .health)
+    #expect(NotificationTarget(userInfo: content(.alert, "repo|/a").userInfo) == .thing("repo|/a"))
+    #expect(NotificationTarget(userInfo: content(.summary, nil).userInfo) == .main)
+    #expect(NotificationTarget(userInfo: [:]) == .main)
+    #expect(NotificationTarget(userInfo: ["kind": "other"]) == .main)
 }

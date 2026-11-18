@@ -308,11 +308,27 @@ func theProgressCountsOnlyUrgentThings(row: ProgressRow) throws {
     #expect(got == row.want)
 }
 
+// Docker off is no footer warning and never hides one (controller ruling
+// of 2026-11-16 on R693): on a Mac where Docker is off for weeks, old data,
+// a failed part and "Notifications are off" must still reach the bottom
+// line. The rows go from a real output through the presenter to the line.
 @MainActor
-@Test func dockerOffIsTheFirstWarning() throws {
+@Test(arguments: [
+    ("old data wins over Docker off", 10.0, ["mac"], MacNotificationsLine.allowed,
+     BottomMessage.data(words: "The vulnerability data is 10 days old", part: .top)),
+    ("a failed part wins over Docker off", 1.0, ["mac"], .allowed,
+     .data(words: "Part of the scan failed", part: .failedAreas)),
+    ("notifications off wins over Docker off", 1.0, [], .needed(.turnOn), .notificationsOff(.turnOn)),
+    ("Docker off alone", 1.0, [], .allowed, .dockerOff),
+] as [(String, Double, [String], MacNotificationsLine, BottomMessage)])
+func dockerOffComesLastOnTheBottomLine(
+    name: String, feedDays: Double, failed: [String], notifications: MacNotificationsLine, want: BottomMessage
+) throws {
     let presenter = shown(try output(
-        feedGenerated: now - 10 * day, failedAreas: ["mac"], notChecked: ["docker_not_running"]))
-    #expect(presenter.screen.footerWarning == "Docker was not running: images not checked")
+        feedGenerated: now - feedDays * day, failedAreas: failed, notChecked: ["docker_not_running"]))
+    let message = bottomMessage(
+        note: nil, screen: presenter.screen, mainView: true, update: nil, notifications: notifications, notice: false)
+    #expect(message == want, "\(name)")
 }
 
 // The Chrome data folder that Flare cannot read is no warning (R709), but
@@ -366,11 +382,13 @@ func anExpiredFeedWarnsAsOldData(name: String, feedDays: Double, expiresIn: Doub
 
 // The footer link opens the Health tab at the part that the footer line is
 // about (R676), in the order of the warnings: the owner saw "Docker was not
-// running" and landed in another group of the not checked list.
+// running" and landed in another group of the not checked list. Docker off
+// is no footer warning now (controller ruling of 2026-11-16 on R693), so
+// its line carries its own part (eachMessageCarriesWhatItsButtonNeeds).
 @MainActor
 @Test(arguments: [
-    ("Docker off comes first", 10.0, ["mac"], ["linked_worktree", "docker_not_running"], false,
-     HealthPart.notChecked(reason: "docker_not_running")),
+    ("Docker off leaves the link to old data", 10.0, ["mac"], ["linked_worktree", "docker_not_running"], false,
+     HealthPart.top),
     ("old data opens the Last scan section", 5.0, ["mac"], ["linked_worktree"], false, .top),
     ("a failed area opens the parts that failed", 1.0, ["mac"], ["linked_worktree"], false, .failedAreas),
     ("no warning opens the top", 1.0, [], ["linked_worktree"], false, .top),

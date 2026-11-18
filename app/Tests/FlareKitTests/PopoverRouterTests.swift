@@ -77,3 +77,17 @@ import Testing
     list.leaveIgnoredWhenEmpty(rowsLeft: 0)
     #expect(list.stack == [.list(.urgent)])
 }
+
+// A click on "Flare cannot see" opens the Health tab of the Settings window,
+// which only a view can do (it holds the openSettings action). The router
+// keeps the request until the popover acts on it, so a click that launches
+// Flare, before the popover exists, is not lost (ruling R703).
+@MainActor
+@Test func aClickOnABlindAlertAsksForTheHealthPage() {
+    let router = PopoverRouter(stack: [.detail("repo|/src/app")])
+    router.openHealth()
+    #expect(router.healthRequested)
+    #expect(router.stack.isEmpty)
+    router.healthShown()
+    #expect(!router.healthRequested)
+}

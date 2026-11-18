@@ -2,10 +2,57 @@ import AppKit
 import SwiftUI
 
 // The About tab of the Settings window (owner request of 2026-11-11): the
-// app name, its version and how to reach the author. Like the Sources tab it
-// is static, needs no model and runs no command, so it shows in every
+// app name, its version, the update controls of a release build (R678) and
+// how to reach the author. It runs no engine command, so it shows in every
 // build. It says nothing about a license, because the owner has not chosen
 // one yet.
+
+/// UpdatesRows are the update controls of the About tab: the button that
+/// checks now and the switch for the scheduled check (R678). They observe the
+/// model, so the button follows `canCheck` and the switch its state. Neither
+/// change makes a row taller: the button only dims, and the switch only
+/// moves.
+struct UpdatesRows: View {
+    @ObservedObject var model: UpdateModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                Text("Updates")
+                    .font(Theme.text(.bodyMedium))
+                    .foregroundStyle(Theme.text)
+                Spacer(minLength: 0)
+                Button(UpdateWords.checkNow) { model.checkNow() }
+                    .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
+                    .disabled(!model.canCheck)
+                    .fixedSize()
+            }
+            .modifier(AboutRow())
+            HStack(alignment: .center, spacing: 12) {
+                Text(UpdateWords.automatic)
+                    .font(Theme.text(.bodyMedium))
+                    .foregroundStyle(Theme.text)
+                Spacer(minLength: 0)
+                Toggle(UpdateWords.automatic, isOn: $model.automaticallyChecks)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
+            .modifier(AboutRow())
+        }
+    }
+}
+
+/// AboutRow is the frame of a row of the About tab under the first one: the
+/// padding of the rows of every other tab, and a rule on top (R731).
+private struct AboutRow: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .overlay(alignment: .top) { Rule() }
+    }
+}
 
 /// AboutTab is the last tab of the Settings window.
 struct AboutTab: View {
@@ -13,20 +60,30 @@ struct AboutTab: View {
     let icon: NSImage?
     /// The version line under the name, from `versionLine`.
     let version: String
+    /// The update model, or nil. The update rows show only when its build
+    /// has the update keys (`isOn`); a local build shows none (R677).
+    let update: UpdateModel?
 
     /// Makes the tab. The defaults read the running app: the icon only in
     /// an app bundle, because elsewhere (a test, `swift run`) macOS gives
     /// the generic icon of a program, which is not Flare's. A test passes
     /// fixed values, so a render never depends on the test runner.
-    init(icon: NSImage? = AboutTab.bundleIcon(), version: String = versionLine(Bundle.main.infoDictionary)) {
+    init(
+        icon: NSImage? = AboutTab.bundleIcon(), version: String = versionLine(Bundle.main.infoDictionary),
+        update: UpdateModel? = nil
+    ) {
         self.icon = icon
         self.version = version
+        self.update = update
     }
 
     var body: some View {
         // The tab has no scroll: its icon, version and address are fixed
-        // when the tab is made and never change while it shows, so the tab
-        // never grows in a window that does not follow it (R738).
+        // when the tab is made, and the update rows are there or not for the
+        // whole life of the app (`isOn` comes from the bundle). A change of
+        // the update state only dims the button or moves the switch, so no
+        // row changes its height while the tab shows, and the tab never
+        // grows in a window that does not follow it (R738).
         SettingsTabFrame {
             HStack(alignment: .center, spacing: 12) {
                 if let icon {
@@ -50,6 +107,10 @@ struct AboutTab: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Under the version, because both are about the app itself.
+            if let update, update.isOn {
+                UpdatesRows(model: update)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Made by Andrei Sambra")
                     .font(Theme.text(.bodyMedium))

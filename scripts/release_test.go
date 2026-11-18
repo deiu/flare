@@ -114,7 +114,7 @@ func newReleaseEnv(t *testing.T) *releaseEnv {
 			t.Fatal(err)
 		}
 	}
-	e.write("release/config.json", `{"team_id": "9NH9RD9DM5", "ed_account": "ed25519", "ed_public_key": "PUBLICKEYBASE64="}`)
+	e.write("release/config.json", `{"team_id": "9NH9RD9DM5", "ed_account": "flare-2", "ed_public_key": "PUBLICKEYBASE64="}`)
 	e.write(".gitignore", "/build/\n")
 	e.git("init", "-q")
 	e.git("add", ".")
@@ -239,6 +239,13 @@ func TestReleaseBuildRunsItsStepsInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// After a key rotation the account is not Sparkle's default, so the
+	// signature must come from the account of the config.
+	for _, line := range log {
+		if strings.HasPrefix(line, "sign_update") && !strings.Contains(line, "--account flare-2 ") {
+			t.Errorf("sign_update was not given the account of release/config.json: %q", line)
+		}
+	}
 	if signed != sha256Hex(final) {
 		t.Errorf("sign_update signed %s, the final .dmg is %s", signed, sha256Hex(final))
 	}
@@ -316,7 +323,39 @@ func TestReleaseBuildStops(t *testing.T) {
 			check: logIsEmpty,
 		},
 		{
+			// The refusal comes before the notarization, which costs an upload
+			// to Apple; a number is no account either.
+			name: "a config with no ed_account", version: "1.2.3",
+			setup: func(e *releaseEnv) {
+				e.write("release/config.json", `{"team_id": "9NH9RD9DM5", "ed_public_key": "PUBLICKEYBASE64="}`)
+				e.git("add", "-A")
+				e.git("commit", "-q", "-m", "config without an account")
+			},
+			check: logIsEmpty,
+		},
+		{
+			name: "an ed_account that is a number", version: "1.2.3",
+			setup: func(e *releaseEnv) {
+				e.write("release/config.json", `{"team_id": "9NH9RD9DM5", "ed_account": 7, "ed_public_key": "PUBLICKEYBASE64="}`)
+				e.git("add", "-A")
+				e.git("commit", "-q", "-m", "config with a number as the account")
+			},
+			check: logIsEmpty,
+		},
+		{
 			name: "a version with two numbers", version: "1.2",
+			check: logIsEmpty,
+		},
+		{
+			// 1.10.0 is higher than 1.2.3 by number, not by text; the refusal
+			// comes before any tool, because prepare would refuse it only
+			// after two notarizations.
+			name: "a version that is not higher than the last release", version: "1.2.3",
+			setup: func(e *releaseEnv) {
+				e.write("release/releases.json", `[{"version": "1.9.0"}, {"version": "1.10.0"}]`)
+				e.git("add", "-A")
+				e.git("commit", "-q", "-m", "a record with 1.10.0")
+			},
 			check: logIsEmpty,
 		},
 		{

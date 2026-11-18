@@ -56,6 +56,20 @@ if [ -e "$dir/appcast.xml" ]; then
 	exit 1
 fi
 
+# prepare refuses a version that is not higher than the last one of the
+# record (ErrNotNewer), but only after two notarizations; so the same rule runs
+# here first. The record of a checkout is release/releases.json.
+if [ -f release/releases.json ]; then
+	last="$(grep -o '"version": *"[0-9.]*"' release/releases.json | tail -n 1 | sed 's/.*"\([0-9.]*\)"$/\1/')" || last=""
+	if [ -n "$last" ]; then
+		top="$(printf '%s\n%s\n' "$last" "$version" | sort -t . -k1,1n -k2,2n -k3,3n | tail -n 1)"
+		if [ "$last" = "$version" ] || [ "$top" != "$version" ]; then
+			echo "error: version $version is not higher than $last, the last release of release/releases.json" >&2
+			exit 1
+		fi
+	fi
+fi
+
 # Everything that the steps after the notarization need is checked here, so a
 # missing part never wastes an upload to Apple.
 notes="$rel/notes.txt"
@@ -78,6 +92,14 @@ if [ -z "$sign_update" ]; then
 fi
 if [ -z "$sign_update" ] || [ ! -x "$sign_update" ]; then
 	echo "error: Sparkle's sign_update is not under app/.build/artifacts; run swift build --package-path app" >&2
+	exit 1
+fi
+
+# The account of the Sparkle key in the login keychain. After a key rotation
+# it is not Sparkle's default, so sign_update must be told which key to use.
+account="$(plutil -extract ed_account raw -expect string -o - release/config.json 2>/dev/null)" || account=""
+if [ -z "$account" ]; then
+	echo "error: release/config.json has no ed_account" >&2
 	exit 1
 fi
 
@@ -146,10 +168,9 @@ echo "$assessment" | grep -q "source=Notarized Developer ID" || {
 
 # Step 7: the Sparkle signature, of the stapled file, because stapling changes
 # the bytes and Sparkle checks the bytes that it downloads. The key stays in
-# the login keychain. sign_update is called with no --account: ed_account of
-# release/config.json is "ed25519", Sparkle's default account, and the Sparkle
-# facts of the pinned version are not confirmed yet.
-signed="$("$sign_update" "$dmg")"
+# the login keychain, in the account that ed_account of release/config.json
+# names (Sparkle 2.6.4 takes --account on sign_update).
+signed="$("$sign_update" --account "$account" "$dmg")"
 signature="$(echo "$signed" | sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p' | head -n 1)"
 length="$(echo "$signed" | sed -n 's/.*length="\([0-9]*\)".*/\1/p' | head -n 1)"
 size="$(wc -c <"$dmg" | tr -d ' ')"

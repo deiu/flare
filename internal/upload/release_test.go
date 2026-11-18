@@ -33,7 +33,7 @@ func TestReleaseRequestsCarryTheReleaseUserAgent(t *testing.T) {
 func releaseFiles() []ReleaseFile {
 	return []ReleaseFile{
 		{Key: "Flare-0.2.0.dmg", Body: []byte("dmg bytes"), ContentType: "application/x-apple-diskimage", CacheControl: "public, max-age=31536000, immutable", Versioned: true},
-		{Key: "notes/0.2.0.html", Body: []byte("<p>notes</p>"), ContentType: "text/html; charset=utf-8", CacheControl: "public, max-age=3600", Versioned: true},
+		{Key: "notes/0.2.0.html", Body: []byte("<p>notes</p>"), ContentType: "text/html; charset=utf-8", CacheControl: "public, max-age=3600", Versioned: true, LengthOptional: true},
 		{Key: "Flare.dmg", Body: []byte("dmg bytes"), ContentType: "application/x-apple-diskimage", CacheControl: "public, max-age=300"},
 		{Key: "appcast.xml", Body: []byte("<rss/>"), ContentType: "application/xml", CacheControl: "public, max-age=300"},
 	}
@@ -137,27 +137,34 @@ func TestCheckPublicNeedsEachFileWithItsLength(t *testing.T) {
 	files := releaseFiles()
 	lengths := map[string]int{}
 	missing := ""
+	noLength := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.URL.Path[1:]
 		if key == missing {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		w.Header().Set("Content-Length", strconv.Itoa(lengths[key]))
+		if key != noLength {
+			w.Header().Set("Content-Length", strconv.Itoa(lengths[key]))
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(srv.Close)
 	cases := []struct {
-		name    string
-		missing string
-		over    map[string]int
-		wantErr bool
+		name     string
+		missing  string
+		noLength string
+		over     map[string]int
+		wantErr  bool
 	}{
-		{"all present", "", nil, false},
-		{"one missing", "notes/0.2.0.html", nil, true},
-		{"a versioned file with another length", "", map[string]int{"Flare-0.2.0.dmg": 3}, true},
-		{"Flare.dmg with the length of the last release", "", map[string]int{"Flare.dmg": 12345}, false},
-		{"appcast.xml with the length of the last release", "", map[string]int{"appcast.xml": 1}, false},
+		{"all present", "", "", nil, false},
+		{"one missing", "notes/0.2.0.html", "", nil, true},
+		{"a versioned file with another length", "", "", map[string]int{"Flare-0.2.0.dmg": 3}, true},
+		{"Flare.dmg with the length of the last release", "", "", map[string]int{"Flare.dmg": 12345}, false},
+		{"appcast.xml with the length of the last release", "", "", map[string]int{"appcast.xml": 1}, false},
+		{"the notes page with no Content-Length", "", "notes/0.2.0.html", nil, false},
+		{"the notes page with another length", "", "", map[string]int{"notes/0.2.0.html": 3}, true},
+		{"the .dmg with no Content-Length", "", "Flare-0.2.0.dmg", nil, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -169,6 +176,7 @@ func TestCheckPublicNeedsEachFileWithItsLength(t *testing.T) {
 				lengths[k] = v
 			}
 			missing = c.missing
+			noLength = c.noLength
 			err := CheckPublic(context.Background(), fetch.New(fetch.Options{Retries: -1}), srv.URL+"/", files)
 			if c.wantErr != (err != nil) {
 				t.Fatalf("err = %v, wantErr %v", err, c.wantErr)

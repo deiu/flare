@@ -105,7 +105,7 @@ func doUpload(c common, version string, stdout, stderr io.Writer) error {
 	)
 	files := []upload.ReleaseFile{
 		{Key: "Flare-" + version + ".dmg", Body: dmg, ContentType: dmgType, CacheControl: immutable, Versioned: true},
-		{Key: "notes/" + version + ".html", Body: notes, ContentType: "text/html; charset=utf-8", CacheControl: hour, Versioned: true},
+		{Key: "notes/" + version + ".html", Body: notes, ContentType: "text/html; charset=utf-8", CacheControl: hour, Versioned: true, LengthOptional: true},
 		{Key: "Flare.dmg", Body: dmg, ContentType: dmgType, CacheControl: fiveMin},
 		{Key: "appcast.xml", Body: appcast, ContentType: "application/xml", CacheControl: fiveMin},
 	}
