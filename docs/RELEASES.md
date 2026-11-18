@@ -47,7 +47,11 @@ does them)**:
    store-credentials flare-notary`.
 5. Check the account ID in `release/config.json`.
 6. Make the Pages project (folder `site/`, branch `main`, domain
-   `flarescan.dev`) only after the first update is proven. Release 0.1.0,
+   `flarescan.dev`) only after the first update is proven. Done on
+   2026-11-18: the project `flare`, framework None, no build command, build
+   output directory `site`. In the dashboard, "Create" opens a Worker, whose
+   form has a deploy command and no output directory; use the link "Looking
+   to deploy Pages?" on that screen instead. Release 0.1.0,
    install it from `Flare.dmg`, release 0.1.1 at once, and update the installed
    0.1.0 with "Check for updates" in About. If the updater of 0.1.0 were broken,
    no later release could reach its users. The `.dmg` files are public in the
