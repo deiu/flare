@@ -13,6 +13,8 @@ import Testing
     ("no build", ["CFBundleShortVersionString": "0.1.0"], "Version 0.1.0"),
     ("empty build", ["CFBundleShortVersionString": "0.1.0", "CFBundleVersion": " "], "Version 0.1.0"),
     ("build only", ["CFBundleVersion": "412"], AboutTab.noVersion),
+    ("no release yet", ["CFBundleShortVersionString": "0.0.0", "CFBundleVersion": "873"], "Development build (873)"),
+    ("no release and no build", ["CFBundleShortVersionString": "0.0.0"], AboutTab.noVersion),
     ("no info", nil, AboutTab.noVersion),
 ] as [(String, [String: String]?, String)])
 func theVersionLineFollowsTheBundleKeys(row: String, info: [String: String]?, want: String) {

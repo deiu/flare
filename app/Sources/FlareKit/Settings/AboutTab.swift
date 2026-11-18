@@ -93,7 +93,8 @@ struct AboutTab: View {
 
     /// The version line when the bundle has no version: only
     /// scripts/build-app.sh writes the version keys, so a build without
-    /// them is a development build.
+    /// them is a development build. It is also the line, with the build
+    /// number, for 0.0.0, the version of a build with no release tag (R740).
     nonisolated static let noVersion = "Development build"
 
     /// bundleIcon gives the icon of the running app, or nil when the program
@@ -109,11 +110,17 @@ struct AboutTab: View {
 /// an Info.plist: `CFBundleShortVersionString`, with `CFBundleVersion` in
 /// parentheses when it differs (scripts/build-app.sh writes the commit count
 /// there). With no short version it gives `AboutTab.noVersion`, so the tab
-/// never shows an empty line.
+/// never shows an empty line. The version 0.0.0 is what scripts/app-version.sh
+/// gives a build when no release tag exists yet (R677), so it is no release:
+/// the tab says "Development build" with the build number, because "Version
+/// 0.0.0" looked like a defect to the owner (2026-11-18, R740).
 func versionLine(_ info: [String: Any]?) -> String {
     let short = (info?["CFBundleShortVersionString"] as? String ?? "").trimmingCharacters(in: .whitespaces)
     let build = (info?["CFBundleVersion"] as? String ?? "").trimmingCharacters(in: .whitespaces)
     guard !short.isEmpty else { return AboutTab.noVersion }
+    if short == "0.0.0" {
+        return build.isEmpty ? AboutTab.noVersion : "\(AboutTab.noVersion) (\(build))"
+    }
     guard !build.isEmpty, build != short else { return "Version \(short)" }
     return "Version \(short) (\(build))"
 }
