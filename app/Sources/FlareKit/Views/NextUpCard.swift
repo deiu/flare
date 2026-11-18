@@ -4,9 +4,10 @@ import SwiftUI
 // else (board D, "one card first; the rest waits"; popover redesign, spec
 // 3.4). Its icon, a small label, its title, its reason words and its
 // effort, the result of a check, its fix steps, "Details", the "Ignore" and
-// "Check again" icons and "Copy prompt", and the steps through the tab
-// (rulings R533 and R674). No button runs a command: a command
-// line and the prompt only copy.
+// "Check again" icons, "Copy prompt" or, for an app, macOS and Safari, the
+// open button (R736), and the steps through the tab (rulings R533 and R674).
+// No button runs a command: a command line and the prompt only copy, and the
+// open button only opens an app or System Settings.
 
 struct NextUpCard: View {
     let thing: Thing
@@ -36,6 +37,10 @@ struct NextUpCard: View {
     /// Raised by the popover when ⌘C copies the card's first command, so its
     /// block shows "Copied" (CodeBlock).
     var copySignal: Int?
+    /// The file check of the open button (openTarget). A render test gives
+    /// its own, because the apps of its outputs are not on the Mac that runs
+    /// it.
+    var exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
 
     /// The thing whose words the card says.
     private var words: Thing { group?.main ?? thing }
@@ -73,9 +78,10 @@ struct NextUpCard: View {
             // never "Details" next to it, so the card has one main button
             // (mockup 1.4).
             if offersCardActions(check) {
+                let prompt = cardPromptThing(thing, groupMain: group?.main)
                 CardButtons(
-                    thing: thing, prompt: cardPromptThing(thing, groupMain: group?.main), open: open,
-                    ignore: ignore, checkAgain: checkAgain, checking: check?.isChecking == true)
+                    thing: thing, end: cardEndButton(for: thing, prompt: prompt, exists: exists), prompt: prompt,
+                    open: open, ignore: ignore, checkAgain: checkAgain, checking: check?.isChecking == true)
                     .id(thing.id)
             }
             if let stepper, stepper.showsButtons {
@@ -122,12 +128,16 @@ struct NextUpCard: View {
 /// button, with the tooltip "View finding"; the neutral icons "Ignore" and
 /// "Check again" follow it (owner, 2026-11-16). Each is as wide as its
 /// content, because a full-width button was louder than the card's title
-/// (owner, 2026-11-06). "Copy prompt" sits at the right edge (owner,
-/// 2026-11-12), apart from the buttons that act on the list, and its words
-/// become "Copied" after a press (R691). The Docker group has no Ignore
+/// (owner, 2026-11-06). The button of `end` sits at the right edge (owner,
+/// 2026-11-12), apart from the buttons that act on the list: "Copy prompt",
+/// whose words become "Copied" after a press (R691), or the open button of an
+/// app, macOS and Safari (R736). The open button is neutral, so "Details"
+/// stays the one main button of the card. The Docker group has no Ignore
 /// (R571). The row is its own view, so the copied flag is its own state.
 struct CardButtons: View {
     let thing: Thing
+    /// The button at the right edge (cardEndButton).
+    let end: CardEndButton
     /// The thing whose prompt "Copy prompt" copies (cardPromptThing).
     let prompt: Thing
     let open: () -> Void
@@ -140,10 +150,11 @@ struct CardButtons: View {
     private var copied = CopiedFlag(for: .seconds(2))
 
     init(
-        thing: Thing, prompt: Thing? = nil, open: @escaping () -> Void, ignore: (() -> Void)?,
+        thing: Thing, end: CardEndButton, prompt: Thing? = nil, open: @escaping () -> Void, ignore: (() -> Void)?,
         checkAgain: (() -> Void)? = nil, checking: Bool = false
     ) {
         self.thing = thing
+        self.end = end
         self.prompt = prompt ?? thing
         self.open = open
         self.ignore = ignore
@@ -163,7 +174,20 @@ struct CardButtons: View {
                 CheckAgainButton(checking: checking, action: checkAgain)
             }
             Spacer(minLength: 0)
-            if cardCopiesPrompt(prompt) {
+            switch end {
+            case .open(let words, let target):
+                Button { target.open() } label: {
+                    HStack(spacing: 5) {
+                        // The symbols of the detail view's open button.
+                        Image(systemName: target == .softwareUpdate ? "gear" : "arrow.up.forward.app")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(words.words)
+                    }
+                }
+                .buttonStyle(FlareButtonStyle(.neutral))
+                .help(ifAny: end.help)
+                .accessibilityLabel(end.spokenLabel ?? words.words)
+            case .copyPrompt:
                 // The prompt is made only on a press, because a repo plan
                 // can hold hundreds of packages and the card draws often.
                 Button {
@@ -175,7 +199,9 @@ struct CardButtons: View {
                     CopyLabel(words: "Copy prompt", symbol: "sparkles", isOn: copied.isOn)
                 }
                 .buttonStyle(FlareButtonStyle(.neutral))
-                .help("Copy a prompt for your agent")
+                .help(ifAny: end.help)
+            case .none:
+                EmptyView()
             }
         }
     }

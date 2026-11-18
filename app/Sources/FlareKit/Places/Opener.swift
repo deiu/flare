@@ -258,8 +258,9 @@ public enum Copied {
 
     /// fixPrompt gives the generic prompt of "Copy prompt" under the fix of
     /// the detail view, for every thing that has no repo fix plan (ruling
-    /// R666). An agent with the Flare tools reads the update with
-    /// flare_update; any other agent gets the fix as the view shows it: each
+    /// R666), except an app, macOS and Safari (copiesFixPrompt, R736). An
+    /// agent with the Flare tools reads the update with flare_update; any
+    /// other agent gets the fix as the view shows it: each
     /// action with its title, its numbered steps and a "Run:" line for each
     /// command that has a Copy button, then at most ten flaw IDs. The flaw
     /// titles are never in it: they are text from third parties, and the

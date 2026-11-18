@@ -13,7 +13,9 @@ import SwiftUI
 // action and of a plan alike (owner decision, 2026-11-10; before it only the
 // commands of a plan had it). Every thing with no plan, a repo from an older
 // engine too, has "Copy prompt" under its fix, with one generic prompt for
-// any agent (ruling R666). Stage 1 has no "Not relevant…" button.
+// any agent (ruling R666), except an app, macOS and Safari, whose update the
+// person does in the app or in Software Update (ruling R736). Stage 1 has no
+// "Not relevant…" button.
 
 /// DetailView shows one thing. It takes the sentences as a function and not
 /// the presenter, so a test can draw it from a small output alone.
@@ -612,13 +614,21 @@ struct FixPromptButton: View {
 /// copiesFixPrompt says whether the detail view of `thing` shows the generic
 /// "Copy prompt" under its fix (ruling R666). A repo with a fix plan has its
 /// own prompt under the title, and the Docker group has its own view, so
-/// neither gets it. A thing whose ID or name holds a control character gets
+/// neither gets it. An app, macOS and Safari get none (ruling R736, owner,
+/// 2026-11-18): the person does their update in the app or in Software
+/// Update, so no step is for an agent, and the open button under the title
+/// is the way to act. A thing whose ID or name holds a control character gets
 /// none, because the prompt names both (ruling R291); fixPrompt is nil then
-/// too, so the button never copies nothing.
+/// too, so the button never copies nothing. The card asks this rule too
+/// (cardCopiesPrompt), so the card and the detail view agree.
 func copiesFixPrompt(_ thing: Thing) -> Bool {
-    thing.kind != dockerGroupKind && !DetailView.showsPlan(thing)
+    thing.kind != dockerGroupKind && !updatesInAnApp.contains(thing.kind) && !DetailView.showsPlan(thing)
         && Copied.canCopyPrompt(thingID: thing.id, repoName: thing.name)
 }
+
+/// The kinds whose update is done in an app or in Software Update, with no
+/// step for an agent (ruling R736).
+private let updatesInAnApp: Set<String> = ["app", "macos", "safari"]
 
 /// fixPromptActions gives the actions that the detail view shows under "How
 /// to fix" and "Other fixes", with the text of each Copy button, as

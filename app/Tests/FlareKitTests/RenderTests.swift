@@ -308,8 +308,8 @@ func flawsOutput() throws -> ScanOutput {
 
 // An app with a description, a release notes link and three steps: the
 // description under the title, the button and the link in one row, and
-// "Copy prompt" under the steps, above "Flare never runs a command."
-// (ruling R666).
+// "Flare never runs a command." right under the steps, with no "Copy prompt"
+// (ruling R736).
 @MainActor
 @Test func theDetailOfAnAppWithStepsAndReleaseNotesRenders() async throws {
     let json = """
@@ -1342,13 +1342,15 @@ private func checkOutput(flaws count: Int = 3) throws -> ScanOutput {
     return try decodeScanOutput(Data(json.utf8))
 }
 
-// The row of the card: "Details" in the accent, the two icon buttons, and
-// "Copy prompt" at the right edge; the Docker group has no Ignore.
+// The row of the card: "Details" in the accent, the two icon buttons, and at
+// the right edge "Open app" for an app (R736) or "Copy prompt" for the
+// Docker group, which has no Ignore. The app of the output is not on the Mac
+// that runs the test, so the test gives the file check.
 @MainActor
 @Test func theCardDrawsItsButtonRow() throws {
     let output = try checkOutput()
     let card = NextUpCard(
-        thing: output.things[0], label: "Do this first", open: {}, ignore: {}, checkAgain: {})
+        thing: output.things[0], label: "Do this first", open: {}, ignore: {}, checkAgain: {}, exists: { _ in true })
     expectPopoverSized(try render(card.background(Theme.surface), name: "card-buttons"), minHeight: 140)
     let docker = try dockerOutput()
     let (presenter, _) = dockerPresenter(docker)
@@ -1605,9 +1607,11 @@ func writeTheSiteImages() async throws {
     let presenter = Presenter()
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
-    let popover = try render(
-        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: nil),
-        name: "site-popover")
+    // The apps of the pictures are not on the Mac that draws them, and their
+    // cards show the open button (R736).
+    var popoverView = PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: nil)
+    popoverView.exists = { _ in true }
+    let popover = try render(popoverView, name: "site-popover")
     try writeSiteImage(popover, name: "popover")
     // The High tab, with its own card and list.
     let highThings = [
@@ -1626,9 +1630,9 @@ func writeTheSiteImages() async throws {
     highPresenter.apply(.output(highOutput), now: now)
     highPresenter.chooseTab(.high)
     #expect(highPresenter.shownTab == .high)
-    let urgent = try render(
-        PopoverView(presenter: highPresenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: nil),
-        name: "site-urgent")
+    var urgentView = PopoverView(presenter: highPresenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: nil)
+    urgentView.exists = { _ in true }
+    let urgent = try render(urgentView, name: "site-urgent")
     try writeSiteImage(urgent, name: "urgent")
 
     // The fix plan of a repo.

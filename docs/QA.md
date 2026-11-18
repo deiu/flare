@@ -818,13 +818,15 @@ Tell the agent what looks wrong.
 
 On 2026-11-12 the owner asked for a generic prompt. The agent added "Copy prompt" under the fix of every detail view, except the Docker group, which has its own view (R666). The prompt names the thing and its update ID for an agent with the Flare tools. For any other agent it gives the action title, the steps, a "Run:" line for each command that has a Copy button, and at most 10 flaw IDs. It ends with "Show me each command, and run it only when I agree." A repo with a fix plan keeps its own prompt under the title. Later on the same day, the owner asked for the same button on the card of the main view, at the right.
 
+Since 2026-11-18 an app, macOS and Safari have no "Copy prompt", in the detail view and on the card (R736, section 4au). Steps 1 and 2 and the app part of step 6 no longer apply to them, and step 7 no longer applies to their cards, which have an open button at the right; do step 1 with a Homebrew tool or a runtime instead.
+
 1. **An app.** After `make app` and your install, open the detail view of an app. "Copy prompt" is under the steps of "How to fix" and above "Flare never runs a command.". Press it: the button says "Copied" for about 2 seconds, and no line is added under it. Paste the text into a text editor. It names the app and its place, the update ID, the action title, the numbered steps and the flaw IDs.
 2. **A thing with no command.** Open macOS, Safari or the Command Line Tools. The prompt has the steps and no "Run:" line, or only the `softwareupdate --list` line for the Command Line Tools.
 3. **A Homebrew tool.** Open a Homebrew formula or cask with a `brew upgrade` command. The prompt has one "Run:" line with the same text as the Copy button of the command.
 4. **A Docker entry.** Open the Docker images group, then one entry with a Compose command. The prompt gives the "Run:" lines first, the Compose line as `cd '<folder>' && docker compose ...`, then the steps. The group view itself has no "Copy prompt".
 5. **A repo with a plan.** Open a repo with a fix plan. "Copy prompt" is under the title only, and there is no second button under the plan.
 6. **An agent.** Paste the prompt of step 1 or 3 into an agent with the Flare tools, and into one without them. The first calls `flare_update` with the update ID. Both show the command and ask before they run it.
-7. **The card.** On the main view, the card has "Copy prompt" at the right of "View finding" and "Ignore". It copies the same prompt as the detail view of that thing: the plan prompt for a repo with a plan, the generic prompt for the others. The card of the Docker images group has no "Copy prompt". The button says "Copied" for 2 seconds.
+7. **The card.** On the main view, the card has "Copy prompt" at the right of the button row ("Details", the Ignore icon and the Check again icon). It copies the same prompt as the detail view of that thing: the plan prompt for a repo with a plan, the generic prompt for the others. The card of the Docker images group copies the prompt of the entry that the card shows (section 4as). The button says "Copied" for 2 seconds.
 
 Tell the agent what looks wrong.
 
@@ -1083,6 +1085,17 @@ At your report of 2026-11-18, Flare records no notification while the display sl
 7. After each wake, the popover does not say "Notifications are off".
 
 Note: if a held banner does not show right at the display wake (in steps 5 and 6), but shows at the next scan, macOS was not ready for a banner at the moment of the wake. Please tell us; the next fix is a wait of a few seconds before Flare posts the held notifications.
+
+## 4au. Open button on app cards, please verify
+
+At your request of 2026-11-18, the card of an app, macOS and Safari has an open button in place of "Copy prompt", and their detail view has no "Copy prompt" (R736). The button runs no command: it opens the app or System Settings, as the open button of the detail view does. Before the steps, install the new build (`make app`, then `make install`).
+
+1. **An app.** Find a tab whose card is an app that is on this Mac. At the right of the button row the card says "Open app", with the open icon. Hold the pointer on it: the tooltip says "Open <name of the app>". Press it: the app opens, or comes to the front when it runs.
+2. **An app that waits for a relaunch.** When a card says the effort "Relaunch", its button says "Switch to app" and its tooltip "Switch to <name of the app>". Press it: the running app comes to the front, where its own relaunch button is. This needs an app with a waiting update; do this step when one comes.
+3. **macOS or Safari.** When a card is macOS or Safari, its button says "Open Settings" with a gear, and its tooltip "Open Software Update in System Settings". Press it: System Settings opens at Software Update.
+4. **A long app name.** On a card of an app with a long name, the button still says "Open app" and stays on the button row with "Details", the eye and the arrow.
+5. **The detail view.** Press "Details" on the card of an app. The open button under the title keeps the name of the app ("Open <name>"). Under "How to fix" there is no "Copy prompt"; "Flare never runs a command." follows the steps. The same is true for macOS and Safari.
+6. **Other cards.** The card of a repo, of a Homebrew tool, of a runtime and of the Docker images group still has "Copy prompt" at the right, and it copies as before.
 
 ## 5. Decisions that wait for the owner
 

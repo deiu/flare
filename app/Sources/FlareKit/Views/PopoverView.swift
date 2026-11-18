@@ -73,6 +73,10 @@ public struct PopoverView: View {
     let update: String?
     /// Installs the ready update.
     let installUpdate: () -> Void
+    /// The file check of the card's open button (openTarget, R736). The
+    /// site pictures give their own, because the apps of their outputs are
+    /// not on the Mac that draws them.
+    var exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
     /// Opens the window of the app's Settings scene (ruling R193).
     @Environment(\.openSettings) private var openSettings
     /// With Reduce motion on, a view that opens fades and does not slide
@@ -539,7 +543,7 @@ public struct PopoverView: View {
                     }
                 }
             },
-            nextThing: checks.map { checks in { checks.dismissHeld() } }, copySignal: copySignal)
+            nextThing: checks.map { checks in { checks.dismissHeld() } }, copySignal: copySignal, exists: exists)
     }
 
     /// openIgnored opens the list of the ignored things of every tab (ruling

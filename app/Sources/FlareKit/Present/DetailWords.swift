@@ -8,9 +8,9 @@ import Foundation
 // them. The engine has made every rule that decides urgency; these only
 // choose words and buttons.
 
-/// OpenTarget is what the open button of the detail view opens. Opening an
-/// app or System Settings is not a fix command, so the app may do it (owner,
-/// stage 1 polish, point 3).
+/// OpenTarget is what the open button of the detail view and of the card
+/// (R736) opens. Opening an app or System Settings is not a fix command, so
+/// the app may do it (owner, stage 1 polish, point 3).
 enum OpenTarget: Equatable {
     /// The app bundle at `url`, with the words of its button.
     case app(label: String, url: URL)
@@ -56,11 +56,18 @@ func openTarget(for thing: Thing, exists: (String) -> Bool) -> OpenTarget? {
         guard thing.location.hasPrefix("/"), thing.location.hasSuffix(".app"), exists(thing.location) else {
             return nil
         }
-        let verb = thing.effort.code == "relaunch" ? "Switch to" : "Open"
+        let verb = waitsForRelaunch(thing) ? "Switch to" : "Open"
         return .app(label: "\(verb) \(thing.name)", url: URL(fileURLWithPath: thing.location, isDirectory: true))
     default:
         return nil
     }
+}
+
+/// waitsForRelaunch says whether an app runs with its update waiting for a
+/// relaunch. The open button of the detail view and the one of the card
+/// (R736) both ask it, so their verbs never disagree.
+func waitsForRelaunch(_ thing: Thing) -> Bool {
+    thing.effort.code == "relaunch"
 }
 
 /// releaseNotesLink gives the release notes link of an app, or nil. Only an

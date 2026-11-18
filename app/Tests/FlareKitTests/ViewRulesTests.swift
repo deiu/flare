@@ -778,20 +778,31 @@ private func dockerEntryThing(steps: [String], commands: [(String, String)], fla
 // Every detail view with no repo fix plan shows the generic "Copy prompt"
 // under its fix, a repo from an older engine too (ruling R666). A repo with a
 // plan has its own prompt under the title, and the Docker group has its own
-// view, so neither gets a second one. An ID with a control character gives
-// no button, and the prompt is nil exactly when the button does not show.
+// view, so neither gets a second one. An app, macOS and Safari get none,
+// because the person does their update in the app or in Software Update, with
+// no step for an agent (R736). An ID with a control character gives no
+// button, and the prompt is nil exactly when the button does not show.
 @Test(arguments: [
-    ("an app", "app", true),
+    ("an app", "app", false),
+    ("macOS", "macos", false),
+    ("Safari", "safari", false),
+    ("Homebrew", "homebrew", true),
+    ("a runtime", "runtime", true),
+    ("an extension", "extension", true),
+    ("an image", "image", true),
     ("a repo with no plan", "repo with no plan", true),
     ("a Docker entry", "docker_entry", true),
     ("a repo with a plan", "repo", false),
     ("the Docker group", "docker", false),
     ("a repo path with a control character", "bad repo", false),
 ])
-func everyThingButAPlanAndTheGroupCopiesTheFixPrompt(name: String, which: String, want: Bool) throws {
+func everyThingButAPlanTheGroupAndAnUpdateInAnAppCopiesTheFixPrompt(
+    name: String, which: String, want: Bool
+) throws {
     let thing: Thing
     switch which {
     case "app": thing = try cardThing(steps: ["Open web."], command: "brew upgrade --cask 'web'")
+    case "macos", "safari", "homebrew", "runtime", "extension", "image": thing = try openThing(kind: which)
     case "repo with no plan": thing = try repoThing(plan: false)
     case "docker_entry": thing = try dockerEntryThing(steps: [], commands: [("", "docker pull 'web:1'")])
     case "repo": thing = try repoThing()
@@ -848,10 +859,11 @@ private func fixPromptRepo() throws -> Thing {
 
 // The card gives the prompt that the detail view of its thing gives (owner,
 // 2026-11-12): the repo plan prompt for a repo with a plan, the generic one
-// for every other thing, and none for the Docker group. The button shows
-// exactly when there is a prompt to copy.
+// for every other thing, and none for the Docker group or an app (R736). The
+// button shows exactly when there is a prompt to copy.
 @Test(arguments: [
-    ("an app", "app", "flare_update"),
+    ("an app", "app", nil),
+    ("a Docker entry", "docker_entry", "flare_update"),
     ("a repo with a plan", "repo", "flare_repo_plan"),
     ("a repo with no plan", "repo with no plan", "flare_update"),
     ("the Docker group", "docker", nil),
@@ -861,6 +873,7 @@ func theCardCopiesThePromptOfItsDetailView(name: String, which: String, tool: St
     let thing: Thing
     switch which {
     case "app": thing = try cardThing(steps: ["Open web."], command: "brew upgrade --cask 'web'")
+    case "docker_entry": thing = try dockerEntryThing(steps: [], commands: [("", "docker pull 'web:1'")])
     case "repo": thing = try repoThing()
     case "repo with no plan": thing = try repoThing(plan: false)
     case "docker": thing = try repoThing(kind: "docker", plan: false)
@@ -871,6 +884,74 @@ func theCardCopiesThePromptOfItsDetailView(name: String, which: String, tool: St
     #expect((prompt != nil) == (tool != nil), "\(name)")
     if let tool {
         #expect(prompt?.contains(tool) == true, "\(name)")
+    }
+}
+
+/// openThing is a thing of `kind` at `location` with the effort `effort`,
+/// for the rule of the card's open button. The app path is one that no Mac
+/// has; the tests give `exists`.
+private func openThing(kind: String, location: String = "", effort: String = "update") throws -> Thing {
+    let fields: [String: Any] = [
+        "id": "\(kind)|x", "place": "mac", "kind": kind, "name": "Example Thing", "location": location,
+        "when": "today", "reason": ["code": "critical", "label": "Critical flaw"], "not_sure": false,
+        "effort": ["code": effort, "label": "words"], "action": ["type": "x", "title": "Fix it", "steps": ["Do it."]],
+        "flaws": 1, "critical": 1,
+    ]
+    return try JSONDecoder().decode(Thing.self, from: JSONSerialization.data(withJSONObject: fields))
+}
+
+// The card of an app, macOS and Safari opens the place of the update in
+// place of "Copy prompt", because the person does that update in the app or
+// in Software Update (R736). Its words never name the app, and its tooltip
+// does. An app whose bundle is gone has no button at that end. Every other
+// thing keeps "Copy prompt", the Docker group with the prompt of its main
+// entry.
+@Test(arguments: [
+    ("an app", "app", true, CardEndButton.open(.openApp, .app(
+        label: "Open Example Thing", url: URL(fileURLWithPath: "/Applications/Example Thing.app", isDirectory: true)))),
+    ("an app that waits for a relaunch", "relaunch", true, .open(.switchToApp, .app(
+        label: "Switch to Example Thing",
+        url: URL(fileURLWithPath: "/Applications/Example Thing.app", isDirectory: true)))),
+    ("an app whose bundle is gone", "app", false, CardEndButton.none),
+    ("macOS", "macos", false, .open(.openSettings, .softwareUpdate)),
+    ("Safari", "safari", false, .open(.openSettings, .softwareUpdate)),
+    ("Homebrew", "homebrew", true, .copyPrompt),
+    ("a runtime", "runtime", true, .copyPrompt),
+    ("an extension", "extension", true, .copyPrompt),
+    ("an image", "image", true, .copyPrompt),
+    ("a Docker entry", "docker_entry", true, .copyPrompt),
+    ("a repo with no plan", "repo with no plan", true, .copyPrompt),
+    ("a repo with a plan", "repo", true, .copyPrompt),
+    ("the Docker group", "docker", true, .copyPrompt),
+] as [(String, String, Bool, CardEndButton)])
+func theCardOpensTheAppInPlaceOfThePrompt(name: String, which: String, exists: Bool, want: CardEndButton) throws {
+    let app = "/Applications/Example Thing.app"
+    let thing: Thing
+    var main: Thing?
+    switch which {
+    case "app": thing = try openThing(kind: "app", location: app)
+    case "relaunch": thing = try openThing(kind: "app", location: app, effort: "relaunch")
+    case "repo": thing = try repoThing()
+    case "repo with no plan": thing = try repoThing(plan: false)
+    case "docker_entry": thing = try dockerEntryThing(steps: [], commands: [("", "docker pull 'web:1'")])
+    case "docker":
+        thing = try repoThing(kind: "docker", plan: false)
+        main = try repoThing(kind: "docker_entry", plan: false, id: "docker|image|web")
+    default: thing = try openThing(kind: which, location: which == "safari" ? "/Applications/Safari.app" : "")
+    }
+    let button = cardEndButton(
+        for: thing, prompt: cardPromptThing(thing, groupMain: main), exists: { _ in exists })
+    #expect(button == want, "\(name)")
+    // The words of the button are the same for every app, so the tooltip
+    // and the VoiceOver label name what the press opens.
+    switch button {
+    case .open(_, .app):
+        #expect(button.help?.contains("Example Thing") == true, "\(name)")
+        #expect(button.spokenLabel?.contains("Example Thing") == true, "\(name)")
+    case .open(_, .softwareUpdate):
+        #expect(button.spokenLabel?.contains("Software Update") == true, "\(name)")
+    default:
+        #expect(button.spokenLabel == nil, "\(name)")
     }
 }
 
