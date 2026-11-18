@@ -976,7 +976,7 @@ Tell the agent what looks wrong, with a screenshot.
 
 On 2026-11-18 the branch `ui-redesign-and-releases` was merged into `main`. The owner kept main's UI, and the merge took only a few parts of the branch's UI redesign: the notifications of R703 and "Docker was not running" as its own message of the bottom line (a controller ruling of 2026-11-16 on R693). On the branch, section 4ah was the check of the whole redesign. Here it keeps only its parts 16 (step 1 below) and 5 (step 2), adapted to main. The agent tested these with fakes. It did not open the installed app and it never saw a real notification. Do these steps **(owner)** after `make app` and `make install`.
 
-1. **Notifications (R703).** An alert plays a sound. The daily summary (`flare-engine summary`, or wait for the summary time) and the weekly reminder do not. While the popover is open, a summary shows no banner, only in the notification list; an alert still shows its banner. The words: "<N> problems need action now", "Weekly reminder: <N> problems are still open" with "The most urgent: <title>.", "No scan has finished for <N> days" and "No new security data for <N> days". A click on "No scan has finished" (or on "Flare cannot see") opens the Settings window on Health. R735 still holds a notification while the display sleeps (section 4at); a held one keeps these rules when it posts. Tell the agent whether you want the summary `passive` (a banner that macOS may keep in the list only): the agent did not build that, because it could not see whether macOS 15 shows the banner.
+1. **Notifications (R703).** An alert plays a sound. The daily summary and the weekly reminder do not: wait for the summary time, or set it a few minutes ahead in General. `flare-engine summary` in a terminal posts no notification, so it does not show this. While the popover is open, a summary shows no banner, only in the notification list; an alert still shows its banner. The words: "<N> problems need action now", "Weekly reminder: <N> problems are still open" with "The most urgent: <title>.", "No scan has finished for <N> days" and "No new security data for <N> days". A click on "No scan has finished" (or on "Flare cannot see") opens the Settings window on Health. R735 still holds a notification while the display sleeps (section 4at); a held one keeps these rules when it posts. Tell the agent whether you want the summary `passive` (a banner that macOS may keep in the list only): the agent did not build that, because it could not see whether macOS 15 shows the banner.
 2. **Docker off in the bottom line.** Stop Docker and press "Scan now". With notifications denied in System Settings, the bottom line of the main view says "Notifications are off", not the Docker line. Allow notifications again: the line says "Docker was not running: images not checked", and its "Learn more" opens the Docker group of "Not checked" in Health. The Docker line shows in a list and a detail view too. Old data or a failed part of the scan still takes the line before it, and a ready update comes before it in the main view. When Flare also cannot read the Chrome data folder (R712), the Chrome note shows only when Docker runs again. Start Docker and scan: the Docker line goes.
 
 Tell the agent what looks wrong, with a screenshot.
@@ -1160,6 +1160,54 @@ On 2026-11-18 the owner asked that the popover go to the main view when the "Ign
 2. **More rows.** Ignore both items of a tab that has two, open the Ignored list and press "Show again" on one row. The list stays, with one row. Press "Show again" on the last row: the popover goes to the main view.
 3. **Undo.** Ignore an item and, before the scan applies it, open the Ignored list and press "Show again" on its row. The popover goes to the main view.
 4. **Other lists stay.** In the whole list of a tab, press "Show again" on the last row of its Ignored section: the whole list stays. The same in the Docker images view.
+
+Tell the agent what looks wrong, with a screenshot.
+
+## 4ax. The ported redesign, please verify
+
+After the merge of 2026-11-18 you chose six rulings of the branch to port into main's UI: R696 to R701 (ruling R742 has the builder calls of the port). The flaw rows, the Docker group and the fix plan of the popover changed, and so did every tab of the Settings window. The agents drew every view with test data. They did not open the installed app and never saw a real window. Before the steps, install the new build (`make app`, then `make install`).
+
+Flaw rows (R696):
+
+1. **Two lines.** Open an app with flaws. Each flaw is two lines, and the counts are chips. A click on a row opens the advisory in the browser.
+2. **The context menu.** Right-click a flaw that is used in real attacks: the menu has "Attack report" and "Copy ID".
+3. **A host browser.** Open a host browser (such as Arc): its engine flaws show no "fixed in" words; the tooltip of a row shows them.
+4. **The flaw page.** Press "Show all N flaws": the page has no total chip and has "N lower".
+
+The Docker group (R697):
+
+5. **The card.** With Docker images in a tab, the card says "Docker images", shows one command and the line "Then … in Details.".
+6. **One open entry.** Press "Details": the group view opens with the card's entry open and in view. A click on another row opens it and closes the first.
+7. **Check again and Ignore.** In an open entry, press "Check again", then "Ignore": the result shows under the entry, and the entry goes to "Ignored" with "Show again".
+8. **Back.** Open the "Details" of an entry, then press Back: the same entry is still open.
+
+The fix plan (R698):
+
+9. **One open step.** Open a repo with a plan: only one step of the open folder is open, and each other folder is one row with its count of steps.
+10. **Another step.** Open step 3: the open step closes, the new one shows 4 packages, and its notes are under "N notes".
+11. **The editor menu.** Open the arrow of "Open in <Editor>": it lists "Open Dependabot on GitHub". The closing line has no "press Scan now".
+12. **A malicious package.** A repo whose second lock folder has a malicious package opens on that folder, and its folded row says "· remove".
+
+The Settings forms (R699):
+
+13. **Six tabs.** Open Settings and go through all six tabs: each tab is a grouped form, the first box of each tab starts at the same place, and the window height fits each tab with its top edge in place.
+14. **Notifications.** In General, turn "Notifications" off and on: the macOS line and its button come and go under the switch, and "Daily summary at" is disabled only while the switch is off.
+15. **Code Folders.** Select a folder and remove it with the minus. With no folder, the tab shows "No code folders" with "Add Folder…", and the switch "Scan Git worktrees" is in the next group. With a long list of folders, scroll down to reach the switch.
+16. **macOS 15.** On the macOS 15 Mac, close Settings with a short window and open it again: the window opens at the height of the tab, not as a strip.
+
+Agent Access (R700):
+
+17. **The first choice.** Open Agent Access: the menu "Connect an agent" shows Claude Desktop when Claude Desktop is installed, else Claude Code.
+18. **One setup.** Pick each agent in turn: only its setup shows, and "Copy" copies only that text.
+19. **Claude Desktop.** Pick Claude Desktop and click "Connect to Claude Desktop": Claude Desktop shows its install dialog.
+20. **The switch.** Turn access on and off: the line under the switch says the state and, when it is on, the date.
+
+Health (R701):
+
+21. **A normal day.** Open Health: it says "Flare is working" with a green light, the facts "Last scan", "Vulnerability data" and "Why the last scan ran", and no "Scan Now".
+22. **The rows.** Click a row of "Problems" or "Notes" and a row of "Not checked": each opens in place to its raw lines or its inputs.
+23. **Learn more.** Quit Docker and scan, then click "Learn more" on "Docker was not running" in the popover: Health opens at the Docker row, and the row is open.
+24. **Copy.** Click "Copy the technical details" and paste the text: it holds the verdict and every raw line.
 
 Tell the agent what looks wrong, with a screenshot.
 
