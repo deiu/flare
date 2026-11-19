@@ -204,9 +204,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 /// WelcomeWindow is the content of the welcome window. It reads the window
-/// actions of SwiftUI, which only a view can reach, and keeps the two marks
-/// of the welcome: `welcomeStarted` when the window shows, and `welcomeShown`
-/// when it closes by any way (welcome design, section 4).
+/// actions of SwiftUI, which only a view can reach, and keeps the marks of
+/// the welcome: `welcomeStarted` when the window shows, and `welcomeShown`
+/// when it closes by any way (welcome design, section 4), with
+/// `welcomeLoginPending` when it closes outside the Applications folders
+/// (R747).
 struct WelcomeWindow: View {
     let model: WelcomeModel
     let app: AppModel
@@ -237,9 +239,11 @@ struct WelcomeWindow: View {
         }
         .onDisappear {
             // A quit is no close: the welcome shows again at the next launch
-            // (welcome design, section 4; R746).
+            // (welcome design, section 4; R746). A welcome that ends outside
+            // the Applications folders keeps its Login page for a later
+            // launch from there (R747).
             guard !AppDelegate.terminating else { return }
-            WelcomeRecord(store: DefaultsChoiceStore()).markShown()
+            WelcomeRecord(store: DefaultsChoiceStore()).markEnded(inApplications: app.login.inApplications)
         }
     }
 }
@@ -542,22 +546,34 @@ final class AppModel: ObservableObject {
         // scheduler.start() below.
         let home = FileManager.default.homeDirectoryForCurrentUser
         let record = WelcomeRecord(store: DefaultsChoiceStore())
+        // A login item that waits for approval counts as on, as in
+        // LoginModel.set (ruling R241).
         let decision = welcomeDecision(
             shown: record.shown, started: record.started,
-            databaseExists: FileManager.default.fileExists(atPath: engineDatabaseURL(home: home).path))
-        if decision == .skipAndMark {
+            databaseExists: FileManager.default.fileExists(atPath: engineDatabaseURL(home: home).path),
+            loginPending: record.loginPending, inApplications: login.inApplications,
+            loginOn: login.state != .off)
+        switch decision {
+        case .skipAndMark:
             // A person of an older build: the mark keeps the answer the same
-            // at every later launch, also if the database goes away.
+            // at every later launch, also if the database goes away. No
+            // welcome ended, so the Login page is not kept for later.
             record.markShown()
+        case .skipAndClearLogin:
+            record.clearLoginPending()
+        case .show, .loginOnly, .skip:
+            break
         }
-        showWelcome = decision == .show
+        showWelcome = decision == .show || decision == .loginOnly
         // The welcome saves its folders through the same FoldersModel as the
         // Folders tab (spec 5). On `locked` it waits for the scheduler to go
-        // idle, never for a timer (R744).
+        // idle, never for a timer (R744). A welcome of the Login page only
+        // has no code page, so it looks for no folder (R747).
         welcome = showWelcome
             ? WelcomeModel(
-                suggestions: FolderSuggestions.find(home: home), home: home, picker: SheetFolderPicker(),
-                folders: folders, teller: teller, login: login,
+                suggestions: decision == .show ? FolderSuggestions.find(home: home) : [], home: home,
+                picker: SheetFolderPicker(), folders: folders, teller: teller, login: login,
+                start: decision == .show ? .welcome : .login,
                 waitForIdle: { [scheduler] in await scheduler.untilIdle() })
             : nil
         // Access goes on only from the "Turn on" button of the tab's dialog,

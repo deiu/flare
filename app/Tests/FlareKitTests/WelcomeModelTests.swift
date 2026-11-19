@@ -28,7 +28,7 @@ private struct Welcome {
 private func makeWelcome(
     suggestions: [FolderSuggestion] = [], stored: [String] = [], gate: Gate? = nil,
     permission: NotifyPermission = .notAsked, permissionGate: Gate? = nil, inApplications: Bool = true,
-    waitForIdle: @escaping () async -> Void = {}
+    start: WelcomeStart = .welcome, waitForIdle: @escaping () async -> Void = {}
 ) async -> Welcome {
     let runner = FakeSettingsRunner(stored: stored, gate: gate)
     let picker = FakeFolderPicker()
@@ -44,7 +44,7 @@ private func makeWelcome(
         control: control, app: URL(filePath: app), applicationFolders: [URL(filePath: "/Applications")])
     let model = WelcomeModel(
         suggestions: suggestions, home: home, picker: picker, folders: folders, teller: teller, login: login,
-        waitForIdle: waitForIdle)
+        start: start, waitForIdle: waitForIdle)
     return Welcome(model: model, runner: runner, picker: picker, notifier: notifier, login: control)
 }
 
@@ -281,6 +281,30 @@ func continueOnTheLoginPageTurnsStartAtLoginOn(name: String, on: Bool, skip: Boo
     if skip { w.model.skip() } else { await w.model.next() }
     #expect(w.model.page == .done, "\(name)")
     #expect(w.login.registered == registered, "\(name)")
+}
+
+// A welcome that ended on the disk image could not turn on start at login,
+// so a later launch from Applications shows only the Login page and Done
+// (R747). The page dots count those two pages, and "Continue" applies the
+// switch as on the full welcome.
+@MainActor
+@Test func aLoginOnlyWelcomeStartsAtTheLoginPageAndAppliesTheSwitch() async {
+    let w = await makeWelcome(start: .login)
+    #expect(w.model.page == .login)
+    #expect(w.model.pages == [.login, .done])
+    #expect(w.model.startAtLogin)
+    await w.model.next()
+    #expect(w.model.page == .done)
+    #expect(w.login.registered == 1)
+    #expect(w.runner.sets.isEmpty)
+    #expect(w.notifier.asked == 0)
+}
+
+@MainActor
+@Test func theFullWelcomeHasFivePages() async {
+    let w = await makeWelcome()
+    #expect(w.model.page == .welcome)
+    #expect(w.model.pages == [.welcome, .code, .notifications, .login, .done])
 }
 
 // A chosen folder becomes a selected row with no repo count, and a folder

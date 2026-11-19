@@ -88,7 +88,7 @@ public struct WelcomeView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 8) {
-            WelcomeDots(page: model.page)
+            WelcomeDots(page: model.page, pages: model.pages)
             Spacer(minLength: 0)
             if let words = secondaryWords {
                 Button(words) { model.skip() }
@@ -170,24 +170,24 @@ func welcomeRepoWords(_ count: Int?) -> String? {
     return count == 1 ? "1 Git repo" : "\(count) Git repos"
 }
 
-/// WelcomeDots shows which page shows. They are a picture of the place in
-/// the welcome, so VoiceOver reads them as one line.
+/// WelcomeDots shows which page shows, of the pages of this welcome: five,
+/// or two for a welcome of the Login page only (R747). They are a picture of
+/// the place in the welcome, so VoiceOver reads them as one line.
 private struct WelcomeDots: View {
     let page: WelcomePage
-
-    private static let pages: [WelcomePage] = [.welcome, .code, .notifications, .login, .done]
+    let pages: [WelcomePage]
 
     var body: some View {
-        let index = Self.pages.firstIndex(of: page) ?? 0
+        let index = pages.firstIndex(of: page) ?? 0
         HStack(spacing: 6) {
-            ForEach(Self.pages.indices, id: \.self) { i in
+            ForEach(pages.indices, id: \.self) { i in
                 Circle()
                     .fill(i == index ? Theme.accent : Theme.faint.opacity(0.5))
                     .frame(width: 6, height: 6)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Page \(index + 1) of \(Self.pages.count)")
+        .accessibilityLabel("Page \(index + 1) of \(pages.count)")
     }
 }
 

@@ -111,6 +111,26 @@ func theWelcomePagesDraw(page: WelcomePage, scheme: ColorScheme) async throws {
     #expect(size == welcomeSize)
 }
 
+// The welcome of the Login page only (R747) fits the same window, and its
+// dots count two pages.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theLoginOnlyWelcomeDraws(scheme: ColorScheme) async throws {
+    let teller = Teller(notifier: FakeNotifier(.allowed), clock: TestClock())
+    let picker = FakeFolderPicker()
+    let model = WelcomeModel(
+        suggestions: [], home: URL(filePath: NSHomeDirectory()), picker: picker,
+        folders: FoldersModel(runner: FakeSettingsRunner(stored: []), picker: picker, scanNow: {}), teller: teller,
+        login: LoginModel(
+            control: FakeLoginControl(.off), app: URL(filePath: "/Applications/Flare.app"),
+            applicationFolders: [URL(filePath: "/Applications")]),
+        start: .login, waitForIdle: {})
+    let view = WelcomeView(
+        model: model, presenter: Presenter(), openFlare: {}, openFolders: {}, icon: masterIcon())
+    let size = try await renderWelcome(view, name: "welcome-login-only-\(scheme)", scheme: scheme)
+    #expect(size == welcomeSize)
+}
+
 // A code row counts the Git repos of a suggestion. A folder that the person
 // chose was not counted, and a count of none says nothing, so neither row
 // says "0 Git repos"; the count stops at the limit of the suggestions.

@@ -10,6 +10,14 @@ public enum WelcomePage: Sendable {
     case welcome, code, notifications, login, done
 }
 
+/// WelcomeStart is where a welcome starts: at the Welcome page for the full
+/// welcome, or at the Login page for a welcome that shows only the Login
+/// page and Done, after a welcome that ended outside the Applications
+/// folders (R747).
+public enum WelcomeStart: Sendable {
+    case welcome, login
+}
+
 /// WelcomeFolders is how the save of the code folders goes.
 public enum WelcomeFolders: Equatable, Sendable {
     /// No folder was sent: none was selected, or the code page was skipped.
@@ -45,7 +53,9 @@ public final class WelcomeModel: ObservableObject {
     /// lock, so the bound keeps the save from going on with no end.
     static let saveTries = 5
 
-    @Published public private(set) var page: WelcomePage = .welcome
+    @Published public private(set) var page: WelcomePage
+    /// The pages of this welcome, in order, for the page dots.
+    public let pages: [WelcomePage]
     @Published public private(set) var rows: [WelcomeRow]
     @Published public private(set) var folders: WelcomeFolders = .none
     /// The switch "Start Flare at login": on by default (owner), and off
@@ -73,12 +83,20 @@ public final class WelcomeModel: ObservableObject {
     private var leavingCode: Task<Void, Never>?
 
     /// Makes the model. `suggestions` are the folders of the home folder
-    /// that may hold code; `waitForIdle` returns when no scan of the app
-    /// holds the engine.
+    /// that may hold code; `start` is the first page; `waitForIdle` returns
+    /// when no scan of the app holds the engine.
     public init(
         suggestions: [FolderSuggestion], home: URL, picker: any FolderPicking, folders: FoldersModel,
-        teller: Teller, login: LoginModel, waitForIdle: @escaping () async -> Void
+        teller: Teller, login: LoginModel, start: WelcomeStart = .welcome, waitForIdle: @escaping () async -> Void
     ) {
+        switch start {
+        case .welcome:
+            page = .welcome
+            pages = [.welcome, .code, .notifications, .login, .done]
+        case .login:
+            page = .login
+            pages = [.login, .done]
+        }
         self.home = home
         self.picker = picker
         foldersModel = folders
