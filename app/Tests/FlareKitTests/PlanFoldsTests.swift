@@ -202,7 +202,7 @@ func theEditorMenuHoldsDependabot(name: String) {
     ("an indirect dev package", #"{"name": "micromatch", "from": "4.0.5", "to": "4.0.8", "via": "socket.io", "dev": true}"#,
      "4.0.5 → 4.0.8", "dev · via socket.io"),
     ("a direct dev package", #"{"name": "eslint", "from": "8.0.0", "to": "8.57.1", "dev": true}"#, "8.0.0 → 8.57.1", "dev"),
-    ("no fix", #"{"name": "old-parser", "from": "2.3.0", "to": "", "via": "legacy-kit"}"#, "2.3.0 · no fix yet", "via legacy-kit"),
+    ("no fix version", #"{"name": "old-parser", "from": "2.3.0", "to": "", "via": "legacy-kit"}"#, "2.3.0", "via legacy-kit"),
 ] as [(String, String, String, String?)])
 func aPackageIsOneLine(name: String, json: String, versions: String, via: String?) throws {
     let package = try JSONDecoder().decode(PlanPackage.self, from: Data(json.utf8))

@@ -169,8 +169,9 @@ private func cardFixTitles(_ thing: Thing) -> [CardDetail] {
 /// check, a last_affected bound; classify sets `to` to the fix of the action,
 /// which is "" then). A malicious package says "remove", because the card
 /// has no tag for it and the fix is known. Any other empty `to` gives only
-/// the installed version and makes no claim about a fix: the plan does not
-/// tell "no fix exists" from "the fix is unknown", so "no fix yet" could be
+/// the installed version and makes no claim about a fix: the `to` of a
+/// package does not tell "no fix exists" from "the fix is unknown" (only the
+/// kind of its step does), so "no fix yet" could be
 /// false (R450, doubt-means-not-sure), and Details says which it is. An
 /// empty installed version drops its side of the arrow.
 func cardVersionWords(from: String, to: String, malicious: Bool) -> String {

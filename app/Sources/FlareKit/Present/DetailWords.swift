@@ -231,16 +231,17 @@ private func titleVersions(_ title: String) -> Set<String> {
 }
 
 /// planVersionWords says where the version of a package of the fix plan
-/// goes: "4.17.20 → 4.17.21". A package with no fix gets no arrow, because an
-/// arrow to nothing reads as a broken row, and says "no fix yet" after a dot
-/// as mockup 4.1 does. A malicious package shows only its version, because
-/// its tag already says to remove it.
+/// goes: "4.17.20 → 4.17.21". A package with no fix version gets no arrow,
+/// because an arrow to nothing reads as a broken row. It shows only its
+/// version and makes no claim about a fix, not the "no fix yet" of mockup
+/// 4.1: the engine leaves `to` empty both when no fix exists and when the fix
+/// is unknown (the Go version, an advisory to check, a last_affected bound),
+/// so "no fix yet" could be false (R450). The step title says what to do. A
+/// malicious package shows only its version, because its tag already says
+/// to remove it.
 func planVersionWords(from: String, to: String, malicious: Bool) -> String {
-    if malicious {
+    if malicious || to.isEmpty {
         return from
-    }
-    if to.isEmpty {
-        return "\(from) · no fix yet"
     }
     return "\(from) \u{2192} \(to)"
 }
