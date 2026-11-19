@@ -383,16 +383,19 @@ private struct WelcomeLoginPage: View {
                 title: "Start Flare when you log in?",
                 lines: ["Flare checks in the background. If it does not run, it cannot tell you about a new problem."])
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Start Flare at login")
-                        .font(Theme.text(.body))
-                        .foregroundStyle(Theme.text)
-                    Spacer(minLength: 0)
+                // One labeled control, as the switches of Settings (R662), so
+                // VoiceOver reads the label once, with the switch.
+                LabeledContent {
                     Toggle("Start Flare at login", isOn: $model.startAtLogin)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(Theme.accent)
                         .disabled(!model.loginAvailable)
+                } label: {
+                    Text("Start Flare at login")
+                        .font(Theme.text(.body))
+                        .foregroundStyle(Theme.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
