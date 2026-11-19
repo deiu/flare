@@ -119,6 +119,11 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 - **Owner:** `make app`, `make install`, then `docs/QA.md` section 4ax.
 - Not ported, by the owner's choice: R695, R702, R704 and R705.
 
+## 3n. The welcome window: built, waiting for the owner's check
+
+- Built on 2026-11-19: the welcome window of the first launch (spec `docs/superpowers/specs/2026-11-19-onboarding-design.md`, Tasks 1 to 7 of `docs/superpowers/plans/2026-11-19-onboarding.md`, the final review and its fix wave), rulings R744 to R747 (`docs/DECISIONS.md` section 4, item 54; R744 changes R191, and R745 changes when macOS asks about notifications). Go, Swift and Docs pass. No agent can launch the app, so nobody saw the window open.
+- **Owner:** `make app`, `make install`, then `docs/QA.md` section 4az.
+
 ## 4. The owner's checks and the watch list
 
 - **The feed workflow restored an old state (fixed 2026-11-11).** Run 42914312276 (scheduled, 2026-11-10 22:24 UTC) restored `states/20261110T151305Z-manual.tar.zst` (seq 34), so the pipeline stopped with "the bucket is at seq 35 but this run would be seq 35" and published nothing. The cause was `state.sh put`. `read_pointer` wrote the old pointer into the file that held the new pointer. Thus each `put` uploaded the old pointer again, and `current` never moved after the handover. The last-modified time of `current` (22:26:12 UTC) was the time of the failed run's save. Fixed in `deploy/ci/state.sh`, with the test `TestStateSecondPutMovesThePointerToItsArchive`. An agent, with the owner's permission for this session, set `current` to `states/20261110T151939Z-42842255415-1.tar.zst` (seq 35, checked with `state.sh get`); the three archives stay in the bucket. Also built with the owner's go: `flare-pipeline` exits 6 when the bucket holds a newer feed, and the workflow then saves no state (`c57ddf9`, `4911f5b`, ruling R578). **Owner:** enable the workflow (`gh workflow enable feed.yml`), and check after two runs that the second one restored the archive of the first. Docker group Task 12 numbers any new ruling from R579.
