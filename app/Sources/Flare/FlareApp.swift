@@ -567,12 +567,16 @@ final class AppModel: ObservableObject {
         showWelcome = decision == .show || decision == .loginOnly
         // The welcome saves its folders through the same FoldersModel as the
         // Folders tab (spec 5). On `locked` it waits for the scheduler to go
-        // idle, never for a timer (R744). A welcome of the Login page only
-        // has no code page, so it looks for no folder (R747).
+        // idle, never for a timer (R744). The suggestions are found in a
+        // detached task, off the main thread: the listing reads the disk, and
+        // only the database check above must come before the first scan. The
+        // model shows the code page once they are found. A welcome of the
+        // Login page only has no code page, and looks for no folder (R747).
         welcome = showWelcome
             ? WelcomeModel(
-                suggestions: decision == .show ? FolderSuggestions.find(home: home) : [], home: home,
-                picker: SheetFolderPicker(), folders: folders, teller: teller, login: login,
+                findSuggestions: {
+                    await Task.detached(priority: .userInitiated) { FolderSuggestions.find(home: home) }.value
+                }, home: home, picker: SheetFolderPicker(), folders: folders, teller: teller, login: login,
                 start: decision == .show ? .welcome : .login,
                 waitForIdle: { [scheduler] in await scheduler.untilIdle() })
             : nil

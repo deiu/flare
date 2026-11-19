@@ -81,13 +81,22 @@ public final class WelcomeModel: ObservableObject {
     /// The move from the code page to the next page, which waits for
     /// `permissionRead`. One move serves every press of the code page.
     private var leavingCode: Task<Void, Never>?
+    /// The search for the suggestions, which runs off the main thread from
+    /// the start of the model; nil for a welcome with no code page.
+    private var suggestionsFound: Task<Void, Never>?
+    /// The move from the Welcome page to the code page, which waits for
+    /// `suggestionsFound`.
+    private var leavingWelcome: Task<Void, Never>?
 
-    /// Makes the model. `suggestions` are the folders of the home folder
-    /// that may hold code; `start` is the first page; `waitForIdle` returns
-    /// when no scan of the app holds the engine.
+    /// Makes the model. `findSuggestions` gives the folders of the home
+    /// folder that may hold code, and must not run on the main actor: the
+    /// listing reads the disk, and the app makes the model before the menu
+    /// bar shows. `start` is the first page; `waitForIdle` returns when no
+    /// scan of the app holds the engine.
     public init(
-        suggestions: [FolderSuggestion], home: URL, picker: any FolderPicking, folders: FoldersModel,
-        teller: Teller, login: LoginModel, start: WelcomeStart = .welcome, waitForIdle: @escaping () async -> Void
+        findSuggestions: @escaping @Sendable () async -> [FolderSuggestion], home: URL, picker: any FolderPicking,
+        folders: FoldersModel, teller: Teller, login: LoginModel, start: WelcomeStart = .welcome,
+        waitForIdle: @escaping () async -> Void
     ) {
         switch start {
         case .welcome:
@@ -103,25 +112,38 @@ public final class WelcomeModel: ObservableObject {
         self.teller = teller
         self.login = login
         self.waitForIdle = waitForIdle
-        // A folder with a repo is most likely code; one with none shows, but
-        // the person must choose it.
-        rows = suggestions.map {
-            WelcomeRow(
-                path: $0.path, repoCount: $0.repoCount, selected: $0.repoCount > 0,
-                protected: FolderSuggestions.isProtected($0.path, home: home))
-        }
+        rows = []
         loginAvailable = login.inApplications
         startAtLogin = login.inApplications
         // The model reads the permission itself and does not depend on the
         // launch order of the app. The read never asks (spec 4).
         permissionRead = Task { await teller.refreshPermission() }
+        // A welcome of the Login page only has no code page to fill.
+        if start == .welcome {
+            suggestionsFound = Task { [weak self] in
+                let found = await findSuggestions()
+                self?.show(found)
+            }
+        }
+    }
+
+    /// show makes the rows of the suggestions. A folder with a repo is most
+    /// likely code; one with none shows, but the person must choose it. A
+    /// suggestion that is a row already is not shown twice.
+    private func show(_ suggestions: [FolderSuggestion]) {
+        let new = suggestions.filter { found in !rows.contains { $0.path == found.path } }
+        rows = new.map {
+            WelcomeRow(
+                path: $0.path, repoCount: $0.repoCount, selected: $0.repoCount > 0,
+                protected: FolderSuggestions.isProtected($0.path, home: home))
+        } + rows
     }
 
     /// next is the main button: it applies the page, then moves on.
     public func next() async {
         switch page {
         case .welcome:
-            page = .code
+            await leaveWelcome().value
         case .code:
             startSave()
             await leaveCode().value
@@ -140,7 +162,7 @@ public final class WelcomeModel: ObservableObject {
     /// skip moves on and applies nothing.
     public func skip() {
         switch page {
-        case .welcome: page = .code
+        case .welcome: leaveWelcome()
         case .code: leaveCode()
         case .notifications: page = .login
         case .login: page = .done
@@ -169,6 +191,23 @@ public final class WelcomeModel: ObservableObject {
                         protected: FolderSuggestions.isProtected(path, home: home)))
             }
         }
+    }
+
+    /// leaveWelcome moves to the code page when the suggestions are found,
+    /// and gives the task of that move. A selected row that came in while
+    /// the code page showed could go out with a "Continue" that the person
+    /// pressed before seeing it (R744). The search reads folder names only
+    /// and stops at the limits of FolderSuggestions, so the wait is short.
+    @discardableResult
+    private func leaveWelcome() -> Task<Void, Never> {
+        if let leavingWelcome { return leavingWelcome }
+        let move = Task {
+            await self.suggestionsFound?.value
+            guard self.page == .welcome else { return }
+            self.page = .code
+        }
+        leavingWelcome = move
+        return move
     }
 
     /// leaveCode moves from the code page when the read of the permission
@@ -229,10 +268,11 @@ public final class WelcomeModel: ObservableObject {
         await saveTask?.value
     }
 
-    /// waitForPage returns when the move from the code page has ended, or
-    /// at once when none started. Only the tests use it, because `skip()`
-    /// starts the move and does not wait for it.
+    /// waitForPage returns when the moves from the Welcome page and from the
+    /// code page have ended, or at once when none started. Only the tests use
+    /// it, because `skip()` starts a move and does not wait for it.
     func waitForPage() async {
+        await leavingWelcome?.value
         await leavingCode?.value
     }
 }

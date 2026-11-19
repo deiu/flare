@@ -23,10 +23,11 @@ public enum FolderSuggestions {
 
     /// find lists the home folder once. A name is kept as the file system
     /// lists it, so a case-insensitive volume gives one row for `Dev`, where a
-    /// `fileExists` check of each name would give two.
+    /// `fileExists` check of each name would give two. It reads the disk, so
+    /// the app calls it off the main thread.
     public static func find(home: URL) -> [FolderSuggestion] {
         var found: [FolderSuggestion] = []
-        for entry in realFolders(in: home) where names.contains(entry.lastPathComponent) {
+        for entry in realFolders(in: home, budget: Budget(.max)) where names.contains(entry.lastPathComponent) {
             // The path is built from `home` and the listed name, because the
             // listing may spell the folder with its resolved prefix (`/private/var`).
             let folder = home.appending(path: entry.lastPathComponent)
@@ -47,18 +48,33 @@ public enum FolderSuggestions {
         }
     }
 
+    /// Budget is the number of entries that the listings of one count may
+    /// still read. A class, so the listings of both depths take from one.
+    private final class Budget {
+        var left: Int
+        init(_ left: Int) { self.left = left }
+    }
+
     /// realFolders lists the visible subfolders of a folder, leaving out links,
-    /// so a link cannot lead the count out of the folder.
-    private static func realFolders(in folder: URL) -> [URL] {
+    /// so a link cannot lead the count out of the folder. The listing is lazy
+    /// and takes one entry of `budget` for each entry it reads, files too, so
+    /// a folder of many files stops at the limit and is not read in full.
+    private static func realFolders(in folder: URL, budget: Budget) -> [URL] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
         guard
-            let entries = try? FileManager.default.contentsOfDirectory(
-                at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])
+            let entries = FileManager.default.enumerator(
+                at: folder, includingPropertiesForKeys: keys,
+                options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])
         else { return [] }
-        return entries.filter { url in
-            guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return false }
-            return values.isDirectory == true && values.isSymbolicLink != true
+        var folders: [URL] = []
+        while budget.left > 0, let entry = entries.nextObject() as? URL {
+            budget.left -= 1
+            guard let values = try? entry.resourceValues(forKeys: Set(keys)) else { continue }
+            if values.isDirectory == true && values.isSymbolicLink != true {
+                folders.append(entry)
+            }
         }
+        return folders
     }
 
     private static func hasGit(_ folder: URL) -> Bool {
@@ -67,25 +83,20 @@ public enum FolderSuggestions {
 
     /// countRepos counts the repos at depth 1 and 2. It does not go into a
     /// repo, and it stops at the limits so that a huge folder cannot hold the
-    /// page back.
-    private static func countRepos(in folder: URL) -> Int {
-        var listed = 0
+    /// page back: `countLimit` repos, or `entryLimit` entries read at both
+    /// depths together. A test passes a smaller `entryLimit`.
+    static func countRepos(in folder: URL, entryLimit: Int = entryLimit) -> Int {
+        let budget = Budget(entryLimit)
         var repos = 0
-        for first in realFolders(in: folder) {
-            listed += 1
-            if listed > entryLimit { return repos }
+        for first in realFolders(in: folder, budget: budget) {
             if hasGit(first) {
                 repos += 1
                 if repos >= countLimit { return countLimit }
                 continue
             }
-            for second in realFolders(in: first) {
-                listed += 1
-                if listed > entryLimit { return repos }
-                if hasGit(second) {
-                    repos += 1
-                    if repos >= countLimit { return countLimit }
-                }
+            for second in realFolders(in: first, budget: budget) where hasGit(second) {
+                repos += 1
+                if repos >= countLimit { return countLimit }
             }
         }
         return repos

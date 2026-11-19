@@ -73,13 +73,16 @@ private func welcomeAt(
     let login = LoginModel(
         control: FakeLoginControl(.off), app: URL(filePath: app),
         applicationFolders: [URL(filePath: "/Applications")])
+    let suggestions = [
+        FolderSuggestion(path: home.appending(path: "dev").path, repoCount: 42),
+        FolderSuggestion(path: home.appending(path: "Projects").path, repoCount: 0),
+    ]
     let model = WelcomeModel(
-        suggestions: [
-            FolderSuggestion(path: home.appending(path: "dev").path, repoCount: 42),
-            FolderSuggestion(path: home.appending(path: "Projects").path, repoCount: 0),
-        ], home: home, picker: picker, folders: folders, teller: teller, login: login, waitForIdle: {})
+        findSuggestions: { suggestions }, home: home, picker: picker, folders: folders, teller: teller, login: login,
+        waitForIdle: {})
     if page == .welcome { return model }
     model.skip()
+    await model.waitForPage()
     await model.chooseFolder()
     if page == .code { return model }
     // The done page shows the end of the save, so the walk presses
@@ -119,7 +122,7 @@ func theLoginOnlyWelcomeDraws(scheme: ColorScheme) async throws {
     let teller = Teller(notifier: FakeNotifier(.allowed), clock: TestClock())
     let picker = FakeFolderPicker()
     let model = WelcomeModel(
-        suggestions: [], home: URL(filePath: NSHomeDirectory()), picker: picker,
+        findSuggestions: { [] }, home: URL(filePath: NSHomeDirectory()), picker: picker,
         folders: FoldersModel(runner: FakeSettingsRunner(stored: []), picker: picker, scanNow: {}), teller: teller,
         login: LoginModel(
             control: FakeLoginControl(.off), app: URL(filePath: "/Applications/Flare.app"),

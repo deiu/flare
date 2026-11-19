@@ -87,3 +87,12 @@ private func makeHome(_ paths: [String]) throws -> URL {
     #expect(!FolderSuggestions.isProtected("/Users/someone/DocumentsOld", home: home))
     #expect(!FolderSuggestions.isProtected("/Users/someone/dev", home: home))
 }
+
+// A folder with more entries than the limit is not read in full: the count
+// stops at the limit and the call returns. Every entry is a repo, so the
+// count does not depend on the order of the listing.
+@Test func theCountStopsAtTheEntryLimit() throws {
+    let home = try makeHome((0..<60).map { "projects/r\($0)/.git/" })
+    defer { try? FileManager.default.removeItem(at: home) }
+    #expect(FolderSuggestions.countRepos(in: home.appending(path: "projects"), entryLimit: 25) == 25)
+}

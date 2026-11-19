@@ -23,12 +23,13 @@ private struct Welcome {
 /// makeWelcome makes a welcome with the real models over fakes. The teller
 /// has not read the permission, as at the launch that shows the welcome:
 /// the model reads it. `permissionGate` holds that read; `inApplications`
-/// puts the app in or out of the Applications folder.
+/// puts the app in or out of the Applications folder; `suggestionsGate`
+/// holds the search for the suggestions.
 @MainActor
 private func makeWelcome(
     suggestions: [FolderSuggestion] = [], stored: [String] = [], gate: Gate? = nil,
     permission: NotifyPermission = .notAsked, permissionGate: Gate? = nil, inApplications: Bool = true,
-    start: WelcomeStart = .welcome, waitForIdle: @escaping () async -> Void = {}
+    start: WelcomeStart = .welcome, suggestionsGate: Gate? = nil, waitForIdle: @escaping () async -> Void = {}
 ) async -> Welcome {
     let runner = FakeSettingsRunner(stored: stored, gate: gate)
     let picker = FakeFolderPicker()
@@ -43,7 +44,10 @@ private func makeWelcome(
     let login = LoginModel(
         control: control, app: URL(filePath: app), applicationFolders: [URL(filePath: "/Applications")])
     let model = WelcomeModel(
-        suggestions: suggestions, home: home, picker: picker, folders: folders, teller: teller, login: login,
+        findSuggestions: {
+            await suggestionsGate?.wait()
+            return suggestions
+        }, home: home, picker: picker, folders: folders, teller: teller, login: login,
         start: start, waitForIdle: waitForIdle)
     return Welcome(model: model, runner: runner, picker: picker, notifier: notifier, login: control)
 }
@@ -68,8 +72,31 @@ private final class IdleWaits {
         FolderSuggestion(path: "/Users/me/dev", repoCount: 3),
         FolderSuggestion(path: "/Users/me/code", repoCount: 0),
     ])
+    await w.model.next()
     #expect(w.model.rows.map(\.path) == ["/Users/me/dev", "/Users/me/code"])
     #expect(w.model.rows.map(\.selected) == [true, false])
+}
+
+// The suggestions are found off the main thread, and the code page shows
+// only once they are there. A selected row that came in while the page
+// showed could be sent by a "Continue" that the person pressed before
+// seeing it (R744).
+@MainActor
+@Test(arguments: [false, true])
+func theCodePageShowsOnlyAfterTheSuggestionsAreFound(skip: Bool) async {
+    let found = Gate()
+    let w = await makeWelcome(suggestions: [FolderSuggestion(path: "/Users/me/dev", repoCount: 3)], suggestionsGate: found)
+    let press = Task {
+        if skip { w.model.skip() } else { await w.model.next() }
+    }
+    await settle()
+    #expect(w.model.page == .welcome)
+    #expect(w.model.rows.isEmpty)
+    found.open()
+    await press.value
+    await w.model.waitForPage()
+    #expect(w.model.page == .code)
+    #expect(w.model.rows.map(\.selected) == [true])
 }
 
 // "Continue" never waits for the engine (spec 7): the page moves at once,
@@ -314,6 +341,7 @@ func continueOnTheLoginPageTurnsStartAtLoginOn(name: String, on: Bool, skip: Boo
 @MainActor
 @Test func aChosenFolderInDocumentsIsMarkedProtected() async {
     let w = await makeWelcome(suggestions: [FolderSuggestion(path: "/Users/me/code", repoCount: 0)])
+    await w.model.next()
     w.picker.choice = [
         folderURL("/Users/me/Documents/work"), folderURL("/Users/me/play"), folderURL("/Users/me/code"),
     ]
