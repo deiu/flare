@@ -124,9 +124,12 @@ public struct WelcomeView: View {
     }
 
     /// pressMain runs the main button. A press of the model runs in a task,
-    /// and the button stays disabled until it ends, so a double click is one
-    /// press. A later end of an older press does not clear a newer one.
+    /// and the button stays disabled until it ends. A later end of an older
+    /// press does not clear a newer one. The press of the welcome page ends
+    /// in one turn, too soon to hold back the second click of a double
+    /// click, so that click and a held Return are dropped by their event.
     private func pressMain() {
+        if isRepeatedPress(NSApp?.currentEvent) { return }
         if model.page == .done {
             openFlare()
             return
@@ -138,6 +141,21 @@ public struct WelcomeView: View {
             await model.next()
             if press == current { press = nil }
         }
+    }
+}
+
+/// isRepeatedPress is true for the event of a press that the person did not
+/// mean as a new press: the second or third click of a quick series, or a
+/// Return that the keyboard repeats because the key is held. Without it, a
+/// double click on "Continue" of the welcome page would also press
+/// "Continue" of the code page and confirm folders that the person has not
+/// seen (R744).
+func isRepeatedPress(_ event: NSEvent?) -> Bool {
+    guard let event else { return false }
+    switch event.type {
+    case .leftMouseDown, .leftMouseUp: return event.clickCount > 1
+    case .keyDown: return event.isARepeat
+    default: return false
     }
 }
 

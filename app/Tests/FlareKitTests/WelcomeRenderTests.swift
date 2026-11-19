@@ -121,3 +121,30 @@ func theWelcomePagesDraw(page: WelcomePage, scheme: ColorScheme) async throws {
 func aCodeRowSaysHowManyGitReposItHolds(count: Int?, words: String?) {
     #expect(welcomeRepoWords(count) == words)
 }
+
+// The press of the welcome page moves on in one turn, so its button is
+// disabled too briefly to hold back the second click of a double click,
+// which would land on the code page's "Continue" and confirm folders that
+// the person has not seen (R744). The second click and a held Return are
+// dropped; a first click and a first Return press.
+@MainActor
+@Test func theSecondClickOfADoubleClickAndAHeldReturnAreNoPress() throws {
+    func click(_ count: Int) throws -> NSEvent {
+        try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                context: nil, eventNumber: 0, clickCount: count, pressure: 0))
+    }
+    func returnKey(repeated: Bool) throws -> NSEvent {
+        try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: repeated, keyCode: 36))
+    }
+    #expect(!isRepeatedPress(nil))
+    #expect(!isRepeatedPress(try click(1)))
+    #expect(isRepeatedPress(try click(2)))
+    #expect(isRepeatedPress(try click(3)))
+    #expect(!isRepeatedPress(try returnKey(repeated: false)))
+    #expect(isRepeatedPress(try returnKey(repeated: true)))
+}
