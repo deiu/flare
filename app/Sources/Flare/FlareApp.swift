@@ -576,7 +576,8 @@ final class AppModel: ObservableObject {
             ? WelcomeModel(
                 findSuggestions: {
                     await Task.detached(priority: .userInitiated) { FolderSuggestions.find(home: home) }.value
-                }, home: home, picker: SheetFolderPicker(), folders: folders, teller: teller, login: login,
+                }, home: home, picker: SheetFolderPicker(startFolder: home), folders: folders, teller: teller,
+                login: login,
                 start: decision == .show ? .welcome : .login,
                 waitForIdle: { [scheduler] in await scheduler.untilIdle() })
             : nil
@@ -753,8 +754,17 @@ final class AppModel: ObservableObject {
 /// No test makes one; the tests use a fake.
 @MainActor
 struct SheetFolderPicker: FolderPicking {
+    /// The folder that the panel opens at; nil leaves it to macOS, which
+    /// opens at the folder of the last panel. The welcome's picker opens at
+    /// the home folder (welcome design, section 6.2), where a new person's
+    /// code folders are; the Folders tab keeps the macOS choice.
+    var startFolder: URL?
+
     func pickFolders() async -> [URL] {
         let panel = NSOpenPanel()
+        if let startFolder {
+            panel.directoryURL = startFolder
+        }
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
