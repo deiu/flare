@@ -1,0 +1,89 @@
+import Foundation
+import Testing
+
+@testable import FlareKit
+
+/// makeHome builds a temporary home folder from relative paths: a path that
+/// ends in `/` is a folder, any other is a file. The caller removes it.
+private func makeHome(_ paths: [String]) throws -> URL {
+    let home = FileManager.default.temporaryDirectory
+        .appending(path: "flare-suggest-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    for path in paths {
+        let url = home.appending(path: path)
+        if path.hasSuffix("/") {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        } else {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: url)
+        }
+    }
+    return home
+}
+
+@Test func onlyTheKnownNamesAreSuggestedAndTheReposAreCountedAtDepthTwo() throws {
+    let home = try makeHome([
+        "dev/a/.git/", "dev/org/b/.git/", "dev/org/c/.git/", "Music/x/.git/", "notes.txt",
+    ])
+    defer { try? FileManager.default.removeItem(at: home) }
+    let found = FolderSuggestions.find(home: home)
+    #expect(found == [FolderSuggestion(path: home.appending(path: "dev").path, repoCount: 3)])
+}
+
+@Test func aFolderOnACaseInsensitiveVolumeGivesOneRowWithItsRealName() throws {
+    let home = try makeHome(["Dev/a/.git/"])
+    defer { try? FileManager.default.removeItem(at: home) }
+    // The test needs a case-insensitive volume; a probe tells which one this is.
+    guard FileManager.default.fileExists(atPath: home.appending(path: "dEV").path) else {
+        Issue.record("Skipped: the temporary folder is on a case-sensitive volume.")
+        return
+    }
+    let found = FolderSuggestions.find(home: home)
+    #expect(found.map { URL(filePath: $0.path).lastPathComponent } == ["Dev"])
+}
+
+@Test func aLinkWithAKnownNameIsNotSuggested() throws {
+    let home = try makeHome([])
+    let other = try makeHome(["r/.git/"])
+    defer {
+        try? FileManager.default.removeItem(at: home)
+        try? FileManager.default.removeItem(at: other)
+    }
+    try FileManager.default.createSymbolicLink(
+        at: home.appending(path: "code"), withDestinationURL: other)
+    #expect(FolderSuggestions.find(home: home).isEmpty)
+}
+
+@Test func aRepoIsNotEnteredAndHiddenFoldersAreSkipped() throws {
+    let home = try makeHome(["src/a/.git/", "src/a/vendor/b/.git/", "src/.cache/c/.git/"])
+    defer { try? FileManager.default.removeItem(at: home) }
+    #expect(FolderSuggestions.find(home: home).first?.repoCount == 1)
+}
+
+@Test func aGitFileMakesAFolderARepoToo() throws {
+    let home = try makeHome(["git/wt/.git"])
+    defer { try? FileManager.default.removeItem(at: home) }
+    #expect(FolderSuggestions.find(home: home).first?.repoCount == 1)
+}
+
+@Test func theCountStopsAtTheLimit() throws {
+    let home = try makeHome((0..<150).map { "projects/r\($0)/.git/" })
+    defer { try? FileManager.default.removeItem(at: home) }
+    #expect(FolderSuggestions.find(home: home).first?.repoCount == FolderSuggestions.countLimit)
+}
+
+@Test func theFoldersAreSortedByRepoCountThenByName() throws {
+    let home = try makeHome(["src/a/.git/", "code/a/.git/", "repos/a/.git/", "repos/b/.git/"])
+    defer { try? FileManager.default.removeItem(at: home) }
+    let names = FolderSuggestions.find(home: home).map { URL(filePath: $0.path).lastPathComponent }
+    #expect(names == ["repos", "code", "src"])
+}
+
+@Test func theThreeProtectedFoldersAndTheirChildrenAreProtected() {
+    let home = URL(filePath: "/Users/someone")
+    #expect(FolderSuggestions.isProtected("/Users/someone/Documents/work", home: home))
+    #expect(FolderSuggestions.isProtected("/Users/someone/Desktop", home: home))
+    #expect(!FolderSuggestions.isProtected("/Users/someone/DocumentsOld", home: home))
+    #expect(!FolderSuggestions.isProtected("/Users/someone/dev", home: home))
+}
