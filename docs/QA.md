@@ -260,7 +260,7 @@ Steps 6 to 8 and 14 to 16 each use one Flare notification, and a click removes i
 Stage 3:
 
 1. Build and install as in section 4b, steps 1 and 2.
-2. At the first launch, macOS asks whether Flare may send notifications (since R745, on the Notifications page of the welcome window, and no launch asks). Choose "Don't Allow" first. The popover shows "Notifications are off. Flare cannot tell you about urgent problems." with "Turn on" (R198, R226). Press "Scan now": no notification comes (the scan does not record). Press "Turn on": System Settings opens on Flare's own row in Notifications. Apple does not document this URL (R227): if only the Notifications pane opens, or nothing opens, tell the agent. Allow the notifications, with the style "Banners".
+2. No launch asks about notifications (R745). On a new Mac, macOS asks on the Notifications page of the welcome window, when you press "Turn On Notifications" (section 4az). On a Mac that ran an older build of Flare, macOS asked already, and your answer of that time stays. Choose "Don't Allow" in the dialog, or turn Flare's notifications off in System Settings, Notifications, first. The popover shows "Notifications are off. Flare cannot tell you about urgent problems." with "Turn on" (R198, R226). Press "Scan now": no notification comes (the scan does not record). Press "Turn on": System Settings opens on Flare's own row in Notifications. Apple does not document this URL (R227): if only the Notifications pane opens, or nothing opens, tell the agent. Allow the notifications, with the style "Banners".
 3. The line in the popover goes away the next time the popover opens (R225).
 4. If you never ran `flare-engine scan --notify` on this Mac, press "Scan now". The first scan that records is the engine's first scan on your database (R70, R74): no notification comes. This is correct. If you ran it before, an alert can come at once.
 5. At 9:00 (the default time; the General tab of the Settings window changes it), one notification "Daily summary: N new problems" comes when the summary is due (R69). The first summary after you install comes at the next 9:00, not at once (R184). When step 4 was the engine's first scan, it lists every due problem that this scan saw, so N can be about 16.
@@ -1219,6 +1219,34 @@ On 2026-11-19 the owner asked for a laid-out `.dmg` window with a background pic
 2. **The window.** Open `Flare-<version>.dmg` of the next release (download it from `https://downloads.flarescan.dev/`, or open the file in `build/release/<version>/`). The window has no toolbar and no sidebar. It shows the light violet picture, the Flare icon at the left, the Applications folder at the right, both large, and a violet arrow from Flare to Applications. The icon names are under the icons. Flare shows as "Flare"; it shows as "Flare.app" only when "Show all filename extensions" is on in Finder (R743).
 3. **A larger window.** Make the window larger: the area outside the first window is light violet, not white.
 4. **The install.** Drag Flare onto Applications, open it, and turn on agent access in Settings: the switch goes on with no error. That switch runs the strict signature check of R189 on the installed app.
+
+Tell the agent what looks wrong, with a screenshot.
+
+## 4az. The welcome window, please verify
+
+On 2026-11-19 Flare got a welcome window for the first launch (spec `docs/superpowers/specs/2026-11-19-onboarding-design.md`, rulings R744 to R746). An agent built it and drew each page and the quiet row with test data. No agent can launch the app, so nobody saw the window open. Install the new build first (`make app`, then `make install`). Steps 10 to 13 show the welcome again with two `defaults` commands; the app's identifier is `dev.deiu.flare`.
+
+Part A, in a new macOS user account, so that the first launch is real. Make the account in System Settings, Users & Groups, and log in to it. In that account, make the folders `~/dev` and `~/Developer` with one or two Git repos each, and a folder with a Git repo in `~/Documents`.
+
+1. **The launch.** Open Flare. The welcome window opens at launch in the middle of the screen, in front of other windows, at about 480 x 420 points, and you cannot resize it. The menu bar icon is there. macOS shows no notification dialog.
+2. **The first scan runs.** While the welcome is open, open the popover: it says "Flare is checking your Mac for the first time."
+3. **Your code.** The code page lists the folders that exist (`~/dev` and `~/Developer`) with plausible repo counts. It never lists `~/Documents`, `~/Desktop` or `~/Downloads`.
+4. **A protected folder.** Press "Choose a folder…": the open panel is a sheet on the welcome window, and its words read well there. Choose the folder in `~/Documents`: its row says "macOS asks whether Flare may read this folder." The first code scan after "Continue" gives the macOS dialog for the Documents folder.
+5. **The lock.** Press "Continue" while the first scan runs: no "A scan is running" message shows. A little later, Settings, Code Folders shows the folders.
+6. **Notifications.** Press "Turn On Notifications": the macOS dialog shows. In a second new account, press "Not now": no dialog shows, then or at a later launch.
+7. **Login.** Leave "Start Flare at login" on. In System Settings, General, Login Items, Flare is on. Once, run Flare from the disk image and not from Applications (show the welcome as in step 10): the login page shows the switch off and the line "Move Flare to the Applications folder and open it again."
+8. **Open Flare.** On the Done page, press "Open Flare": the window closes, the popover opens and stays open, and Flare keeps running.
+9. **Where macOS hides the icon.** With a full menu bar, or on a MacBook where the notch hides the icon, press "Open Flare". Does the popover open? If not, tell the agent where the icon was: the Done page then needs a line that says where to look and how to show the icon (spec 10).
+10. **A quit during the welcome.** Run `defaults delete dev.deiu.flare welcomeShown` and `defaults write dev.deiu.flare welcomeStarted -string 1`, and open Flare. On the code page, quit Flare (Command-Q, or "Quit Flare" in the gear menu of the popover). Open Flare again: the welcome shows again (R746). Finish it, and open Flare again: no welcome.
+11. **The close button.** Show the welcome as in step 10, and close it with the red button on any page. Flare keeps running, and the menu bar icon stays. Quit and open Flare: no welcome.
+12. **A reopen.** While Flare runs and no welcome shows, double-click Flare in Applications: no window opens, also no empty window (R746). Do the same while the welcome shows: the welcome stays as it is.
+13. **A failed save.** An ad hoc build (made on a Mac with no Apple Development identity) cannot save the folders (R189). Show the welcome as in step 10, select a folder and press "Continue". The Done page says "Flare could not save your code folders. Open Settings to add them." Press "Open Settings": the Settings window opens on Code Folders, in front. Your own builds are signed with your identity, so skip this step when you have no ad hoc build.
+14. **The quiet row.** With no code folder (press "Skip" on the code page, or remove every folder in Settings, Code Folders), the popover ends with "Flare checks no code yet." and "Add folders…", in each tab and under the all clear block. The all clear block then says "Nothing to do on your Mac". The row looks like a note, not like an item to fix, and stays above the bottom line. Press "Add folders…": Settings opens on Code Folders, in front. Add a folder: the row goes away.
+
+Part B, on your own account:
+
+15. **An update.** Install the build over the old one and open Flare: no welcome and no notification dialog. `defaults read dev.deiu.flare welcomeShown` prints `1`.
+16. **A local build.** Run `swift run` in `app/`: the build has no engine, and no welcome window shows.
 
 Tell the agent what looks wrong, with a screenshot.
 

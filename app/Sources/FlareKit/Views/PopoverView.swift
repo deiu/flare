@@ -77,6 +77,10 @@ public struct PopoverView: View {
     /// the notifier can leave out the banner of a summary while the popover
     /// shows it (ruling R703).
     let panelOpen: (Bool) -> Void
+    /// True when the main view ends with the quiet row "Flare checks no
+    /// code yet." (showsNoCodeRow, welcome design section 8). The app gives
+    /// it from the folders that the engine stores.
+    let noCodeFolders: Bool
     /// The file check of the card's open button (openTarget, R736). The
     /// site pictures give their own, because the apps of their outputs are
     /// not on the Mac that draws them.
@@ -110,14 +114,16 @@ public struct PopoverView: View {
     /// and holds its results; with none, no view has the button. `update` is
     /// the version of a ready update, which the bottom line and the gear menu
     /// offer, and `installUpdate` installs it. `panelOpen` is told when the
-    /// popover opens and when it leaves.
+    /// popover opens and when it leaves. With `noCodeFolders`, the main view
+    /// ends with the quiet row that opens the Folders tab, and the all clear
+    /// block speaks of the Mac only.
     public init(
         presenter: Presenter, router: PopoverRouter, now: Date, scanNow: @escaping () -> Void,
         notice: String? = nil, chooser: EditorChooser? = nil, agentAccess: AgentAccessState? = nil,
         teller: Teller? = nil, notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
         settings: SettingsNavigation? = nil, ignore: IgnoreController? = nil,
         checks: CheckController? = nil, update: String? = nil, installUpdate: @escaping () -> Void = {},
-        panelOpen: @escaping (Bool) -> Void = { _ in }
+        panelOpen: @escaping (Bool) -> Void = { _ in }, noCodeFolders: Bool = false
     ) {
         self.presenter = presenter
         self.router = router
@@ -134,6 +140,7 @@ public struct PopoverView: View {
         self.update = update
         self.installUpdate = installUpdate
         self.panelOpen = panelOpen
+        self.noCodeFolders = noCodeFolders
     }
 
     public var body: some View {
@@ -484,10 +491,24 @@ public struct PopoverView: View {
                         mainCardView(card, tab: held.tab)
                     }
                 }
-                AllClearView(ignoredCount: presenter.ignoredCount, openIgnored: openIgnored)
+                AllClearView(
+                    ignoredCount: presenter.ignoredCount, openIgnored: openIgnored, noCodeFolders: noCodeFolders)
+                noCodeRow
             case .things:
                 things
+                noCodeRow
             }
+        }
+    }
+
+    /// noCodeRow ends the main view while no code folder is chosen, in
+    /// every tab and under the all clear block, so no message of the bottom
+    /// line can hide it (welcome design, section 8). It is drawn only in the
+    /// two cases that list results, so it never shows over the block of the
+    /// first scan or of a notice.
+    @ViewBuilder private var noCodeRow: some View {
+        if noCodeFolders {
+            NoCodeFoldersRow(add: showFolders)
         }
     }
 
@@ -796,6 +817,16 @@ public struct PopoverView: View {
     private func showHealth(at part: HealthPart) {
         settings?.tab = .health
         presentSettings(at: part)
+    }
+
+    /// showFolders opens the Settings window on the Folders tab, for the
+    /// quiet row's "Add folders…". The tab is set first, so the window opens
+    /// on it, and Flare comes to the front first, as for the Health tab
+    /// (ruling R193).
+    private func showFolders() {
+        settings?.tab = .folders
+        NSApp.activate()
+        openSettings()
     }
 
     /// quit ends the app and acts on nothing on the Mac. An engine scan

@@ -22,13 +22,17 @@ struct FlareApp: App {
             // while the popover is open.
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 UpdateObserver(model: model.update) { ready in
-                    PopoverView(
-                        presenter: model.presenter, router: model.router, now: context.date, scanNow: model.scanNow,
-                        notice: model.notice, chooser: model.chooser, agentAccess: model.agentAccess,
-                        teller: model.teller,
-                        notificationsButton: model.notificationsButton, settings: model.settings, ignore: model.ignore,
-                        checks: model.check, update: ready, installUpdate: model.update.update,
-                        panelOpen: { AppDelegate.notifier?.panelOpen = $0 })
+                    NoCodeObserver(folders: model.folders, presenter: model.presenter) { noCode in
+                        PopoverView(
+                            presenter: model.presenter, router: model.router, now: context.date,
+                            scanNow: model.scanNow,
+                            notice: model.notice, chooser: model.chooser, agentAccess: model.agentAccess,
+                            teller: model.teller,
+                            notificationsButton: model.notificationsButton, settings: model.settings,
+                            ignore: model.ignore,
+                            checks: model.check, update: ready, installUpdate: model.update.update,
+                            panelOpen: { AppDelegate.notifier?.panelOpen = $0 }, noCodeFolders: noCode)
+                    }
                 }
                 // The icons of the rows come from this Mac only
                 // (NSWorkspace); the render tests give a fixed source.
@@ -74,6 +78,9 @@ struct FlareApp: App {
             }
         }
         .windowResizability(.contentSize)
+        // The window opens in the middle of the screen (welcome design,
+        // section 5), not where macOS puts a new window.
+        .defaultPosition(.center)
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(model.showWelcome ? .presented : .suppressed)
     }
@@ -155,8 +162,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// applicationShouldHandleReopen keeps a reopen from showing a window.
+    /// A double click on Flare in Finder while it runs is a reopen, and
+    /// SwiftUI can then present a window scene: the welcome window, which is
+    /// empty at a launch with no welcome, and which would show the welcome
+    /// again after it closed in this session. Returning false asks AppKit to
+    /// do nothing, which is right for a menu bar app: the popover opens from
+    /// the icon (R746). This covers every reopen; a welcome window that
+    /// closes itself when it has no content would cover only the launch
+    /// with no welcome, and would flash.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        false
+    }
+
+    /// applicationShouldTerminate notes that the app quits, before any
+    /// window goes away, so the welcome window does not take a quit for a
+    /// close. A person who quits during the welcome must see it again at the
+    /// next launch (welcome design, section 4), and SwiftUI may tear the
+    /// window's views down at the quit and run their onDisappear (R746).
+    /// applicationWillTerminate could come after that teardown.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Self.terminating = true
+        return .terminateNow
+    }
+
     private static var launched = false
     private static var openPending = false
+    /// True from the start of the quit; see applicationShouldTerminate.
+    static private(set) var terminating = false
 
     /// openAfterLaunch asks for one more open of the popover when the app
     /// has finished launching. A click on a notification can come before
@@ -203,7 +236,41 @@ struct WelcomeWindow: View {
             NSApp.activate()
         }
         .onDisappear {
+            // A quit is no close: the welcome shows again at the next launch
+            // (welcome design, section 4; R746).
+            guard !AppDelegate.terminating else { return }
             WelcomeRecord(store: DefaultsChoiceStore()).markShown()
+        }
+    }
+}
+
+/// NoCodeObserver gives its content whether the popover's main view ends
+/// with the quiet row "Flare checks no code yet." (showsNoCodeRow, welcome
+/// design section 8). It observes the folders, and the presenter for the
+/// scan state, because AppModel does not publish their changes for this
+/// view. With no folders model (no engine in the bundle), the row never
+/// shows.
+struct NoCodeObserver<Content: View>: View {
+    let folders: FoldersModel?
+    let presenter: Presenter
+    @ViewBuilder let content: (Bool) -> Content
+
+    var body: some View {
+        if let folders {
+            Observing(folders: folders, presenter: presenter, content: content)
+        } else {
+            content(false)
+        }
+    }
+
+    private struct Observing: View {
+        @ObservedObject var folders: FoldersModel
+        @ObservedObject var presenter: Presenter
+        let content: (Bool) -> Content
+
+        var body: some View {
+            content(
+                showsNoCodeRow(state: presenter.screen.state, hasRead: folders.hasRead, folders: folders.folders))
         }
     }
 }
@@ -389,10 +456,27 @@ final class AppModel: ObservableObject {
                 presenter.scanStarted()
             }
         }
+        // A change of the folders, or of the switch "Scan Git worktrees"
+        // (R660), asks the scheduler for a scan, so it never runs next to
+        // the app's own scan (ruling R195), and one made while a scan runs
+        // waits for it (R590). Both give the reason `folders`, because the
+        // scheduler has no reason for another setting and both change the
+        // code that the scan reads. The folder list comes only from the
+        // person's action in the Settings window and from the engine; see
+        // FoldersModel.
+        let folders = FoldersModel(runner: runner, picker: SheetFolderPicker(), engine: engine) { [scheduler] in
+            scheduler.request(.folders)
+            Task { await eventWatch.reload() }
+        }
+        self.folders = folders
+        // The popover's quiet row needs the stored folders before the person
+        // opens Settings, so the app reads them at launch. `flare-engine
+        // settings` takes no lock, so the read never meets the first scan.
+        Task { await folders.load() }
         // The popover shows the result first; the banner follows. Only the
         // results of the scheduler's scans reach the teller: the output of
         // `last` below was shown when its scan ran (ruling R188).
-        scheduler.onResult = { [weak scheduler, presenter, teller, blind, eventWatch] result, recorded, reasons in
+        scheduler.onResult = { [weak scheduler, presenter, teller, blind, eventWatch, folders] result, recorded, reasons in
             // A check does only the steps of R673: it never saves the reason
             // record, never reaches the blind or the event watch, and a
             // failed or locked one shows only on its card.
@@ -412,6 +496,10 @@ final class AppModel: ObservableObject {
             }
             if steps.present {
                 presenter.apply(result, now: Date())
+                // A terminal can change the folders, so the quiet row reads
+                // them again with each shown result (welcome design, section
+                // 8). The read takes no lock.
+                Task { await folders.load() }
                 Task {
                     if !(await teller.scanFinished(result, recorded: recorded)) {
                         presenter.notificationFailed()
@@ -448,19 +536,6 @@ final class AppModel: ObservableObject {
         scheduler.afterResult = { [ignore] result in await ignore.scanEnded(result) }
         self.scheduler = scheduler
         check = CheckController(checker: scheduler)
-        // A change of the folders, or of the switch "Scan Git worktrees"
-        // (R660), asks the scheduler for a scan, so it never runs next to
-        // the app's own scan (ruling R195), and one made while a scan runs
-        // waits for it (R590). Both give the reason `folders`, because the
-        // scheduler has no reason for another setting and both change the
-        // code that the scan reads. The folder list comes only from the
-        // person's action in the Settings window and from the engine; see
-        // FoldersModel.
-        let folders = FoldersModel(runner: runner, picker: SheetFolderPicker(), engine: engine) { [scheduler] in
-            scheduler.request(.folders)
-            Task { await eventWatch.reload() }
-        }
-        self.folders = folders
         // The decision is synchronous, so the scene knows it before it shows
         // (welcome design, section 4). The first scan makes the engine
         // database in its first seconds, so the file is read before

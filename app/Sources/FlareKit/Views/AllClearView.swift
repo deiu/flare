@@ -48,17 +48,23 @@ struct MessageBlock: View {
 /// say that (plan task 6). When the person ignored things, Flare does not
 /// say "up to date": the title is "Nothing to fix", with no second line, and
 /// the link to the ignored things, so "Show again" can always be reached
-/// (spec 3.2, ruling R549).
+/// (spec 3.2, ruling R549). With no code folder, Flare checks no code, so
+/// the words speak of the Mac only; the quiet row under the block says that
+/// Flare checks no code, so the block does not say it too (welcome design,
+/// section 8, R746).
 struct AllClearView: View {
     var ignoredCount = 0
     var openIgnored: () -> Void = {}
+    var noCodeFolders = false
 
     var body: some View {
         if ignoredCount == 0 {
             MessageBlock(
                 symbol: "checkmark",
-                title: "Nothing to do",
-                line: "Your Mac and code are up to date as far as Flare can see.")
+                title: noCodeFolders ? "Nothing to do on your Mac" : "Nothing to do",
+                line: noCodeFolders
+                    ? "Your Mac is up to date as far as Flare can see."
+                    : "Your Mac and code are up to date as far as Flare can see.")
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 MessageBlock(symbol: "checkmark", title: "Nothing to fix", line: nil)

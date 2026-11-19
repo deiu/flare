@@ -127,6 +127,33 @@ private func detailOutput() throws -> ScanOutput {
     expectPopoverSized(image, minHeight: 120)
 }
 
+// With no code folder, the main view ends with the quiet row "Flare checks
+// no code yet." and "Add folders…", under the all clear block and under the
+// lists of a tab (welcome design, section 8). The all clear block then says
+// "Nothing to do on your Mac", so the block and the row do not say the same
+// thing twice. Each picture with the row is taller than the same view
+// without it, which proves that the row is drawn.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theMainViewDrawsTheNoCodeRow(scheme: ColorScheme) throws {
+    let suffix = scheme == .light ? "-light" : ""
+    let clear = try smallOutput()
+    let busy = try mainOutput(Array(nineUrgentThings().prefix(4)))
+    for (output, name) in [(clear, "all-clear"), (busy, "things")] {
+        let presenter = Presenter()
+        let now = output.generated.addingTimeInterval(120)
+        presenter.apply(.output(output), now: now)
+        let without = try render(
+            PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}),
+            name: "no-code-row-\(name)-without\(suffix)", scheme: scheme)
+        let with = try render(
+            PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, noCodeFolders: true),
+            name: "no-code-row-\(name)\(suffix)", scheme: scheme)
+        expectPopoverSized(with, minHeight: 120)
+        #expect(with.height > without.height)
+    }
+}
+
 // A ready update takes the bottom line of the main view with its button
 // "Update…" (R693, R678), and the gear menu offers the same.
 @MainActor

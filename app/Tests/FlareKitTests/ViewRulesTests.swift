@@ -1210,3 +1210,19 @@ func theProgressLineShowsOnlyWithNews(row: String, fixed: Int, ignored: Int, wan
     #expect(!CodeBlock(text: "brew upgrade", copyText: "brew upgrade", oneLine: true).selectsText)
     #expect(CodeBlock(text: "brew upgrade", copyText: "brew upgrade").selectsText)
 }
+
+// The quiet row "Flare checks no code yet." shows only where the main view
+// lists results, and only after a read of the settings that worked found no
+// folder (welcome design, section 8). Before a read the list is unknown, so
+// the row must not say that Flare checks no code.
+@Test(arguments: [
+    (Screen.State.allClear, true, [String](), true),
+    (.things, true, [], true),
+    (.things, true, ["/dev"], false),
+    (.things, false, [], false),
+    (.firstScan, true, [], false),
+    (.needsUpdate, true, [], false),
+])
+func theNoCodeRowShowsOnlyAfterAReadFoundNoFolder(state: Screen.State, read: Bool, folders: [String], want: Bool) {
+    #expect(showsNoCodeRow(state: state, hasRead: read, folders: folders) == want)
+}
