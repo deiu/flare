@@ -76,11 +76,11 @@ public final class Teller: ObservableObject {
         permission = notifier == nil ? .denied : .notAsked
     }
 
-    /// start reads the permission at launch and asks the person once, when
-    /// macOS has not asked yet. The app does not wait for it before the first
-    /// scan: that scan reads the gate as it stands and may record no
-    /// notification (it keeps its state, R670). With the switch off it does
-    /// not ask: a macOS dialog would contradict the person's choice (R669). turnOn calls it too when the person turns the
+    /// start reads the permission and asks the person once, when macOS has
+    /// not asked yet. The Notifications page of the welcome window calls it;
+    /// a launch only reads the permission (welcome design, section 4). With
+    /// the switch off it does not ask: a macOS dialog would contradict the
+    /// person's choice (R669). turnOn calls it too when the person turns the
     /// switch on; the switch is read after the read of the permission, so a
     /// person who turns it off again during that read gets no dialog.
     public func start() async {

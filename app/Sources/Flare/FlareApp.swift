@@ -64,6 +64,18 @@ struct FlareApp: App {
             // as the popover's, so one scan runs at a time.
             .environment(\.scanNow, ScanNowAction { [model] in model.scanNow() })
         }
+        // The welcome window opens by itself only at a launch that the
+        // decision of AppModel allows (welcome design, section 4); every other
+        // launch keeps it closed. macOS never reopens it from a saved window
+        // state, so only the decision opens it (R745).
+        Window("Welcome to Flare", id: "welcome") {
+            if let welcome = model.welcome {
+                WelcomeWindow(model: welcome, app: model)
+            }
+        }
+        .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(model.showWelcome ? .presented : .suppressed)
     }
 
     /// openPopover opens the popover as a click on the menu bar icon does
@@ -158,6 +170,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// WelcomeWindow is the content of the welcome window. It reads the window
+/// actions of SwiftUI, which only a view can reach, and keeps the two marks
+/// of the welcome: `welcomeStarted` when the window shows, and `welcomeShown`
+/// when it closes by any way (welcome design, section 4).
+struct WelcomeWindow: View {
+    let model: WelcomeModel
+    let app: AppModel
+    @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        WelcomeView(
+            model: model, presenter: app.presenter,
+            openFlare: {
+                dismissWindow(id: "welcome")
+                _ = FlareApp.openPopover()
+            },
+            openFolders: {
+                app.settings.tab = .folders
+                // An app with no Dock icon does not come to the front by
+                // itself, so the Settings window would open behind others
+                // (ruling R193).
+                NSApp.activate()
+                openSettings()
+            })
+        .onAppear {
+            WelcomeRecord(store: DefaultsChoiceStore()).markStarted()
+            // Flare has no Dock icon (LSUIElement), so the window opens
+            // behind the window that the person used last unless the app
+            // comes to the front (spec 5).
+            NSApp.activate()
+        }
+        .onDisappear {
+            WelcomeRecord(store: DefaultsChoiceStore()).markShown()
+        }
+    }
+}
+
 /// UpdateObserver draws its content again when the ready update changes. The
 /// model is a separate object from AppModel, so a view must observe it.
 struct UpdateObserver<Content: View>: View {
@@ -214,6 +264,12 @@ final class AppModel: ObservableObject {
     /// The update state (R678), driven by Sparkle in a release build. A local
     /// build has no update keys and so no driver, and it shows nothing.
     let update: UpdateModel
+    /// True when the welcome window opens at this launch (welcome design,
+    /// section 4). It is decided once, before the scenes show.
+    let showWelcome: Bool
+    /// The pages of the welcome window; nil when it does not open at this
+    /// launch.
+    let welcome: WelcomeModel?
     private let scheduler: FlareKit.Scheduler?
     /// The event watch (event scans design): file, Docker and feed events
     /// that ask the scheduler for scans; nil when the engine is missing.
@@ -282,6 +338,11 @@ final class AppModel: ObservableObject {
             check = nil
             eventWatch = nil
             summaries = nil
+            // With no engine the welcome could save no folder, and the
+            // decision writes no mark, so the welcome still shows in a
+            // bundle that has its engine.
+            showWelcome = false
+            welcome = nil
             return
         }
         notice = nil
@@ -395,10 +456,35 @@ final class AppModel: ObservableObject {
         // code that the scan reads. The folder list comes only from the
         // person's action in the Settings window and from the engine; see
         // FoldersModel.
-        folders = FoldersModel(runner: runner, picker: SheetFolderPicker(), engine: engine) { [scheduler] in
+        let folders = FoldersModel(runner: runner, picker: SheetFolderPicker(), engine: engine) { [scheduler] in
             scheduler.request(.folders)
             Task { await eventWatch.reload() }
         }
+        self.folders = folders
+        // The decision is synchronous, so the scene knows it before it shows
+        // (welcome design, section 4). The first scan makes the engine
+        // database in its first seconds, so the file is read before
+        // scheduler.start() below.
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let record = WelcomeRecord(store: DefaultsChoiceStore())
+        let decision = welcomeDecision(
+            shown: record.shown, started: record.started,
+            databaseExists: FileManager.default.fileExists(atPath: engineDatabaseURL(home: home).path))
+        if decision == .skipAndMark {
+            // A person of an older build: the mark keeps the answer the same
+            // at every later launch, also if the database goes away.
+            record.markShown()
+        }
+        showWelcome = decision == .show
+        // The welcome saves its folders through the same FoldersModel as the
+        // Folders tab (spec 5). On `locked` it waits for the scheduler to go
+        // idle, never for a timer (R744).
+        welcome = showWelcome
+            ? WelcomeModel(
+                suggestions: FolderSuggestions.find(home: home), home: home, picker: SheetFolderPicker(),
+                folders: folders, teller: teller, login: login,
+                waitForIdle: { [scheduler] in await scheduler.untilIdle() })
+            : nil
         // Access goes on only from the "Turn on" button of the tab's dialog,
         // never from a stored value or an argument; see AgentModel.
         agent = AgentModel(
@@ -485,11 +571,14 @@ final class AppModel: ObservableObject {
                     summaryBusy: { summaries.isChecking }, sleep: { try await ContinuousClock().sleep(for: $0) })
             }
         }
-        // macOS asks the person at the first launch, while the switch
-        // "Notifications" is on (R669). The first scan does not wait for the
-        // answer: it reads the gate as it stands and may record no notification.
+        // A launch only reads the permission and never asks (welcome design,
+        // section 4): a new person is asked on the Notifications page of the
+        // welcome, a person of an older build was asked already, and after
+        // the welcome the popover's line "Notifications are off" asks when
+        // the person wants. The first scan does not wait for the read: it
+        // reads the gate as it stands and may record no notification.
         Task { [teller] in
-            await teller.start()
+            await teller.refreshPermission()
         }
         // The label reads the presenter through the model, so a change of
         // the presenter must also tell the model's observers.
@@ -563,9 +652,10 @@ final class AppModel: ObservableObject {
 }
 
 /// SheetFolderPicker asks for code folders with the macOS open panel (ruling
-/// R191). The panel is a sheet on the Settings window: it takes the window's
-/// look, and it never blocks the popover or the rest of the app as an
-/// app-modal panel would. No test makes one; the tests use a fake.
+/// R191). The panel is a sheet on the window that asked for it, the Settings
+/// window or the welcome window: it takes the window's look, and it never
+/// blocks the popover or the rest of the app as an app-modal panel would.
+/// No test makes one; the tests use a fake.
 @MainActor
 struct SheetFolderPicker: FolderPicking {
     func pickFolders() async -> [URL] {
@@ -578,8 +668,9 @@ struct SheetFolderPicker: FolderPicking {
         panel.message = "Choose the folders where you keep your projects."
         // An app with no Dock icon does not come to the front by itself.
         NSApp.activate()
-        // The person pressed "Add folder…" in the Settings window, so it is
-        // the key window now. The check for NSPanel keeps the sheet off the
+        // The person pressed "Add folder…" in the Settings window, or
+        // "Choose a folder…" in the welcome window, so that window is the key
+        // window now. The check for NSPanel keeps the sheet off the
         // popover's panel of MenuBarExtra, should that panel be key: the
         // popover closes when the sheet takes the focus, and the sheet would
         // go with it.
@@ -587,8 +678,8 @@ struct SheetFolderPicker: FolderPicking {
             let response = await panel.beginSheetModal(for: window)
             return response == .OK ? panel.urls : []
         }
-        // With no Settings window in front, the panel shows as a window of
-        // its own, still not app-modal.
+        // With no such window in front, the panel shows as a window of its
+        // own, still not app-modal.
         return await withCheckedContinuation { continuation in
             panel.begin { response in
                 continuation.resume(returning: response == .OK ? panel.urls : [])
