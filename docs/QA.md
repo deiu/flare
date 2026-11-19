@@ -1295,8 +1295,9 @@ A real build showed that `build --pull` can keep an old package. A feed image th
 3. **The `up -d` commands.** A command that starts a service again is still `docker compose ... up -d`, with no new flag.
 4. **The effect.** Run the command of step 1 yourself, then start the service again and press "Scan now". The flaws of the packages that the Dockerfile installs (for example `git` from `apk add`) are gone from the entry. The build is slower than before, because it downloads the packages again.
 5. **One `-f` for each file.** Your code folders are `~/dev` and `~/dev/deiu`, one inside the other. The command of the `flare-feed` and `flare-pipeline` entries names `-f 'docker-compose.yml'` one time only. Before this fix it named it two times.
+6. **Nested code folders.** Set the code folders to `~/dev` and `~/dev/deiu`, one inside the other, and press "Scan now". Open the Health tab. Each lock file that Flare cannot check (for example a `Cargo.lock`) shows one time only. Before this fix it showed two times. The count of the not checked inputs is the same as with `~/dev` alone.
 
-Tell the agent what looks wrong, with the command that you ran and the entry that still shows the flaw.
+Tell the agent what looks wrong, with the command that you ran and the entry that still shows the flaw, or the lock file that shows two times.
 
 ## 5. Decisions that wait for the owner
 

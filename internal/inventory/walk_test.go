@@ -479,3 +479,74 @@ func TestTheWalkSkipsTheHomeDataReachedThroughTheDataVolume(t *testing.T) {
 		t.Errorf("walk visited %v, want %v", got, want)
 	}
 }
+
+// nestedTree makes outer/lock.json and outer/<innerName>/lock.json and
+// returns the resolved outer and inner folders. A test passes a skipped
+// name, such as build, as innerName to check a chosen folder of that name.
+func nestedTree(t *testing.T, innerName string) (outer, inner string) {
+	t.Helper()
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer = filepath.Join(top, "outer")
+	inner = filepath.Join(outer, innerName)
+	for _, dir := range []string{outer, inner} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "lock.json"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return outer, inner
+}
+
+// TestAFolderThatIsInsideAnotherChosenFolderIsWalkedOnce checks that two
+// chosen folders, one inside the other, give each file once, in either
+// order, and that the same folder given twice is one root.
+func TestAFolderThatIsInsideAnotherChosenFolderIsWalkedOnce(t *testing.T) {
+	outer, inner := nestedTree(t, "inner")
+	want := []string{filepath.Join(inner, "lock.json"), filepath.Join(outer, "lock.json")}
+	slices.Sort(want)
+	for name, roots := range map[string][]string{
+		"outer first": {outer, inner},
+		"inner first": {inner, outer},
+		"twice":       {outer, inner, outer},
+	} {
+		got, _ := walkedLocks(t, Folders{Resolved: roots})
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: walked %v, want %v", name, got, want)
+		}
+	}
+}
+
+// TestAChosenFolderWithASkippedNameInsideAnotherIsReadAndNotReportedAsSkipped
+// checks that a chosen folder called "build" is read in full, and that the
+// walk of the outer folder does not report it as skipped, because the
+// Docker scan reads that report as a folder it did not read (R573).
+func TestAChosenFolderWithASkippedNameInsideAnotherIsReadAndNotReportedAsSkipped(t *testing.T) {
+	outer, inner := nestedTree(t, "build")
+	for name, roots := range map[string][]string{
+		"outer first": {outer, inner},
+		"inner first": {inner, outer},
+	} {
+		var got, skipped []string
+		_, err := Folders{Resolved: roots}.WalkNoting(nil, func(path string, d fs.DirEntry) error {
+			got = append(got, path)
+			return nil
+		}, func(dir string) { skipped = append(skipped, dir) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(got)
+		want := []string{filepath.Join(inner, "lock.json"), filepath.Join(outer, "lock.json")}
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: walked %v, want %v", name, got, want)
+		}
+		if len(skipped) != 0 {
+			t.Errorf("%s: reported as skipped: %v", name, skipped)
+		}
+	}
+}

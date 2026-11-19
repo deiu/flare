@@ -1079,11 +1079,11 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 			}
 		}
 	}
-	// The walk of each chosen folder enters a chosen folder that lies inside
-	// it, so such a file was found once for each walk. Left doubled, it would
-	// give two inputs and components, and a Compose file twice in the files of
-	// a service. The first sight keeps its place, so the order of the error
-	// lines does not change.
+	// The walk gives each path once, also for nested chosen folders, and the
+	// use-only read above leaves out the paths under a chosen folder. This is
+	// a guard: a path found twice would give two inputs and components, and a
+	// Compose command with the same -f twice. The first sight keeps its
+	// place, so the order of the error lines does not change.
 	dockerfiles, composes = uniquePaths(dockerfiles), uniquePaths(composes)
 	repoOf := func(path string) string { return inventory.RepoOf(path, resolved, repos) }
 	groupOf := func(path string) string {

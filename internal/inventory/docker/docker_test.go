@@ -1734,9 +1734,8 @@ func TestImagesKeepTheComposeLabelsWhenTheInspectFails(t *testing.T) {
 
 // TestNestedChosenFoldersReadEachFileOnce checks that a chosen folder inside
 // another chosen folder does not give its Compose file and Dockerfile twice.
-// The walk of each chosen folder enters the inner one, so without a
-// de-duplication the card command names the same file after every -f and
-// every base image is listed two times.
+// A file found twice would give a card command with the same file after two
+// -f, and every base image two times.
 func TestNestedChosenFoldersReadEachFileOnce(t *testing.T) {
 	outer, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

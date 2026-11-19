@@ -42,7 +42,9 @@ func SkipDirNames() []string {
 // outside the root is not read. The default folders in skipDirs are skipped,
 // and so are the folder names in skip. The roots must be resolved already
 // (ResolveFolders resolves the chosen folders once, and a chosen link there),
-// so that a root is never resolved a second time to another place.
+// so that a root is never resolved a second time to another place. Each
+// distinct root is walked once, and a root inside another root is walked on
+// its own and not entered from the outer one, so no file reaches fn twice.
 //
 // It returns the folders that it could not list, sorted like ResolveFolders
 // sorts the chosen folders (ruling R292). A folder that it skips by name is
@@ -67,12 +69,24 @@ func Walk(roots []string, skip map[string]bool, fn func(path string, d fs.DirEnt
 // comes to from a parent (IsLinkedWorktree; ruling R659). A root that is one
 // is read, because the person chose it, and so is a folder that is a root
 // and is also met below another root: it is read once, from its own root.
+// Any root met below another root is read that way, whatever its name.
 // Each other skipped worktree is in the Worktrees of the Folders that walk
 // returns. It is not given to skipped, because the Dockerfile scan reads its
 // Dockerfiles for the use of images itself.
 func walk(roots []string, skip map[string]bool, skipPaths []string, noWorktrees bool, fn func(path string, d fs.DirEntry) error, skipped func(dir string)) (Folders, error) {
 	var unread Folders
 	anyRead := false
+	// Each distinct root is walked once, and the walk of one root does not
+	// enter a folder that is another root: that root is walked on its own,
+	// in full. Without this, a chosen folder inside another chosen folder
+	// sent every file under it to fn twice.
+	var distinct []string
+	for _, r := range roots {
+		if !slices.Contains(distinct, r) {
+			distinct = append(distinct, r)
+		}
+	}
+	roots = distinct
 	for _, root := range roots {
 		read := true
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -94,6 +108,13 @@ func walk(roots []string, skip map[string]bool, skipPaths []string, noWorktrees 
 				if path == root {
 					return nil
 				}
+				// This comes before every skip rule: the person chose this
+				// folder, so it is read in full from its own root whatever
+				// its name or place, and the outer walk must not report it
+				// as skipped (the Docker proof reads that report, R573).
+				if slices.Contains(roots, path) {
+					return fs.SkipDir
+				}
 				if slices.Contains(skipPaths, path) {
 					return fs.SkipDir
 				}
@@ -104,12 +125,7 @@ func walk(roots []string, skip map[string]bool, skipPaths []string, noWorktrees 
 					return fs.SkipDir
 				}
 				if noWorktrees && IsLinkedWorktree(path) {
-					// A worktree that is itself a root is read when the
-					// walk comes to that root, so it is neither listed nor
-					// read twice.
-					if !slices.Contains(roots, path) {
-						unread.Worktrees = append(unread.Worktrees, path)
-					}
+					unread.Worktrees = append(unread.Worktrees, path)
 					return fs.SkipDir
 				}
 				return nil
