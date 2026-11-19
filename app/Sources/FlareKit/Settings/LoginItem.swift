@@ -94,8 +94,9 @@ public final class LoginModel: ObservableObject {
 
     private let control: any LoginItemControl
     /// Whether the app sits in one of the Applications folders, read once:
-    /// a running app does not move.
-    private let inApplications: Bool
+    /// a running app does not move. The welcome window reads it to turn its
+    /// switch off where macOS refuses a login item.
+    public let inApplications: Bool
     private let log = Logger(subsystem: "dev.deiu.flare", category: "login")
 
     /// Makes the model and reads the state from `control`. `app` is the
