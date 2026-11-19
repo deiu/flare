@@ -11,29 +11,81 @@ import (
 
 // These tests run release-build.sh and make-dmg.sh with fake tools only. The
 // fakes stand first on PATH, so no test signs with a real identity, reads the
-// keychain, sends anything to Apple's notary service or signs with the
-// Sparkle key (R682). Each fake appends its name and arguments to one log, so
-// the order of the steps can be read back.
+// keychain, sends anything to Apple's notary service, signs with the Sparkle
+// key (R682) or downloads dmgbuild from PyPI (R743: uv is a fake too). Each
+// fake appends its name and arguments to one log, so the order of the steps
+// can be read back.
 
 // The fake tools. FAKE_NOTARY_STATUS sets the status that the notary service
 // answers, FAKE_SIGN_LENGTH the length that sign_update prints, and
-// FAKE_HDIUTIL=fail makes hdiutil fail.
+// FAKE_UV_NO_PYTHON=1 makes uv find no Python. FAKE_DMGBUILD makes dmgbuild
+// fail (fail), leave the app out of the image (noapp, as a failed ditto inside
+// dmgbuild does), leave out the link to /Applications (nolink) or leave out
+// the .DS_Store (nolayout). FAKE_CODESIGN_COPY=fail makes codesign refuse the
+// app in the mounted image, and codesign refuses that app always when the
+// verify is not --strict. The fake hdiutil mounts the image that the fake
+// dmgbuild stored in $FAKE_ROOT/image, and its detach empties the mount point.
 var releaseFakes = map[string]string{
 	"hdiutil": `#!/bin/sh
 echo "hdiutil $*" >> "$FAKE_LOG"
-[ "${FAKE_HDIUTIL:-}" = fail ] && exit 1
-src=""; prev=""; out=""
-for a in "$@"; do
-	[ "$prev" = -srcfolder ] && src="$a"
-	prev="$a"; out="$a"
-done
-printf '%s' "$src" > "$FAKE_ROOT/srcfolder"
-rm -rf "$FAKE_ROOT/staging-copy"
-cp -RP "$src" "$FAKE_ROOT/staging-copy"
-printf 'new dmg' > "$out"
+case "$1" in
+attach)
+	m=""; prev=""
+	for a in "$@"; do
+		[ "$prev" = -mountpoint ] && m="$a"
+		prev="$a"
+	done
+	cp -RP "$FAKE_ROOT/image/." "$m/"
+	;;
+detach)
+	m=""
+	for a in "$@"; do m="$a"; done
+	find "$m" -mindepth 1 -delete
+	;;
+*) exit 1 ;;
+esac
+`,
+	// The fake uv puts the fake dmgbuild into the venv only at the install, so
+	// a script that skips the install, or runs a dmgbuild of PATH, fails.
+	"uv": `#!/bin/sh
+echo "uv $*" >> "$FAKE_LOG"
+case "$1" in
+python)
+	[ "${FAKE_UV_NO_PYTHON:-}" = 1 ] && exit 1
+	exit 0
+	;;
+venv)
+	d=""
+	for a in "$@"; do d="$a"; done
+	mkdir -p "$d/bin"
+	: > "$d/bin/python"
+	printf '%s' "$d" > "$FAKE_ROOT/venv"
+	;;
+pip)
+	py=""; prev=""
+	for a in "$@"; do
+		[ "$prev" = --python ] && py="$a"
+		prev="$a"
+	done
+	cp "$FAKE_ROOT/dmgbuild" "$(dirname "$py")/dmgbuild"
+	;;
+*) exit 1 ;;
+esac
 `,
 	"codesign": `#!/bin/sh
 echo "codesign $*" >> "$FAKE_LOG"
+case "$*" in
+*--verify*)
+	last=""
+	for a in "$@"; do last="$a"; done
+	case "$last" in
+	"$TMPDIR"/*)
+		[ "${FAKE_CODESIGN_COPY:-}" = fail ] && exit 1
+		case "$*" in *--strict*) ;; *) exit 1 ;; esac
+		;;
+	esac
+	;;
+esac
 for a in "$@"; do
 	case "$a" in
 	--extract-certificates=*)
@@ -79,6 +131,49 @@ printf '%s\n' "$@" > "$FAKE_ROOT/prepare.args"
 `,
 }
 
+// fakeDmgbuild stands outside the fake bin folder; the fake uv copies it into
+// the venv. It writes the image as a folder in $FAKE_ROOT/image, the volume
+// name and the paths it got in $FAKE_ROOT/dmgbuild.args, and "new dmg" as the
+// output. Like the real one, it fails when a layout file is missing.
+const fakeDmgbuild = `#!/bin/sh
+echo "dmgbuild $*" >> "$FAKE_LOG"
+settings=""; app=""; volicon=""; background=""; volume=""; out=""; prev=""
+for a in "$@"; do
+	case "$prev" in
+	-s) settings="$a" ;;
+	-D)
+		case "$a" in
+		app=*) app="${a#app=}" ;;
+		volicon=*) volicon="${a#volicon=}" ;;
+		background=*) background="${a#background=}" ;;
+		esac
+		;;
+	esac
+	prev="$a"
+	volume="$out"; out="$a"
+done
+printf '%s\n' "$settings" "$app" "$volicon" "$background" "$volume" > "$FAKE_ROOT/dmgbuild.args"
+[ -f "$settings" ] && [ -f "$volicon" ] && [ -f "$background" ] || exit 1
+printf 'partial' > "$out"
+[ "${FAKE_DMGBUILD:-}" = fail ] && exit 1
+rm -rf "$FAKE_ROOT/image"
+mkdir -p "$FAKE_ROOT/image"
+[ "${FAKE_DMGBUILD:-}" = noapp ] || ditto "$app" "$FAKE_ROOT/image/$(basename "$app")"
+[ "${FAKE_DMGBUILD:-}" = nolink ] || ln -s /Applications "$FAKE_ROOT/image/Applications"
+cp "$background" "$FAKE_ROOT/image/.background.png"
+[ "${FAKE_DMGBUILD:-}" = nolayout ] || printf 'layout' > "$FAKE_ROOT/image/.DS_Store"
+printf 'new dmg' > "$out"
+`
+
+// dmgFiles are the files of the repo that make-dmg.sh reads; newReleaseEnv
+// copies them into the temp repo.
+var dmgFiles = []string{
+	"app/Resources/dmg/settings.py",
+	"app/Resources/dmg/background.png",
+	"app/Resources/dmg/requirements.txt",
+	"app/Resources/AppIcon.icns",
+}
+
 type releaseEnv struct {
 	t    *testing.T
 	root string // the fakes, the log and the copies that the fakes make
@@ -91,7 +186,7 @@ type releaseEnv struct {
 // in the real repo; the notes that the skill writes are in place.
 func newReleaseEnv(t *testing.T) *releaseEnv {
 	t.Helper()
-	needTools(t, "git", "plutil", "ditto", "shasum")
+	needTools(t, "git", "plutil", "ditto", "shasum", "mtree")
 	e := &releaseEnv{t: t, root: t.TempDir(), tmp: t.TempDir()}
 	e.repo = filepath.Join(t.TempDir(), "flare repo")
 	bin := filepath.Join(e.root, "bin")
@@ -113,6 +208,16 @@ func newReleaseEnv(t *testing.T) *releaseEnv {
 		if err := os.WriteFile(filepath.Join(e.repo, "scripts", name), b, 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(e.root, "dmgbuild"), []byte(fakeDmgbuild), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range dmgFiles {
+		b, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.write(rel, string(b))
 	}
 	e.write("release/config.json", `{"team_id": "9NH9RD9DM5", "ed_account": "flare-2", "ed_public_key": "PUBLICKEYBASE64="}`)
 	e.write(".gitignore", "/build/\n")
@@ -209,7 +314,8 @@ func TestReleaseBuildRunsItsStepsInOrder(t *testing.T) {
 		is   func(string) bool
 	}{
 		{"the build", func(l string) bool { return l == "build --release 1.2.3" }},
-		{"hdiutil create", func(l string) bool { return strings.HasPrefix(l, "hdiutil create") }},
+		{"dmgbuild", func(l string) bool { return strings.HasPrefix(l, "dmgbuild") }},
+		{"hdiutil attach", func(l string) bool { return strings.HasPrefix(l, "hdiutil attach") }},
 		{"codesign of the .dmg", func(l string) bool {
 			return strings.HasPrefix(l, "codesign") && strings.Contains(l, "--sign") && strings.HasSuffix(l, dmg)
 		}},
@@ -282,6 +388,7 @@ func TestReleaseBuildStops(t *testing.T) {
 		version string
 		setup   func(e *releaseEnv)
 		env     []string
+		noUV    bool
 		check   func(t *testing.T, e *releaseEnv)
 	}{
 		{
@@ -364,6 +471,29 @@ func TestReleaseBuildStops(t *testing.T) {
 			check: logIsEmpty,
 		},
 		{
+			// make-dmg.sh needs uv, so its absence stops the release before
+			// the build and the notarization of the app.
+			name: "a Mac with no uv", version: "1.2.3", noUV: true,
+			check: logIsEmpty,
+		},
+		{
+			// make-dmg.sh never downloads a Python, so a Mac without one stops
+			// before the build too; the uv check itself is the one tool run.
+			name: "a Mac with no Python 3.10", version: "1.2.3",
+			env: []string{"FAKE_UV_NO_PYTHON=1"},
+			check: func(t *testing.T, e *releaseEnv) {
+				log := e.log()
+				if len(log) == 0 {
+					t.Fatal("uv python find did not run")
+				}
+				for _, line := range log {
+					if !strings.HasPrefix(line, "uv python find") {
+						t.Errorf("%q ran after uv found no Python", line)
+					}
+				}
+			},
+		},
+		{
 			name: "a length that is not the size of the file", version: "1.2.3",
 			env: []string{"FAKE_SIGN_LENGTH=1"},
 			check: func(t *testing.T, e *releaseEnv) {
@@ -382,7 +512,18 @@ func TestReleaseBuildStops(t *testing.T) {
 			if r.setup != nil {
 				r.setup(e)
 			}
-			out, code := e.releaseBuild(r.version, r.env...)
+			env := r.env
+			if r.noUV {
+				// The fakes without uv, then the system folders, where no real
+				// uv is; the fake security stays first, so a uv check after
+				// the identity check shows in the log.
+				bin := filepath.Join(e.root, "bin")
+				if err := os.Remove(filepath.Join(bin, "uv")); err != nil {
+					t.Fatal(err)
+				}
+				env = append(env, "PATH="+bin+":/usr/bin:/bin")
+			}
+			out, code := e.releaseBuild(r.version, env...)
 			if r.name == "a folder with no appcast is built again" {
 				if code != 0 {
 					t.Fatalf("exit %d: %s", code, out)
@@ -403,6 +544,13 @@ func logIsEmpty(t *testing.T, e *releaseEnv) {
 }
 
 func TestTheDmgHoldsTheAppAndALinkToApplications(t *testing.T) {
+	// gone is the check of every row that fails after dmgbuild started: the
+	// caller must never sign a partial image.
+	gone := func(t *testing.T, e *releaseEnv, out string) {
+		if _, err := os.Stat(out); err == nil {
+			t.Error("a failed run left a .dmg")
+		}
+	}
 	rows := []struct {
 		name     string
 		existing bool
@@ -412,15 +560,50 @@ func TestTheDmgHoldsTheAppAndALinkToApplications(t *testing.T) {
 		{
 			name: "a new .dmg",
 			check: func(t *testing.T, e *releaseEnv, out string) {
-				staged := filepath.Join(e.root, "staging-copy")
-				if fi, err := os.Stat(filepath.Join(staged, "Flare.app", "Contents", "Info.plist")); err != nil || !fi.Mode().IsRegular() {
+				image := filepath.Join(e.root, "image")
+				if fi, err := os.Stat(filepath.Join(image, "Flare.app", "Contents", "Info.plist")); err != nil || !fi.Mode().IsRegular() {
 					t.Errorf("the .dmg does not hold Flare.app: %v", err)
 				}
-				if target, err := os.Readlink(filepath.Join(staged, "Applications")); err != nil || target != "/Applications" {
+				if target, err := os.Readlink(filepath.Join(image, "Applications")); err != nil || target != "/Applications" {
 					t.Errorf("Applications is %q (%v), want a link to /Applications", target, err)
 				}
 				if got := e.read(out); got != "new dmg" {
 					t.Errorf("the .dmg holds %q", got)
+				}
+				// dmgbuild gets the layout of the repo and the volume name.
+				args := strings.Split(strings.TrimSpace(e.read(filepath.Join(e.root, "dmgbuild.args"))), "\n")
+				want := []string{
+					e.path("app/Resources/dmg/settings.py"),
+					e.path("build/Flare.app"),
+					e.path("app/Resources/AppIcon.icns"),
+					e.path("app/Resources/dmg/background.png"),
+					"Flare",
+				}
+				if strings.Join(args, "\n") != strings.Join(want, "\n") {
+					t.Errorf("dmgbuild got %q, want %q", args, want)
+				}
+				// The packages run on the Mac of the signing keys, so only the
+				// pinned files of requirements.txt install, with no build code.
+				install, venv := "", ""
+				for _, line := range e.log() {
+					switch {
+					case strings.HasPrefix(line, "uv pip install"):
+						install = line
+					case strings.HasPrefix(line, "uv venv"):
+						venv = line
+					}
+				}
+				// A Python is never downloaded in the middle of a release.
+				if !strings.Contains(venv, "--no-python-downloads") {
+					t.Errorf("the venv %q may download a Python", venv)
+				}
+				for _, flag := range []string{"--require-hashes", "--no-build", "-r " + e.path("app/Resources/dmg/requirements.txt")} {
+					if !strings.Contains(install, flag) {
+						t.Errorf("the install %q lacks %q", install, flag)
+					}
+				}
+				if venv := e.read(filepath.Join(e.root, "venv")); !strings.HasPrefix(venv, e.path("build")+string(filepath.Separator)) {
+					t.Errorf("the venv %q is not under build/", venv)
 				}
 			},
 		},
@@ -433,14 +616,11 @@ func TestTheDmgHoldsTheAppAndALinkToApplications(t *testing.T) {
 				}
 			},
 		},
-		{
-			name: "a failed hdiutil", env: []string{"FAKE_HDIUTIL=fail"},
-			check: func(t *testing.T, e *releaseEnv, out string) {
-				if _, err := os.Stat(out); err == nil {
-					t.Error("a failed hdiutil left a .dmg")
-				}
-			},
-		},
+		{name: "a failed dmgbuild", env: []string{"FAKE_DMGBUILD=fail"}, check: gone},
+		{name: "an image without the app", env: []string{"FAKE_DMGBUILD=noapp"}, check: gone},
+		{name: "a copy whose signature does not verify", env: []string{"FAKE_CODESIGN_COPY=fail"}, check: gone},
+		{name: "an image with no link to Applications", env: []string{"FAKE_DMGBUILD=nolink"}, check: gone},
+		{name: "an image with no window layout", env: []string{"FAKE_DMGBUILD=nolayout"}, check: gone},
 	}
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {
@@ -455,9 +635,13 @@ func TestTheDmgHoldsTheAppAndALinkToApplications(t *testing.T) {
 				t.Fatalf("exit %d: %s", code, text)
 			}
 			r.check(t, e, out)
-			// The staging folder goes on every exit, also after a failure.
+			// The mount point and the mtree spec go on every exit, also after a
+			// failure; the mount point is empty only after a detach.
 			if left, err := os.ReadDir(e.tmp); err != nil || len(left) != 0 {
-				t.Errorf("the staging folder stayed in TMPDIR: %v %v", left, err)
+				t.Errorf("temporary files stayed in TMPDIR: %v %v", left, err)
+			}
+			if _, err := os.Stat(e.path("build/dmgbuild")); err == nil {
+				t.Error("the venv stayed in build/")
 			}
 		})
 	}

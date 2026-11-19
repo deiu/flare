@@ -64,6 +64,10 @@ missing part.
 - `make check` passes.
 - `make release-tool`, then `bin/flare-release check` (config, key file and
   its mode, the record; it sends no request).
+- `uv --version` works and `uv python find '>=3.10' --no-python-downloads`
+  prints a Python: `scripts/make-dmg.sh` makes the `.dmg` with dmgbuild,
+  which uv installs from the pinned `app/Resources/dmg/requirements.txt`
+  (R743). The fixes are `brew install uv` and `uv python install 3.12`.
 - `security find-identity -v -p codesigning` lists a "Developer ID
   Application" identity of team `9NH9RD9DM5`.
 - The notary profile `flare-notary` is in the keychain: run `security

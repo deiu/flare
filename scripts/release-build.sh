@@ -103,6 +103,20 @@ if [ -z "$account" ]; then
 	exit 1
 fi
 
+# make-dmg.sh installs dmgbuild with uv (R743); without uv it would stop only
+# after the notarization of the app. These checks run uv, so they come after
+# the refusals that run no tool.
+if ! command -v uv >/dev/null 2>&1; then
+	echo "error: uv is not installed; scripts/make-dmg.sh needs it to install dmgbuild: brew install uv" >&2
+	exit 1
+fi
+# make-dmg.sh never downloads a Python, so a Mac without a Python 3.10 or
+# later would also stop only after the notarization of the app.
+if ! uv python find --no-config '>=3.10' --no-python-downloads >/dev/null 2>&1; then
+	echo "error: no Python 3.10 or later for dmgbuild; install one once with: uv python install 3.12" >&2
+	exit 1
+fi
+
 # The identity of the build (scripts/build-app.sh): the .dmg is signed with
 # the same Developer ID as the app, so the record names one certificate.
 identity="$(security find-identity -v -p codesigning |

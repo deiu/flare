@@ -1211,6 +1211,17 @@ Health (R701):
 
 Tell the agent what looks wrong, with a screenshot.
 
+## 4ay. The disk image window, please verify
+
+On 2026-11-19 the owner asked for a laid-out `.dmg` window with a background picture, as in Foxy. An agent built it (ruling R743). It made a real image from an ad hoc build and checked its files, its format and the signature of the app inside it, but no agent saw the window in Finder.
+
+1. **Before the release.** Step 1 of `/release` checks uv and a Python 3.10 or later. If one is missing, run `brew install uv` or `uv python install 3.12`.
+2. **The window.** Open `Flare-<version>.dmg` of the next release (download it from `https://downloads.flarescan.dev/`, or open the file in `build/release/<version>/`). The window has no toolbar and no sidebar. It shows the light violet picture, the Flare icon at the left, the Applications folder at the right, both large, and a violet arrow from Flare to Applications. The icon names are under the icons. Flare shows as "Flare"; it shows as "Flare.app" only when "Show all filename extensions" is on in Finder (R743).
+3. **A larger window.** Make the window larger: the area outside the first window is light violet, not white.
+4. **The install.** Drag Flare onto Applications, open it, and turn on agent access in Settings: the switch goes on with no error. That switch runs the strict signature check of R189 on the installed app.
+
+Tell the agent what looks wrong, with a screenshot.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

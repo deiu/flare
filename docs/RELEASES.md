@@ -1,7 +1,7 @@
 # Releases: how Flare is released
 
 Spec: `docs/superpowers/specs/2026-11-16-releases-design.md`. Rulings: R677 to
-R683 and R741 in `docs/superpowers/rulings.md`. The owner's live check is
+R683, R741 and R743 in `docs/superpowers/rulings.md`. The owner's live check is
 `docs/QA.md` section 4ae. Each decision has a mark: **(owner)**, **(my call)**
 or **(builder)**.
 
@@ -17,6 +17,11 @@ or **(builder)**.
   - `Flare.dmg`, the newest `.dmg`. The homepage button links to it.
   - `appcast.xml`, Sparkle's release file. The app reads it.
   - `notes/<version>.html`, the notes of one version.
+- The `.dmg` opens as a laid-out Finder window: the app and a link to
+  `/Applications`, with a light violet picture and an arrow from the app to
+  the link. `scripts/make-dmg.sh` makes it with dmgbuild from
+  `app/Resources/dmg/`. uv installs dmgbuild and its two packages from PyPI
+  in each release build, each file pinned by its SHA-256 **(builder, R743)**.
 - Only a release build checks for updates. A local build (`make app`) has no
   `SUFeedURL` and no `SUPublicEDKey`, so it shows no update line and no update
   controls **(my call, R677)**.
@@ -59,6 +64,10 @@ does them)**:
    project exists.
 7. Turn off Email Address Obfuscation for the zone `flarescan.dev`; it would
    add a script from `/cdn-cgi/` to the page that has a `mailto:` link.
+8. Install uv with `brew install uv`, and a Python 3.10 or later once with
+   `uv python install 3.12` when `uv python find '>=3.10'` finds none. The
+   release build makes the `.dmg` with dmgbuild, which uv installs; it never
+   downloads a Python (R743).
 
 ## 3. The release procedure
 
