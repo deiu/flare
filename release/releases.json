@@ -39,5 +39,27 @@
     "notes": [
       "This release checks that updates work. Flare itself has no changes."
     ]
+  },
+  {
+    "version": "0.2.0",
+    "build": 954,
+    "commit": "v0.1.1-35-gbddc1e7",
+    "date": "2026-11-19T13:21:10.251309Z",
+    "length": 17341942,
+    "sha256": "318f951e2b4418bf28065581b2428586412852ba8dc4a2ef5bd9c8abc14f0111",
+    "ed_signature": "QFHYBxzXFgfK3/mnOBuumveBdwn2M8i0rVYY1D7+kI+D789lnmSFAN5VvbeR2wqMDlX6SvnS8M2wwEl+Z6soAA==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "A welcome window opens at the first launch. It tells you what Flare checks, and that the list of what you have stays on your Mac.",
+      "The welcome finds the folders in your home folder that hold your code, such as ~/dev and ~/Developer, and adds the ones you select.",
+      "macOS now asks about notifications after Flare tells you why, on the welcome's Notifications page.",
+      "\"Start Flare at login\" is on by default in the welcome. If you first open Flare from the disk image, Flare asks again when you open it from Applications.",
+      "When no code folder is chosen, the popover says that Flare checks no code yet, with a button to add folders.",
+      "The disk image now opens as a window with an arrow from Flare to the Applications folder."
+    ]
   }
 ]

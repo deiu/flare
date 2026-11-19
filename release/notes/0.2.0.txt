@@ -1,0 +1,6 @@
+A welcome window opens at the first launch. It tells you what Flare checks, and that the list of what you have stays on your Mac.
+The welcome finds the folders in your home folder that hold your code, such as ~/dev and ~/Developer, and adds the ones you select.
+macOS now asks about notifications after Flare tells you why, on the welcome's Notifications page.
+"Start Flare at login" is on by default in the welcome. If you first open Flare from the disk image, Flare asks again when you open it from Applications.
+When no code folder is chosen, the popover says that Flare checks no code yet, with a button to add folders.
+The disk image now opens as a window with an arrow from Flare to the Applications folder.
