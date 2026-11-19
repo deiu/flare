@@ -1226,3 +1226,24 @@ func theProgressLineShowsOnlyWithNews(row: String, fixed: Int, ignored: Int, wan
 func theNoCodeRowShowsOnlyAfterAReadFoundNoFolder(state: Screen.State, read: Bool, folders: [String], want: Bool) {
     #expect(showsNoCodeRow(state: state, hasRead: read, folders: folders) == want)
 }
+
+// The all clear block says "up to date" for code only while Flare checks
+// code: with no code folder the quiet row under it says that Flare checks
+// no code, so the block speaks of the Mac only (welcome design, section 8,
+// R746). With ignored things it never says "up to date" (R549). The
+// sentences are the block's contract, as spec 8 words them.
+@Test(arguments: [
+    ("folders, nothing ignored", 0, false, "Nothing to do",
+     "Your Mac and code are up to date as far as Flare can see." as String?),
+    ("no folder, nothing ignored", 0, true, "Nothing to do on your Mac",
+     "Your Mac is up to date as far as Flare can see."),
+    ("folders, some ignored", 2, false, "Nothing to fix", nil),
+    ("no folder, some ignored", 2, true, "Nothing to fix", nil),
+] as [(String, Int, Bool, String, String?)])
+func theAllClearWordsSpeakOfCodeOnlyWhileFlareChecksCode(
+    row: String, ignored: Int, noCodeFolders: Bool, title: String, line: String?
+) {
+    let words = allClearWords(ignoredCount: ignored, noCodeFolders: noCodeFolders)
+    #expect(words.title == title, "\(row)")
+    #expect(words.line == line, "\(row)")
+}

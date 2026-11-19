@@ -58,22 +58,26 @@ struct AllClearView: View {
     var noCodeFolders = false
 
     var body: some View {
+        let words = allClearWords(ignoredCount: ignoredCount, noCodeFolders: noCodeFolders)
         if ignoredCount == 0 {
-            MessageBlock(
-                symbol: "checkmark",
-                title: noCodeFolders ? "Nothing to do on your Mac" : "Nothing to do",
-                line: noCodeFolders
-                    ? "Your Mac is up to date as far as Flare can see."
-                    : "Your Mac and code are up to date as far as Flare can see.")
+            MessageBlock(symbol: "checkmark", title: words.title, line: words.line)
         } else {
             VStack(alignment: .leading, spacing: 0) {
-                MessageBlock(symbol: "checkmark", title: "Nothing to fix", line: nil)
+                MessageBlock(symbol: "checkmark", title: words.title, line: words.line)
                     .padding(.bottom, -12)
                 IgnoredLink(count: ignoredCount, open: openIgnored)
                     .padding(.bottom, 8)
             }
         }
     }
+}
+
+/// allClearWords gives the title and the line of the all clear block; see
+/// AllClearView for why each case says what it says.
+func allClearWords(ignoredCount: Int, noCodeFolders: Bool) -> (title: String, line: String?) {
+    if ignoredCount > 0 { return ("Nothing to fix", nil) }
+    if noCodeFolders { return ("Nothing to do on your Mac", "Your Mac is up to date as far as Flare can see.") }
+    return ("Nothing to do", "Your Mac and code are up to date as far as Flare can see.")
 }
 
 /// EmptyTabBlock is the calm block of a tab with no thing while another tab
