@@ -61,5 +61,25 @@
       "When no code folder is chosen, the popover says that Flare checks no code yet, with a button to add folders.",
       "The disk image now opens as a window with an arrow from Flare to the Applications folder."
     ]
+  },
+  {
+    "version": "0.3.0",
+    "build": 968,
+    "commit": "v0.2.0-14-g5d34069",
+    "date": "2026-11-19T23:31:38.1564Z",
+    "length": 17358554,
+    "sha256": "4cc98aad1225e2126f951a518d7d45eb8eb586b71a67d1748b593d7bb8628368",
+    "ed_signature": "JjcN+21SmVo/MtaCZrPaADqIZc7ZThMmEXtjzwmtbewc0FuWFccBuNbVFWenr5Z4dXkk06mHTKsSMnpSq/gOCw==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "The card now shows the number of flaws and the main fixes, in place of the steps and commands. Click \"Details\" to see the steps.",
+      "The card of a repo has \"Open in Claude\" when Claude Desktop is installed. It opens the repo in Claude with the full fix prompt, and you send it. \"Copy prompt\" is in its menu.",
+      "The rebuild command of a Docker image that you built on your Mac now has --no-cache, so the build installs the new packages.",
+      "Bug fixes"
+    ]
   }
 ]

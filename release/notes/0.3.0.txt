@@ -1,0 +1,4 @@
+The card now shows the number of flaws and the main fixes, in place of the steps and commands. Click "Details" to see the steps.
+The card of a repo has "Open in Claude" when Claude Desktop is installed. It opens the repo in Claude with the full fix prompt, and you send it. "Copy prompt" is in its menu.
+The rebuild command of a Docker image that you built on your Mac now has --no-cache, so the build installs the new packages.
+Bug fixes
