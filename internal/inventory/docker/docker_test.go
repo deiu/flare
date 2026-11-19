@@ -1731,3 +1731,57 @@ func TestImagesKeepTheComposeLabelsWhenTheInspectFails(t *testing.T) {
 		t.Errorf("labels = %q, %q, want flare and feed", got[0].ComposeProject, got[0].ComposeService)
 	}
 }
+
+// TestNestedChosenFoldersReadEachFileOnce checks that a chosen folder inside
+// another chosen folder does not give its Compose file and Dockerfile twice.
+// The walk of each chosen folder enters the inner one, so without a
+// de-duplication the card command names the same file after every -f and
+// every base image is listed two times.
+func TestNestedChosenFoldersReadEachFileOnce(t *testing.T) {
+	outer, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner := filepath.Join(outer, "proj")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"docker-compose.yml": "services:\n  pipeline:\n    build: .\n",
+		"Dockerfile":         "FROM node:20\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(inner, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := ScanDockerfiles(inventory.ResolveFolders([]string{outer, inner}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	composeFile := filepath.Join(inner, "docker-compose.yml")
+	seen := map[string]int{}
+	found := false
+	for _, f := range res.Files {
+		seen[f.Path]++
+		for _, ref := range f.Refs {
+			if ref.Service == "pipeline" {
+				found = true
+				if len(ref.ComposeFiles) != 1 {
+					t.Errorf("service files = %v, want the Compose file once", ref.ComposeFiles)
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no use of the service pipeline, want one")
+	}
+	for _, p := range []string{composeFile, filepath.Join(inner, "Dockerfile")} {
+		if seen[p] != 1 {
+			t.Errorf("%s has %d use rows, want 1", p, seen[p])
+		}
+	}
+	if len(res.Inputs) != 1 || len(res.Components) != 1 {
+		t.Errorf("inputs %d, components %d, want one Dockerfile and one base image", len(res.Inputs), len(res.Components))
+	}
+}

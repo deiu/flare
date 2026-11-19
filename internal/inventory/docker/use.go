@@ -374,9 +374,11 @@ func buildOf(builds []inventory.ComposeRef, stages []string) *inventory.ComposeR
 // in ComposeFiles; a record with no list names its own file. A service with
 // a base file of extends among its files gets the mark and the project
 // services of ruling R707, looked up by path in ext, so that a ref that an
-// older build stored is marked too.
+// older build stored is marked too. A row that an older build stored for
+// nested chosen folders can list a file twice, which would give the command
+// a second -f, so each file is kept once.
 func composeRef(f FileUse, r RefUse, ext fileFacts) inventory.ComposeRef {
-	files := slices.Clone(r.ComposeFiles)
+	files := uniquePaths(r.ComposeFiles)
 	if len(files) == 0 {
 		files = []string{f.Path}
 	}

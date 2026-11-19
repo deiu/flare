@@ -721,3 +721,15 @@ func TestUseOfAddsTheServiceOfTheComposeLabelsToTheRepoOfTheSourceLabel(t *testi
 		})
 	}
 }
+
+// TestAStoredServiceThatListsAFileTwiceGivesItOnce checks the rows that a
+// build before the fix stored for nested chosen folders: their list of
+// Compose files can hold a file twice, and the command must still name it
+// after one -f only.
+func TestAStoredServiceThatListsAFileTwiceGivesItOnce(t *testing.T) {
+	file := "/work/proj/docker-compose.yml"
+	ref := composeRef(FileUse{Path: file}, RefUse{Service: "pipeline", ComposeFiles: []string{file, file}}, fileFacts{})
+	if len(ref.Files) != 1 || ref.Files[0] != file {
+		t.Errorf("files = %v, want %s once", ref.Files, file)
+	}
+}

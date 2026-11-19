@@ -1079,6 +1079,12 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 			}
 		}
 	}
+	// The walk of each chosen folder enters a chosen folder that lies inside
+	// it, so such a file was found once for each walk. Left doubled, it would
+	// give two inputs and components, and a Compose file twice in the files of
+	// a service. The first sight keeps its place, so the order of the error
+	// lines does not change.
+	dockerfiles, composes = uniquePaths(dockerfiles), uniquePaths(composes)
 	repoOf := func(path string) string { return inventory.RepoOf(path, resolved, repos) }
 	groupOf := func(path string) string {
 		return inventory.GroupOf(path, repoOf(path), resolved, folders.Home(), groups)
@@ -1224,6 +1230,20 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 	res.Read = readInFull(resolved, broken, unread)
 	res.Skipped = unreadInSkipped(resolved, skipped, broken, unread)
 	return res, nil
+}
+
+// uniquePaths drops each path that came before, keeping the order of the
+// first sight.
+func uniquePaths(paths []string) []string {
+	seen := make(map[string]bool, len(paths))
+	var out []string
+	for _, p := range paths {
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // unreadInSkipped returns, for each folder that the walk skipped by name
