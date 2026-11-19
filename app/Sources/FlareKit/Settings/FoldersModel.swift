@@ -154,6 +154,10 @@ public final class FoldersModel: ObservableObject {
         // A tab switch cancels the read, and the runner then stops the
         // engine; that is no problem to show.
         guard !Task.isCancelled, actions == started, !busy else { return }
+        // A failed read does not replace the reason of an action: the next
+        // good read would clear the failure of the read, and the reason
+        // would be gone with it.
+        if case .failure = result, let problem, problem != .locked, !problemFromLoad { return }
         inLoad = true
         let shown = show(result)
         inLoad = false

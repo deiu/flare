@@ -642,6 +642,23 @@ func aLoadKeepsTheReasonOfARefusedChange(atSwitch: Bool) async {
     #expect(model.problemAtSwitch == atSwitch)
 }
 
+// A read that fails between two good reads does not take the place of
+// the refusal, so the good read after it cannot clear the refusal.
+@MainActor
+@Test func aFailedLoadDoesNotReplaceTheReasonOfARefusedChange() async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    runner.setResult = .refused("this build of Flare is not signed")
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(), scanNow: {})
+    _ = await model.addConfirmed(["/Users/me/work"])
+    let refusal = model.problem
+    #expect(refusal != nil)
+    runner.readError = .failed("flare-engine settings: open the database: busy")
+    await model.load()
+    runner.readError = nil
+    await model.load()
+    #expect(model.problem == refusal)
+}
+
 @MainActor
 @Test func aLoadKeepsTheLineOfAFailedChange() async {
     let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
