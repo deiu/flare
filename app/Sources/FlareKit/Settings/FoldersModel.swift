@@ -8,10 +8,11 @@ import Foundation
 //
 // An agent can start the real Flare itself, and the engine's parent check
 // then passes for every command that Flare runs. So the folder list that
-// this model sends comes only from an action of the person in this window
-// (the open panel, the remove button) and from the list that the engine
-// stores, never from UserDefaults, launch arguments, the environment or a
-// file, which another program can write.
+// this model sends comes only from an action of the person (the open panel
+// and the remove button of this window, and "Continue" of the welcome
+// window's code page, whose rows the person sees with their paths) and from
+// the list that the engine stores, never from UserDefaults, launch
+// arguments, the environment or a file, which another program can write.
 
 /// FolderPicking asks the person for folders. The app shows the macOS open
 /// panel; the tests use a fake, because a test must never open a window.
@@ -47,6 +48,22 @@ public enum FoldersProblem: Sendable, Equatable {
         case .failed(let line): line
         }
     }
+}
+
+/// FoldersAddResult is how a confirmed add of the welcome window ended
+/// (welcome design, section 7). The welcome tries again only after
+/// `locked`, so every lock is `locked` and never a problem.
+public enum FoldersAddResult: Equatable, Sendable {
+    /// The engine stored the new list, and a scan was asked for.
+    case added
+    /// Every folder was in the list already, or none was given; nothing
+    /// was sent and no scan was asked for.
+    case unchanged
+    /// The engine lock, or another action of the model, kept the change
+    /// out; nothing changed, and the same add can be tried again.
+    case locked
+    /// Any other end; the Folders tab shows the problem too.
+    case problem(FoldersProblem)
 }
 
 /// FoldersModel is the Code folders tab: the stored folders, the add and
@@ -139,7 +156,37 @@ public final class FoldersModel: ObservableObject {
         defer { busy = false }
         let chosen = await picker.pickFolders().map(Self.path(of:))
         // A cancel is no confirmation: the engine is not even read.
-        guard !chosen.isEmpty, let stored = await read() else { return }
+        guard !chosen.isEmpty else { return }
+        _ = await merge(chosen)
+    }
+
+    /// addConfirmed adds `paths` to the stored list with no open panel. Only
+    /// "Continue" of the welcome window's code page calls it, with the rows
+    /// that the person saw there with their paths and left selected: that
+    /// press is the confirmation (welcome design, section 6.2, which changes
+    /// ruling R191). A caller must never pass paths from UserDefaults, launch
+    /// arguments, the environment or a file. The paths go as given, because
+    /// the person confirmed those exact rows.
+    public func addConfirmed(_ paths: [String]) async -> FoldersAddResult {
+        // The busy action holds the folders as the lock would, and its end
+        // may not include these paths, so the welcome must try again.
+        guard !busy else { return .locked }
+        // No row selected is no confirmation, as a cancel of the panel.
+        guard !paths.isEmpty else { return .unchanged }
+        busy = true
+        actions += 1
+        defer { busy = false }
+        return await merge(paths)
+    }
+
+    /// merge adds `chosen` to the list that the engine stores now and
+    /// stores the result. The panel and the welcome share it, so both
+    /// change the folders in one way.
+    private func merge(_ chosen: [String]) async -> FoldersAddResult {
+        guard let stored = await read() else {
+            // read showed why; a lock is `locked`, so the welcome tries again.
+            return problem == .locked ? .locked : .problem(problem ?? .failed("Flare could not read the folders"))
+        }
         var list = stored
         for folder in chosen where !list.contains(folder) {
             list.append(folder)
@@ -148,9 +195,13 @@ public final class FoldersModel: ObservableObject {
         // asked for is stored, so an older problem no longer holds.
         guard list != stored else {
             problem = nil
-            return
+            return .unchanged
         }
-        await change(to: list)
+        switch await change(to: list) {
+        case nil: return .added
+        case .locked: return .locked
+        case let problem?: return .problem(problem)
+        }
     }
 
     /// remove takes `folder` out of the stored list. It needs no dialog: it
@@ -164,7 +215,7 @@ public final class FoldersModel: ObservableObject {
         guard let stored = await read() else { return }
         let list = stored.filter { $0 != folder }
         guard list != stored else { return }
-        await change(to: list)
+        _ = await change(to: list)
     }
 
     /// setWorktrees turns the scan of linked Git worktrees on or off (R660)
@@ -242,8 +293,10 @@ public final class FoldersModel: ObservableObject {
     /// change stores `list` as the whole folder list. After a change the
     /// engine stores, the model reads the list again, because the engine
     /// stores absolute paths, and starts a scan, so the lists show the code
-    /// of the new folders (ruling R195).
-    private func change(to list: [String]) async {
+    /// of the new folders (ruling R195). It gives the problem that it shows,
+    /// or nil when the engine stored the list, so that the welcome learns
+    /// how its add ended.
+    private func change(to list: [String]) async -> FoldersProblem? {
         switch await runner.setFolders(list) {
         case .done:
             problem = nil
@@ -265,6 +318,7 @@ public final class FoldersModel: ObservableObject {
             // it is a failure like any other unknown end.
             problem = .failed("Flare could not change the folders (exit 7)")
         }
+        return problem
     }
 
     /// terminalCommand gives the command that stores `list` from a terminal,

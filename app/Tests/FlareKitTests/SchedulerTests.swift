@@ -766,3 +766,73 @@ func resultStepsFollowTheKindOfScan(row: ResultStepsRow) throws {
     }
     #expect(ResultSteps.showsScanning([.code, .docker]))
 }
+
+// The welcome window waits with untilIdle for the end of the first scan
+// before it sends the folders again (spec 7). With no run it returns at once
+// and starts no scan, because a scan of its own would take the engine lock
+// that the folder change needs.
+@MainActor
+@Test func untilIdleReturnsAtOnceWhenNothingRuns() async {
+    let runner = ScriptedRunner([], fallback: .failed("a scan"))
+    let scheduler = Scheduler(runner: runner, clock: TestClock())
+    await scheduler.untilIdle()
+    await settle()
+    #expect(runner.calls == 0)
+    #expect(!scheduler.isScanning)
+}
+
+/// IdleRow is what holds the engine when untilIdle is called.
+enum IdleRow: CaseIterable, Sendable {
+    case runningScan
+    case queuedScan
+    case waitingCheck
+    case runningCheck
+    case afterResult
+}
+
+// untilIdle returns only once no scan or check runs or waits, after the end
+// of afterResult, whose mark writes take the engine lock too (R591), and it
+// starts no run of its own.
+@MainActor
+@Test(arguments: IdleRow.allCases)
+func untilIdleWaitsForEveryRunAndStartsNone(row: IdleRow) async {
+    let gate = Gate()
+    let runner = ScriptedRunner(
+        [], fallback: .failed("a scan"), gate: row == .afterResult ? nil : gate)
+    let scheduler = Scheduler(runner: runner, clock: TestClock())
+    if row == .afterResult {
+        scheduler.afterResult = { _ in await gate.wait() }
+    }
+    let wantCalls: Int
+    switch row {
+    case .runningScan, .afterResult:
+        scheduler.start()
+        wantCalls = 1
+    case .queuedScan:
+        scheduler.start()
+        scheduler.request(.feed)
+        wantCalls = 2
+    case .waitingCheck:
+        scheduler.start()
+        Task { _ = await scheduler.check(.code) }
+        wantCalls = 2
+    case .runningCheck:
+        Task { _ = await scheduler.check(.code) }
+        wantCalls = 1
+    }
+    await eventually("the first run") { runner.calls == 1 }
+    var idle: (calls: Int, scanning: Bool)?
+    Task {
+        await scheduler.untilIdle()
+        idle = (runner.calls, scheduler.isScanning)
+    }
+    await settle()
+    #expect(idle == nil, "untilIdle returned while a run held the engine")
+
+    gate.open()
+    await eventually("untilIdle to return") { idle != nil }
+    #expect(idle?.calls == wantCalls)
+    #expect(idle?.scanning == false)
+    await settle()
+    #expect(runner.calls == wantCalls, "untilIdle started a run")
+}

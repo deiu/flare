@@ -206,12 +206,17 @@ let fakeEnableTime = Date(timeIntervalSince1970: 1_793_000_000)
 @MainActor
 final class FakeFolderPicker: FolderPicking {
     var choice: [URL]
+    /// The number of times the panel opened.
+    private(set) var calls = 0
 
     init(_ choice: [URL] = []) {
         self.choice = choice
     }
 
-    func pickFolders() async -> [URL] { choice }
+    func pickFolders() async -> [URL] {
+        calls += 1
+        return choice
+    }
 }
 
 /// folderURL makes the URL of a folder as the open panel gives it: a
@@ -538,4 +543,68 @@ func aWorktreeChangeShowsWhatTheEngineStores(
     #expect(!model.problemAtSwitch)
     await model.setWorktrees(true)
     #expect(model.problemAtSwitch)
+}
+
+// The welcome window adds the rows that the person confirmed with
+// "Continue" (spec 6.2): the same read, merge and change as the open panel,
+// with no panel, and a scan after the change (ruling R195).
+@MainActor
+@Test func confirmedFoldersAreAddedToTheStoredListWithNoPanel() async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    let picker = FakeFolderPicker([folderURL("/Users/me/panel")])
+    let scans = ScanCount()
+    let model = FoldersModel(runner: runner, picker: picker) { scans.count += 1 }
+    #expect(await model.addConfirmed(["/Users/me/work", "/Users/me/dev"]) == .added)
+    #expect(runner.sets == [["/Users/me/dev", "/Users/me/work"]])
+    #expect(model.folders == ["/Users/me/dev", "/Users/me/work"])
+    #expect(picker.calls == 0)
+    #expect(scans.count == 1)
+}
+
+// The welcome waits for an idle engine and tries again only on `locked`
+// (spec 7), so every lock, of the change or of the read before it, says
+// `locked`, and every other end is a problem that the Folders tab shows.
+// Nothing new, or nothing chosen, is `unchanged` with no change and no scan.
+@MainActor
+@Test(arguments: [
+    ("a locked change", ["/Users/me/work"], CommandResult.locked, nil as CommandError?,
+     FoldersAddResult.locked, [["/Users/me/dev", "/Users/me/work"]]),
+    ("a locked read", ["/Users/me/work"], .done, .locked, .locked, []),
+    ("a refused change", ["/Users/me/work"], .refused("this build of Flare is not signed"), nil,
+     .problem(.refused(reason: "this build of Flare is not signed", command: nil)),
+     [["/Users/me/dev", "/Users/me/work"]]),
+    ("a failed read", ["/Users/me/work"], .done, .failed("no database"), .problem(.failed("no database")), []),
+    ("a folder that is there", ["/Users/me/dev"], .done, nil, .unchanged, []),
+    ("no folder", [], .done, nil, .unchanged, []),
+] as [(String, [String], CommandResult, CommandError?, FoldersAddResult, [[String]])])
+func aConfirmedAddSaysHowItEnded(
+    name: String, paths: [String], setResult: CommandResult, readError: CommandError?,
+    want: FoldersAddResult, wantSets: [[String]]
+) async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    runner.setResult = setResult
+    runner.readError = readError
+    let scans = ScanCount()
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker()) { scans.count += 1 }
+    #expect(await model.addConfirmed(paths) == want, "\(name)")
+    #expect(runner.sets == wantSets, "\(name)")
+    #expect(scans.count == 0, "\(name)")
+}
+
+// While another action of the model runs, a confirmed add changes nothing.
+// It says `locked` and never `unchanged`, because its folders are not
+// stored and the welcome must try again.
+@MainActor
+@Test func aConfirmedAddWhileAnActionRunsSaysLocked() async {
+    let gate = Gate()
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/work"], gate: gate)
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(), scanNow: {})
+    let remove = Task { await model.remove("/Users/me/work") }
+    await eventually("the remove runs") { model.busy }
+    let added = Task { await model.addConfirmed(["/Users/me/new"]) }
+    await settle()
+    gate.open()
+    await remove.value
+    #expect(await added.value == .locked)
+    #expect(runner.sets == [["/Users/me/dev"]])
 }

@@ -146,6 +146,10 @@ public final class Scheduler: ScanRequesting, CheckRequesting {
     /// its result. "Scan now" and scanResult read it, because a check covers
     /// one area only.
     private var checking = false
+    /// The callers of untilIdle that wait for the scheduler to have no run.
+    /// A list of its own, because the waiters of scanResult get a result and
+    /// adding one can start a scan, which untilIdle must never do.
+    private var idleWaiters: [CheckedContinuation<Void, Never>] = []
 
     /// Makes a scheduler that scans with `runner` on `clock`: a safety scan
     /// `every` after the start of the last scan, and one scan for a burst of
@@ -264,6 +268,28 @@ public final class Scheduler: ScanRequesting, CheckRequesting {
         }
     }
 
+    /// untilIdle returns once no scan or check runs and none waits, at once
+    /// when the scheduler is idle. The welcome window calls it after its
+    /// folder change met the engine lock, so it can send the change again
+    /// when the first scan ends (welcome design, section 7). It never starts
+    /// a run, because a run of its own would take the lock again. It waits
+    /// through `afterResult`, whose mark writes take the lock too, and
+    /// through the pending scan and the checks that follow, because each
+    /// takes the lock in turn. It does not wait for a timer (the quiet time,
+    /// the safety wait, the retry after a locked scan): none of them is a
+    /// run until it ends, and a wait for the safety scan would be a day. It
+    /// knows nothing of another process that holds the lock, such as a
+    /// terminal or an agent's scan, so a caller that meets the lock again
+    /// must bound its tries.
+    public func untilIdle() async {
+        // A loop and not one wait: a caller of scanResult or check that
+        // goes on at the same idle point can start a new run before this
+        // caller gets its turn on the main actor.
+        while scanning {
+            await withCheckedContinuation { idleWaiters.append($0) }
+        }
+    }
+
     /// request starts a scan with `reasons`, or joins them to the pending
     /// scan when one runs. Only one scan waits, whatever the number of
     /// requests (spec 2, anti-goals).
@@ -308,6 +334,12 @@ public final class Scheduler: ScanRequesting, CheckRequesting {
         } else {
             scanning = false
             checking = false
+            // This is the one point where the scheduler becomes idle: the
+            // pending scan and the waiting checks start above while
+            // `scanning` stays true.
+            let idle = idleWaiters
+            idleWaiters = []
+            for waiter in idle { waiter.resume() }
         }
     }
 
