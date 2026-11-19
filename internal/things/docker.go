@@ -505,7 +505,7 @@ func pullAction(e entryKey, d *inventory.DockerUse, entry *DockerEntry) (finding
 		}, EffortRebuild
 	}
 	a := finding.Action{Type: finding.ActionRebuildImage, Title: "Pull " + e.ref + " again and rebuild", Steps: []string{}}
-	switch cmds, step := composeBuild(e.from.Build); {
+	switch cmds, step := composeBuild(e.from.Build, pullVerb); {
 	case len(cmds) > 0:
 		entry.Commands = append(entry.Commands, cmds...)
 	case step != "":
@@ -605,26 +605,38 @@ func pull(d *inventory.DockerUse, entry *DockerEntry, steps []string) []string {
 }
 
 // rebuild adds the Compose rebuild of a built image whose service is proven
-// (DockerUse.Build, ruling R561), or the step that names docker build --pull
-// with no folder.
+// (DockerUse.Build, ruling R561), or the step that names
+// docker build --pull --no-cache with no folder. --no-cache is there because
+// the flaws of a built image are often in packages that its Dockerfile
+// installs: --pull refreshes only the base image, and when its digest did not
+// change Docker reuses the cached install layer and keeps the old package
+// (ruling R751, which changes the command form of R561 and R562).
 func rebuild(ref string, d *inventory.DockerUse, entry *DockerEntry, steps []string) []string {
-	switch cmds, step := composeBuild(d.Build); {
+	switch cmds, step := composeBuild(d.Build, rebuildVerb); {
 	case len(cmds) > 0:
 		entry.Commands = append(entry.Commands, cmds...)
 		return steps
 	case step != "":
 		return append(steps, step)
 	}
-	return append(steps, "Rebuild "+ref+" with docker build --pull in the folder that builds it.")
+	return append(steps, "Rebuild "+ref+" with docker build --pull --no-cache in the folder that builds it.")
 }
 
-// composeBuild is docker compose build --pull of one service, as
-// composeCommands gives it.
-func composeBuild(b *inventory.ComposeRef) ([]DockerCommand, string) {
+// The two build verbs. A FROM line pulls its base image, and a new base image
+// makes the later layers build again, so it needs no --no-cache. A built
+// image keeps its cached install layers unless --no-cache is given (R751).
+const (
+	pullVerb    = "build --pull"
+	rebuildVerb = "build --pull --no-cache"
+)
+
+// composeBuild is docker compose build of one service with the given verb,
+// as composeCommands gives it.
+func composeBuild(b *inventory.ComposeRef, verb string) ([]DockerCommand, string) {
 	if b == nil {
 		return nil, ""
 	}
-	return composeCommands(*b, "build --pull")
+	return composeCommands(*b, verb)
 }
 
 // composeCommands gives the docker compose commands of one service. A

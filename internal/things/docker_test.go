@@ -240,14 +240,19 @@ func TestEachEntryGivesItsCommands(t *testing.T) {
 			[]finding.Finding{fnd(used("node:22", "openssl", pullLine(nil)), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
 			EntryFromPull, "Pull node:22 again and rebuild", EffortPull, nil,
 			[]string{"Rebuild the image of " + df + " with docker build --pull, in the folder that you build it from."}},
-		{"a Compose build with a target gives docker compose build --pull",
+		// The flaws of a built image are often in packages that its
+		// Dockerfile installs, and Docker reuses that cached layer when the
+		// base image did not change, so its rebuild has --no-cache. The pull
+		// rows above keep build --pull: a new base image rebuilds the later
+		// layers anyway (R751).
+		{"a Compose build with a target gives docker compose build --pull --no-cache",
 			[]finding.Finding{fnd(used("app:dev", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Built: true, Repo: "/code/app", Build: finalBuild}), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
 			EntryBuilt, "Rebuild app:dev", EffortRebuild,
-			[]DockerCommand{{Folder: "/code/app", Command: "docker compose -f 'compose.yaml' build --pull 'web'"}}, nil},
+			[]DockerCommand{{Folder: "/code/app", Command: "docker compose -f 'compose.yaml' build --pull --no-cache 'web'"}}, nil},
 		{"a built image with no proven build gives the step",
 			[]finding.Finding{fnd(used("app:dev", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Built: true}), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
 			EntryBuilt, "Rebuild app:dev", EffortRebuild, nil,
-			[]string{"Rebuild app:dev with docker build --pull in the folder that builds it."}},
+			[]string{"Rebuild app:dev with docker build --pull --no-cache in the folder that builds it."}},
 		{"containers of a Compose project",
 			[]finding.Finding{fnd(used("node:22", "openssl", containers("node:22", withFiles("app-web-1", "app", filepath.Join(project, "compose.yaml"), filepath.Join(project, "compose.prod.yaml")),
 				withFiles("app-worker-1", "app", filepath.Join(project, "compose.yaml"), filepath.Join(project, "compose.prod.yaml")))), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
@@ -280,7 +285,7 @@ func TestEachEntryGivesItsCommands(t *testing.T) {
 			[]finding.Finding{fnd(used("app:dev", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Built: true, Repo: "/code/app", Build: finalBuild,
 				Containers: []inventory.ContainerRef{{Name: "app", State: "running"}}}), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
 			EntryContainers, "Rebuild app:dev and start app again", EffortRebuild,
-			[]DockerCommand{{Folder: "/code/app", Command: "docker compose -f 'compose.yaml' build --pull 'web'"}}, []string{"Stop app and start it again from the new image."}},
+			[]DockerCommand{{Folder: "/code/app", Command: "docker compose -f 'compose.yaml' build --pull --no-cache 'web'"}}, []string{"Stop app and start it again from the new image."}},
 		{"a Compose image line that no container runs",
 			[]finding.Finding{fnd(used("redis:7", "openssl", inventory.DockerUse{Use: inventory.UseUsed, Pull: "redis:7",
 				Compose: []inventory.ComposeRef{{Files: []string{"/code/app/compose.yaml", "/code/app/compose.override.yaml"}, Service: "cache", Image: "redis:7"}}}), "CVE-1", feed.SeverityHigh, fix("3.0.13"))},
@@ -393,6 +398,10 @@ func TestABaseFileOfExtendsGetsTheCommandsOfItsProjectFiles(t *testing.T) {
 		{Folder: "/code/app", Command: "docker compose -f 'compose.extra.yml' build --pull 'worker'"},
 		{Folder: "/code/app", Command: "docker compose -f 'compose.yml' build --pull 'setup'"},
 	}
+	builtBuilds := []DockerCommand{
+		{Folder: "/code/app", Command: "docker compose -f 'compose.extra.yml' build --pull --no-cache 'worker'"},
+		{Folder: "/code/app", Command: "docker compose -f 'compose.yml' build --pull --no-cache 'setup'"},
+	}
 	tests := []struct {
 		name  string
 		ref   string
@@ -405,7 +414,7 @@ func TestABaseFileOfExtendsGetsTheCommandsOfItsProjectFiles(t *testing.T) {
 	}{
 		{"a FROM line builds through each project file", "node:22", pullLine(baseRef("", nil)), EntryFromPull, builds, nil},
 		{"a built image builds through each project file", "app:dev",
-			inventory.DockerUse{Use: inventory.UseUsed, Built: true, Repo: "/code/app", Build: baseRef("app:dev", nil)}, EntryBuilt, builds, nil},
+			inventory.DockerUse{Use: inventory.UseUsed, Built: true, Repo: "/code/app", Build: baseRef("app:dev", nil)}, EntryBuilt, builtBuilds, nil},
 		{"a Compose image line starts each project", "redis:7",
 			inventory.DockerUse{Use: inventory.UseUsed, Pull: "redis:7", Compose: []inventory.ComposeRef{*baseRef("redis:7", nil)}}, EntryCompose,
 			[]DockerCommand{
@@ -933,9 +942,9 @@ func TestTheRebuildOfAComposeBuiltImageNamesItsProject(t *testing.T) {
 		project string
 		want    []DockerCommand
 	}{
-		{"a project", "flare-test", []DockerCommand{{Folder: "/code/flare", Command: "docker compose -p 'flare-test' -f 'docker-compose.yml' build --pull 'feed'"}}},
+		{"a project", "flare-test", []DockerCommand{{Folder: "/code/flare", Command: "docker compose -p 'flare-test' -f 'docker-compose.yml' build --pull --no-cache 'feed'"}}},
 		{"a project that fails the check", "Flare;x", nil},
-		{"a ref with no project", "", []DockerCommand{{Folder: "/code/flare", Command: "docker compose -f 'docker-compose.yml' build --pull 'feed'"}}},
+		{"a ref with no project", "", []DockerCommand{{Folder: "/code/flare", Command: "docker compose -f 'docker-compose.yml' build --pull --no-cache 'feed'"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
