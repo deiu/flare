@@ -31,14 +31,21 @@ private func makeHome(_ paths: [String]) throws -> URL {
     #expect(found == [FolderSuggestion(path: home.appending(path: "dev").path, repoCount: 3)])
 }
 
-@Test func aFolderOnACaseInsensitiveVolumeGivesOneRowWithItsRealName() throws {
+/// temporaryFolderIgnoresCase says whether the volume of the temporary
+/// folder treats `Dev` and `dEV` as one name, as the default volume of a Mac
+/// does. A probe folder tells, and is removed.
+private func temporaryFolderIgnoresCase() -> Bool {
+    guard let probe = try? makeHome(["Dev/"]) else { return false }
+    defer { try? FileManager.default.removeItem(at: probe) }
+    return FileManager.default.fileExists(atPath: probe.appending(path: "dEV").path)
+}
+
+// The test needs a case-insensitive volume. On a case-sensitive one it is
+// skipped, not failed: the case it checks cannot happen there.
+@Test(.enabled(if: temporaryFolderIgnoresCase(), "the temporary folder is on a case-sensitive volume"))
+func aFolderOnACaseInsensitiveVolumeGivesOneRowWithItsRealName() throws {
     let home = try makeHome(["Dev/a/.git/"])
     defer { try? FileManager.default.removeItem(at: home) }
-    // The test needs a case-insensitive volume; a probe tells which one this is.
-    guard FileManager.default.fileExists(atPath: home.appending(path: "dEV").path) else {
-        Issue.record("Skipped: the temporary folder is on a case-sensitive volume.")
-        return
-    }
     let found = FolderSuggestions.find(home: home)
     #expect(found.map { URL(filePath: $0.path).lastPathComponent } == ["Dev"])
 }
