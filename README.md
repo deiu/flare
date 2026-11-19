@@ -170,7 +170,7 @@ If macOS blocks the app, open it from System Settings, Privacy & Security.
    - **Health:** the verdict ("Flare is working" or "Flare needs attention"), the last scan, the age of the vulnerability data, the feed (`Feed: ...`), the problems and anything that Flare could not check.
    - **Sources:** the data sources, their licenses and the NVD notice.
    - **About:** the version, the update controls of a release build and the contact link.
-3. macOS asks about notifications only on the Notifications page of the welcome window, when you press "Turn On Notifications". No launch asks. While notifications are off, the popover shows "Notifications are off" with a button that asks macOS, or that opens System Settings when you said no to macOS before. Flare records a notification as sent only while macOS allows its notifications.
+3. macOS asks about notifications on the Notifications page of the welcome window, when you press "Turn On Notifications". No launch asks. While notifications are off, the popover shows "Notifications are off" with a button that asks macOS, or that opens System Settings when you said no to macOS before. Flare records a notification as sent only while macOS allows its notifications.
 
 ## 3. Agent access (MCP)
 
