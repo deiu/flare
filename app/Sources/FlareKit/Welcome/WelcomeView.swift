@@ -13,7 +13,8 @@ import SwiftUI
 /// Every page fits it, so the window never changes its size between pages.
 public let welcomeSize = CGSize(width: 480, height: 420)
 
-/// WelcomeView draws the five pages of the welcome window.
+/// WelcomeView draws the pages of the welcome window: five, or the Login
+/// page and Done for a welcome of the Login page only (R747).
 public struct WelcomeView: View {
     @ObservedObject var model: WelcomeModel
     let presenter: Presenter
@@ -125,9 +126,10 @@ public struct WelcomeView: View {
 
     /// pressMain runs the main button. A press of the model runs in a task,
     /// and the button stays disabled until it ends. A later end of an older
-    /// press does not clear a newer one. The press of the welcome page ends
-    /// in one turn, too soon to hold back the second click of a double
-    /// click, so that click and a held Return are dropped by their event.
+    /// press does not clear a newer one. The press of the welcome page can
+    /// end in one turn, when the folder suggestions are found already, too
+    /// soon to hold back the second click of a double click, so that click
+    /// and a held Return are dropped by their event.
     private func pressMain() {
         if isRepeatedPress(NSApp?.currentEvent) { return }
         if model.page == .done {
