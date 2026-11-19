@@ -26,7 +26,7 @@ public protocol ClaudeDesktopOpening {
 public struct SystemClaudeDesktop: ClaudeDesktopOpening {
     /// The bundle ID of Claude Desktop, read from its Info.plist
     /// (CFBundleIdentifier) on 2026-11-09. It is nonisolated, because the
-    /// editor button of a repo compares it in a plain function (R732).
+    /// editor button of a repo compares it in a plain function (R732, R750).
     public nonisolated static let bundleID = "com.anthropic.claudefordesktop"
 
     public init() {}
@@ -46,6 +46,16 @@ public struct SystemClaudeDesktop: ClaudeDesktopOpening {
         // Naming the app keeps another app that claims .mcpb files from
         // taking it.
         NSWorkspace.shared.open([file], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+}
+
+extension ClaudeDesktopOpening {
+    /// editor gives Claude Desktop as an app to open with, or nil when it is
+    /// not installed, for "Open in Claude" on the card of a repo (ruling
+    /// R750). The id is the bundle ID, which the editor button of a repo
+    /// compares too (editorOpen), so both name Claude Desktop the same way.
+    public func editor() -> EditorApp? {
+        appURL().map { EditorApp(id: SystemClaudeDesktop.bundleID, name: "Claude", url: $0) }
     }
 }
 

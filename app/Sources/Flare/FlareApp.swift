@@ -26,7 +26,8 @@ struct FlareApp: App {
                         PopoverView(
                             presenter: model.presenter, router: model.router, now: context.date,
                             scanNow: model.scanNow,
-                            notice: model.notice, chooser: model.chooser, agentAccess: model.agentAccess,
+                            notice: model.notice, chooser: model.chooser,
+                            findClaude: { SystemClaudeDesktop().editor() },
                             teller: model.teller,
                             notificationsButton: model.notificationsButton, settings: model.settings,
                             ignore: model.ignore,
@@ -358,10 +359,6 @@ final class AppModel: ObservableObject {
     /// The Agent access tab of the Settings window (ruling R191); nil when
     /// the engine is missing, for the same reason.
     let agent: AgentModel?
-    /// The agent access that the editor button of a repo follows (ruling
-    /// R732); nil when the engine is missing, and then the button opens the
-    /// folder.
-    let agentAccess: AgentAccessState?
     /// Ignore and Undo of the popover's card (popover redesign, spec 4); nil
     /// when the engine is missing, because then no mark can be written.
     let ignore: IgnoreController?
@@ -442,7 +439,6 @@ final class AppModel: ObservableObject {
             notice = "The engine is missing from the app bundle"
             folders = nil
             agent = nil
-            agentAccess = nil
             ignore = nil
             scheduler = nil
             check = nil
@@ -624,8 +620,6 @@ final class AppModel: ObservableObject {
         // never from a stored value or an argument; see AgentModel.
         agent = AgentModel(
             runner: runner, confirmer: SheetAccessConfirmer(), engine: engine, claudeDesktop: SystemClaudeDesktop())
-        let agentAccess = AgentAccessState(runner: runner)
-        self.agentAccess = agentAccess
         // The summary reads the time from the app's UserDefaults (ruling
         // R194). The calendar follows the Mac, so a change of the time zone
         // moves the summary to the chosen wall clock time of the new zone.
@@ -643,13 +637,6 @@ final class AppModel: ObservableObject {
         presenter.setPending(ignore.entries)
         ignoreChanges = ignore.$entries.dropFirst().sink { [presenter] entries in
             presenter.setPending(entries)
-        }
-        // Each access that the Agent access tab shows, after a read or a
-        // change, goes to the popover's copy at once, so the editor button of
-        // a repo follows the tab (ruling R732). The first value is the
-        // tab's start value, which no read made, so it is dropped.
-        accessChanges = agent?.$on.dropFirst().sink { [agentAccess] on in
-            agentAccess.set(on)
         }
         // The first scan and `last` start together. `last` shows the saved
         // output of the last scan, so a relaunch shows the last answer at
@@ -749,7 +736,6 @@ final class AppModel: ObservableObject {
 
     private var presenterChanges: AnyCancellable?
     private var ignoreChanges: AnyCancellable?
-    private var accessChanges: AnyCancellable?
 
     /// notificationsButton is the button of the line "Notifications are
     /// off" (ruling R198). "Allow" asks the person; macOS shows its dialog

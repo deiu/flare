@@ -5,10 +5,13 @@ import SwiftUI
 // 3.4). Its icon, a small label, its title, its reason words and its
 // effort, the result of a check, its details (the count chips and what the
 // fix changes, R749; the steps and commands are in "Details"), "Details",
-// the "Ignore" and "Check again" icons, "Copy prompt" or, for an app, macOS
+// the "Ignore" and "Check again" icons, "Open in Claude" for a repo when
+// Claude Desktop is installed (R750), "Copy prompt", or, for an app, macOS
 // and Safari, the open button (R736), and the steps through the tab (rulings
-// R533 and R674). No button runs a command: the prompt only copies, and the
-// open button only opens an app, the App Store (R737) or System Settings.
+// R533 and R674). No button runs a command: the prompt only copies, "Open
+// in Claude" only fills the prompt into Claude Desktop, which sends nothing
+// until the person presses Return, and the open button only opens an app,
+// the App Store (R737) or System Settings.
 
 struct NextUpCard: View {
     let thing: Thing
@@ -41,6 +44,10 @@ struct NextUpCard: View {
     /// its own, because the apps of its outputs are not on the Mac that runs
     /// it.
     var exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    /// Claude Desktop, as the popover found it when its panel showed, or nil
+    /// when it is not installed: a repo card then keeps "Copy prompt"
+    /// (ruling R750).
+    var claude: EditorApp?
 
     /// The thing whose words the card says.
     private var words: Thing { group?.main ?? thing }
@@ -78,7 +85,8 @@ struct NextUpCard: View {
             if offersCardActions(check) {
                 let prompt = cardPromptThing(thing, groupMain: group?.main)
                 CardButtons(
-                    thing: thing, end: cardEndButton(for: thing, prompt: prompt, exists: exists), prompt: prompt,
+                    thing: thing, end: cardEndButton(for: thing, prompt: prompt, exists: exists, claude: claude),
+                    prompt: prompt,
                     open: open, ignore: ignore, checkAgain: checkAgain, checking: check?.isChecking == true)
                     .id(thing.id)
             }
@@ -127,11 +135,12 @@ struct NextUpCard: View {
 /// "Check again" follow it (owner, 2026-11-16). Each is as wide as its
 /// content, because a full-width button was louder than the card's title
 /// (owner, 2026-11-06). The button of `end` sits at the right edge (owner,
-/// 2026-11-12), apart from the buttons that act on the list: "Copy prompt",
-/// whose words become "Copied" after a press (R691), or the open button of an
-/// app, macOS and Safari (R736). The open button is neutral, so "Details"
-/// stays the one main button of the card. The Docker group has no Ignore
-/// (R571). The row is its own view, so the copied flag is its own state.
+/// 2026-11-12), apart from the buttons that act on the list: "Open in
+/// Claude" with "Copy prompt" in its menu (R750), "Copy prompt", whose words
+/// become "Copied" after a press (R691), or the open button of an app, macOS
+/// and Safari (R736). Each is neutral, so "Details" stays the one main button
+/// of the card (mockup 1.4). The Docker group has no Ignore (R571). The row
+/// is its own view, so the copied flag is its own state.
 struct CardButtons: View {
     let thing: Thing
     /// The button at the right edge (cardEndButton).
@@ -187,15 +196,19 @@ struct CardButtons: View {
                 .buttonStyle(FlareButtonStyle(.neutral))
                 .help(ifAny: end.help)
                 .accessibilityLabel(end.spokenLabel ?? words.words)
+            case .openInClaude(let claude):
+                // The prompt and the link are made only on a press, as for
+                // "Copy prompt". The fallback of a link that macOS cannot
+                // open is the repo folder in Claude Desktop (Opener.perform).
+                OpenInClaudeButton(
+                    copied: copied.isOn, help: end.help, spokenLabel: end.spokenLabel,
+                    open: {
+                        let open = claudeCodeOpen(for: prompt, fallback: prompt.location)
+                        Task { await Opener.perform(open, with: claude, on: WorkspacePlaces()) }
+                    },
+                    copy: copyPrompt)
             case .copyPrompt:
-                // The prompt is made only on a press, because a repo plan
-                // can hold hundreds of packages and the card draws often.
-                Button {
-                    if let text = cardPrompt(for: prompt) {
-                        Opener.copy(text)
-                        copied.show()
-                    }
-                } label: {
+                Button(action: copyPrompt) {
                     CopyLabel(words: "Copy prompt", symbol: "sparkles", isOn: copied.isOn)
                 }
                 .buttonStyle(FlareButtonStyle(.neutral))
@@ -204,6 +217,81 @@ struct CardButtons: View {
                 EmptyView()
             }
         }
+    }
+
+    /// copyPrompt copies the prompt of the card and shows "Copied". The
+    /// prompt is made only on a press, because a repo plan can hold hundreds
+    /// of packages and the card draws often.
+    private func copyPrompt() {
+        if let text = cardPrompt(for: prompt) {
+            Opener.copy(text)
+            copied.show()
+        }
+    }
+}
+
+/// OpenInClaudeButton is the split button "Open in Claude ▾" at the right end
+/// of the card of a repo (ruling R750). The main part opens the repo in
+/// Claude Desktop's Code tab with the prompt filled in; the arrow opens a
+/// menu with "Copy prompt", because Flare cannot see a link that Claude
+/// Desktop takes but does not fill, and the person then still has the
+/// prompt. It has the neutral look, so "Details" stays the one main button
+/// of the card (mockup 1.4), and the shape of the editor button of the
+/// detail view, in the size of a card button. After "Copy prompt" its words
+/// say "Copied" for 2 seconds (R691), because a menu item shows nothing.
+struct OpenInClaudeButton: View {
+    let copied: Bool
+    let help: String?
+    let spokenLabel: String?
+    let open: () -> Void
+    let copy: () -> Void
+
+    /// The radius of a card button (FlareButtonStyle, regular size).
+    private let radius: CGFloat = 7
+
+    var body: some View {
+        // The two parts have a gap of one point between their fills, so the
+        // split reads with no line of its own color.
+        HStack(spacing: 1) {
+            Button(action: open) {
+                // A row with no room left (a check that says "Checking…" in
+                // words with Reduce motion on, R674) gets the glyph alone, not
+                // "Open in Claude" broken over four lines; the tooltip and
+                // VoiceOver still say what opens.
+                ViewThatFits(in: .horizontal) {
+                    CopyLabel(words: "Open in Claude", symbol: "arrow.up.forward.app", isOn: copied)
+                    Image(systemName: copied ? "checkmark" : "arrow.up.forward.app")
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                .lineLimit(1)
+                .padding(.leading, 12)
+                .padding(.trailing, 10)
+                .frame(minHeight: 28)
+                // Each part lights alone, with the corners of its side.
+                .hoverFill(.neutral, corners: RectangleCornerRadii(topLeading: radius, bottomLeading: radius))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(ifAny: help)
+            .accessibilityLabel(copied ? CopyLabel.copied : spokenLabel ?? "Open in Claude")
+            Menu {
+                Button("Copy prompt", action: copy)
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .frame(width: 24, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .hoverFill(.neutral, corners: RectangleCornerRadii(bottomTrailing: radius, topTrailing: radius))
+            .help("Copy a prompt for your agent")
+            .accessibilityLabel("More: Copy prompt")
+        }
+        .font(Theme.text(.smallMedium))
+        .foregroundStyle(Theme.soft)
     }
 }
 

@@ -6,11 +6,13 @@ import SwiftUI
 // in the browser (R698); "Copy prompt" puts one prompt for any agent on the
 // clipboard. The app never runs a command and never starts
 // an agent (main design 6.1): it opens a place or copies text, and the person
-// presses Return. With Claude Desktop as the editor and agent access on, the
-// editor button opens Claude Desktop's Code tab in the repo with a short
-// prompt filled in, which the person sends (ruling R732). What each button
-// acts on is decided by plain functions, so a table test checks it without
-// drawing anything.
+// presses Return. With Claude Desktop as the editor, the editor button opens
+// Claude Desktop's Code tab in the repo with the prompt of "Copy prompt"
+// filled in, or a short one when that is too long for the link, which the
+// person sends (rulings R732 and R750); "Open in Claude" on the card does the
+// same through the same function (claudeCodeOpen). What each button acts on
+// is decided by plain functions, so a table test checks it without drawing
+// anything.
 
 /// RepoPlace is the folder that "Open in <Editor>" opens.
 struct RepoPlace: Hashable {
@@ -72,22 +74,54 @@ func repoActions(for thing: Thing, editors: [EditorApp], open: Int) -> RepoActio
         dependabot: thing.dependabotURL)
 }
 
-/// editorOpen gives what the editor button opens for `editor` (ruling
-/// R732). `folder` is the place of the button (repoPlace), which every
-/// editor opens. Claude Desktop with agent access on gets the link that opens
-/// its Code tab with the short prompt, in the repo folder and not in the open
-/// plan folder, because the prompt asks for the whole plan, whose folders
-/// are under the repo. Access off, an ID or a repo path that the prompt
-/// cannot name (Copied.claudeCodePrompt), or a link that cannot be made
-/// gives the folder, as before.
-func editorOpen(for thing: Thing, folder: String, editor: EditorApp, agentAccess: Bool) -> EditorOpen {
-    guard agentAccess, editor.id == SystemClaudeDesktop.bundleID,
-        let prompt = Copied.claudeCodePrompt(thingID: thing.id, folder: thing.location),
-        let link = ClaudeLink.code(prompt: prompt, folder: thing.location)
-    else {
-        return .folder(folder)
+/// editorOpen gives what the editor button opens for `editor` (rulings
+/// R732 and R750). `folder` is the place of the button (repoPlace), which
+/// every editor opens, and which Claude Desktop opens when no link can be
+/// made. Claude Desktop gets claudeCodeOpen, the one decision that "Open in
+/// Claude" on the card makes too, so the two never differ. It makes the
+/// prompt, so a view calls it only on a press.
+func editorOpen(for thing: Thing, folder: String, editor: EditorApp) -> EditorOpen {
+    editor.id == SystemClaudeDesktop.bundleID ? claudeCodeOpen(for: thing, fallback: folder) : .folder(folder)
+}
+
+/// takesClaudeLink says whether a press for `thing` can open the Claude
+/// link: a repo whose ID and path the short prompt can name
+/// (Copied.canNameInLink, the guard of Copied.claudeCodePrompt).
+/// claudeCodeOpen asks it first, and the card and the tooltip of the editor
+/// button ask it in place of claudeCodeOpen, because it makes no prompt. Only a repo gets the
+/// link: its location is the folder that Claude Code opens in, and a link
+/// with another folder or none was not checked (ruling R750).
+func takesClaudeLink(_ thing: Thing) -> Bool {
+    thing.kind == "repo" && Copied.canNameInLink(thingID: thing.id, folder: thing.location)
+}
+
+/// claudeCodeOpen gives what a press for Claude Desktop opens (ruling R750):
+/// the link that opens its Code tab in the repo with the full prompt of
+/// "Copy prompt" (cardPrompt: the plan prompt of a repo with a plan, else
+/// the generic prompt, with or without agent access, because the full prompt
+/// works with no Flare tools), else, when that prompt is too long for the
+/// link (ClaudeLink.maxEncodedPrompt) or the repo has none, the link with the
+/// short prompt, which asks the Flare tools for the plan. A thing that
+/// cannot take a link (takesClaudeLink) gives the folder `fallback`, and so
+/// does a link that cannot be made. The link opens in the repo folder and
+/// not in the open plan folder, because the prompt holds the whole plan,
+/// whose folders are under the repo (ruling R732); `fallback` is the place
+/// of the press. The prompt is made here, so a view calls it only on a
+/// press.
+func claudeCodeOpen(for thing: Thing, fallback: String) -> EditorOpen {
+    guard takesClaudeLink(thing) else {
+        return .folder(fallback)
     }
-    return .claudeCode(link, fallback: folder)
+    let folder = thing.location
+    if let full = cardPrompt(for: thing), let link = ClaudeLink.code(prompt: full, folder: folder) {
+        return .claudeCode(link, fallback: fallback)
+    }
+    if let short = Copied.claudeCodePrompt(thingID: thing.id, folder: folder),
+        let link = ClaudeLink.code(prompt: short, folder: folder)
+    {
+        return .claudeCode(link, fallback: fallback)
+    }
+    return .folder(fallback)
 }
 
 /// editorMenuName gives the name of an editor in the menu. Two apps with the
@@ -127,9 +161,13 @@ struct RepoButtons: View {
     /// show (repoActions).
     let prompt: () -> String?
     /// Gives what the main part of the editor button opens for an editor
-    /// (editorOpen). It only builds a link and runs nothing, so the view
-    /// calls it on a draw for the tooltip.
+    /// (editorOpen). It makes the prompt, so the view calls it only on a
+    /// press.
     let opens: (EditorApp) -> EditorOpen
+    /// True when Claude Desktop fills a prompt for this repo
+    /// (takesClaudeLink), for the tooltip of the editor button, which must
+    /// not make the prompt on a draw.
+    let fillsPrompt: Bool
     /// Called with the editor that the person picks in the menu.
     let pick: (EditorApp) -> Void
     /// False until the detail view asked for the editor list; the row then
@@ -141,11 +179,12 @@ struct RepoButtons: View {
 
     init(
         actions: RepoActions, prompt: @escaping () -> String?, opens: @escaping (EditorApp) -> EditorOpen,
-        pick: @escaping (EditorApp) -> Void, editorsLoaded: Bool = true
+        fillsPrompt: Bool, pick: @escaping (EditorApp) -> Void, editorsLoaded: Bool = true
     ) {
         self.actions = actions
         self.prompt = prompt
         self.opens = opens
+        self.fillsPrompt = fillsPrompt
         self.pick = pick
         self.editorsLoaded = editorsLoaded
     }
@@ -159,13 +198,16 @@ struct RepoButtons: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let editor = actions.editor {
-                let open = opens(editor)
                 EditorButton(
-                    editor: editor, items: editorMenuItems(actions), help: open.help(editor: editor),
+                    editor: editor, items: editorMenuItems(actions),
+                    help: editorHelp(editor: editor, fillsPrompt: fillsPrompt),
                     // No "Opened" shows: the open of a folder reports
                     // nothing, and the open of a link waits for macOS only
                     // to fall back to the folder.
-                    open: { Task { await Opener.perform(open, with: editor, on: WorkspacePlaces()) } }, pick: pick)
+                    open: {
+                        let open = opens(editor)
+                        Task { await Opener.perform(open, with: editor, on: WorkspacePlaces()) }
+                    }, pick: pick)
             }
             if actions.copiesPrompt || dependabotLink != nil {
                 HStack(spacing: 12) {
@@ -189,38 +231,13 @@ struct RepoButtons: View {
     }
 }
 
-/// AccessFollowing draws its content with the agent access, and again at
-/// each change of it (ruling R732). A property wrapper cannot observe an
-/// optional object, so no access draws the content with access off.
-struct AccessFollowing<Content: View>: View {
-    let access: AgentAccessState?
-    @ViewBuilder let content: (Bool) -> Content
-
-    var body: some View {
-        if let access {
-            Observed(access: access, content: content)
-        } else {
-            content(false)
-        }
-    }
-
-    private struct Observed: View {
-        @ObservedObject var access: AgentAccessState
-        let content: (Bool) -> Content
-
-        var body: some View {
-            content(access.on)
-        }
-    }
-}
-
 /// EditorButton is the split button "Open in <Editor> ▾": the main part
 /// opens the folder in the best editor, and the arrow opens the menu of the
 /// other editors and the Dependabot page (R698). It has the accent fill of
 /// the open button of an app, because it is the main act of the view. With
 /// an empty menu, it has no arrow. The words stay "Open in <Editor>" for
 /// Claude Desktop too, and the tooltip `help` says whether a prompt comes
-/// with the open (ruling R732).
+/// with the open (rulings R732 and R750).
 struct EditorButton: View {
     let editor: EditorApp
     let items: [EditorMenuItem]

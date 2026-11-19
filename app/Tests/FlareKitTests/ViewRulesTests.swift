@@ -271,31 +271,65 @@ func theRepoButtonsActOnTheOpenFolder(name: String) throws {
 private let claude = EditorApp(
     id: "com.anthropic.claudefordesktop", name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
 
-// The editor button opens Claude Desktop's Code tab with a short prompt only
-// for Claude Desktop with agent access on (ruling R732). The link opens in
-// the repo, and the open plan folder is the fallback. Every other case opens
-// the open folder, as before; so does an ID or a repo path that the prompt
-// cannot name, because a control character or a line separator would act
-// as a key or a line end (ruling R291). The repo path holds every character
-// that a query can misread: a space, `&`, `=`, `+`, `#` and `%`.
+/// bigPlanThing is a repo whose plan has one update step with `count`
+/// packages, so its full prompt grows with `count` (ruling R750).
+private func bigPlanThing(count: Int) throws -> Thing {
+    let packages = (0..<count).map {
+        #"{"name": "package-number-\#($0)", "from": "1.0.0", "to": "1.0.1"}"#
+    }
+    let json = """
+        {"id": "repo|/r/web", "place": "code", "kind": "repo", "name": "web", "location": "/r/web",
+         "when": "today", "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
+         "effort": {"code": "update", "label": "Several updates"}, "action": {"type": "x", "title": "Fix web"},
+         "flaws": 2, "critical": 1,
+         "plan": [{"folder": "/r/web", "relative": "", "tool": "npm", "steps": [
+           {"kind": "update", "title": "Update the direct packages", "commands": ["npm update"],
+            "packages": [\(packages.joined(separator: ","))]}]}]}
+        """
+    return try JSONDecoder().decode(Thing.self, from: Data(json.utf8))
+}
+
+// One decision opens Claude Desktop for the editor button and for "Open in
+// Claude" on the card (ruling R750): the link that opens its Code tab in the
+// repo with the full prompt of "Copy prompt" (the plan prompt, or the generic
+// prompt of a repo with no plan), with no agent access check; the short
+// prompt when the full one is too long for the link; else the folder of the
+// press. The link opens in the repo, and the open plan folder is the
+// fallback. Another editor opens the folder, as before; so does an ID or a
+// repo path that the short prompt cannot name, because a control character
+// or a line separator would act as a key or a line end (ruling R291), a
+// path that is not absolute, and a thing that is not a repo. The repo path
+// holds every character that a query can misread: a space, `&`, `=`, `+`,
+// `#` and `%`.
 @Test(arguments: [
-    ("Claude with access on", "claude", true, "repo|/r/a b&c=d+e#f%g", "/r/a b&c=d+e#f%g", 0, true),
-    ("the second plan folder is open", "claude", true, "repo|/r/web", "/r/web", 1, true),
-    ("Claude with access off", "claude", false, "repo|/r/web", "/r/web", 0, false),
-    ("another editor with access on", "cursor", true, "repo|/r/web", "/r/web", 0, false),
-    ("an ID with a control character", "claude", true, #"repo|/r/w\u001b[201~eb"#, "/r/web", 0, false),
-    ("a repo path with a control character", "claude", true, "repo|/r/web", #"/r/w\u001beb"#, 0, false),
-    ("a repo path with a line separator", "claude", true, "repo|/r/web", #"/r/w eb"#, 0, false),
-    ("a repo path that is not absolute", "claude", true, "repo|r/web", "r/web", 0, false),
+    ("a repo with a plan", "claude", "repo", "repo|/r/a b&c=d+e#f%g", "/r/a b&c=d+e#f%g", 0, "full"),
+    ("the second plan folder is open", "claude", "repo", "repo|/r/web", "/r/web", 1, "full"),
+    ("a repo with no plan", "claude", "repo with no plan", "repo|/r/web", "/r/web", 0, "full"),
+    ("a plan too long for the link", "claude", "big plan", "repo|/r/web", "/r/web", 0, "short"),
+    ("another editor", "cursor", "repo", "repo|/r/web", "/r/web", 0, "folder"),
+    ("an ID with a control character", "claude", "repo", #"repo|/r/w\u001b[201~eb"#, "/r/web", 0, "folder"),
+    ("a repo path with a control character", "claude", "repo", "repo|/r/web", #"/r/w\u001beb"#, 0, "folder"),
+    ("a repo path with a line separator", "claude", "repo", "repo|/r/web", #"/r/w\u2028eb"#, 0, "folder"),
+    ("a repo path that is not absolute", "claude", "repo", "repo|r/web", "r/web", 0, "folder"),
+    ("a thing that is not a repo", "claude", "homebrew", "homebrew", "/r/web", 0, "folder"),
 ])
-func theEditorButtonFillsAClaudePromptOnlyWithAgentAccess(
-    name: String, editor: String, access: Bool, id: String, location: String, open: Int, wantLink: Bool
+func claudeDesktopGetsTheFullPromptWhenItFits(
+    name: String, editor: String, which: String, id: String, location: String, open: Int, want: String
 ) throws {
-    let thing = try repoThing(id: id, location: location)
+    let thing: Thing
+    switch which {
+    case "big plan": thing = try bigPlanThing(count: 400)
+    case "repo with no plan": thing = try repoThing(plan: false, id: id, location: location)
+    case "homebrew": thing = try repoThing(kind: "homebrew", plan: false, id: id, location: location)
+    default: thing = try repoThing(id: id, location: location)
+    }
     let app = editor == "claude" ? claude : cursor
-    let folder = try #require(repoPlace(for: thing, open: open)).folder
-    let got = editorOpen(for: thing, folder: folder, editor: app, agentAccess: access)
-    guard wantLink else {
+    let folder = repoPlace(for: thing, open: open)?.folder ?? location
+    let got = editorOpen(for: thing, folder: folder, editor: app)
+    // The card asks the same check in place of the decision, so the two
+    // never disagree on whether a link comes.
+    #expect(takesClaudeLink(thing) == (want != "folder" || editor != "claude"), "\(name)")
+    guard want != "folder" else {
         #expect(got == .folder(folder), "\(name)")
         return
     }
@@ -313,8 +347,30 @@ func theEditorButtonFillsAClaudePromptOnlyWithAgentAccess(
     #expect(!raw.contains("+") && !raw.contains(" ") && !raw.contains("#"), "\(name)")
     let items = Dictionary(uniqueKeysWithValues: (parts.queryItems ?? []).map { ($0.name, $0.value ?? "") })
     #expect(items["folder"] == thing.location, "\(name)")
+    // The link holds a whole prompt, never a cut one: the one of "Copy
+    // prompt", or the whole short prompt.
     let prompt = try #require(items["q"])
-    #expect(prompt.contains(thing.id) && prompt.contains(thing.location), "\(name)")
+    let full = try #require(cardPrompt(for: thing))
+    if want == "full" {
+        #expect(prompt == full, "\(name)")
+    } else {
+        #expect(prompt == Copied.claudeCodePrompt(thingID: thing.id, folder: thing.location), "\(name)")
+        #expect(ClaudeLink.code(prompt: full, folder: thing.location) == nil, "\(name)")
+    }
+}
+
+// The link keeps a prompt of at most ClaudeLink.maxEncodedPrompt encoded
+// characters, below the cut of about 14,000 of Claude Desktop (ruling R750),
+// and gives no link for a longer one, so the caller takes the short prompt
+// and no prompt is ever cut. The count is of the encoded text: a space
+// takes three characters there.
+@Test(arguments: [
+    ("letters at the limit", String(repeating: "a", count: ClaudeLink.maxEncodedPrompt), true),
+    ("one letter over the limit", String(repeating: "a", count: ClaudeLink.maxEncodedPrompt + 1), false),
+    ("spaces that pass the limit only when encoded", String(repeating: " ", count: 4_001), false),
+])
+func theLinkHoldsNoPromptLongerThanTheLimit(name: String, prompt: String, wantLink: Bool) {
+    #expect((ClaudeLink.code(prompt: prompt, folder: "/r/web") != nil) == wantLink, "\(name)")
 }
 
 // The editor button opens the folder that is open in the plan, or the repo
@@ -915,9 +971,11 @@ private func openThing(kind: String, location: String = "", effort: String = "up
 // place of "Copy prompt", because the person does that update in the app or
 // in Software Update (R736). Its words never name the app, and its tooltip
 // does. An app from the App Store opens the App Store, where its update is
-// (R737). An app whose bundle is gone has no button at that end. Every other
-// thing keeps "Copy prompt", the Docker group with the prompt of its main
-// entry.
+// (R737). An app whose bundle is gone has no button at that end. A repo
+// with a prompt gets "Open in Claude" when Claude Desktop is installed
+// (R750), and only a repo whose path a link can open. Every other thing
+// keeps "Copy prompt", with Claude Desktop too, the Docker group with the
+// prompt of its main entry.
 @Test(arguments: [
     ("an app", "app", true, CardEndButton.open(.openApp, .app(
         label: "Open Example Thing", url: URL(fileURLWithPath: "/Applications/Example Thing.app", isDirectory: true)))),
@@ -937,8 +995,19 @@ private func openThing(kind: String, location: String = "", effort: String = "up
     ("a repo with no plan", "repo with no plan", true, .copyPrompt),
     ("a repo with a plan", "repo", true, .copyPrompt),
     ("the Docker group", "docker", true, .copyPrompt),
+    ("a repo with a plan and Claude Desktop", "repo+claude", true, .openInClaude(claude)),
+    ("a repo with no plan and Claude Desktop", "repo with no plan+claude", true, .openInClaude(claude)),
+    ("a repo path that is not absolute and Claude Desktop", "relative repo+claude", true, .copyPrompt),
+    ("Homebrew and Claude Desktop", "homebrew+claude", true, .copyPrompt),
+    ("a Docker entry and Claude Desktop", "docker_entry+claude", true, .copyPrompt),
+    ("the Docker group and Claude Desktop", "docker+claude", true, .copyPrompt),
+    ("an app and Claude Desktop", "app+claude", true, .open(.openApp, .app(
+        label: "Open Example Thing", url: URL(fileURLWithPath: "/Applications/Example Thing.app", isDirectory: true)))),
+    ("macOS and Claude Desktop", "macos+claude", false, .open(.openSettings, .softwareUpdate)),
 ] as [(String, String, Bool, CardEndButton)])
-func theCardOpensTheAppInPlaceOfThePrompt(name: String, which: String, exists: Bool, want: CardEndButton) throws {
+func theCardOpensTheAppInPlaceOfThePrompt(name: String, row: String, exists: Bool, want: CardEndButton) throws {
+    let withClaude = row.hasSuffix("+claude")
+    let which = withClaude ? String(row.dropLast("+claude".count)) : row
     let app = "/Applications/Example Thing.app"
     let thing: Thing
     var main: Thing?
@@ -948,6 +1017,7 @@ func theCardOpensTheAppInPlaceOfThePrompt(name: String, which: String, exists: B
     case "app_store": thing = try openThing(kind: "app", location: app, effort: "app_store")
     case "repo": thing = try repoThing()
     case "repo with no plan": thing = try repoThing(plan: false)
+    case "relative repo": thing = try repoThing(id: "repo|r/web", location: "r/web")
     case "docker_entry": thing = try dockerEntryThing(steps: [], commands: [("", "docker pull 'web:1'")])
     case "docker":
         thing = try repoThing(kind: "docker", plan: false)
@@ -955,7 +1025,8 @@ func theCardOpensTheAppInPlaceOfThePrompt(name: String, which: String, exists: B
     default: thing = try openThing(kind: which, location: which == "safari" ? "/Applications/Safari.app" : "")
     }
     let button = cardEndButton(
-        for: thing, prompt: cardPromptThing(thing, groupMain: main), exists: { _ in exists })
+        for: thing, prompt: cardPromptThing(thing, groupMain: main), exists: { _ in exists },
+        claude: withClaude ? claude : nil)
     #expect(button == want, "\(name)")
     // The words of the button are the same for every app, so the tooltip
     // and the VoiceOver label name what the press opens.
@@ -970,6 +1041,9 @@ func theCardOpensTheAppInPlaceOfThePrompt(name: String, which: String, exists: B
         #expect(button.spokenLabel == label, "\(name)")
     case .open(_, .softwareUpdate):
         #expect(button.spokenLabel?.contains("Software Update") == true, "\(name)")
+    case .openInClaude:
+        // "Claude" alone does not say that the repo opens in Claude Code.
+        #expect(button.spokenLabel?.contains("Claude Code") == true, "\(name)")
     default:
         #expect(button.spokenLabel == nil, "\(name)")
     }

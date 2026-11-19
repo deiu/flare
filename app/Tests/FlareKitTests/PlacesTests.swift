@@ -218,7 +218,11 @@ private struct TestFolder: PromptPlanFolder {
     let prompt = try #require(Copied.agentPrompt(thingID: "repo:9f2", repoName: "web", plan: plan))
     #expect(prompt.hasPrefix("Fix the vulnerable packages that Flare found in web. If you have the Flare tools"))
     #expect(prompt.contains("flare_repo_plan for the thing repo:9f2"))
-    #expect(prompt.hasSuffix("Do the same-major updates first and the new majors last. Run the tests after each step. Do not commit."))
+    // The last line asks the agent to show each command first, because the
+    // prompt can start a Claude Code session in the repo (ruling R750).
+    #expect(prompt.hasSuffix(
+        "Do the same-major updates first and the new majors last. Run the tests after each step. Do not commit.\n"
+            + "Show me each command, and run it only when I agree."))
     for part in [
         "If not, here is the plan:", "In /Users/test/dev/web/apps/site:", "Update the direct packages",
         "cd '/Users/test/dev/web/apps/site' && npm install 'next@14.2.30'",
@@ -553,51 +557,4 @@ func aLinkThatDoesNotOpenOpensTheFolder(name: String, link: Bool, fails: Bool, w
     await Opener.perform(link ? .claudeCode(url, fallback: "/r/web/api") : .folder("/r/web/api"), with: app, on: places)
     #expect(places.links == (link ? [url] : []), "\(name)")
     #expect(places.folders == wantFolders, "\(name)")
-}
-
-// The popover keeps its own copy of the agent access, which the detail view
-// of a repo reads from the engine (ruling R732). A failed read counts as off,
-// so the button opens the folder. A read that started before the Agent
-// access tab changed the access ends with older data, and must not undo the
-// change. A read whose view went away ends as a failure in the runner, and
-// must not turn the access off.
-@MainActor
-@Test(arguments: ["a read that says on", "a failed read", "a tab change during the read", "a cancelled read"])
-func theAccessCopyFollowsTheEngineAndTheTab(name: String) async {
-    let runner = FakeSettingsRunner(stored: [])
-    let state = AgentAccessState(runner: runner)
-    let want: Bool
-    switch name {
-    case "a read that says on":
-        runner.access = true
-        await state.refresh()
-        want = true
-    case "a failed read":
-        state.set(true)
-        runner.readError = .failed("Flare could not read the settings")
-        await state.refresh()
-        want = false
-    case "a cancelled read":
-        let gate = Gate()
-        state.set(true)
-        runner.readError = .failed("The settings read was stopped")
-        runner.readGate = gate
-        let read = Task { await state.refresh() }
-        await eventually("the read starts") { runner.reads == 1 }
-        read.cancel()
-        gate.open()
-        await read.value
-        want = true
-    default:
-        let gate = Gate()
-        runner.access = true
-        runner.readGate = gate
-        let read = Task { await state.refresh() }
-        await eventually("the read starts") { runner.reads == 1 }
-        state.set(false)
-        gate.open()
-        await read.value
-        want = false
-    }
-    #expect(state.on == want, "\(name)")
 }

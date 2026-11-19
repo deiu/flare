@@ -1808,6 +1808,25 @@ func theCardDrawsTheOtherFixesOfAThing(scheme: ColorScheme) throws {
     expectPopoverSized(try render(groupCard.background(Theme.surface), name: "card-buttons-docker"), minHeight: 140)
 }
 
+// The card of a repo with Claude Desktop installed (R750): "Open in Claude"
+// with its arrow at the right end, neutral, so "Details" stays the one main
+// button, and the row fits the card with Ignore and Check again. In both
+// appearances. The window render draws the Menu of the arrow, which an
+// ImageRenderer may not.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theCardOfARepoOpensClaude(scheme: ColorScheme) async throws {
+    let output = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
+    let thing = try #require(output.things.first { $0.id == "repo|/tmp/flare-fixture/code-npm/app" })
+    let claude = EditorApp(
+        id: SystemClaudeDesktop.bundleID, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
+    let card = NextUpCard(
+        thing: thing, label: "Do this first", open: {}, ignore: {}, checkAgain: {}, claude: claude)
+    let name = "card-open-in-claude" + (scheme == .light ? "-light" : "")
+    expectPopoverSized(
+        try await renderInWindow(card.background(Theme.surface), name: name, scheme: scheme), minHeight: 140)
+}
+
 // The name wins its room over a long label that the app does not know: the
 // name of a row with an unknown, long reason and effort is drawn as the same
 // name in a row with short words (R691). Only the label may be cut.

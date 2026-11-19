@@ -72,7 +72,9 @@ func cardCopiesPrompt(_ thing: Thing) -> Bool {
 }
 
 /// cardPrompt gives the text of "Copy prompt" on the card of `thing`, or nil
-/// when the card has no such button (cardCopiesPrompt).
+/// when the card has no such button (cardCopiesPrompt). It is the full
+/// prompt that the Claude link holds when it fits (claudeCodeOpen, ruling
+/// R750), so "Copy prompt" and "Open in Claude" give the same text.
 func cardPrompt(for thing: Thing) -> String? {
     DetailView.showsPlan(thing)
         ? Copied.agentPrompt(thingID: thing.id, repoName: thing.name, plan: thing.plan) : fixPrompt(for: thing)
@@ -104,11 +106,17 @@ enum CardOpenWords: Equatable {
 }
 
 /// CardEndButton is the button at the right end of the button row of the
-/// card (rulings R736 and R737).
+/// card (rulings R736, R737 and R750).
 enum CardEndButton: Equatable {
     /// Opens the app, the App Store or Software Update, where the person
     /// does the update.
     case open(CardOpenWords, OpenTarget)
+    /// "Open in Claude" (ruling R750): opens the repo in Claude Desktop's
+    /// Code tab, the app of the value, with the prompt filled in, and its
+    /// menu holds "Copy prompt". The value is only the app, so nothing is
+    /// made on a draw: claudeCodeOpen makes the prompt and the link on a
+    /// press.
+    case openInClaude(EditorApp)
     /// "Copy prompt" (owner, 2026-11-12), for a fix that an agent can help
     /// with.
     case copyPrompt
@@ -121,6 +129,7 @@ enum CardEndButton: Equatable {
         switch self {
         case .open(_, .softwareUpdate): "Open Software Update in System Settings"
         case .open(_, let target): target.label
+        case .openInClaude: claudeOpenWords
         case .copyPrompt: "Copy a prompt for your agent"
         case .none: nil
         }
@@ -128,10 +137,16 @@ enum CardEndButton: Equatable {
 
     /// The VoiceOver label of the button. The open button says the label of
     /// its target ("Open <name>", "Switch to <name>", "Open <name> in the
-    /// App Store", "Open Software Update"), because its short words do not say what opens; "Copy
-    /// prompt" speaks its own words (CopyLabel), so it gives nil.
+    /// App Store", "Open Software Update"), because its short words do not say what opens; "Open
+    /// in Claude" says that the repo opens in Claude Code, because "Claude"
+    /// alone does not say which part of the app opens; "Copy prompt" speaks
+    /// its own words (CopyLabel), so it gives nil.
     var spokenLabel: String? {
-        if case .open(_, let target) = self { target.label } else { nil }
+        switch self {
+        case .open(_, let target): target.label
+        case .openInClaude: "Open the repo in Claude Code"
+        case .copyPrompt, .none: nil
+        }
     }
 }
 
@@ -140,11 +155,17 @@ enum CardEndButton: Equatable {
 /// Safari is done in the app, in the App Store (R737) or in Software Update,
 /// so a prompt for an agent does not help there, and the card opens the
 /// place of the update instead, as the detail view's open button does
-/// (openTarget). Every other thing
-/// keeps "Copy prompt" of `prompt`, the thing whose prompt the card copies
-/// (cardPromptThing). An app whose bundle is gone has neither: copiesFixPrompt
-/// gives no prompt for its kind. `exists` is the file check of openTarget.
-func cardEndButton(for thing: Thing, prompt: Thing, exists: (String) -> Bool) -> CardEndButton {
+/// (openTarget). A repo with a prompt gets "Open in Claude" when `claude`,
+/// Claude Desktop as the popover found it, is not nil and a link can open
+/// its folder (takesClaudeLink, ruling R750). Every other thing, and a repo
+/// with no Claude Desktop, keeps "Copy prompt" of `prompt`, the thing whose
+/// prompt the card copies (cardPromptThing). The Docker group is not a repo,
+/// so it keeps "Copy prompt" of its main entry. An app whose bundle is gone
+/// has neither: copiesFixPrompt gives no prompt for its kind. `exists` is
+/// the file check of openTarget.
+func cardEndButton(
+    for thing: Thing, prompt: Thing, exists: (String) -> Bool, claude: EditorApp? = nil
+) -> CardEndButton {
     if let target = openTarget(for: thing, exists: exists) {
         let words: CardOpenWords
         switch target {
@@ -154,7 +175,13 @@ func cardEndButton(for thing: Thing, prompt: Thing, exists: (String) -> Bool) ->
         }
         return .open(words, target)
     }
-    return cardCopiesPrompt(prompt) ? .copyPrompt : .none
+    guard cardCopiesPrompt(prompt) else {
+        return .none
+    }
+    if let claude, takesClaudeLink(thing) {
+        return .openInClaude(claude)
+    }
+    return .copyPrompt
 }
 
 /// cardLabel gives the small label over the title of the card (spec 3.4):

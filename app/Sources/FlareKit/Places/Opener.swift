@@ -6,10 +6,10 @@ import Foundation
 // R666). The app never runs a command and never starts
 // an agent (main design 6.1): it opens an app or copies text, and the person
 // presses Return. The text builders are plain functions, so the tests check
-// them without opening anything. With Claude Desktop as the editor and agent
-// access on, the editor button opens a link that fills a short prompt into
-// Claude Desktop's Code tab (ruling R732); the person reads it and sends it,
-// so that open also starts no agent.
+// them without opening anything. With Claude Desktop, the editor button of a
+// repo and "Open in Claude" on its card open a link that fills the prompt of
+// "Copy prompt" into Claude Desktop's Code tab (rulings R732 and R750); the
+// person reads it and sends it, so that open also starts no agent.
 
 /// PromptPlanPackage is what the prompt needs of one package of a plan.
 public protocol PromptPlanPackage {
@@ -137,8 +137,11 @@ public enum Copied {
     /// commands as cd lines, its notes, its optional checks as cd lines, its
     /// packages and its override snippet, in the order of the detail view. The opening names only the
     /// repo, because a plan can have many folders and the body names each
-    /// one. The words of the first and last sentences are the spec's
-    /// (section 4.0).
+    /// one. The words of the first sentence are the spec's (section 4.0),
+    /// and so is the sentence before the last. The last sentence asks the
+    /// agent to show each command and to run it only when the person agrees
+    /// (agreeLine, ruling R750), because the prompt can start a Claude Code
+    /// session in the repo with one press.
     ///
     /// The prompt is pasted too, often into an agent in a terminal, so it
     /// holds no control character but its own line ends (ruling R291). It is
@@ -248,6 +251,7 @@ public enum Copied {
         }
         lines.append("")
         lines.append("Do the same-major updates first and the new majors last. Run the tests after each step. Do not commit.")
+        lines.append(agreeLine)
         return lines.joined(separator: "\n")
     }
 
@@ -324,36 +328,53 @@ public enum Copied {
             lines.append("U+FFFD marks a character that is not safe to paste; flare_update gives the real text.")
         }
         lines.append("")
-        lines.append("Show me each command, and run it only when I agree.")
+        lines.append(agreeLine)
         return lines.joined(separator: "\n")
     }
 
-    /// claudeCodePrompt gives the short prompt that the editor button fills
-    /// into Claude Desktop's Code tab (ruling R732). It holds no plan: an
-    /// agent access that is on means the Flare tools can give the plan, and
-    /// a prompt that holds the whole plan could pass the length that the
-    /// link keeps. It names the update by its thing ID, which the MCP layer
-    /// takes as the update ID (ruling R502), and the folder, so an agent can
-    /// find the repo again with flare_updates when a new scan changed the ID.
-    /// The prompt is made only with access on, so missing tools most often
-    /// mean that the Flare server is not set up for Claude, and its last
-    /// sentence names both causes.
+    /// agreeLine is the sentence of every prompt that asks the agent to show
+    /// each command and to run it only when the person agrees: the last
+    /// sentence of agentPrompt and fixPrompt, and a sentence in the middle of
+    /// claudeCodePrompt. A prompt can reach a Claude Code session in the repo
+    /// with one press (ruling R750), so each prompt says it, and one constant
+    /// keeps the words the same.
+    static let agreeLine = "Show me each command, and run it only when I agree."
+
+    /// claudeCodePrompt gives the short prompt of the Claude link (ruling
+    /// R732), which the link holds only when the full prompt of "Copy
+    /// prompt" is too long for it (ClaudeLink.maxEncodedPrompt, ruling R750).
+    /// It holds no plan, so it always fits: the Flare tools give the plan. It
+    /// names the update by its thing ID, which the MCP layer takes as the
+    /// update ID (ruling R502), and the folder, so an agent can find the repo
+    /// again with flare_updates when a new scan changed the ID. Agent access
+    /// can be off, or the Flare server not set up for Claude, so its last
+    /// sentence names both causes when the tools are missing.
     ///
     /// It is nil when the ID or the folder holds a control character, or a
     /// line or paragraph separator, for the paste rules of agentPrompt
     /// (ruling R291): U+FFFD in place of the character would name another
     /// folder or another update. It is nil for a folder that is not an
-    /// absolute path too, because the link opens Claude Code in that folder.
+    /// absolute path too, because the link opens Claude Code in that folder
+    /// (ClaudeLink.takes). canNameInLink is that rule.
     public static func claudeCodePrompt(thingID: String, folder: String) -> String? {
-        guard !thingID.isEmpty, folder.hasPrefix("/"), !needsMark(thingID), !needsMark(folder) else {
+        guard canNameInLink(thingID: thingID, folder: folder) else {
             return nil
         }
         return "Fix the known vulnerabilities in the dependencies of the repo in \(folder). "
             + "First call flare_update for the update \(thingID), then flare_repo_plan for it, and follow the plan. "
-            + "Show me each command, and run it only when I agree. "
+            + agreeLine + " "
             + "If flare_update says not_found, call flare_updates and find the repo by its folder. "
             + "If you do not have the Flare tools, tell me to turn on agent access and to set up the Flare server "
             + "for Claude in Flare Settings, Agent access, and stop."
+    }
+
+    /// canNameInLink says whether claudeCodePrompt can name the update and
+    /// the folder, without making the prompt: an ID that is not empty and
+    /// needs no U+FFFD, and a folder that a link may open (ClaudeLink.takes).
+    /// claudeCodePrompt asks it, and so does takesClaudeLink on a draw, so
+    /// the check and the prompt never disagree.
+    static func canNameInLink(thingID: String, folder: String) -> Bool {
+        !thingID.isEmpty && !needsMark(thingID) && ClaudeLink.takes(folder: folder)
     }
 
     /// visible puts U+FFFD in place of each control character of `s`, so a
@@ -376,8 +397,9 @@ public enum Copied {
     }
 
     /// needsMark says whether visible changes `s`, so a prompt adds its
-    /// U+FFFD line exactly when it put one in.
-    private static func needsMark(_ s: String) -> Bool {
+    /// U+FFFD line exactly when it put one in. ClaudeLink.takes asks it too,
+    /// so a link never opens a folder that the short prompt cannot name.
+    static func needsMark(_ s: String) -> Bool {
         s.unicodeScalars.contains(where: marks)
     }
 
@@ -451,10 +473,12 @@ public enum Opener {
         board.setString(text, forType: .string)
     }
 
-    /// perform does what the editor button decided. A link that macOS could
-    /// not open opens the folder instead, as the button did before R732. An
-    /// older Claude Desktop that takes the link but does not know it gives
-    /// no error, so nothing here can see that case (ruling R732).
+    /// perform does what the editor button or "Open in Claude" decided
+    /// (claudeCodeOpen). A link that macOS could not open opens the folder
+    /// instead, as the button did before R732. An older Claude Desktop that
+    /// takes the link but does not know it gives no error, so nothing here
+    /// can see that case (ruling R732); "Copy prompt" in the menu of "Open in
+    /// Claude" is the way out (ruling R750).
     @MainActor
     static func perform(_ open: EditorOpen, with app: EditorApp, on places: some PlaceOpening) async {
         switch open {
@@ -470,7 +494,8 @@ public enum Opener {
     }
 }
 
-/// EditorOpen is what the editor button of a repo opens (ruling R732).
+/// EditorOpen is what the editor button of a repo, or "Open in Claude" on
+/// its card, opens (rulings R732 and R750).
 enum EditorOpen: Equatable {
     /// The folder, with the editor, as for every editor.
     case folder(String)
@@ -478,18 +503,23 @@ enum EditorOpen: Equatable {
     /// in. `fallback` is the folder that opens when macOS cannot open the
     /// link, so the press still opens what it opened before.
     case claudeCode(URL, fallback: String)
+}
 
-    /// help is the tooltip of the editor button. It is made from the same
-    /// value as the open, so the words and the act never disagree.
-    func help(editor: EditorApp) -> String {
-        switch self {
-        case .folder:
-            "Open the folder in \(editor.name)."
-        case .claudeCode:
-            "Open the repo in Claude Code with a prompt that reads the fix plan from Flare. "
-                + "Claude sends nothing until you press Return."
-        }
-    }
+/// claudeOpenWords is the tooltip of a press that opens the Claude link:
+/// the main part of "Open in Claude" on the card, and the editor button with
+/// Claude Desktop (ruling R750). The link holds the full prompt of "Copy
+/// prompt" with the plan, or, for a plan too long for the link, the short
+/// one that asks the Flare tools for the plan, so the words say only that
+/// the prompt is about the fix plan, which is true for both.
+let claudeOpenWords = "Open the repo in Claude Code with a prompt about the fix plan. "
+    + "Claude sends nothing until you press Return."
+
+/// editorHelp is the tooltip of the editor button for `editor`. `fillsPrompt`
+/// is takesClaudeLink of the repo, the check that claudeCodeOpen makes before
+/// it makes a prompt, so the words follow the act without a prompt made on a
+/// draw: a plan can hold hundreds of packages.
+func editorHelp(editor: EditorApp, fillsPrompt: Bool) -> String {
+    editor.id == SystemClaudeDesktop.bundleID && fillsPrompt ? claudeOpenWords : "Open the folder in \(editor.name)."
 }
 
 /// ClaudeLink makes the link that opens Claude Code in Claude Desktop with
@@ -504,12 +534,23 @@ enum ClaudeLink {
     private static let kept = CharacterSet(
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 
-    /// code gives the link, or nil when a value cannot be encoded. The
-    /// prompt has no length check: Claude Desktop cuts `q` at about 14,000
-    /// characters, and the short prompt with a folder of at most 1,024 bytes
-    /// (PATH_MAX) is far below that.
+    /// maxEncodedPrompt is the longest `q` that a link holds, counted after
+    /// the percent-encoding, in ASCII characters (ruling R750). Claude
+    /// Desktop cuts `q` at about 14,000 characters (Claude Help Center, "Open
+    /// Claude Desktop with a link"), and the page does not say whether it
+    /// counts the encoded or the decoded text. The encoded text is the
+    /// longer one, so counting it is the safe reading, and the margin of
+    /// 2,000 covers the "about". A cut prompt would lose the end of the plan
+    /// and the line that asks Claude to show each command first, so a longer
+    /// prompt gives no link, and claudeCodeOpen takes the short prompt.
+    static let maxEncodedPrompt = 12_000
+
+    /// code gives the link, or nil when a value cannot be encoded or the
+    /// encoded prompt is longer than maxEncodedPrompt. The short prompt with
+    /// a folder of at most 1,024 bytes (PATH_MAX) is far below it.
     static func code(prompt: String, folder: String) -> URL? {
         guard let q = prompt.addingPercentEncoding(withAllowedCharacters: kept),
+            q.utf8.count <= maxEncodedPrompt,
             let path = folder.addingPercentEncoding(withAllowedCharacters: kept)
         else {
             return nil
@@ -520,6 +561,15 @@ enum ClaudeLink {
         parts.path = "/new"
         parts.percentEncodedQuery = "q=\(q)&folder=\(path)"
         return parts.url
+    }
+
+    /// takes says whether a link may open Claude Code in `folder`: an
+    /// absolute path, because Claude Code opens in it, with no control
+    /// character and no line or paragraph separator (ruling R291), because
+    /// the short prompt names the folder, and U+FFFD in its place would name
+    /// another one.
+    static func takes(folder: String) -> Bool {
+        folder.hasPrefix("/") && !Copied.needsMark(folder)
     }
 }
 
@@ -540,8 +590,9 @@ struct WorkspacePlaces: PlaceOpening {
         _ = Opener.open(path, with: app)
     }
 
-    /// Naming the app sends the link to the Claude Desktop that the person
-    /// chose as the editor, and not to another app that claims `claude:`.
+    /// Naming the app sends the link to Claude Desktop (the editor that the
+    /// person chose, or the one that the card found), and not to another app
+    /// that claims `claude:`.
     func openLink(_ link: URL, with app: EditorApp) async throws {
         let config = NSWorkspace.OpenConfiguration()
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
