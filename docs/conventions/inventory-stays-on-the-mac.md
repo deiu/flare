@@ -7,7 +7,7 @@ requirement: >
   files. Its HTTP requests carry the `flare-pipeline` User-Agent. The engine
   sends requests only to the feed URL of its build or of `--feed`, or to the
   address that a manifest signed by a trusted key moves the feed to, and never
-  sends what it found on the Mac. The one exception is agent access (engine design 12):
+  sends what it found on the Mac. One exception is agent access (engine design 12):
   the MCP server gives the findings to the user's local agent, only after a
   person turns access on in a terminal, or in the Flare app's confirmation
   dialog (R189, R191), and every answer carries the privacy note. A prompt that the person copies or opens in an agent app with their own press may hold the findings of one update. The app never sends it: the person sends it. The app sends requests only to the feed (through the engine) and to the update address, and the update check sends nothing about the Mac. The release tool `flare-release` sends only the files of a release to the bucket `flare-downloads`, through the S3 endpoint of the release account, and HEAD requests to the public addresses of `downloads.flarescan.dev`, with the `flare-release` User-Agent; it sends nothing about the Mac. Only the
