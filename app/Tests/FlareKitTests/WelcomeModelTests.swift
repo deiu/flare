@@ -21,21 +21,23 @@ private struct Welcome {
 }
 
 /// makeWelcome makes a welcome with the real models over fakes. The teller
-/// reads the permission first, as the launch that shows the welcome does
-/// (it reads and never asks, spec 4). `inApplications` puts the app in or
-/// out of the Applications folder.
+/// has not read the permission, as at the launch that shows the welcome:
+/// the model reads it. `permissionGate` holds that read; `inApplications`
+/// puts the app in or out of the Applications folder.
 @MainActor
 private func makeWelcome(
     suggestions: [FolderSuggestion] = [], stored: [String] = [], gate: Gate? = nil,
-    permission: NotifyPermission = .notAsked, inApplications: Bool = true,
+    permission: NotifyPermission = .notAsked, permissionGate: Gate? = nil, inApplications: Bool = true,
     waitForIdle: @escaping () async -> Void = {}
 ) async -> Welcome {
     let runner = FakeSettingsRunner(stored: stored, gate: gate)
     let picker = FakeFolderPicker()
     let folders = FoldersModel(runner: runner, picker: picker, scanNow: {})
     let notifier = FakeNotifier(permission)
+    notifier.permissionGate = permissionGate
+    // The teller's permission timer waits on a clock that never moves, so
+    // only the fake's answer counts.
     let teller = Teller(notifier: notifier, clock: TestClock())
-    await teller.refreshPermission()
     let control = FakeLoginControl(.off)
     let app = inApplications ? "/Applications/Flare.app" : "/Volumes/Flare/Flare.app"
     let login = LoginModel(
@@ -159,18 +161,18 @@ private final class IdleWaits {
 }
 
 // Review Focus 4: the person closes the window while the save waits for
-// the lock. The model owns the save, so the end of the press that started
-// it (the view's task, which a closed window cancels) does not end it, and
-// the presses after it send nothing new: one change goes out for each try.
+// the lock. The model owns the save, so the press that started it returns
+// while the engine is held, the save ends after it, and the presses after
+// it send nothing new.
 @MainActor
-@Test func theSaveEndsAfterTheWindowIsGone() async {
+@Test func theSaveRunsOnAfterThePressAndLaterPressesSendNothing() async {
     let gate = Gate()
     let w = await makeWelcome(
         suggestions: [FolderSuggestion(path: "/Users/me/dev", repoCount: 2)], gate: gate, permission: .allowed)
     await w.model.next()
     let press = Task { await w.model.next() }
     await eventually("the page moves on while the engine is held") { w.model.page == .login }
-    press.cancel()
+    await press.value
     await w.model.next()
     #expect(w.model.page == .done)
     #expect(w.model.folders == .saving)
@@ -193,9 +195,43 @@ func theNotificationPageShowsOnlyWhenMacOSHasNotAsked(permission: NotifyPermissi
         let w = await makeWelcome(permission: permission)
         await w.model.next()
         if skipCode { w.model.skip() } else { await w.model.next() }
+        await w.model.waitForPage()
         #expect(w.model.page == want, "skip: \(skipCode)")
         #expect(w.notifier.asked == 0, "skip: \(skipCode)")
     }
+}
+
+// Until the model's read of the permission ends, the teller says
+// `.notAsked` also on a Mac that answered. So the move from the code page
+// waits for the read, and a Mac that said yes never sees the notification
+// page. The save does not wait for the read. A second press while the page
+// waits starts no second save, which would meet the first one and fail.
+@MainActor
+@Test(arguments: [false, true])
+func theCodePageWaitsForThePermissionReadButTheSaveDoesNot(skip: Bool) async {
+    let read = Gate()
+    let engine = Gate()
+    let w = await makeWelcome(
+        suggestions: [FolderSuggestion(path: "/Users/me/dev", repoCount: 2)], gate: engine, permission: .allowed,
+        permissionGate: read)
+    await w.model.next()
+    if skip {
+        w.model.skip()
+    } else {
+        Task { await w.model.next() }
+        Task { await w.model.next() }
+        await settle()
+        #expect(w.model.folders == .saving)
+        engine.open()
+        await eventually("the save ends while the read is held") { w.model.folders == .saved }
+    }
+    await settle()
+    #expect(w.model.page == .code)
+    read.open()
+    await w.model.waitForPage()
+    #expect(w.model.page == .login)
+    #expect(w.notifier.asked == 0)
+    #expect(w.runner.sets == (skip ? [] : [["/Users/me/dev"]]))
 }
 
 // "Turn On Notifications" asks macOS through the teller; "Not now" asks

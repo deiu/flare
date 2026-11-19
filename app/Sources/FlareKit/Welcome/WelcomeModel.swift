@@ -39,9 +39,10 @@ public struct WelcomeRow: Identifiable, Equatable, Sendable {
 /// WelcomeModel drives the pages of the welcome window.
 @MainActor
 public final class WelcomeModel: ObservableObject {
-    /// The tries of a save that meets the engine lock. The wait for an idle
-    /// engine returns at once when a terminal holds the lock, so the bound
-    /// keeps the save from going on with no end.
+    /// The tries of a save that ends `locked`: the engine lock, or another
+    /// action of the FoldersModel (the Folders tab) that holds the folders.
+    /// The wait for an idle engine returns at once when a terminal holds the
+    /// lock, so the bound keeps the save from going on with no end.
     static let saveTries = 5
 
     @Published public private(set) var page: WelcomePage = .welcome
@@ -63,6 +64,13 @@ public final class WelcomeModel: ObservableObject {
     /// The save of the code folders. The model owns it, not the view, so it
     /// ends also after the person closes the window (spec 7).
     private var saveTask: Task<Void, Never>?
+    /// The read of the notification permission that the model starts when
+    /// it is made. Until it ends, `Teller.permission` says `.notAsked` also
+    /// on a Mac that answered, so the page after the code page waits for it.
+    private let permissionRead: Task<Void, Never>
+    /// The move from the code page to the next page, which waits for
+    /// `permissionRead`. One move serves every press of the code page.
+    private var leavingCode: Task<Void, Never>?
 
     /// Makes the model. `suggestions` are the folders of the home folder
     /// that may hold code; `waitForIdle` returns when no scan of the app
@@ -86,6 +94,9 @@ public final class WelcomeModel: ObservableObject {
         }
         loginAvailable = login.inApplications
         startAtLogin = login.inApplications
+        // The model reads the permission itself and does not depend on the
+        // launch order of the app. The read never asks (spec 4).
+        permissionRead = Task { await teller.refreshPermission() }
     }
 
     /// next is the main button: it applies the page, then moves on.
@@ -95,7 +106,7 @@ public final class WelcomeModel: ObservableObject {
             page = .code
         case .code:
             startSave()
-            page = pageAfterCode
+            await leaveCode().value
         case .notifications:
             await teller.start()
             // A "Not now" during the macOS dialog has moved on already.
@@ -112,7 +123,7 @@ public final class WelcomeModel: ObservableObject {
     public func skip() {
         switch page {
         case .welcome: page = .code
-        case .code: page = pageAfterCode
+        case .code: leaveCode()
         case .notifications: page = .login
         case .login: page = .done
         case .done: break
@@ -142,17 +153,31 @@ public final class WelcomeModel: ObservableObject {
         }
     }
 
-    /// The notification page shows only when macOS has never asked: macOS
-    /// shows its dialog once, so after an answer the page could only repeat
-    /// it (spec 6.3).
-    private var pageAfterCode: WelcomePage {
-        teller.permission == .notAsked ? .notifications : .login
+    /// leaveCode moves from the code page when the read of the permission
+    /// has ended, and gives the task of that move. The notification page
+    /// shows only when macOS has never asked: macOS shows its dialog once,
+    /// so after an answer the page could only repeat it (spec 6.3). A read
+    /// that got no answer within `Teller.permissionLimit` leaves
+    /// `.notAsked`, so the page shows, and its button reads again before it
+    /// asks.
+    @discardableResult
+    private func leaveCode() -> Task<Void, Never> {
+        if let leavingCode { return leavingCode }
+        let move = Task {
+            await self.permissionRead.value
+            guard self.page == .code else { return }
+            self.page = self.teller.permission == .notAsked ? .notifications : .login
+        }
+        leavingCode = move
+        return move
     }
 
     /// startSave sends the selected rows in a task of the model and returns
     /// at once, because "Continue" never waits for the engine (spec 7). With
-    /// no row selected it sends nothing, as "Skip". A save that runs already
-    /// keeps its place, so no second change goes out next to it.
+    /// no row selected it sends nothing, as "Skip". The code page stays
+    /// while the read of the permission runs, so the person can press
+    /// "Continue" again; a save that runs already keeps its place, and no
+    /// second change goes out next to it.
     private func startSave() {
         let paths = rows.filter(\.selected).map(\.path)
         guard !paths.isEmpty, saveTask == nil else { return }
@@ -184,6 +209,13 @@ public final class WelcomeModel: ObservableObject {
     /// once when none started. Only the tests use it.
     func waitForSave() async {
         await saveTask?.value
+    }
+
+    /// waitForPage returns when the move from the code page has ended, or
+    /// at once when none started. Only the tests use it, because `skip()`
+    /// starts the move and does not wait for it.
+    func waitForPage() async {
+        await leavingCode?.value
     }
 }
 
