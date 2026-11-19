@@ -84,8 +84,12 @@ public final class FoldersModel: ObservableObject {
     /// Why the last action changed nothing, or nil.
     @Published public private(set) var problem: FoldersProblem? {
         // Each problem notes the action that set it, so the tab can show
-        // it next to the control that the person used (R660).
-        didSet { problemAtSwitch = inSwitchChange }
+        // it next to the control that the person used (R660), and whether
+        // a load set it, which a later load may clear.
+        didSet {
+            problemAtSwitch = inSwitchChange
+            problemFromLoad = inLoad
+        }
     }
     /// True when the worktree switch set `problem`. The switch sits under
     /// the scrolling folder list, so the tab shows its problem under the
@@ -94,6 +98,11 @@ public final class FoldersModel: ObservableObject {
     /// True while setWorktrees runs, so the didSet of `problem` can tell
     /// a problem of the switch from one of the folders.
     private var inSwitchChange = false
+    /// True while load shows its read, so the didSet of `problem` can tell
+    /// a problem of a read from one of an action of the person.
+    private var inLoad = false
+    /// True when a load set `problem`.
+    private var problemFromLoad = false
     /// True while an action reads or changes the folders. The tab turns its
     /// buttons off then, and a second action does nothing, so the app never
     /// runs a second engine process that would only meet the lock.
@@ -127,7 +136,12 @@ public final class FoldersModel: ObservableObject {
     }
 
     /// load reads the stored folders. The tab calls it each time it shows,
-    /// because a terminal or another Flare can change them.
+    /// because a terminal or another Flare can change them, and the app at
+    /// launch and after each scan. A read that works clears a lock, which is
+    /// over then, and the failure of an earlier load. The refusal or the
+    /// failure of an action stays until the person acts again: the app reads
+    /// after each scan, so a read that cleared it would take the reason away
+    /// before the person opens the tab (welcome design, section 7).
     public func load() async {
         // A read changes nothing, so it does not turn the buttons off. An
         // action reads the list itself when it ends, so a load that starts
@@ -140,7 +154,12 @@ public final class FoldersModel: ObservableObject {
         // A tab switch cancels the read, and the runner then stops the
         // engine; that is no problem to show.
         guard !Task.isCancelled, actions == started, !busy else { return }
-        if show(result) != nil {
+        inLoad = true
+        let shown = show(result)
+        inLoad = false
+        // Only a change of the value is assigned: the didSet would move a
+        // problem of the switch to the list.
+        if shown != nil, problem == .locked || problemFromLoad {
             problem = nil
         }
     }

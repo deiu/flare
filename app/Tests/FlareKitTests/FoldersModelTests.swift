@@ -608,3 +608,63 @@ func aConfirmedAddSaysHowItEnded(
     #expect(await added.value == .locked)
     #expect(runner.sets == [["/Users/me/dev"]])
 }
+
+// The app reads the folders at launch and after each scan, and the tab
+// each time it shows. The reason of a change that the engine refused or
+// that failed must stay until the person acts again, or it is gone before
+// the person opens the tab (welcome design, section 7). A lock is over
+// once a read works, so a read clears it. A switch problem stays at the
+// switch.
+@MainActor
+@Test(arguments: [false, true])
+func aLoadKeepsTheReasonOfARefusedChange(atSwitch: Bool) async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    runner.setResult = .refused("this build of Flare is not signed")
+    runner.worktreesResult = .refused("this build of Flare is not signed")
+    let engine = "/Applications/Flare.app/Contents/MacOS/flare-engine"
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(), engine: URL(filePath: engine), scanNow: {})
+    let refusal: FoldersProblem
+    if atSwitch {
+        await model.setWorktrees(true)
+        refusal = .refused(reason: "this build of Flare is not signed", command: "'\(engine)' worktrees on")
+    } else {
+        #expect(
+            await model.addConfirmed(["/Users/me/work"])
+                == .problem(
+                    .refused(
+                        reason: "this build of Flare is not signed",
+                        command: "'\(engine)' folders set '/Users/me/dev,/Users/me/work'")))
+        refusal = .refused(
+            reason: "this build of Flare is not signed", command: "'\(engine)' folders set '/Users/me/dev,/Users/me/work'")
+    }
+    await model.load()
+    #expect(model.problem == refusal)
+    #expect(model.problemAtSwitch == atSwitch)
+}
+
+@MainActor
+@Test func aLoadKeepsTheLineOfAFailedChange() async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    runner.setResult = .failed("flare-engine folders: open the database: busy")
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(), scanNow: {})
+    await model.remove("/Users/me/dev")
+    await model.load()
+    #expect(model.problem == .failed("flare-engine folders: open the database: busy"))
+}
+
+@MainActor
+@Test func aLoadThatWorksClearsALockAndTheFailureOfAnEarlierLoad() async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    runner.setResult = .locked
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(), scanNow: {})
+    await model.remove("/Users/me/dev")
+    #expect(model.problem == .locked)
+    await model.load()
+    #expect(model.problem == nil)
+    runner.readError = .failed("flare-engine settings: open the database: busy")
+    await model.load()
+    #expect(model.problem == .failed("flare-engine settings: open the database: busy"))
+    runner.readError = nil
+    await model.load()
+    #expect(model.problem == nil)
+}
