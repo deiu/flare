@@ -245,6 +245,45 @@ func TestAChosenFolderInsideASkippedWorktreeIsReadInFull(t *testing.T) {
 	}
 }
 
+// TestAChosenFolderWithASkippedNameInsideASkippedWorktreeKeepsTheProof
+// checks that the use-only read of a skipped worktree does not report a
+// chosen folder inside it as skipped when its name is one that the walk
+// skips (here build): its own walk reads it in full, so it must not block
+// the proof that an image is unused (R573).
+func TestAChosenFolderWithASkippedNameInsideASkippedWorktreeKeepsTheProof(t *testing.T) {
+	main, wt := worktreeOfMain(t, map[string]string{"build/Dockerfile": "FROM node:16\n"})
+	build := filepath.Join(wt, "build")
+	res, err := ScanDockerfiles(inventory.ResolveFolders([]string{main, build}).SkipWorktrees())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Skipped) != 0 {
+		t.Errorf("Skipped = %q, want none: the chosen folder %s was read in full", res.Skipped, build)
+	}
+	if len(res.Inputs) != 1 {
+		t.Errorf("inputs = %d, want the Dockerfile of the chosen folder read once", len(res.Inputs))
+	}
+	if !slices.Contains(res.Read, main) || !slices.Contains(res.Read, build) {
+		t.Errorf("Read = %q, want %s and %s", res.Read, main, build)
+	}
+}
+
+// TestAFolderSkippedByNameUnderAChosenFolderInASkippedWorktreeGivesNoProof
+// checks the other side: a folder that the walk skips by name below a chosen
+// folder inside a skipped worktree is not read, so it still blocks the proof
+// (R573). The chosen folder's own walk reports it.
+func TestAFolderSkippedByNameUnderAChosenFolderInASkippedWorktreeGivesNoProof(t *testing.T) {
+	main, wt := worktreeOfMain(t, map[string]string{"sub/build/Dockerfile": "FROM node:16\n"})
+	sub := filepath.Join(wt, "sub")
+	res, err := ScanDockerfiles(inventory.ResolveFolders([]string{main, sub}).SkipWorktrees())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(sub, "build", "Dockerfile"); !slices.Contains(res.Skipped, want) {
+		t.Errorf("Skipped = %q, want %s", res.Skipped, want)
+	}
+}
+
 // TestAWorktreeComposeFileGivesNoTargetToARealDockerfile checks that the
 // Compose files of a skipped worktree are read apart: a worktree service that
 // builds the main Dockerfile up to the first stage must not make that stage

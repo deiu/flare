@@ -1065,7 +1065,15 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 				found = append(found, path)
 			}
 			return nil
-		}, func(dir string) { skipped = append(skipped, dir) })
+		}, func(dir string) {
+			// A folder under a chosen folder is read in full from that
+			// folder's own walk, which reports its own skipped folders, so
+			// it must not block the proof here, also when its name is one
+			// that the walk skips, such as build (R573).
+			if !underAnyPath(dir, inner) {
+				skipped = append(skipped, dir)
+			}
+		})
 		if werr != nil || len(unreadFolders(wu)) > 0 {
 			skipped = append(skipped, wt)
 			continue
