@@ -9,7 +9,7 @@ import SwiftUI
 
 /// PopoverCommand is one key of the popover.
 public enum PopoverCommand: CaseIterable, Sendable {
-    case scanNow, settings, quit, openCard, copyCommand, back
+    case scanNow, settings, quit, openCard, back
 
     /// The key of the command.
     public var key: KeyEquivalent {
@@ -18,7 +18,6 @@ public enum PopoverCommand: CaseIterable, Sendable {
         case .settings: ","
         case .quit: "q"
         case .openCard: .return
-        case .copyCommand: "c"
         case .back: .escape
         }
     }
@@ -32,10 +31,10 @@ public enum PopoverCommand: CaseIterable, Sendable {
         }
     }
 
-    /// isEnabled says whether the key works in `state`. Return and ⌘C act on
-    /// the card of the main view, so they need the main view and a card; ⌘C
-    /// also needs a command to copy and no selected text, whose copy it
-    /// would take. Esc needs a view to go back from. ⌘R does not start a
+    /// isEnabled says whether the key works in `state`. Return acts on the
+    /// card of the main view, so it needs the main view and a card. The card
+    /// has no command since R749, so it has no ⌘C either, and ⌘C is left to
+    /// the selected text of a view. Esc needs a view to go back from. ⌘R does not start a
     /// scan while one runs, as "Scan now" does not, or when no scan can run
     /// (a notice). ⌘, and ⌘Q work everywhere, as ⌘Q did before.
     public func isEnabled(_ state: PopoverKeyState) -> Bool {
@@ -43,7 +42,6 @@ public enum PopoverCommand: CaseIterable, Sendable {
         case .scanNow: !state.scanning && !state.notice
         case .settings, .quit: true
         case .openCard: state.route == nil && state.hasCard
-        case .copyCommand: state.route == nil && state.hasCard && state.cardCopy != nil && !state.textSelected
         case .back: state.route != nil
         }
     }
@@ -56,21 +54,15 @@ public struct PopoverKeyState {
     /// True when the main view shows a card (with "Details", or "Next" after
     /// a check ended it).
     public var hasCard: Bool
-    /// What ⌘C copies: the copy text of the card's first command, or nil.
-    public var cardCopy: String?
     public var scanning: Bool
     /// True when the popover shows a notice and no scan can run.
     public var notice: Bool
-    /// True when the person has selected text in the popover.
-    public var textSelected: Bool
 
-    public init(route: Route?, hasCard: Bool, cardCopy: String?, scanning: Bool, notice: Bool, textSelected: Bool) {
+    public init(route: Route?, hasCard: Bool, scanning: Bool, notice: Bool) {
         self.route = route
         self.hasCard = hasCard
-        self.cardCopy = cardCopy
         self.scanning = scanning
         self.notice = notice
-        self.textSelected = textSelected
     }
 }
 
@@ -83,26 +75,4 @@ enum CardMainButton: Equatable {
     static func of(_ check: CheckState?) -> CardMainButton {
         check?.endsTheCard == true ? .next : .details
     }
-}
-
-/// cardCopyText gives what the Copy button of the first command of `lines`
-/// copies, or nil when the lines have no command or it is not safe to paste
-/// (R291). ⌘C copies what the first Copy button on the card copies, and
-/// nothing that the card does not show.
-func cardCopyText(_ lines: [CardLine]) -> String? {
-    guard let index = cardCopyLine(lines), case .command(_, let copy) = lines[index] else { return nil }
-    return copy
-}
-
-/// cardCopyLine gives the place in `lines` of the command that ⌘C copies,
-/// the first one, so the card shows "Copied" in that block's button.
-func cardCopyLine(_ lines: [CardLine]) -> Int? {
-    lines.firstIndex { if case .command = $0 { true } else { false } }
-}
-
-/// cardCopy gives what ⌘C copies on the card of `thing`: nil when a check
-/// ended the card (fixed, or no longer on the list), because the card shows
-/// no fix then, so there is nothing to copy.
-func cardCopy(_ thing: Thing, group: ShownDockerGroup?, check: CheckState?) -> String? {
-    check?.endsTheCard == true ? nil : cardCopyText(cardLines(thing, group: group))
 }

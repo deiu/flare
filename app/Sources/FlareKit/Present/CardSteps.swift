@@ -1,167 +1,42 @@
 import Foundation
 
-// The fix steps on the card of the main view (popover redesign, spec 3.4;
-// ruling R544; for the Docker group, R697), and the words of the card label
-// and of the link under "Then" (spec 3.4 and 3.5, ruling R543). They hold no
-// view code, so a test reads them without drawing.
-
-/// CardLine is one line of the steps on the card.
-enum CardLine: Equatable {
-    /// A step, with its number on the card.
-    case step(number: Int, text: String)
-    /// A command in a code block. `copy` is what Copy gives, or nil when the
-    /// line is not safe to paste, and the block then has no Copy (ruling
-    /// R291).
-    case command(text: String, copy: String?)
-    /// The quiet "…" line that says the detail view has more.
-    case more
-    /// The folder that the next command of a Docker entry runs in. Its Copy
-    /// gives the cd line, so the folder shows as a line of its own and the
-    /// block keeps the command whole.
-    case folder(String)
-    /// The one line of the Docker group card that counts the commands and
-    /// the steps that the card left out (R697; words: cardMoreWords). It
-    /// counts what the open entry of the group view shows, so never a step
-    /// that the main view leaves out (R544).
-    case moreInDetails(commands: Int, steps: Int)
-}
-
-/// The most step lines that the card shows (ruling R544). More would push
-/// "Then" under the fold of a 13 inch screen, and the whole plan is one
-/// click away in the detail view.
-let cardLineLimit = 4
-
-/// cardLines gives the step lines of the card of `thing` (ruling R544). A
-/// repo with a plan shows its plan, as the detail view does
-/// (`DetailView.showsPlan`): folder by folder, each step title and then the
-/// commands of that step, each copied as the cd line of its folder
-/// (`planCopyLines`), because a command of a monorepo folder must run in
-/// that folder. Any other thing shows its action steps and then its command,
-/// copied as the detail view copies it (`ActionBlock.copyText`). The step
-/// numbers go on across the folders, so the card never shows "1." twice. A
-/// list longer than the limit is cut there and ends with `.more`. The Docker
-/// group, and an entry of it that a check holds on the card, follow
-/// dockerCardLines.
-///
-/// The main view never shows a vulnerability ID (spec 2), and the engine's
-/// advisory step names the advisory by its ID or its link
-/// (`advisoryStep` in internal/finding/actions.go). So a `check_advisory`
-/// action shows no step at all, and any other step that names a flaw of the
-/// thing or holds a link is left out (R544, which the build narrows so); a
-/// Docker entry gives one plain step in its place (dockerAdvisoryStep).
-/// "Details" (tooltip "View finding") opens the detail view, which keeps
-/// those steps. A command is never left out: it is what the person copies,
-/// and the engine gives no command that names a flaw.
-func cardLines(_ thing: Thing, group: ShownDockerGroup? = nil) -> [CardLine] {
-    if let group {
-        return dockerCardLines(group.main)
-    }
-    // An entry is on the card only when a check from the group card holds
-    // it (R674), and it keeps the lines of the group card, so the card does
-    // not grow by the check.
-    if thing.kind == "docker_entry" {
-        return dockerCardLines(thing)
-    }
-    var lines: [CardLine] = []
-    var number = 0
-    let steps = visibleSteps(thing)
-    func step(_ text: String) {
-        number += 1
-        lines.append(.step(number: number, text: text))
-    }
-    if DetailView.showsPlan(thing) {
-        for folder in thing.plan {
-            for (planStep, copies) in zip(folder.steps, planCopyLines(folder)) {
-                if showsSteps(thing) && isVisibleStep(planStep.title, thing) { step(planStep.title) }
-                for (command, copy) in zip(planStep.commands, copies) {
-                    lines.append(.command(text: command, copy: copy))
-                }
-            }
-        }
-    } else {
-        steps.forEach(step)
-        if !thing.action.command.isEmpty {
-            lines.append(.command(text: thing.action.command, copy: ActionBlock.copyText(thing.action)))
-        }
-    }
-    guard lines.count > cardLineLimit else { return lines }
-    return Array(lines.prefix(cardLineLimit)) + [.more]
-}
-
-/// dockerCardLines gives the lines of the Docker group card for its main
-/// entry (R697, which follows the step cap of R544). With a command: the
-/// first command, with its folder line before it when it has a folder
-/// (R562), because the group view and the detail view give the commands
-/// first; an entry of an engine older than the commands of an entry shows
-/// the command of its action. With no command (a tag to move or a copy to
-/// wait for (R689), a Compose base file (R707), an advisory to read): its
-/// steps up to the line cap of every card, so the card shows the act and
-/// not only why. Then one line that counts the commands and the steps that
-/// the card left out, which the open entry of the group view shows; with
-/// nothing left there is no line (controller ruling on Task 5).
-private func dockerCardLines(_ entry: Thing) -> [CardLine] {
-    let commands = dockerCommands(of: entry)
-    let steps = dockerEntrySteps(entry)
-    if let first = commands.first {
-        let folder: [CardLine] = first.folder.isEmpty ? [] : [.folder(first.folder)]
-        return folder + [.command(text: first.command, copy: first.copy)]
-            + moreLine(commands: commands.count - 1, steps: steps.count)
-    }
-    if !entry.action.command.isEmpty {
-        return [.command(text: entry.action.command, copy: ActionBlock.copyText(entry.action))]
-            + moreLine(commands: 0, steps: steps.count)
-    }
-    let shown = steps.prefix(cardLineLimit)
-    return shown.enumerated().map { .step(number: $0.offset + 1, text: $0.element) }
-        + moreLine(commands: 0, steps: steps.count - shown.count)
-}
-
-/// moreLine gives the line of what the card left out, or none when it left
-/// out nothing.
-private func moreLine(commands: Int, steps: Int) -> [CardLine] {
-    commands > 0 || steps > 0 ? [.moreInDetails(commands: commands, steps: steps)] : []
-}
+// The small decisions of the card of the main view that are not its details
+// block (CardDetails.swift): which steps the views other than the detail
+// view may show, the button at the end of the card, and the words of the
+// card label and of the link under "Then" (spec 3.4 and 3.5, ruling R543).
+// The card shows no step and no command since R749; the group view still
+// shows the steps of a Docker entry. They hold no view code, so a test reads
+// them without drawing.
 
 /// The one step of a Docker entry whose fix is to read the advisory
 /// (`check_advisory`, R464 and R562), in place of the engine's step, which
-/// names the advisory by its ID or its link, which the main view never
-/// shows (R544). Controller ruling on Task 5: a card that says nothing but
-/// "Then 1 more step" tells the person nothing to do.
+/// names the advisory by its ID or its link, which the popover's lists never
+/// show (R544). Without it the open entry of the group view would show no
+/// step at all and tell the person nothing to do (controller ruling on
+/// Task 5), so it points to the detail view of the entry, where the advisory
+/// and its link are.
 let dockerAdvisoryStep = "Read the advisory in Details: it says which version fixes the flaw."
 
-/// dockerEntrySteps gives the steps of a Docker entry that the card and the
-/// open entry of the group view show: the visible steps (R544), and for an
-/// advisory to read the one plain step dockerAdvisoryStep.
+/// dockerEntrySteps gives the steps of a Docker entry that the open entry of
+/// the group view shows: the visible steps (R544), and for an advisory to
+/// read the one plain step dockerAdvisoryStep.
 func dockerEntrySteps(_ entry: Thing) -> [String] {
     entry.action.type == "check_advisory" ? [dockerAdvisoryStep] : visibleSteps(entry)
 }
 
-/// cardMoreWords gives the words of `.moreInDetails` (R697, mockup 5.2:
-/// "Then 1 more command and 1 step, in Details."; the plurals are a builder
-/// choice), with a part of 0 left out.
-func cardMoreWords(commands: Int, steps: Int) -> String {
-    var parts: [String] = []
-    if commands > 0 {
-        parts.append("\(commands) more command\(commands == 1 ? "" : "s")")
-    }
-    if steps > 0 {
-        parts.append(commands > 0 ? "\(steps) step\(steps == 1 ? "" : "s")" : "\(steps) more step\(steps == 1 ? "" : "s")")
-    }
-    return "Then \(parts.joined(separator: " and ")), in Details."
-}
-
 private func showsSteps(_ thing: Thing) -> Bool { thing.action.type != "check_advisory" }
 
-/// isVisibleStep says whether a step may show in a view that is not the
-/// detail view: the main view never shows a vulnerability ID (spec 2), so a
-/// step that names a flaw of the thing or holds a link is left out (R544).
-private func isVisibleStep(_ text: String, _ thing: Thing) -> Bool {
+/// isVisibleStep says whether a step, or a fix title on the card (R749), may
+/// show in a view that is not the detail view: the main view never shows a
+/// vulnerability ID (spec 2), so a text that names a flaw of the thing or
+/// holds a link is left out (R544).
+func isVisibleStep(_ text: String, _ thing: Thing) -> Bool {
     !text.contains("://") && !thing.flawList.map(\.id).filter { !$0.isEmpty }.contains(where: text.contains)
 }
 
-/// visibleSteps gives the action steps of a thing that the card and the
-/// group view show: none for a `check_advisory` action, whose step names the
-/// advisory, and none that name a flaw or hold a link (ruling R544).
+/// visibleSteps gives the action steps of a thing that the group view
+/// shows: none for a `check_advisory` action, whose step names the advisory,
+/// and none that name a flaw or hold a link (ruling R544).
 func visibleSteps(_ thing: Thing) -> [String] {
     showsSteps(thing) ? thing.action.steps.filter { isVisibleStep($0, thing) } : []
 }
@@ -175,8 +50,8 @@ func showsIgnore(_ thing: Thing) -> Bool {
 }
 
 /// cardPromptThing gives the thing whose prompt the card copies. The card of
-/// the Docker group says the words and the commands of the group's main
-/// entry (R571), so it copies the prompt of that entry, which the entry's
+/// the Docker group says the words and the details of the group's main
+/// entry (R571, R749), so it copies the prompt of that entry, which the entry's
 /// own detail view gives too (owner, 2026-11-17). Every other card copies
 /// the prompt of its own thing. With no main entry the group stays, and it
 /// has no prompt.

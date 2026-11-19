@@ -3,10 +3,11 @@ import SwiftUI
 // The card of the main view: one thing of the shown tab, above everything
 // else (board D, "one card first; the rest waits"; popover redesign, spec
 // 3.4). Its icon, a small label, its title, its reason words and its
-// effort, the result of a check, its fix steps, "Details", the "Ignore" and
-// "Check again" icons, "Copy prompt" or, for an app, macOS and Safari, the
-// open button (R736), and the steps through the tab (rulings R533 and R674).
-// No button runs a command: a command line and the prompt only copy, and the
+// effort, the result of a check, its details (the count chips and what the
+// fix changes, R749; the steps and commands are in "Details"), "Details",
+// the "Ignore" and "Check again" icons, "Copy prompt" or, for an app, macOS
+// and Safari, the open button (R736), and the steps through the tab (rulings
+// R533 and R674). No button runs a command: the prompt only copies, and the
 // open button only opens an app, the App Store (R737) or System Settings.
 
 struct NextUpCard: View {
@@ -24,9 +25,9 @@ struct NextUpCard: View {
     /// never has the button (showsIgnore).
     var ignore: (() -> Void)?
     /// The Docker group as it shows, when `thing` is the group: the card
-    /// takes the words of its main entry and its first command (rulings R571
-    /// and R697; the counts of the entries are in the group view). The icon
-    /// and the open button stay those of the group.
+    /// takes the words and the details of its main entry, and counts the
+    /// other entries (rulings R571 and R749). The icon and the open button
+    /// stay those of the group.
     var group: ShownDockerGroup?
     /// What the check of this card says, or nil before any press.
     var check: CheckState?
@@ -36,9 +37,6 @@ struct NextUpCard: View {
     /// Goes on to the next card after a result that ends this one; nil for a
     /// card with nothing to go on to.
     var nextThing: (() -> Void)?
-    /// Raised by the popover when ⌘C copies the card's first command, so its
-    /// block shows "Copied" (CodeBlock).
-    var copySignal: Int?
     /// The file check of the open button (openTarget). A render test gives
     /// its own, because the apps of its outputs are not on the Mac that runs
     /// it.
@@ -67,10 +65,10 @@ struct NextUpCard: View {
             if let check {
                 CheckResultView(state: check, thing: words, nextThing: nextThing)
             }
-            // A fixed thing or one that left the list has no fix to show.
-            let lines = check?.endsTheCard == true ? [] : cardLines(thing, group: group)
-            if !lines.isEmpty {
-                CardStepLines(lines: lines, copySignal: copySignal)
+            // A fixed thing or one that left the list has nothing left to
+            // fix, so its details would be stale.
+            if check?.endsTheCard != true {
+                CardDetailsBlock(details: cardDetails(thing, group: group))
             }
             // The id gives each thing its own copied flag, so a step to the
             // next card never shows the copied line of the card before it.
@@ -257,47 +255,52 @@ struct CardLabelText: View {
     }
 }
 
-/// CardStepLines is the quiet block of fix steps on the card (ruling R544):
-/// the numbered steps, each command in a one-line code block with Copy, "…"
-/// when the detail view has more, and for the Docker group the line that
-/// counts what Details holds (R697).
-struct CardStepLines: View {
-    let lines: [CardLine]
-    /// The copy signal of the first command, which ⌘C copies.
-    var copySignal: Int?
+/// CardDetailsBlock is the quiet block of details on the card (R749): the
+/// count chips of the detail view (R696), then the fix lines in the small
+/// soft text and the count of the rest in the quiet caption. Each fix line
+/// is one line, cut in the middle, so a long package name keeps its versions
+/// at the end and the block keeps its height; the whole line is in Details.
+struct CardDetailsBlock: View {
+    let details: CardDetails
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            let copyLine = cardCopyLine(lines)
-            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                switch line {
-                case .step(let number, let text):
-                    Text("\(number). \(text)")
-                        .font(Theme.text(.body))
-                        .foregroundStyle(Theme.soft)
-                        .fixedSize(horizontal: false, vertical: true)
-                case .command(let text, let copy):
-                    CodeBlock(
-                        text: text, copyText: copy, oneLine: true, copySignal: index == copyLine ? copySignal : nil)
-                case .folder(let folder):
-                    Text("In \(folder)")
-                        .font(Theme.text(.caption))
-                        .foregroundStyle(Theme.quiet)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                case .moreInDetails(let commands, let steps):
-                    Text(cardMoreWords(commands: commands, steps: steps))
-                        .font(Theme.text(.caption))
-                        .foregroundStyle(Theme.quiet)
-                        .fixedSize(horizontal: false, vertical: true)
-                case .more:
-                    Text("…")
-                        .font(Theme.text(.body))
-                        .foregroundStyle(Theme.quiet)
-                        .accessibilityLabel("More steps in the finding")
+            if !details.chips.isEmpty {
+                CountChipsView(chips: details.chips)
+            }
+            if !details.lines.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(details.lines.enumerated()), id: \.offset) { _, line in
+                        lineView(line)
+                    }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func lineView(_ line: CardDetail) -> some View {
+        switch line {
+        case .package(_, _, _, _, let dev):
+            // "dev" is a quiet mark, as on a package line of the plan view
+            // (planPackageLine), so the eye reads the name and the versions.
+            Text("\(Text(cardDetailWords(line)).foregroundStyle(Theme.soft))\(Text(dev ? " · dev" : "").foregroundStyle(Theme.quiet))")
+                .font(Theme.text(.small))
+                .monospacedDigit()
+                .lineLimit(1)
+                .truncationMode(.middle)
+        case .fix:
+            Text(cardDetailWords(line))
+                .font(Theme.text(.small))
+                .foregroundStyle(Theme.soft)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        case .more, .otherEntries:
+            Text(cardDetailWords(line))
+                .font(Theme.text(.caption))
+                .foregroundStyle(Theme.quiet)
+                .lineLimit(1)
+        }
     }
 }

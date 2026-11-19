@@ -1014,7 +1014,7 @@ private struct SquareIcons: IconSource {
 }
 
 // The Urgent tab of the fixture: the tabs with their counts and the red dot,
-// "0 of 2 fixed", the card of a repo with its plan steps, "Then" with the
+// "0 of 2 fixed", the card of a repo with its details (R749), "Then" with the
 // second Urgent thing, and "See the whole list ›".
 @MainActor
 @Test func theUrgentTabRendersTheCardAndThen() throws {
@@ -1054,7 +1054,7 @@ func theMainViewAndADetailViewFollowTheAppearance(scheme: ColorScheme) async thr
 }
 
 // The card stepped to 2 of 9: the label is the tab's name, the card shows
-// the image with its steps and command, "Then" holds the 3 things after it,
+// the image with its chips and no step (R749), "Then" holds the 3 things after it,
 // and the link counts the 4 after those. Stepped to 7 of 9, fewer than 4
 // remain after the card, so the link says "See the whole list ›".
 @MainActor
@@ -1507,8 +1507,8 @@ private func dockerPresenter(_ output: ScanOutput) -> (Presenter, Date) {
 /// pull advice (R689: a tag to move and a copy to wait for, with no
 /// command) and of a Compose base file (R707: one command for each project
 /// file, and no command with a step in words). The tag to move is the main
-/// entry, so the card shows a step in place of a command, unless `main`
-/// names another entry to put first in the engine's order. The names are
+/// entry, so the card says its words and details, unless `main` names
+/// another entry to put first in the engine's order. The names are
 /// generic, because the PNG files go into Git.
 private func dockerAdviceOutput(main: String? = nil) throws -> ScanOutput {
     let url = try #require(
@@ -1588,8 +1588,9 @@ private func dockerAdviceOutput(main: String? = nil) throws -> ScanOutput {
 // The entries of the pull advice and of a Compose base file in the group
 // view and on the card: a tag to move open with its steps and no command,
 // an entry with one command for each project file open with both, and the
-// card of a group whose main entry has no command, which shows its first
-// step and counts the rest. Each in both appearances.
+// card of a group whose main entry has no command, which shows the details
+// of that entry and counts the other entries (R749). Each in both
+// appearances.
 @MainActor
 @Test func theDockerGroupDrawsTheEntriesOfThePullAdvice() async throws {
     let (presenter, _) = dockerPresenter(try dockerAdviceOutput())
@@ -1666,8 +1667,8 @@ private func dockerAdviceOutput(main: String? = nil) throws -> ScanOutput {
 }
 
 // The Urgent tab with the group row: the card has the label "Docker
-// images", the first command of the main entry and the line that counts the
-// rest (R697), with no Ignore, and "Then" has no other thing.
+// images", the details of the main entry and the line that counts the other
+// entries (R749), with no Ignore, and "Then" has no other thing.
 @MainActor
 @Test func theUrgentTabWithTheDockerRowRenders() async throws {
     let (presenter, now) = dockerPresenter(try dockerOutput())
@@ -1719,6 +1720,73 @@ private func checkOutput(flaws count: Int = 3) throws -> ScanOutput {
         ]}
         """
     return try decodeScanOutput(Data(json.utf8))
+}
+
+// The details block of the card (R749) in its tallest form: five count
+// chips on two rows, two long package lines, one with the dev mark, and the
+// line of the rest. It must take no more room than the 4 step lines and the
+// "…" that R544 allowed, so "Then" stays above the fold of a 13 inch screen;
+// the old block of plain steps is drawn here as the measure, which is the
+// smallest form the old block had. Each in both appearances.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theCardDetailsTakeNoMoreRoomThanTheOldSteps(scheme: ColorScheme) throws {
+    let suffix = scheme == .light ? "-light" : ""
+    let packages = [
+        ("@example-scope/a-really-long-package-name-for-the-card", "1.2.3", "1.2.4", "notify", true),
+        ("another-quite-long-package-name-for-tests", "10.20.30", "11.0.0", "top", false),
+        ("small", "1.0.0", "1.0.1", "list", false), ("tiny", "2.0.0", "", "list", false),
+    ].map { #"{"name": "\#($0.0)", "from": "\#($0.1)", "to": "\#($0.2)", "tier": "\#($0.3)", "dev": \#($0.4)}"# }
+    let json = """
+        {"schema": 4, "generated": "2026-11-19T09:00:00Z", "things": [
+          {"id": "repo|/tmp/example/web", "place": "code", "kind": "repo", "name": "web",
+           "location": "/tmp/example/web", "when": "today",
+           "reason": {"code": "exploited", "label": "Used in real attacks"}, "not_sure": false,
+           "effort": {"code": "update", "label": "Several updates"},
+           "action": {"type": "bump_dependency", "title": "Update the dependencies of web", "steps": []},
+           "flaws": 583, "critical": 64,
+           "counts": {"exploited": 113, "likely": 102, "critical": 64, "high": 249, "medium": 200, "low": 70, "unknown": 0},
+           "plan": [{"folder": "/tmp/example/web", "relative": "", "tool": "npm", "lock_file": "package-lock.json",
+                     "steps": [{"kind": "update", "title": "Update", "commands": ["npm update"],
+                                "packages": [\(packages.joined(separator: ","))]}]}]}
+        ]}
+        """
+    let output = try decodeScanOutput(Data(json.utf8))
+    let details = cardDetails(output.things[0])
+    #expect(details.chips.count == 5)
+    #expect(details.lines.count == 3)
+    let card = NextUpCard(thing: output.things[0], label: "Do this first", open: {}, ignore: {}, checkAgain: {})
+    expectPopoverSized(try render(card.background(Theme.surface), name: "card-details-repo" + suffix, scheme: scheme), minHeight: 140)
+    // The block and the old steps get the inner width of the card: the
+    // popover less the padding of the card on both sides.
+    let inner = popoverWidth - 2 * (8 + 14)
+    let block = try render(
+        CardDetailsBlock(details: details).frame(width: inner).background(Theme.cardFill),
+        name: "card-details-block" + suffix, scheme: scheme)
+    let oldSteps = try render(
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(1...4, id: \.self) { Text("\($0). Step").font(Theme.text(.body)) }
+            Text("…").font(Theme.text(.body))
+        }
+        .frame(width: inner, alignment: .leading),
+        name: "card-details-old-steps" + suffix, scheme: scheme)
+    #expect(block.height <= oldSteps.height, "the details block is taller than the old steps")
+}
+
+// The cards of a runtime with an update in another major and of the
+// Homebrew group (R749): the chips, then the other update as a fix line,
+// because the title already says the main one. Each in both appearances.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theCardDrawsTheOtherFixesOfAThing(scheme: ColorScheme) throws {
+    let output = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
+    for id in ["runtime|nvm|node|16", "homebrew"] {
+        let thing = try #require(output.things.first { $0.id == id })
+        #expect(cardDetails(thing).lines.contains { if case .fix = $0 { true } else { false } }, "\(id)")
+        let card = NextUpCard(thing: thing, label: "High", open: {}, ignore: {}, checkAgain: {})
+        let name = "card-fixes-" + (id == "homebrew" ? "homebrew" : "node") + (scheme == .light ? "-light" : "")
+        expectPopoverSized(try render(card.background(Theme.surface), name: name, scheme: scheme), minHeight: 140)
+    }
 }
 
 // The row of the card: "Details" in the accent, the two icon buttons, and at

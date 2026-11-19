@@ -36,7 +36,7 @@ The owner said: "I like the style of A but the approach of B", and asked for les
 
 The model of D:
 
-1. Flare counts things to do, not vulnerabilities. A thing is one update: one app, macOS, one Homebrew command, or one code repo. On the owner's Mac, 1,224 engine action groups become 79 things: 16 today, 24 this week, 40 later (the app now says Urgent, High and Low). Vulnerability counts appear only in the detail view.
+1. Flare counts things to do, not vulnerabilities. A thing is one update: one app, macOS, one Homebrew command, or one code repo. On the owner's Mac, 1,224 engine action groups become 79 things: 16 today, 24 this week, 40 later (the app now says Urgent, High and Low). Vulnerability counts appear in the detail view and, as count chips, on the card of the main view (owner, 2026-11-19, R749); the rows of "Then" and of the whole list show none.
 2. The tabs Urgent, High and Low (owner, 2026-11-10; they replace the time words Today, This week and Later and the strip below the card). The engine keeps its time codes `today`, `this_week` and `later`: Urgent is `today`, High is `this_week`, Low is any other. The main view never shows "notify", "top", "list", "hidden", "KEV" or "CVE".
 3. Each thing shows one plain reason, the strongest one: "Used in real attacks", "Reachable from the internet", "Critical flaw", or "May be behind on security fixes" (not sure).
 4. Each thing shows its effort: "Relaunch, 1 min", "Restart, about 20 min", "One command" or "Code change".

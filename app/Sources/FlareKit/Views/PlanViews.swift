@@ -652,7 +652,7 @@ struct PlanPackageRow: View {
 }
 
 /// CodeBlock is a command or a snippet in a mono block whose text can be
-/// selected (except on one line), with a "Copy" button. The block shows `text`; Copy puts
+/// selected, with a "Copy" button. The block shows `text`; Copy puts
 /// `copyText` on the clipboard, which for a command is the full cd line, and
 /// shows "Copied" in its Copy button for 2 seconds. A long text shows its
 /// first `lines` lines and a button with `moreWords` that shows it all; Copy
@@ -664,35 +664,17 @@ struct CodeBlock: View {
     /// not safe to paste (ruling R291).
     let copyText: String?
     let moreWords: String
-    /// With `oneLine` the block shows one line with no button that shows
-    /// more, as on the card of the main view (ruling R544), where the whole
-    /// command is one click away in the detail view. Copy still gives the
-    /// full text. Its text cannot be selected: on the card, Copy, ⌘C and
-    /// "Details" give the text, and a selection there would take ⌘C from
-    /// the card (ruling of the Task 3 review). Selectable text stays in the
-    /// views opened on top.
-    let oneLine: Bool
-    /// A count that the popover raises when ⌘C copies this block's text, so
-    /// the block shows "Copied" as after a click (ruling of the Task 3
-    /// review); nil for a block that no key copies.
-    let copySignal: Int?
 
     @State private var showsAll = false
     private var copied = CopiedFlag(for: .seconds(2))
 
-    /// `moreWords` is the button of a long text; a one-line block never
-    /// shows that button, so it leaves the words out.
-    init(text: String, copyText: String?, moreWords: String = "", oneLine: Bool = false, copySignal: Int? = nil) {
+    /// `moreWords` is the button of a long text; a block whose text is never
+    /// long leaves the words out.
+    init(text: String, copyText: String?, moreWords: String = "") {
         self.text = text
         self.copyText = copyText
         self.moreWords = moreWords
-        self.oneLine = oneLine
-        self.copySignal = copySignal
     }
-
-    /// selectsText says whether the text of the block can be selected: not
-    /// on one line, the card's block.
-    var selectsText: Bool { !oneLine }
 
     /// The lines that a long text shows before its button.
     static let lines = 4
@@ -710,15 +692,15 @@ struct CodeBlock: View {
     }
 
     var body: some View {
-        let capped = !oneLine && Self.isLong(text) && !showsAll
+        let capped = Self.isLong(text) && !showsAll
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 8) {
                 Text(text)
                     .font(Theme.text(.code))
                     .foregroundStyle(Theme.text)
-                    .lineLimit(oneLine ? 1 : capped ? Self.lines : nil)
+                    .lineLimit(capped ? Self.lines : nil)
                     .truncationMode(.tail)
-                    .textSelectable(selectsText)
+                    .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 4)
@@ -735,7 +717,6 @@ struct CodeBlock: View {
                 ShowMoreButton(words: moreWords) { showsAll = true }
             }
         }
-        .onChange(of: copySignal) { _, _ in copied.show() }
     }
 
     /// copy fills the clipboard and shows the copied line, so the person
@@ -746,17 +727,6 @@ struct CodeBlock: View {
     }
 }
 
-extension View {
-    /// textSelectable lets the text be selected or not. The two choices of
-    /// SwiftUI are two types, so a choice made at run time needs a branch.
-    @ViewBuilder func textSelectable(_ on: Bool) -> some View {
-        if on {
-            textSelection(.enabled)
-        } else {
-            textSelection(.disabled)
-        }
-    }
-}
 
 /// CopyButton is the "Copy" button of a code block; the block says what was
 /// copied by its words, which become "Copied" for a moment (R691). It is a

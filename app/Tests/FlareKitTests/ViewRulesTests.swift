@@ -375,102 +375,17 @@ func copyGivesExactlyTheCommandOfTheAction(name: String, command: String, want: 
     #expect(editorMenuName(zed, among: all) == "Zed")
 }
 
-/// cardThing is a thing for the card step rules: an app with these action
-/// steps and command, or with `plan` a repo whose plan is these folders.
-private func cardThing(
-    steps: [String] = [], command: String = "", plan: [[String: Any]]? = nil, type: String = "x", flawIDs: [String] = []
-) throws -> Thing {
-    var fields: [String: Any] = [
-        "id": "x", "place": plan == nil ? "mac" : "code", "kind": plan == nil ? "app" : "repo", "name": "web",
+/// cardThing is an app for the card rules, with these action steps and
+/// command.
+private func cardThing(steps: [String] = [], command: String = "") throws -> Thing {
+    let fields: [String: Any] = [
+        "id": "x", "place": "mac", "kind": "app", "name": "web",
         "location": "/r/web", "when": "today", "reason": ["code": "critical", "label": "Critical flaw"],
         "not_sure": false, "effort": ["code": "update", "label": "Update"],
-        "action": ["type": type, "title": "Fix web", "steps": steps, "command": command],
+        "action": ["type": "x", "title": "Fix web", "steps": steps, "command": command],
         "flaws": 1, "critical": 1,
-        "flaw_list": flawIDs.map {
-            ["id": $0, "title": "A flaw", "level": "high", "exploited": false, "likely": false, "fixed": "",
-             "url": "", "attack_url": "", "fixed_in": ""]
-        },
     ]
-    if let plan { fields["plan"] = plan }
     return try JSONDecoder().decode(Thing.self, from: JSONSerialization.data(withJSONObject: fields))
-}
-
-/// planFolder is one folder of a plan with steps of these titles and commands.
-private func planFolder(_ folder: String, _ steps: [(String, [String])]) -> [String: Any] {
-    ["folder": folder, "relative": "", "tool": "npm",
-     "steps": steps.map { ["kind": "update", "title": $0.0, "commands": $0.1] }]
-}
-
-/// CardLinesRow is one row of the card step rule.
-struct CardLinesRow: Sendable, CustomTestStringConvertible {
-    let name: String
-    let thing: @Sendable () throws -> Thing
-    let want: [CardLine]
-    var testDescription: String { name }
-}
-
-// Ruling R544: a repo with a plan gives, folder by folder, each step title
-// and then the commands of that step, and any other thing gives its action
-// steps and then its command. At most 4 lines show, and a fifth line "…"
-// says that there is more. The step numbers go on across the folders, so
-// the card never shows "1." twice (R544: no gaps). A plan command copies
-// the cd line of its folder, an action command copies itself, and a line
-// that is not safe to paste has no Copy (ruling R291). The main view never
-// shows a vulnerability ID (spec 2), so a check_advisory action shows no
-// step, and any other step that names a flaw of the thing or a link is
-// left out; a command is never left out (R544, which the build narrows so).
-@Test(arguments: [
-    CardLinesRow(
-        name: "an app with 2 steps and a command gives 3 lines",
-        thing: { try cardThing(steps: ["Open Web.", "Install the update."], command: "brew upgrade --cask web") },
-        want: [.step(number: 1, text: "Open Web."), .step(number: 2, text: "Install the update."),
-               .command(text: "brew upgrade --cask web", copy: "brew upgrade --cask web")]),
-    CardLinesRow(
-        name: "a repo plan with 3 steps of 2 commands gives 4 lines and more",
-        thing: { try cardThing(plan: [planFolder("/r/web", [("Remove", ["a", "b"]), ("Update", ["c", "d"]), ("Refresh", ["e", "f"])])]) },
-        want: [.step(number: 1, text: "Remove"), .command(text: "a", copy: "cd '/r/web' && a"),
-               .command(text: "b", copy: "cd '/r/web' && b"), .step(number: 2, text: "Update"), .more]),
-    CardLinesRow(
-        name: "the step numbers go on in the next folder",
-        thing: { try cardThing(plan: [planFolder("/r/web", [("Remove", [])]), planFolder("/r/web/api", [("Update", ["c"])])]) },
-        want: [.step(number: 1, text: "Remove"), .step(number: 2, text: "Update"),
-               .command(text: "c", copy: "cd '/r/web/api' && c")]),
-    CardLinesRow(
-        name: "an action command with a control character has no copy",
-        thing: { try cardThing(command: "echo a\u{1B}[201~") },
-        want: [.command(text: "echo a\u{1B}[201~", copy: nil)]),
-    CardLinesRow(
-        name: "a plan command in a folder with a control character has no copy",
-        thing: { try cardThing(plan: [planFolder("/r/w\u{1B}eb", [("Update", ["c"])])]) },
-        want: [.step(number: 1, text: "Update"), .command(text: "c", copy: nil)]),
-    CardLinesRow(name: "no steps and no command gives none", thing: { try cardThing() }, want: []),
-    CardLinesRow(
-        name: "a check_advisory action gives no step and keeps its command",
-        thing: {
-            try cardThing(
-                steps: ["Look up the advisory of GHSA-x2m4-9fq7-w3hv: it says which versions have the flaw."],
-                command: "open -a Web", type: "check_advisory", flawIDs: ["GHSA-x2m4-9fq7-w3hv"])
-        },
-        want: [.command(text: "open -a Web", copy: "open -a Web")]),
-    CardLinesRow(
-        name: "a check_advisory action with no command gives no line",
-        thing: {
-            try cardThing(steps: ["Read the advisory at https://example.com/a: it says which versions have the flaw."],
-                          type: "check_advisory")
-        },
-        want: []),
-    CardLinesRow(
-        name: "a step with a flaw ID or a link is left out and the others stay",
-        thing: {
-            try cardThing(
-                steps: ["Update Web.", "Look up the advisory of CVE-2026-0001: it says which version fixes it.",
-                        "Read the advisory at https://example.com/a first.", "Relaunch Web."],
-                flawIDs: ["CVE-2026-0001"])
-        },
-        want: [.step(number: 1, text: "Update Web."), .step(number: 2, text: "Relaunch Web.")]),
-])
-func cardLinesFollowR544(row: CardLinesRow) throws {
-    #expect(cardLines(try row.thing()) == row.want)
 }
 
 // Ruling R549: the link of an empty tab names the next less urgent tab with
@@ -624,109 +539,9 @@ private func shownGroup(_ sections: [String: Any]) throws -> ShownDockerGroup {
     return try #require(shownDockerGroup(group, hidden: [], now: Date()))
 }
 
-// The card of the group follows the step cap of every card (R544, R697): the
-// first command of its main entry, then one line that counts the rest, which
-// the open entry of the group view shows. A first command with a folder
-// keeps its folder line. With no command (a tag to move, a copy to wait for,
-// a Compose base file of R707) the steps show up to the cap, so the card
-// gives the act and not only why; an advisory to read gives one plain step;
-// an entry of an older engine with only the command of its action gives
-// that. The line counts only the steps that the view shows, and with
-// nothing left there is no line (controller ruling on Task 5).
-@MainActor
-@Test func theGroupCardFollowsTheStepCap() throws {
-    let presenter = try dockerFixture()
-    let group = try #require(presenter.thing("docker"))
-    let shown = try #require(presenter.dockerGroup("docker"))
-    #expect(
-        cardLines(group, group: shown) == [
-            .command(text: "docker pull 'web:1'", copy: "docker pull 'web:1'"),
-            .moreInDetails(commands: 1, steps: 1),
-        ])
-    let steps = (1...5).map { "Step \($0)." }
-    let rows: [(String, [String: Any], [CardLine])] = [
-        ("one command", dockerEntryJSON(id: "a", commands: [("", "docker pull 'a:1'")]),
-         [.command(text: "docker pull 'a:1'", copy: "docker pull 'a:1'")]),
-        ("a first command with a folder",
-         dockerEntryJSON(id: "b", commands: [("/r/app", "docker compose up -d"), ("/r/two", "docker compose up -d")]),
-         [.folder("/r/app"), .command(text: "docker compose up -d", copy: "cd '/r/app' && docker compose up -d"),
-          .moreInDetails(commands: 1, steps: 0)]),
-        ("a tag to move",
-         dockerEntryJSON(id: "c", steps: ["The release of c:1 is out of support.", "Use c:2 in place of c:1."], effort: "move_tag"),
-         [.step(number: 1, text: "The release of c:1 is out of support."),
-          .step(number: 2, text: "Use c:2 in place of c:1.")]),
-        ("a copy to wait for", dockerEntryJSON(id: "w", steps: ["You pulled w:1 on 2 November 2026."], effort: "wait_rebuild"),
-         [.step(number: 1, text: "You pulled w:1 on 2 November 2026.")]),
-        ("a Compose base file", dockerEntryJSON(id: "f", steps: ["compose.base.yml is a base file."]),
-         [.step(number: 1, text: "compose.base.yml is a base file.")]),
-        ("more steps than the cap", dockerEntryJSON(id: "s", steps: steps),
-         steps.prefix(cardLineLimit).enumerated().map { .step(number: $0.offset + 1, text: $0.element) }
-            + [.moreInDetails(commands: 0, steps: steps.count - cardLineLimit)]),
-        ("an older engine", dockerEntryJSON(id: "d", steps: ["Start it again."], actionCommand: "docker pull 'd:1'"),
-         [.command(text: "docker pull 'd:1'", copy: "docker pull 'd:1'"), .moreInDetails(commands: 0, steps: 1)]),
-        // The advisory step names a flaw, which the main view never shows
-        // (R544), so one plain step that points to Details takes its place.
-        ("an advisory to read", dockerEntryJSON(id: "e", steps: ["Read GHSA-1234."], type: "check_advisory"),
-         [.step(number: 1, text: "Read the advisory in Details: it says which version fixes the flaw.")]),
-        // A step that names a flaw is not shown, so the line does not
-        // count it.
-        ("a step that names a flaw",
-         dockerEntryJSON(id: "g", commands: [("", "docker pull 'g:1'")], steps: ["Read https://example.com/a."]),
-         [.command(text: "docker pull 'g:1'", copy: "docker pull 'g:1'")]),
-    ]
-    for (name, entry, want) in rows {
-        let one = try shownGroup(["containers": [entry]])
-        #expect(cardLines(group, group: one) == want, "\(name)")
-    }
-}
-
-// The line of the rest counts what the card left out (R697). The words of
-// one command and one step are those of mockup 5.2; for the others the line
-// names each count, and a part of 0 is left out.
-@Test func theRestOfTheGroupCardIsOneLine() {
-    #expect(cardMoreWords(commands: 1, steps: 1) == "Then 1 more command and 1 step, in Details.")
-    let both = cardMoreWords(commands: 2, steps: 3)
-    #expect(both.contains("2") && both.contains("3"))
-    let commands = cardMoreWords(commands: 2, steps: 0)
-    #expect(commands.contains("2") && !commands.contains("step"))
-    let steps = cardMoreWords(commands: 0, steps: 4)
-    #expect(steps.contains("4") && !steps.contains("command"))
-}
-
-// An entry that the person ignored leaves the card of the group, and the
-// next entry in the engine's order gives the card its lines.
-@MainActor
-@Test func theCardOfTheGroupLeavesAnIgnoredEntryOut() throws {
-    let presenter = try dockerFixture()
-    let group = try #require(presenter.thing("docker"))
-    let first = try #require(presenter.dockerGroup("docker")).main
-    presenter.setPending([
-        PendingIgnore(
-            thingID: first.id, name: first.name, when: first.when, kind: first.kind, location: first.location,
-            pressedAt: Date(timeIntervalSince1970: 0), findingKeys: first.findingKeys, state: .toWrite)
-    ])
-    let shown = try #require(presenter.dockerGroup("docker"))
-    let lines = cardLines(group, group: shown)
-    #expect(shown.main.id != first.id)
-    #expect(lines == cardLines(shown.main))
-    #expect(lines.contains(.command(text: "docker pull 'web:1'", copy: "docker pull 'web:1'")) == false)
-}
-
-// The held card of a check from the group shows the checked entry with the
-// cap of the group card, so the card keeps its size after the check.
-@Test func aHeldEntryCardKeepsTheCapOfTheGroupCard() throws {
-    let entry = try dockerEntryThing(
-        steps: ["Start it again."], commands: [("", "docker pull 'web:1'"), ("/r/app", "docker compose up -d")])
-    #expect(
-        cardLines(entry) == [
-            .command(text: "docker pull 'web:1'", copy: "docker pull 'web:1'"),
-            .moreInDetails(commands: 1, steps: 1),
-        ])
-}
-
 // The group view opens with the entry of its card open, the group's main
 // entry (controller ruling on Task 5), also when that entry is not the first
-// of the view's order, so "in Details" on the card points at an open entry;
+// of the view's order, so "Details" on the card opens the entry it named;
 // when a pending ignore hides the main entry, the next main entry opens.
 @MainActor
 @Test func theGroupOpensTheEntryOfItsCard() throws {
@@ -916,12 +731,14 @@ func aDockerCommandCopiesWithItsFolder(folder: String, command: String, want: St
 
 /// dockerEntry is an entry thing with these steps and commands, each command
 /// a (folder, command) pair.
-private func dockerEntryThing(steps: [String], commands: [(String, String)], flawIDs: [String] = []) throws -> Thing {
+private func dockerEntryThing(
+    steps: [String], commands: [(String, String)], flawIDs: [String] = [], type: String = "rebuild_image"
+) throws -> Thing {
     let fields: [String: Any] = [
         "id": "docker|containers|web:1", "place": "mac", "kind": "docker_entry", "name": "web:1",
         "location": "", "when": "today", "reason": ["code": "critical", "label": "Critical flaw"],
         "not_sure": false, "effort": ["code": "pull", "label": "Pull a new copy"],
-        "action": ["type": "rebuild_image", "title": "Pull web:1", "steps": steps, "command": commands.first?.1 ?? ""],
+        "action": ["type": type, "title": "Pull web:1", "steps": steps, "command": commands.first?.1 ?? ""],
         "flaws": 1, "critical": 1,
         "flaw_list": flawIDs.map {
             ["id": $0, "title": "A flaw", "level": "high", "exploited": false, "likely": false, "fixed": "",
@@ -934,6 +751,9 @@ private func dockerEntryThing(steps: [String], commands: [(String, String)], fla
 
 // The group view draws the steps of an entry (the unused note, the advice
 // of a package with no fix), but never a step that names a flaw or links.
+// An advisory to read (`check_advisory`) has no visible step at all, because
+// the engine's step names the advisory by its ID or its link, and the entry
+// gets the one plain step dockerAdvisoryStep in its place (R544, spec 2).
 @MainActor
 @Test func theGroupViewDrawsTheStepsOfEachEntry() throws {
     let presenter = try dockerFixture()
@@ -948,6 +768,12 @@ private func dockerEntryThing(steps: [String], commands: [(String, String)], fla
         steps: ["Fix CVE-2026-1 now.", "Read https://example.com/a.", "Start it again."], commands: [],
         flawIDs: ["CVE-2026-1"])
     #expect(visibleSteps(flawed) == ["Start it again."])
+    #expect(dockerEntrySteps(flawed) == ["Start it again."])
+    let advisory = try dockerEntryThing(
+        steps: ["Read the advisory GHSA-x2m4-9fq7-w3hv: it says which version fixes the flaw."], commands: [],
+        type: "check_advisory")
+    #expect(visibleSteps(advisory) == [])
+    #expect(dockerEntrySteps(advisory) == [dockerAdvisoryStep])
 }
 
 // An entry that does not show is left out of "Also used by": its ID ends in
@@ -1200,15 +1026,6 @@ func aButtonLightsUnderThePointerOnlyWhenEnabled(look: HoverLook) {
 func theProgressLineShowsOnlyWithNews(row: String, fixed: Int, ignored: Int, want: Bool) {
     let progress = UrgentProgress(fixed: fixed, total: 2 + fixed, ignoredToday: ignored)
     #expect(showsProgress(progress) == want, "\(row)")
-}
-
-// The command block of the card is one line whose text cannot be selected:
-// Copy, ⌘C and Details give the text, and a selection there would take ⌘C
-// from the card. A block of a view opened on top keeps its selection.
-@MainActor
-@Test func theCardsCommandBlockCannotBeSelected() {
-    #expect(!CodeBlock(text: "brew upgrade", copyText: "brew upgrade", oneLine: true).selectsText)
-    #expect(CodeBlock(text: "brew upgrade", copyText: "brew upgrade").selectsText)
 }
 
 // The quiet row "Flare checks no code yet." shows only where the main view

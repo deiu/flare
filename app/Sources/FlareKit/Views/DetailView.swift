@@ -348,7 +348,8 @@ public struct DetailView: View {
     }
 
     /// The reason and the effort: why this thing is on the list. The flaw
-    /// counts are in FlawsSection, and never in the main view (board D).
+    /// counts are in FlawsSection; the main view shows them only as the
+    /// chips of the card (R749, which changes board D), never in a row.
     private var why: some View {
         VStack(alignment: .leading, spacing: 10) {
             reasonLine
@@ -464,7 +465,7 @@ public struct DetailView: View {
     /// with a plan. A repo from an older engine has no plan and keeps its
     /// action blocks (with the generic prompt under them, R666); a plan on
     /// any other kind is not a repo plan, so it is
-    /// not shown. The card of the main view asks it too (cardLines,
+    /// not shown. The card of the main view asks it too (cardDetails,
     /// cardCopiesPrompt and cardPrompt), so the
     /// card and the detail view never disagree on what a plan is; it reads
     /// only the thing, so it needs no actor.

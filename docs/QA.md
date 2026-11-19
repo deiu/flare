@@ -1252,6 +1252,22 @@ Part B, on your own account:
 
 Tell the agent what looks wrong, with a screenshot.
 
+## 4ba. Card details, please verify
+
+At your request of 2026-11-19, the card of the main view shows no steps and no commands (ruling R749). In their place it shows the count chips and at most two short lines of what the fix changes, then "+N more" when there is more. The steps and commands are in "Details". An agent drew the card with test data. It did not open the installed app. Before the steps, install the new build (`make app`, then `make install`).
+
+Older sections that look for steps or a command on the card (4o step 4, 4p step 3, 4s step 9, 4v steps 1 to 3, 4y step 4, 4ai step 4, 4av step 4 and 4ax step 5) now find them in "Details".
+
+1. **A repo card.** Open the tab whose card shows a repo with a fix plan. Under the reason line: the chips (for example "3 flaws", "1 critical"), then at most two packages as "name 1.2.3 → 1.2.4", the most urgent first (a package with no known fix version shows only "name 1.2.3"; a malicious one says "· remove"), with a quiet "· dev" for a package that only development tools bring in, then "+N more packages" when the plan has more. A package shows once, also when the plan has it in two steps or in two folders. A go.mod whose fix is a new Go shows "Go 1.25.0 → 1.26.11".
+2. **An app card.** The card of an app shows its chips and no line under them, because its title already says the update. "Open app" stays at the right.
+3. **A Homebrew or runtime card.** A runtime with fixes in two major lines, such as `node`, shows the other update as a line (for example "Update node to 22.9.0"). The Homebrew card shows at most two updates of formulas, then "+N more fixes". No line names a CVE or GHSA ID or holds a link.
+4. **The Docker group card.** The card says "Docker images", shows the chips of its main entry and the line "+N more in Docker images". It shows no command.
+5. **Both appearances.** Set Settings, General, Appearance to Light, then Dark: the chips and the lines read well in both.
+6. **⌘C.** On the main view, with nothing selected, press ⌘C: nothing happens and no "Copied" shows. Open "Details", select a part of a command or of the plan, and press ⌘C: the text you selected is on the clipboard.
+7. **The height.** On a 13 inch screen, the card with the most chips and lines still leaves "Then" in view.
+
+Tell the agent what looks wrong, with a screenshot.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

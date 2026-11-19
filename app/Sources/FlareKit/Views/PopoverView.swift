@@ -90,9 +90,6 @@ public struct PopoverView: View {
     /// With Reduce motion on, a view that opens fades and does not slide
     /// (proposal 4.5).
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Raised each time ⌘C copies the card's command, so the card's Copy
-    /// button shows "Copied" as after a click.
-    @State private var copySignal = 0
 
     /// Makes the popover. `router` holds the views opened on top of the
     /// main view. `now` is the time that the header counts the age of the
@@ -294,21 +291,18 @@ public struct PopoverView: View {
         }
     }
 
-    /// keyState is what the keys depend on now. The selection is read
-    /// again when ⌘C is pressed, because selecting text redraws nothing.
+    /// keyState is what the keys depend on now.
     private var keyState: PopoverKeyState {
-        let card = keyCard
-        return PopoverKeyState(
-            route: router.stack.last, hasCard: card != nil, cardCopy: card?.copy,
-            scanning: presenter.screen.scanning, notice: notice != nil, textSelected: textIsSelected())
+        PopoverKeyState(
+            route: router.stack.last, hasCard: keyCard != nil, scanning: presenter.screen.scanning,
+            notice: notice != nil)
     }
 
-    /// keyCard is the card that Return and ⌘C act on: the card that the main
-    /// view draws (mainCard, the held card first), with what its Copy gives
-    /// and its main button, which Return presses: "Details", or "Next" on a
-    /// card that a check ended (ruling of the Task 3 review). Such a card
-    /// shows no fix, so ⌘C copies nothing there.
-    private var keyCard: (thing: Thing, copy: String?, main: CardMainButton)? {
+    /// keyCard is the card that Return acts on: the card that the main view
+    /// draws (mainCard, the held card first), with its main button, which
+    /// Return presses: "Details", or "Next" on a card that a check ended
+    /// (ruling of the Task 3 review).
+    private var keyCard: (thing: Thing, main: CardMainButton)? {
         guard notice == nil else { return nil }
         let state = presenter.screen.state
         let held = checks?.held
@@ -319,8 +313,7 @@ public struct PopoverView: View {
         default: return nil
         }
         guard let card = mainCard(held: held, stepperCurrent: current, thing: presenter.thing) else { return nil }
-        let context = cardContext(card.thing)
-        return (card.thing, cardCopy(card.thing, group: context.group, check: context.check), .of(context.check))
+        return (card.thing, .of(cardContext(card.thing).check))
     }
 
     /// perform runs the command of a key.
@@ -334,16 +327,6 @@ public struct PopoverView: View {
             case .details?: if let card = keyCard { openCardDetails(card.thing.id) }
             case .next?: checks?.dismissHeld()
             case nil: break
-            }
-        case .copyCommand:
-            // A hidden ⌘C button can take the key before the selected text
-            // does, so a selection made after the last drawing gets its own
-            // copy here.
-            if textIsSelected() {
-                NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
-            } else if let copy = keyCard?.copy {
-                Opener.copy(copy)
-                copySignal += 1
             }
         case .back:
             if !router.stack.isEmpty { router.stack.removeLast() }
@@ -595,7 +578,7 @@ public struct PopoverView: View {
                     }
                 }
             },
-            nextThing: checks.map { checks in { checks.dismissHeld() } }, copySignal: copySignal, exists: exists)
+            nextThing: checks.map { checks in { checks.dismissHeld() } }, exists: exists)
     }
 
     /// openIgnored opens the list of the ignored things of every tab (ruling
@@ -867,20 +850,6 @@ enum RouteMotion: Equatable {
     }
 }
 
-/// textIsSelected says whether the person has selected text in the key
-/// window: its first responder is a text view with a selection, as the
-/// field editor of a text field is (builder). No test has shown that a
-/// selection of a SwiftUI text reaches it this way. What keeps ⌘C off
-/// selected text is the route rule: the main view has no selectable text
-/// (the card's one-line command block cannot be selected, CodeBlock), and
-/// the selectable texts (code blocks, the flaw list, the plan) are in views
-/// opened on top, where ⌘C does not work.
-@MainActor
-func textIsSelected() -> Bool {
-    guard let textView = NSApp?.keyWindow?.firstResponder as? NSTextView else { return false }
-    return textView.selectedRanges.contains { $0.rangeValue.length > 0 }
-}
-
 extension PopoverCommand {
     /// The title of the hidden button of the key. VoiceOver does not read
     /// it: the visible buttons say the same.
@@ -890,7 +859,6 @@ extension PopoverCommand {
         case .settings: "Settings"
         case .quit: "Quit Flare"
         case .openCard: "Details or Next"
-        case .copyCommand: "Copy"
         case .back: "Back"
         }
     }

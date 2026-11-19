@@ -57,7 +57,7 @@ struct DockerGroupView: View {
     /// shownOpen gives the entry that shows open: the group's main entry at
     /// the start, which is the entry of the card that opened the view
     /// (controller ruling on Task 5, which changes R697's first entry of the
-    /// first section), so "in Details" on the card points at an open entry;
+    /// first section), so "Details" on the card opens the entry it named;
     /// an entry that the person opened while it is in the group; the main
     /// entry again when the opened one left (an ignore, a fix); and none
     /// when the person closed it.
@@ -294,8 +294,8 @@ struct DockerEntryRow: View {
             ForEach(Array(dockerCommands(of: entry).enumerated()), id: \.offset) { _, line in
                 DockerCommandBlock(line: line)
             }
-            // The steps that the card counts too, with the plain step of an
-            // advisory to read (dockerEntrySteps).
+            // The steps of the entry, with the plain step of an advisory to
+            // read (dockerEntrySteps).
             let steps = dockerEntrySteps(entry)
             if !steps.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
