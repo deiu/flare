@@ -25,7 +25,11 @@ FROM alpine:3.23
 # git: the homebrew and nodejs sources keep Git clones (internal/source/gitsync).
 # ca-certificates: every source is an https download.
 # tzdata: log times can follow TZ when it is set.
-RUN apk add --no-cache git ca-certificates tzdata \
+# apk upgrade: the alpine:3.23 tag can keep an old package (such as zlib) for
+# some time after the 3.23 repository has the fix; apk add does not upgrade the
+# packages that are already in the image.
+RUN apk upgrade --no-cache \
+	&& apk add --no-cache git ca-certificates tzdata \
 	&& addgroup -S -g 10001 flare \
 	&& adduser -S -D -u 10001 -G flare -h /home/flare flare \
 	&& mkdir -p /data /etc/flare-pipeline \
