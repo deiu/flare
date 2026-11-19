@@ -230,12 +230,13 @@ struct WelcomeWindow: View {
                 NSApp.activate()
                 openSettings()
             })
+        // Flare has no Dock icon (LSUIElement), so the window opens behind
+        // the window that the person used last unless Flare brings it to the
+        // front (spec 5). WelcomeFront does that once, when the window
+        // exists (R748).
+        .background(WelcomeFront())
         .onAppear {
             WelcomeRecord(store: DefaultsChoiceStore()).markStarted()
-            // Flare has no Dock icon (LSUIElement), so the window opens
-            // behind the window that the person used last unless the app
-            // comes to the front (spec 5).
-            NSApp.activate()
         }
         .onDisappear {
             // A quit is no close: the welcome shows again at the next launch
@@ -244,6 +245,44 @@ struct WelcomeWindow: View {
             // launch from there (R747).
             guard !AppDelegate.terminating else { return }
             WelcomeRecord(store: DefaultsChoiceStore()).markEnded(inApplications: app.login.inApplications)
+        }
+    }
+}
+
+/// WelcomeFront is an empty view that brings the welcome window to the
+/// front once, when the window first holds it (R748). The owner saw the
+/// window open at launch on screen but behind the other apps' windows
+/// (macOS 27.2): since macOS 14, `NSApp.activate()` only asks, and macOS can
+/// refuse it, and a person cannot bring an app with no Dock icon forward.
+/// `onAppear` is not used, because it can run before the view has a window,
+/// and SwiftUI shows the window after that.
+private struct WelcomeFront: NSViewRepresentable {
+    func makeNSView(context: Context) -> WelcomeFrontView { WelcomeFrontView() }
+    func updateNSView(_ view: WelcomeFrontView, context: Context) {}
+}
+
+/// WelcomeFrontView brings its window to the front when it first joins one.
+private final class WelcomeFrontView: NSView {
+    private var done = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard !done, let window else { return }
+        done = true
+        // One turn later, so that SwiftUI's own show of the window comes
+        // first and does not put it back behind the active app.
+        Task { @MainActor [weak window] in
+            guard let window else { return }
+            // The person started Flare, so it may take the front. The older
+            // call activates "regardless" (its SDK words), where the plain
+            // `activate()` can be refused; the SDK marks it as deprecated
+            // only in a future release, so it gives no warning yet.
+            // orderFrontRegardless puts the window in front also when macOS
+            // refuses the activation. The window keeps its normal level, so
+            // it does not float above other apps later.
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
         }
     }
 }

@@ -1224,11 +1224,11 @@ Tell the agent what looks wrong, with a screenshot.
 
 ## 4az. The welcome window, please verify
 
-On 2026-11-19 Flare got a welcome window for the first launch (spec `docs/superpowers/specs/2026-11-19-onboarding-design.md`, rulings R744 to R747). An agent built it and drew each page and the quiet row with test data. No agent can launch the app, so nobody saw the window open. Install the new build first (`make app`, then `make install`). Steps 10 to 15 show the welcome again with the `defaults` commands of step 10; the app's identifier is `dev.deiu.flare`.
+On 2026-11-19 Flare got a welcome window for the first launch (spec `docs/superpowers/specs/2026-11-19-onboarding-design.md`, rulings R744 to R748). An agent built it and drew each page and the quiet row with test data. No agent can launch the app, so nobody saw the window open. Install the new build first (`make app`, then `make install`). Steps 10 to 15 show the welcome again with the `defaults` commands of step 10; the app's identifier is `dev.deiu.flare`.
 
 Part A, in a new macOS user account, so that the first launch is real. Make the account in System Settings, Users & Groups, and log in to it. In that account, make the folders `~/dev` and `~/Developer` with one or two Git repos each, and a folder with a Git repo in `~/Documents`.
 
-1. **The launch.** Open Flare. The welcome window opens at launch in the middle of the screen, in front of other windows, at about 480 x 420 points, and you cannot resize it. The menu bar icon is there. macOS shows no notification dialog.
+1. **The launch.** Open Flare. The welcome window opens at launch in the middle of the screen, in front of other windows, also when you started it from Finder or a terminal while another app was in front (R748), at about 480 x 450 points, and you cannot resize it. If it opens behind other windows, tell the agent: the fallback is a Dock icon for the time of the welcome (R748). The menu bar icon is there. macOS shows no notification dialog.
 2. **The first scan runs.** While the welcome is open, open the popover: it says "Flare is checking your Mac for the first time."
 3. **Your code.** The code page lists the folders that exist (`~/dev` and `~/Developer`) with plausible repo counts. It never lists `~/Documents`, `~/Desktop` or `~/Downloads`.
 4. **A protected folder.** Press "Choose a folder…": the open panel is a sheet on the welcome window, and its words read well there. Choose the folder in `~/Documents`: its row says "macOS asks whether Flare may read this folder." The first code scan after "Continue" gives the macOS dialog for the Documents folder.
