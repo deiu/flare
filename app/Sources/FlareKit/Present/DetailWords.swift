@@ -32,13 +32,27 @@ enum OpenTarget: Equatable {
     }
 
     /// open opens the target. For a running app, openApplication brings the
-    /// running copy forward and starts no second one. For the App Store the
-    /// store ID is read at the press and not at the scan, because the
-    /// engine does not give it and Spotlight can learn it after the scan.
+    /// running copy forward and starts no second one. Some apps have no
+    /// window in the running copy that openApplication brings forward (a
+    /// running Docker.app is only its backend), so for those the press
+    /// opens the app's own fixed link instead (appOpenLink, R752). A link
+    /// that macOS cannot open (no app registers its scheme any more) falls
+    /// back to openApplication, so the press still does what it did before
+    /// R752, as Opener.perform falls back for its links. The
+    /// bundle ID and whether the app runs are read at the press, because
+    /// the app can start or quit after the scan; both reads stay on the
+    /// Mac. For the App Store the store ID is read at the press and not at
+    /// the scan, because the engine does not give it and Spotlight can
+    /// learn it after the scan.
     @MainActor
     func open() {
         switch self {
         case .app(_, let url):
+            let bundleID = Bundle(url: url)?.bundleIdentifier
+            let running = bundleID.map { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty } ?? false
+            if let link = appOpenLink(bundleID: bundleID, running: running), NSWorkspace.shared.open(link) {
+                return
+            }
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
         case .appStore(_, let path):
             NSWorkspace.shared.open(appStoreURL(adamID: appStoreID(atPath: path)))
@@ -46,6 +60,32 @@ enum OpenTarget: Equatable {
             NSWorkspace.shared.open(softwareUpdateURL)
         }
     }
+}
+
+/// appOpenLinks holds the fixed link that opens the window of a running app
+/// whose running copy has no window, by bundle ID (R752). A running
+/// Docker.app (`com.docker.docker`) is a backend with no window: its window
+/// belongs to the nested Docker Desktop app, which alone registers the
+/// scheme `docker-desktop`, so openApplication and a Finder open of the
+/// bundle show nothing, while this link shows the Docker Desktop window.
+/// The links are fixed text in the code and never come from the feed or
+/// from `mapping/apps.yaml`, because data never becomes something that the
+/// Mac runs or opens.
+private let appOpenLinks: [String: URL] = [
+    "com.docker.docker": URL(string: "docker-desktop://dashboard/open")!
+]
+
+/// appOpenLink gives the link that the open button of an app opens in place
+/// of openApplication, or nil (R752). It gives one only for an app of the
+/// table that runs: an app that does not run must start through
+/// openApplication, because for Docker the link would start only the
+/// nested window app and not the backend, and Docker would not work. A
+/// bundle with no ID, or another app, keeps openApplication.
+func appOpenLink(bundleID: String?, running: Bool) -> URL? {
+    guard running, let bundleID else {
+        return nil
+    }
+    return appOpenLinks[bundleID]
 }
 
 /// softwareUpdateURL opens System Settings at Software Update.

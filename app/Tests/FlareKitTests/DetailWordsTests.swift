@@ -83,6 +83,25 @@ func eachThingGetsItsOpenButton(
     }
 }
 
+// The open button of a running Docker.app opens the Docker Desktop window
+// through its fixed link, because the running Docker.app has no window and
+// openApplication brings nothing forward (R752). A Docker.app that does not
+// run still opens through openApplication, which starts its backend; any
+// other app, and a bundle with no ID, keep openApplication too. The URL is
+// the contract here: it is what Docker Desktop reads.
+@Test func onlyARunningDockerOpensThroughItsDashboardLink() {
+    let dashboard = URL(string: "docker-desktop://dashboard/open")!
+    let rows: [(String, String?, Bool, URL?)] = [
+        ("Docker that runs", "com.docker.docker", true, dashboard),
+        ("Docker that does not run", "com.docker.docker", false, nil),
+        ("another app that runs", "com.example.thing", true, nil),
+        ("a bundle with no ID", nil, true, nil),
+    ]
+    for (name, bundleID, running, want) in rows {
+        #expect(appOpenLink(bundleID: bundleID, running: running) == want, "\(name)")
+    }
+}
+
 // The chips of "What this fixes" count only what is urgent: the total, then
 // the flaws used in real attacks (warm red), likely soon, critical and high
 // (R696). The full flaw page shows its total in its header, so its chips

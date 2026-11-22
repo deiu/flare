@@ -1299,6 +1299,18 @@ A real build showed that `build --pull` can keep an old package. A feed image th
 
 Tell the agent what looks wrong, with the command that you ran and the entry that still shows the flaw, or the lock file that shows two times.
 
+## 4bd. The Open Docker button, please verify
+
+The open button of Docker showed nothing. A running Docker.app is only its backend and has no window: the Docker Desktop window belongs to a nested app inside Docker.app. Now, when Docker runs, the button opens the fixed link `docker-desktop://dashboard/open`, which shows the Docker Desktop window. When Docker does not run, the button starts Docker.app as before (ruling R752). The words of the buttons did not change. No unit test opens an app; a probe on the owner's Mac opened the link once (R752).
+
+Before the steps, install the new build (`make app`, then `make install`). Steps 1 and 2 need a Docker card in the popover, which shows only while Docker Desktop has an update with flaws.
+
+1. **Docker runs.** Start Docker Desktop and close its window. Find the Docker card ("Open app" at the right). Press "Open app". The Docker Desktop window shows. Close it again, open the detail view of Docker and press "Open Docker". The Docker Desktop window shows.
+2. **Docker is quit.** Quit Docker Desktop from its menu bar icon. Press "Open app" on the Docker card. Docker starts, as before this fix.
+3. **Another app.** Press the open button of another app (for example a browser). That app opens or comes to the front, as before.
+
+Tell the agent what looks wrong, with the step and what showed or did not show.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.
