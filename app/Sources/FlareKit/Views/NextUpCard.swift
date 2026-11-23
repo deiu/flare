@@ -5,8 +5,8 @@ import SwiftUI
 // 3.4). Its icon, a small label, its title, its reason words and its
 // effort, the result of a check, its details (the count chips and what the
 // fix changes, R749; the steps and commands are in "Details"), "Details",
-// the "Ignore" and "Check again" icons, "Open in Claude" for a repo when
-// Claude Desktop is installed (R750), "Copy prompt", or, for an app, macOS
+// the "Ignore" and "Check again" icons, "Open in Claude" for a repo, a
+// Homebrew tool or a runtime when Claude Desktop is installed (R750, R760), "Copy prompt", or, for an app, macOS
 // and Safari, the open button (R736), and the steps through the tab (rulings
 // R533 and R674). No button runs a command: the prompt only copies, "Open
 // in Claude" only fills the prompt into Claude Desktop, which sends nothing
@@ -45,8 +45,8 @@ struct NextUpCard: View {
     /// it.
     var exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
     /// Claude Desktop, as the popover found it when its panel showed, or nil
-    /// when it is not installed: a repo card then keeps "Copy prompt"
-    /// (ruling R750).
+    /// when it is not installed: a repo, Homebrew or runtime card then keeps
+    /// "Copy prompt" (rulings R750 and R760).
     var claude: EditorApp?
     /// The time of the "Updated" note; a render test fixes it.
     var now: Date = Date()
@@ -144,7 +144,7 @@ struct NextUpCard: View {
 /// content, because a full-width button was louder than the card's title
 /// (owner, 2026-11-06). The button of `end` sits at the right edge (owner,
 /// 2026-11-12), apart from the buttons that act on the list: "Open in
-/// Claude" with "Copy prompt" in its menu (R750), "Copy prompt", whose words
+/// Claude" with "Copy prompt" in its menu (R750, R760), "Copy prompt", whose words
 /// become "Copied" after a press (R691), or the open button of an app, macOS
 /// and Safari (R736). Each is neutral, so "Details" stays the one main button
 /// of the card (mockup 1.4). The Docker group has no Ignore (R571). The row
@@ -204,14 +204,17 @@ struct CardButtons: View {
                 .buttonStyle(FlareButtonStyle(.neutral))
                 .help(ifAny: end.help)
                 .accessibilityLabel(end.spokenLabel ?? words.words)
-            case .openInClaude(let claude):
+            case .openInClaude(let claude, _):
                 // The prompt and the link are made only on a press, as for
                 // "Copy prompt". The fallback of a link that macOS cannot
-                // open is the repo folder in Claude Desktop (Opener.perform).
+                // open is the folder of the link in Claude Desktop
+                // (Opener.perform): the repo, or the home folder of a
+                // Homebrew tool or a runtime, whose location is no folder
+                // (ruling R760).
                 OpenInClaudeButton(
                     copied: copied.isOn, help: end.help, spokenLabel: end.spokenLabel,
                     open: {
-                        let open = claudeCodeOpen(for: prompt, fallback: prompt.location)
+                        let open = claudeCodeOpen(for: prompt)
                         Task { await Opener.perform(open, with: claude, on: WorkspacePlaces()) }
                     },
                     copy: copyPrompt)
@@ -239,8 +242,9 @@ struct CardButtons: View {
 }
 
 /// OpenInClaudeButton is the split button "Open in Claude ▾" at the right end
-/// of the card of a repo (ruling R750). The main part opens the repo in
-/// Claude Desktop's Code tab with the prompt filled in; the arrow opens a
+/// of the card of a repo (ruling R750), a Homebrew tool or a runtime (ruling
+/// R760). The main part opens Claude Desktop's Code tab in the repo, or in
+/// the home folder, with the prompt filled in; the arrow opens a
 /// menu with "Copy prompt", because Flare cannot see a link that Claude
 /// Desktop takes but does not fill, and the person then still has the
 /// prompt. It has the neutral look, so "Details" stays the one main button

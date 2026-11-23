@@ -298,7 +298,9 @@ private func bigPlanThing(count: Int) throws -> Thing {
 // fallback. Another editor opens the folder, as before; so does an ID or a
 // repo path that the short prompt cannot name, because a control character
 // or a line separator would act as a key or a line end (ruling R291), a
-// path that is not absolute, and a thing that is not a repo. The repo path
+// path that is not absolute, and a thing that is not a repo: the detail view
+// of a Homebrew tool or a runtime has no editor button, and only its card
+// opens Claude Code, in the home folder (ruling R760). The repo path
 // holds every character that a query can misread: a space, `&`, `=`, `+`,
 // `#` and `%`.
 @Test(arguments: [
@@ -312,6 +314,7 @@ private func bigPlanThing(count: Int) throws -> Thing {
     ("a repo path with a line separator", "claude", "repo", "repo|/r/web", #"/r/w\u2028eb"#, 0, "folder"),
     ("a repo path that is not absolute", "claude", "repo", "repo|r/web", "r/web", 0, "folder"),
     ("a thing that is not a repo", "claude", "homebrew", "homebrew", "/r/web", 0, "folder"),
+    ("a runtime", "claude", "runtime", "runtime|nvm|node|22", "/r/web", 0, "folder"),
 ])
 func claudeDesktopGetsTheFullPromptWhenItFits(
     name: String, editor: String, which: String, id: String, location: String, open: Int, want: String
@@ -320,7 +323,7 @@ func claudeDesktopGetsTheFullPromptWhenItFits(
     switch which {
     case "big plan": thing = try bigPlanThing(count: 400)
     case "repo with no plan": thing = try repoThing(plan: false, id: id, location: location)
-    case "homebrew": thing = try repoThing(kind: "homebrew", plan: false, id: id, location: location)
+    case "homebrew", "runtime": thing = try repoThing(kind: which, plan: false, id: id, location: location)
     default: thing = try repoThing(id: id, location: location)
     }
     let app = editor == "claude" ? claude : cursor
@@ -371,6 +374,75 @@ func claudeDesktopGetsTheFullPromptWhenItFits(
 ])
 func theLinkHoldsNoPromptLongerThanTheLimit(name: String, prompt: String, wantLink: Bool) {
     #expect((ClaudeLink.code(prompt: prompt, folder: "/r/web") != nil) == wantLink, "\(name)")
+}
+
+/// homeThing is a Homebrew or runtime thing, whose location is no folder,
+/// with `steps` fix steps, so its full prompt grows with them (ruling R760).
+private func homeThing(kind: String, id: String, location: String, steps: Int = 1) throws -> Thing {
+    let fields: [String: Any] = [
+        "id": id, "place": "mac", "kind": kind, "name": "Example Brew", "location": location,
+        "when": "today", "reason": ["code": "critical", "label": "Critical flaw"], "not_sure": false,
+        "effort": ["code": "one_command", "label": "One command"],
+        "action": [
+            "type": "brew_upgrade", "title": "Update Example Brew", "command": "brew upgrade",
+            "steps": (0..<steps).map { "Update the formula number \($0) to its fixed version." },
+        ],
+        "flaws": 1, "critical": 1,
+    ]
+    return try JSONDecoder().decode(Thing.self, from: JSONSerialization.data(withJSONObject: fields))
+}
+
+private let home = "/Users/example"
+
+// "Open in Claude" on the card of a Homebrew tool or a runtime (ruling R760)
+// opens Claude Code in the home folder that the caller passes, never in the
+// location of the thing (empty for Homebrew, a word for a runtime), and the
+// home folder is also the fallback when macOS cannot open the link. The link
+// holds the full prompt of "Copy prompt" when it fits, else the short update
+// prompt, which names the update ID and no name of the feed, and asks Claude
+// to show each command first. A home folder that a link may not open (not
+// absolute, ClaudeLink.takes, or with a control character, ruling R291)
+// gives no link, and the
+// card keeps "Copy prompt".
+@Test(arguments: [
+    ("Homebrew", "homebrew", "homebrew", "", home, 1, "full"),
+    ("a runtime", "runtime", "runtime|nvm|node|22", "apple", home, 1, "full"),
+    ("Homebrew whose full prompt is too long for the link", "homebrew", "homebrew", "", home, 400, "short"),
+    ("a home folder that is not absolute", "homebrew", "homebrew", "", "Users/example", 1, "none"),
+    ("a home folder with a control character", "runtime", "runtime|nvm|node|22", "apple", "/Users/ex\u{1B}ample", 1, "none"),
+])
+func homebrewAndRuntimeCardsOpenClaudeCodeInTheHomeFolder(
+    name: String, kind: String, id: String, location: String, home: String, steps: Int, want: String
+) throws {
+    let thing = try homeThing(kind: kind, id: id, location: location, steps: steps)
+    let button = cardEndButton(for: thing, prompt: thing, exists: { _ in false }, claude: claude, home: home)
+    let got = claudeCodeOpen(for: thing, home: home)
+    guard want != "none" else {
+        #expect(button == .copyPrompt, "\(name)")
+        if case .claudeCode = got {
+            Issue.record("\(name): want no Claude link, got \(got)")
+        }
+        return
+    }
+    #expect(button == .openInClaude(claude, .home), "\(name)")
+    guard case .claudeCode(let link, let fallback) = got else {
+        Issue.record("\(name): want a Claude link, got \(got)")
+        return
+    }
+    #expect(fallback == home, "\(name)")
+    let parts = try #require(URLComponents(url: link, resolvingAgainstBaseURL: false))
+    let items = Dictionary(uniqueKeysWithValues: (parts.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+    #expect(items["folder"] == home, "\(name)")
+    let prompt = try #require(items["q"])
+    let full = try #require(cardPrompt(for: thing))
+    if want == "full" {
+        #expect(prompt == full, "\(name)")
+        return
+    }
+    #expect(ClaudeLink.code(prompt: full, folder: home) == nil, "\(name)")
+    #expect(prompt.contains(thing.id) && prompt.contains(Copied.agreeLine), "\(name)")
+    #expect(!prompt.contains(thing.name), "\(name)")
+    #expect(prompt == Copied.claudeCodeUpdatePrompt(thingID: thing.id, folder: home), "\(name)")
 }
 
 // The editor button opens the folder that is open in the plan, or the repo
@@ -973,9 +1045,10 @@ private func openThing(kind: String, location: String = "", effort: String = "up
 // does. An app from the App Store opens the App Store, where its update is
 // (R737). An app whose bundle is gone has no button at that end. A repo
 // with a prompt gets "Open in Claude" when Claude Desktop is installed
-// (R750), and only a repo whose path a link can open. Every other thing
-// keeps "Copy prompt", with Claude Desktop too, the Docker group with the
-// prompt of its main entry.
+// (R750), and only a repo whose path a link can open; a Homebrew tool and a
+// runtime get it too, in the home folder (R760). Every other thing keeps
+// "Copy prompt", with Claude Desktop too, the Docker group with the prompt
+// of its main entry.
 @Test(arguments: [
     ("an app", "app", true, CardEndButton.open(.openApp, .app(
         label: "Open Example Thing", url: URL(fileURLWithPath: "/Applications/Example Thing.app", isDirectory: true)))),
@@ -995,10 +1068,13 @@ private func openThing(kind: String, location: String = "", effort: String = "up
     ("a repo with no plan", "repo with no plan", true, .copyPrompt),
     ("a repo with a plan", "repo", true, .copyPrompt),
     ("the Docker group", "docker", true, .copyPrompt),
-    ("a repo with a plan and Claude Desktop", "repo+claude", true, .openInClaude(claude)),
-    ("a repo with no plan and Claude Desktop", "repo with no plan+claude", true, .openInClaude(claude)),
+    ("a repo with a plan and Claude Desktop", "repo+claude", true, .openInClaude(claude, .repo)),
+    ("a repo with no plan and Claude Desktop", "repo with no plan+claude", true, .openInClaude(claude, .repo)),
     ("a repo path that is not absolute and Claude Desktop", "relative repo+claude", true, .copyPrompt),
-    ("Homebrew and Claude Desktop", "homebrew+claude", true, .copyPrompt),
+    ("Homebrew and Claude Desktop", "homebrew+claude", true, .openInClaude(claude, .home)),
+    ("a runtime and Claude Desktop", "runtime+claude", true, .openInClaude(claude, .home)),
+    ("an extension and Claude Desktop", "extension+claude", true, .copyPrompt),
+    ("an image and Claude Desktop", "image+claude", true, .copyPrompt),
     ("a Docker entry and Claude Desktop", "docker_entry+claude", true, .copyPrompt),
     ("the Docker group and Claude Desktop", "docker+claude", true, .copyPrompt),
     ("an app and Claude Desktop", "app+claude", true, .open(.openApp, .app(
@@ -1026,7 +1102,7 @@ func theCardOpensTheAppInPlaceOfThePrompt(name: String, row: String, exists: Boo
     }
     let button = cardEndButton(
         for: thing, prompt: cardPromptThing(thing, groupMain: main), exists: { _ in exists },
-        claude: withClaude ? claude : nil)
+        claude: withClaude ? claude : nil, home: home)
     #expect(button == want, "\(name)")
     // The words of the button are the same for every app, so the tooltip
     // and the VoiceOver label name what the press opens.
@@ -1041,9 +1117,13 @@ func theCardOpensTheAppInPlaceOfThePrompt(name: String, row: String, exists: Boo
         #expect(button.spokenLabel == label, "\(name)")
     case .open(_, .softwareUpdate):
         #expect(button.spokenLabel?.contains("Software Update") == true, "\(name)")
-    case .openInClaude:
-        // "Claude" alone does not say that the repo opens in Claude Code.
+    case .openInClaude(_, let place):
+        // "Claude" alone does not say that Claude Code opens. The tooltip
+        // says where: the repo, or the home folder of a Homebrew tool or a
+        // runtime, which has no project folder (R760).
         #expect(button.spokenLabel?.contains("Claude Code") == true, "\(name)")
+        #expect(button.help?.contains(place == .repo ? "repo" : "home folder") == true, "\(name)")
+        #expect(button.spokenLabel?.contains("repo") == (place == .repo), "\(name)")
     default:
         #expect(button.spokenLabel == nil, "\(name)")
     }

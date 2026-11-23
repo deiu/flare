@@ -7,9 +7,10 @@ import Foundation
 // an agent (main design 6.1): it opens an app or copies text, and the person
 // presses Return. The text builders are plain functions, so the tests check
 // them without opening anything. With Claude Desktop, the editor button of a
-// repo and "Open in Claude" on its card open a link that fills the prompt of
-// "Copy prompt" into Claude Desktop's Code tab (rulings R732 and R750); the
-// person reads it and sends it, so that open also starts no agent.
+// repo and "Open in Claude" on its card, or on the card of a Homebrew tool or
+// a runtime, open a link that fills the prompt of "Copy prompt" into Claude
+// Desktop's Code tab (rulings R732, R750 and R760); the person reads it and
+// sends it, so that open also starts no agent.
 
 /// PromptPlanPackage is what the prompt needs of one package of a plan.
 public protocol PromptPlanPackage {
@@ -335,9 +336,9 @@ public enum Copied {
     /// agreeLine is the sentence of every prompt that asks the agent to show
     /// each command and to run it only when the person agrees: the last
     /// sentence of agentPrompt and fixPrompt, and a sentence in the middle of
-    /// claudeCodePrompt. A prompt can reach a Claude Code session in the repo
-    /// with one press (ruling R750), so each prompt says it, and one constant
-    /// keeps the words the same.
+    /// claudeCodePrompt and claudeCodeUpdatePrompt. A prompt can reach a
+    /// Claude Code session with one press (rulings R750 and R760), so each
+    /// prompt says it, and one constant keeps the words the same.
     static let agreeLine = "Show me each command, and run it only when I agree."
 
     /// claudeCodePrompt gives the short prompt of the Claude link (ruling
@@ -368,11 +369,38 @@ public enum Copied {
             + "for Claude in Flare Settings, Agent access, and stop."
     }
 
+    /// claudeCodeUpdatePrompt gives the short prompt of the Claude link for
+    /// a Homebrew tool or a runtime (ruling R760), which the link holds only
+    /// when the full prompt of "Copy prompt" is too long for it: a Homebrew
+    /// update with many formulae can come near the limit. It has the shape of
+    /// claudeCodePrompt, but names only the update ID (the thing ID, R502),
+    /// and no name or other text of the feed, because the Flare tools give
+    /// the fix. The link opens in the home folder, which tells Claude
+    /// nothing, so the prompt names no folder. A runtime update changes its
+    /// ID (the major line is part of it), so a not_found asks Claude to find
+    /// the same tool again in flare_updates.
+    ///
+    /// It is nil when canNameInLink is false for the ID and `folder`, the
+    /// home folder that the link opens, so the prompt and the check of the
+    /// card never disagree.
+    static func claudeCodeUpdatePrompt(thingID: String, folder: String) -> String? {
+        guard canNameInLink(thingID: thingID, folder: folder) else {
+            return nil
+        }
+        return "Fix the update \(thingID) that Flare found on my Mac. "
+            + "First call flare_update for this update, and follow its fix. "
+            + agreeLine + " "
+            + "If flare_update says not_found, call flare_updates and find the same tool there. "
+            + "If you do not have the Flare tools, tell me to turn on agent access and to set up the Flare server "
+            + "for Claude in Flare Settings, Agent access, and stop."
+    }
+
     /// canNameInLink says whether claudeCodePrompt can name the update and
     /// the folder, without making the prompt: an ID that is not empty and
     /// needs no U+FFFD, and a folder that a link may open (ClaudeLink.takes).
-    /// claudeCodePrompt asks it, and so does takesClaudeLink on a draw, so
-    /// the check and the prompt never disagree.
+    /// claudeCodePrompt and claudeCodeUpdatePrompt ask it, and so do
+    /// takesClaudeLink and claudeLinkFolder on a draw, so the check and the
+    /// prompt never disagree.
     static func canNameInLink(thingID: String, folder: String) -> Bool {
         !thingID.isEmpty && !needsMark(thingID) && ClaudeLink.takes(folder: folder)
     }
@@ -475,7 +503,8 @@ public enum Opener {
 
     /// perform does what the editor button or "Open in Claude" decided
     /// (claudeCodeOpen). A link that macOS could not open opens the folder
-    /// instead, as the button did before R732. An older Claude Desktop that
+    /// instead, as the button did before R732: the repo folder, or, for a
+    /// Homebrew tool or a runtime, the home folder (ruling R760). An older Claude Desktop that
     /// takes the link but does not know it gives no error, so nothing here
     /// can see that case (ruling R732); "Copy prompt" in the menu of "Open in
     /// Claude" is the way out (ruling R750).
@@ -495,7 +524,8 @@ public enum Opener {
 }
 
 /// EditorOpen is what the editor button of a repo, or "Open in Claude" on
-/// its card, opens (rulings R732 and R750).
+/// the card of a repo, a Homebrew tool or a runtime, opens (rulings R732,
+/// R750 and R760).
 enum EditorOpen: Equatable {
     /// The folder, with the editor, as for every editor.
     case folder(String)
@@ -505,13 +535,21 @@ enum EditorOpen: Equatable {
     case claudeCode(URL, fallback: String)
 }
 
-/// claudeOpenWords is the tooltip of a press that opens the Claude link:
-/// the main part of "Open in Claude" on the card, and the editor button with
-/// Claude Desktop (ruling R750). The link holds the full prompt of "Copy
+/// claudeOpenWords is the tooltip of a press that opens the Claude link in a
+/// repo: the main part of "Open in Claude" on the card of a repo, and the
+/// editor button with Claude Desktop (ruling R750). The link holds the full prompt of "Copy
 /// prompt" with the plan, or, for a plan too long for the link, the short
 /// one that asks the Flare tools for the plan, so the words say only that
 /// the prompt is about the fix plan, which is true for both.
 let claudeOpenWords = "Open the repo in Claude Code with a prompt about the fix plan. "
+    + "Claude sends nothing until you press Return."
+
+/// claudeHomeOpenWords is the tooltip of "Open in Claude" on the card of a
+/// Homebrew tool or a runtime (ruling R760). It names the home folder,
+/// because the link opens Claude Code there, and a person who expects a
+/// project folder must not be surprised. It says "the fix", which is true
+/// for the full prompt and for the short one.
+let claudeHomeOpenWords = "Open Claude Code in your home folder with a prompt about the fix. "
     + "Claude sends nothing until you press Return."
 
 /// editorHelp is the tooltip of the editor button for `editor`. `fillsPrompt`

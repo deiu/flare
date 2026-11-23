@@ -62,8 +62,8 @@ public struct PopoverView: View {
     let scanNow: () -> Void
     let notice: String?
     let chooser: EditorChooser?
-    /// Finds Claude Desktop, for "Open in Claude" on the card of a repo
-    /// (ruling R750); nil, or a nil answer, keeps "Copy prompt". The app
+    /// Finds Claude Desktop, for "Open in Claude" on the card of a repo, a
+    /// Homebrew tool or a runtime (rulings R750 and R760); nil, or a nil answer, keeps "Copy prompt". The app
     /// gives the real look-up (SystemClaudeDesktop), which asks Launch
     /// Services, so the popover asks it only when the panel shows
     /// (claudeApp), never on a draw.
@@ -111,8 +111,8 @@ public struct PopoverView: View {
     /// that sentence and no "Scan now", because no scan can run (for example
     /// when the engine is missing from the app bundle). `chooser` makes the
     /// editor list of a repo in its detail view, and `findClaude` finds Claude
-    /// Desktop for "Open in Claude" on the card of a repo (ruling R750; none
-    /// keeps "Copy prompt"). When the permission of
+    /// Desktop for "Open in Claude" on the card of a repo, a Homebrew tool or
+    /// a runtime (rulings R750 and R760; none keeps "Copy prompt"). When the permission of
     /// `teller` is not `allowed`, the main view says that notifications are
     /// off, and its button calls `notificationsButton` with the line that
     /// the person saw. No teller shows no line, for the tests that are not
