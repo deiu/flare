@@ -15,6 +15,7 @@ A recording scan (`--notify`) and a `KeepState` scan save. A scan with neither (
 
 - A dry scan gives each done thing its own time with `not_recorded`. Only a saving scan writes the done row, and its time then stays.
 - No done row for a thing that leaves while the stored things come from other rules, another filter set or (for that row) another `scan_worktrees`, nor while its own finding keys are still there, hidden ones too (a hidden finding of another key does not block it).
+- A thing whose stored row has another non-empty `version` gets `updated_from` and `updated_at` (this scan); with the same version it keeps those of the row (`carryUpdate`). A dry scan shows them and stores nothing.
 - Image flaw first sights: a saving scan writes the time of this scan, never an older `first_seen`, and drops rows only when the images were covered and no shard that an image reads had a gap. A dry scan writes none.
 
 ## Marks (`marks.go`, `thingmarks.go`, `tomorrow.go`)

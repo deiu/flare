@@ -89,6 +89,10 @@ import (
 // must not stop every scan, and a thing that Flare cannot read back must not
 // count as fixed.
 //
+// A built thing that has a stored row takes its update from it
+// (carryUpdate) before its body is marshalled, so the stored body holds the
+// update and the next scan, or a merge of "Check again", keeps it.
+//
 // Each row carries the filter set of the feed of the last scan that checked
 // it (ruling R521). A thing of this scan whose place was checked takes the
 // feed's set; one that was not checked, and a stored thing kept as not
@@ -143,6 +147,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		old, wasStored := stored[t.ID]
 		if wasStored {
 			paths = unionPaths(t.Paths, old.Paths)
+			carryUpdate(t, old.Body, now)
 		}
 		check := *t
 		check.Paths = paths
@@ -236,6 +241,33 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		done = append(done, newDone...)
 	}
 	return things.Merge(built, kept), done, carry, nil
+}
+
+// carryUpdate sets UpdatedFrom and UpdatedAt of t from the stored body of
+// the same thing, so a card can say "Updated to <version>". When both
+// versions are known and differ, t was updated at now, also to a lower
+// version. When they are the same, t keeps the update of the stored thing,
+// so the words stay until the version changes again. Every other case gives
+// no update: a stored thing of an older build has no version, and a thing
+// whose findings do not agree on one has none either. A stored body that
+// cannot be read gives no update and does not stop the scan (ruling R103).
+// The body is stored after this call, so the next scan reads the update
+// back, and a merge of "Check again" finds it in the things of the check
+// and in the saved output.
+func carryUpdate(t *things.Thing, storedBody []byte, now time.Time) {
+	var old things.Thing
+	if json.Unmarshal(storedBody, &old) != nil {
+		return
+	}
+	switch {
+	case t.Version == "" || old.Version == "":
+	case t.Version != old.Version:
+		at := now
+		t.UpdatedFrom, t.UpdatedAt = old.Version, &at
+	case old.UpdatedAt != nil:
+		at := *old.UpdatedAt
+		t.UpdatedFrom, t.UpdatedAt = old.UpdatedFrom, &at
+	}
 }
 
 // carryMark records in carry that each thing of built whose finding keys

@@ -1272,3 +1272,135 @@ func TestAFrozenFeedReadsTheGapsFromTheStoredManifest(t *testing.T) {
 		})
 	}
 }
+
+// Chrome versions for the update tests: each is below both fixes of the
+// frozen feed (116.0.5845.187 and 124.0.6367.201), so the thing of Chrome
+// keeps the same two flaws at each of them.
+const (
+	chromeA = "100.0.4896.60"
+	chromeB = "110.0.5481.77"
+	chromeC = "115.0.5790.102"
+)
+
+// chromeAt writes Chrome at version and runs a saving scan at hour h. It
+// returns the thing of Chrome.
+func chromeAt(t *testing.T, o Options, h int, version string) things.Thing {
+	t.Helper()
+	writeChrome(t, o.Root, version)
+	return thingOfKind(t, mustThings(t, mustRun(t, at(o, h))), things.KindApp)
+}
+
+// wantUpdate fails the test when th does not say that it was updated from
+// `from` at hour h, or, for an empty from, when it says any update.
+func wantUpdate(t *testing.T, th things.Thing, from string, h int) {
+	t.Helper()
+	if from == "" {
+		if th.UpdatedFrom != "" || th.UpdatedAt != nil {
+			t.Errorf("thing updated from %q at %v, want no update", th.UpdatedFrom, th.UpdatedAt)
+		}
+		return
+	}
+	want := testNow.Add(time.Duration(h) * time.Hour)
+	if th.UpdatedFrom != from || th.UpdatedAt == nil || !th.UpdatedAt.Equal(want) {
+		t.Errorf("thing updated from %q at %v, want from %q at %v", th.UpdatedFrom, th.UpdatedAt, from, want)
+	}
+}
+
+func TestAThingWhoseVersionChangedSaysFromWhichVersionAndWhen(t *testing.T) {
+	o := thingOptions(t, AreaMac)
+	wantUpdate(t, chromeAt(t, o, 0, chromeA), "", 0)
+	got := chromeAt(t, o, 1, chromeB)
+	if got.Version != chromeB {
+		t.Fatalf("thing version = %q, want %q", got.Version, chromeB)
+	}
+	wantUpdate(t, got, chromeA, 1)
+}
+
+func TestTheUpdateStaysWhileTheVersionStays(t *testing.T) {
+	o := thingOptions(t, AreaMac)
+	chromeAt(t, o, 0, chromeA)
+	chromeAt(t, o, 1, chromeB)
+	wantUpdate(t, chromeAt(t, o, 2, chromeB), chromeA, 1)
+}
+
+func TestASecondUpdateReplacesTheFirst(t *testing.T) {
+	o := thingOptions(t, AreaMac)
+	chromeAt(t, o, 0, chromeA)
+	chromeAt(t, o, 1, chromeB)
+	wantUpdate(t, chromeAt(t, o, 2, chromeC), chromeB, 2)
+}
+
+// TestAStoredThingWithNoVersionGivesNoUpdate checks the first scan after the
+// build that adds the version: the stored row has none, so the scan cannot
+// say that the version changed.
+func TestAStoredThingWithNoVersionGivesNoUpdate(t *testing.T) {
+	o := thingOptions(t, AreaMac)
+	chrome := chromeAt(t, o, 0, chromeA)
+	execDB(t, o, `UPDATE things SET body = json_remove(body, '$.version') WHERE id = ?`, chrome.ID)
+	wantUpdate(t, chromeAt(t, o, 1, chromeB), "", 0)
+}
+
+func TestADryScanShowsTheUpdateButDoesNotStoreIt(t *testing.T) {
+	o := thingOptions(t, AreaMac)
+	chrome := chromeAt(t, o, 0, chromeA)
+	writeChrome(t, o.Root, chromeB)
+	dry := at(o, 1)
+	dry.NoNotifyState = true
+	wantUpdate(t, thingOfKind(t, mustThings(t, mustRun(t, dry)), things.KindApp), chromeA, 1)
+
+	rows, _ := thingState(t, o)
+	var stored things.Thing
+	if err := json.Unmarshal(rows[chrome.ID].Body, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Version != chromeA || stored.UpdatedFrom != "" || stored.UpdatedAt != nil {
+		t.Errorf("stored thing has version %q, updated from %q at %v; want the version of the saving scan and no update",
+			stored.Version, stored.UpdatedFrom, stored.UpdatedAt)
+	}
+}
+
+// TestCheckAgainKeepsTheUpdateOfTheScanBefore checks the owner's case: an
+// event scan finds the app at a new version, and then "Check again" merges
+// a check of one area into the saved output. The update stays on the thing
+// when the check is of its own area, which builds it again, and when the
+// check is of another area, which takes it from the saved output.
+func TestCheckAgainKeepsTheUpdateOfTheScanBefore(t *testing.T) {
+	o, _, _ := checkMac(t)
+	scanAt(t, o, 0, false)
+	writeChrome(t, o.Root, chromeB)
+	scanAt(t, o, 1, false)
+	for h, area := range []string{AreaMac, AreaCode} {
+		out := checkArea(t, o, h+2, area)
+		for name, got := range map[string]finding.Output{"output": out, "saved output": savedOutput(t, o)} {
+			list, _, _ := outThings(t, got)
+			chrome := thingOfKind(t, list, things.KindApp)
+			if chrome.UpdatedFrom != chromeA || chrome.UpdatedAt == nil || !chrome.UpdatedAt.Equal(testNow.Add(time.Hour)) {
+				t.Errorf("check of %s, %s: thing updated from %q at %v, want from %q at %v",
+					area, name, chrome.UpdatedFrom, chrome.UpdatedAt, chromeA, testNow.Add(time.Hour))
+			}
+		}
+	}
+}
+
+// TestCarryUpdateGivesNoUpdateWithoutTwoVersions covers the rows that a scan
+// of Chrome does not reach: a stored body that cannot be read, and a thing
+// of this scan with no version of its own.
+func TestCarryUpdateGivesNoUpdateWithoutTwoVersions(t *testing.T) {
+	tests := []struct {
+		name    string
+		version string
+		body    string
+	}{
+		// The version is read before the bad time, so a body read in part
+		// would give an update.
+		{"a stored body that cannot be read", chromeB, `{"version": "` + chromeA + `", "updated_at": "soon"}`},
+		{"a thing with no version", "", `{"version": "` + chromeA + `"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			th := things.Thing{Version: tt.version}
+			carryUpdate(&th, []byte(tt.body), testNow)
+			wantUpdate(t, th, "", 0)
+		})
+	}
+}
