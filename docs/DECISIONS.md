@@ -41,7 +41,7 @@ Next, in this order (keep this list current; remove a line when its work is done
 
 Documents:
 
-- Agent guide (read it first in a new session, any harness, then this file): `AGENTS.md`, with the code conventions in `docs/conventions/`
+- Agent guide (read it first in a new session, any harness, then this file): `AGENTS.md`, with one `AGENTS.md` in each sub-system folder and the code conventions in `docs/conventions/`
 - Design (approved by the owner): `docs/superpowers/specs/2026-11-03-flare-design.md`
 - Engine and test harness design (approved by the owner on 2026-11-04): `docs/superpowers/specs/2026-11-04-flare-engine-design.md`
 - Pipeline plan (all 18 tasks done): `docs/superpowers/plans/2026-11-03-flare-pipeline.md`

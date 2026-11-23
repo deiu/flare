@@ -1,0 +1,40 @@
+# internal/engine: the scan
+
+`Run` (`engine.go`) is one scan: areas `mac` (apps, Homebrew, runtimes, extensions, macOS, Safari), `code` (lock files) and `docker` (images, Dockerfiles), then the sync, exposure, match, the Go call check, findings, marks, things, done things, notifications and the output. `config.go` has the options and resource limits. A scan reads again only changed inputs and matches again only changed components; raise `cacheVersion` when a rule change must redo the caches.
+
+## Feed
+
+- `FeedLocation` and `FeedTrust`: `--feed` (fixed, no move followed), else a stored signed `moved_to`, else the build's URL, else the development fallback; `--pubkey` is one exact key, else the build's keys. A refused or unreadable move is a line of `errors`; the `--feed` line is `Stats.FeedInfo`.
+- The engine reads no file of `flare-pipeline/` except the fallback feed folder. `feed_source` is a host or `folder`, never a path.
+- A "not newer" sync scans and covers as after a 304, with a note in `errors`.
+- The `apps` shard, the distro signal shards and `flare-browser-extension` are not core (`globalShard`): a missing `apps` keeps the coverage; a stale distro shard keeps that distro's stored findings and a missing one changes no coverage; a stale or missing browser extension shard keeps only the stored findings of extensions.
+
+## What a scan may write
+
+A recording scan (`--notify`) and a `KeepState` scan save. A scan with neither (an agent, the harness, `flare_scan`) is dry and writes no state.
+
+- A dry scan gives each done thing its own time with `not_recorded`. Only a saving scan writes the done row, and its time then stays.
+- No done row for a thing that leaves while the stored things come from other rules, another filter set or (for that row) another `scan_worktrees`, nor while its own finding keys are still there, hidden ones too (a hidden finding of another key does not block it).
+- Image flaw first sights: a saving scan writes the time of this scan, never an older `first_seen`, and drops rows only when the images were covered and no shard that an image reads had a gap. A dry scan writes none.
+
+## Marks (`marks.go`, `thingmarks.go`, `tomorrow.go`)
+
+- A Tomorrow mark follows its thing to a new ID when each finding of the new thing was in the old one.
+- An ignore hides a finding when its thing ID, flaw ID and `finding.MarkPlace` match a `thing_marks` row, whatever the version, so a new package or file with the same flaw brings the thing back. A row follows its thing by its `keys`: a saving scan stores the follow, a dry scan applies it in memory only, the summary does not follow. An unreadable row is skipped with one error line.
+- `IgnoreThing` refuses with `ErrThingChanged` when the saved thing holds a key that the person did not see (R538). `UnignoreThing` also deletes the rows of an old ID that follows to the thing.
+
+## Passes on every scan, outside the caches
+
+- `applyLockstep` (`lockstep.go`): checks each lift of `things.LockstepLifts` with `match.ProvenAt`, then `finding.ApplyLockstep`.
+- `applyParentRanges` (`pnpmranges.go`): the range that each parent of an indirect pnpm package declares under `node_modules/.pnpm`.
+- `applyGoRequires` (`gorequires.go`): reads the go.mod of each Go fix target from the module cache (`GOMODCACHE`, else `<home>/go/pkg/mod`) and raises the target of a module that a require line needs, after `match.ProvenAt` (a malicious record stops it). A file that is missing, over 1 MiB or not regular changes nothing. It follows the matches, not the shown findings (R641).
+- A malicious npm package gets the "not installed" steps when its `node_modules` folder does not exist.
+- The finding post-passes (`ApplyRecordNotes` to `ApplyPullAdvice`) take the raw components, so hidden findings count. `codeReadInFull` is true only when the code area had no error line and no not checked go.mod, worktree, gone, unreadable or cloud folder.
+
+## Docker images group (`docker.go`)
+
+`applyDockerUse` runs `docker.UseOf` and stores the use of the files in `docker_files`. A stored row gives use, never proof: an image is unused only when the owner has a chosen folder and this scan's walk read each one in full. The output gets the group thing `docker`; `progress` and `out.Actions` count entries. `mark --thing docker` is refused with exit 64. `TestWriteTheAppDockerFixture` writes the app's Docker fixture.
+
+## Check of one area (`merge.go`)
+
+A whole-Mac scan and a merge (`Options.Merge`) write the saved output; a one-area scan with `--folders` or no `--merge` does not. The merge takes the checked area from the check and the rest from the saved output, then rebuilds order, Docker group, progress, `ignored`, actions and texts. A failed area keeps its saved not checked entries and `area_scans` time, and the things of a place that the check could not read stay. `checkBlind` never counts a merge as complete, and a merge never ends the first scan.

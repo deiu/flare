@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Fails when a living doc names a file that is not there any more, or when a
-// convention file is malformed or missing from AGENTS.md.
+// Fails when a living doc names a file that is not there any more, when a
+// convention file is malformed or missing from AGENTS.md, or when a nested
+// AGENTS.md has no one-line CLAUDE.md beside it or no line in the root index.
 //
 // Stale docs come in one shape: a change updates the doc section it is already
 // editing and leaves an older sentence elsewhere that now contradicts it.
@@ -15,6 +16,12 @@
 // It also holds each file under `docs/conventions/` to the four-field shape
 // the review pass reads, and to a line in the "Conventions" list of AGENTS.md,
 // which is how an agent writing code learns that the rule exists.
+//
+// The guide is split: a short root AGENTS.md and one AGENTS.md in the folder
+// of each sub-system. Each nested file is a living doc too, needs a sibling
+// CLAUDE.md that is exactly `@AGENTS.md` (Claude Code reads CLAUDE.md, Codex
+// reads AGENTS.md), and needs a line in the root "Sub-systems" index, which is
+// how a session that reads only the root learns that the file exists.
 //
 // Adapted from the same gate in the Foxy desktop repo. Zero dependencies on
 // purpose: `node scripts/check-agent-docs.mjs` from the repo root, exit 0 or a
@@ -38,7 +45,47 @@ function livingDocs() {
   // pass reads as its checklist, so a rule naming a moved exemplar would point
   // every review at nothing.
   for (const f of conventionFiles()) docs.push(join("docs", "conventions", f));
+  // The nested guides and their one-line CLAUDE.md files. The import check
+  // below then proves that each CLAUDE.md reaches its own AGENTS.md.
+  for (const f of nestedGuides()) docs.push(f, join(dirname(f), "CLAUDE.md"));
   return docs.filter((d) => existsSync(join(ROOT, d)));
+}
+
+// Folders that hold no guide of this repo: build output, dependencies, Git's
+// own data, and the copies of other repos that tests commit as `dot-git`.
+// Every dot folder is skipped too, because `.claude/worktrees/` holds whole
+// checkouts of this repo, each with its own nested guides.
+const SKIP_DIRS = new Set(["node_modules", ".build", "build", "dot-git"]);
+
+// SwiftPM warns about every file in a target folder that is not a source or
+// a declared resource, so a guide under `app/Sources/` would make each build
+// of the app noisy. Those folders get a section of `app/AGENTS.md` instead.
+const NO_GUIDE_UNDER = join("app", "Sources");
+
+function guidesUnder(dir) {
+  const found = [];
+  if (!existsSync(join(ROOT, dir))) return found;
+  for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+    const rel = join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...guidesUnder(rel));
+    else if (entry.name === "AGENTS.md" || entry.name === "CLAUDE.md") found.push(rel);
+  }
+  return found;
+}
+
+// Every AGENTS.md below the root, as a path from the root. The root file
+// itself is not in the list: it is the index, not an entry of it.
+function nestedGuides(dir = "") {
+  const found = [];
+  for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (entry.name.startsWith(".") || SKIP_DIRS.has(entry.name)) continue;
+      found.push(...nestedGuides(join(dir, entry.name)));
+    } else if (dir !== "" && entry.name === "AGENTS.md") {
+      found.push(join(dir, entry.name));
+    }
+  }
+  return found.sort();
 }
 
 function conventionFiles() {
@@ -85,11 +132,25 @@ function conventionProblems(file, text) {
 // section is checked at review and never seen while the code is written. Only
 // that section counts, since other sections also name some of these files.
 function conventionsSection() {
+  return rootSection("Conventions");
+}
+
+// One `## ` section of the root AGENTS.md, or "" when it is not there.
+function rootSection(title) {
   const text = readFileSync(join(ROOT, "AGENTS.md"), "utf8");
-  const start = text.indexOf("\n## Conventions\n");
+  const start = text.indexOf(`\n## ${title}\n`);
   if (start === -1) return "";
   const end = text.indexOf("\n## ", start + 1);
   return end === -1 ? text.slice(start) : text.slice(start, end);
+}
+
+// The nested guides that the root "Sub-systems" index names. Only that
+// section counts, as for the conventions: a guide named elsewhere in the root
+// is not one that a reader of the index will find.
+function indexedGuides() {
+  return new Set(
+    [...rootSection("Sub-systems").matchAll(/`([^`\s]+\/AGENTS\.md)`/g)].map((m) => m[1]),
+  );
 }
 
 // A token has to look like a path in this repo before we hold the doc to it.
@@ -103,7 +164,7 @@ const EXTENSIONS = [
 ];
 const ROOTS = [
   "cmd/", "internal/", "docs/", "deploy/", "mapping/", "scripts/",
-  "testdata/", "harness/", ".claude/", ".github/",
+  "testdata/", "harness/", ".claude/", ".github/", "app/", "release/", "site/",
 ];
 
 // Every path in these docs is written from the repo root. Files at the root
@@ -121,7 +182,8 @@ function keepToken(raw) {
   if (/[\s<>*$%{}]/.test(token)) return null;
   if (!token.includes("/")) return null;
   if (!ROOTS.some((r) => token.startsWith(r))) return null;
-  // A token that ends in "/" names a folder; the repo map is mostly folders.
+  // A token that ends in "/" names a folder; the sub-system index and the
+  // nested guides name many folders.
   if (token.endsWith("/")) return token;
   if (!EXTENSIONS.some((e) => token.endsWith(e))) return null;
   return token;
@@ -225,10 +287,40 @@ for (const f of conventions) {
   }
 }
 
-if (failures.length === 0 && malformed.length === 0) {
+// A nested guide that Claude Code cannot reach, or that no reader of the root
+// can find, is a guide that only one harness, or nobody, reads. The index is
+// checked both ways, and a name in it is checked on its own, because
+// `keepToken` drops paths under roots such as `app/` and `release/`.
+const guideProblems = [];
+const guides = nestedGuides();
+const indexed = indexedGuides();
+for (const guide of guides) {
+  const claude = join(dirname(guide), "CLAUDE.md");
+  if (!existsExact(claude)) {
+    guideProblems.push(`  ${guide}  has no ${claude} beside it`);
+  } else if (readFileSync(join(ROOT, claude), "utf8") !== "@AGENTS.md\n") {
+    guideProblems.push(`  ${claude}  is not exactly the line \`@AGENTS.md\``);
+  }
+  if (!indexed.has(guide)) {
+    guideProblems.push(`  ${guide}  is not listed in AGENTS.md, "Sub-systems"`);
+  }
+}
+for (const file of guidesUnder(NO_GUIDE_UNDER)) {
+  guideProblems.push(`  ${file}  is in a SwiftPM target folder; put its text in app/AGENTS.md`);
+}
+for (const name of indexed) {
+  if (!existsExact(name)) {
+    guideProblems.push(`  AGENTS.md, "Sub-systems"  names ${name}, which does not exist`);
+  } else if (!guides.includes(name)) {
+    guideProblems.push(`  AGENTS.md, "Sub-systems"  names ${name}, in a folder that the walk skips`);
+  }
+}
+
+if (failures.length === 0 && malformed.length === 0 && guideProblems.length === 0) {
   console.log(
     `check-agent-docs: ${checked} path references resolve, ` +
-      `${conventions.length} conventions are well formed and listed.`,
+      `${conventions.length} conventions are well formed and listed, ` +
+      `${guides.length} nested guides have their CLAUDE.md and an index line.`,
   );
   process.exit(0);
 }
@@ -256,6 +348,17 @@ if (malformed.length > 0) {
     "\nEach file under docs/conventions/ needs `name` (its own file name)," +
       "\n`subject`, `requirement` and `purpose` in its frontmatter, and a line" +
       "\nin AGENTS.md, \"Conventions\".",
+  );
+}
+if (guideProblems.length > 0) {
+  console.error(
+    `${failures.length + malformed.length > 0 ? "\n" : ""}check-agent-docs: ${guideProblems.length} nested guide ${guideProblems.length === 1 ? "problem" : "problems"}.\n`,
+  );
+  for (const line of guideProblems) console.error(line);
+  console.error(
+    "\nEach nested AGENTS.md needs a CLAUDE.md beside it whose whole content is" +
+      "\nthe line `@AGENTS.md`, and a line in AGENTS.md, \"Sub-systems\", that" +
+      "\nnames it from the repo root. Each file that the index names must exist.",
   );
 }
 process.exit(1);

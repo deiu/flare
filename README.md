@@ -252,4 +252,4 @@ make test-go
 make test-swift
 ```
 
-`AGENTS.md` is the guide for work on this repo: the repo map, the rules and the checks. `docs/DECISIONS.md` says where the work is and which decisions wait for the owner. `docs/QA.md` has the owner's live checks.
+`AGENTS.md` is the guide for work on this repo: the index of the sub-systems, the rules and the checks. Each sub-system folder has its own `AGENTS.md` with its details. `docs/DECISIONS.md` says where the work is and which decisions wait for the owner. `docs/QA.md` has the owner's live checks.
