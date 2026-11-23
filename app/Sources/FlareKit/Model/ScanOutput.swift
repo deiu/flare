@@ -299,10 +299,10 @@ public struct Thing: Decodable, Sendable, Identifiable {
     /// What an entry of the Docker group says on top of its thing; nil for
     /// every thing that is not an entry (kind `docker_entry`).
     public let dockerEntry: DockerEntry?
-    /// The version of the thing that the scan read when the thing was
-    /// updated, and the version it had before; "" when the engine gives
-    /// none. `updatedAt` is when the scan saw the change. The "Updated" note
-    /// of a check result needs all of them.
+    /// The installed version when the findings of the thing agree on one,
+    /// else "". Only `updatedFrom` (the version before) and `updatedAt` (when
+    /// the scan saw the change) mark an update. The "Updated" note of a
+    /// check result needs all three.
     public let version: String
     public let updatedFrom: String
     public let updatedAt: Date?
@@ -357,7 +357,8 @@ public struct Thing: Decodable, Sendable, Identifiable {
         // The engine leaves both out of every other thing (omitempty).
         docker = try c.decodeIfPresent(DockerGroup.self, forKey: .docker)
         dockerEntry = try c.decodeIfPresent(DockerEntry.self, forKey: .dockerEntry)
-        // The engine leaves the three out of a thing that was not updated.
+        // The engine leaves `updatedFrom` and `updatedAt` out of a thing that was
+        // not updated, and `version` out when the findings do not agree on one.
         version = try c.decodeIfPresent(String.self, forKey: .version) ?? ""
         updatedFrom = try c.decodeIfPresent(String.self, forKey: .updatedFrom) ?? ""
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)

@@ -993,6 +993,24 @@ func TestARepoThingHasNoVersion(t *testing.T) {
 	}
 }
 
+func TestAHomebrewThingHasNoVersionWhenOneProductIsLeft(t *testing.T) {
+	tests := []struct {
+		name string
+		c    inventory.Component
+	}{
+		{"a formula", brew(inventory.KindFormula, "openssl")},
+		{"a cask", brew(inventory.KindCask, "firefox")},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Build([]finding.Finding{fnd(tc.c, "CVE-2026-1", feed.SeverityHigh)})
+			if len(got) != 1 || got[0].Kind != KindHomebrew || got[0].Version != "" {
+				t.Fatalf("things = %+v, want one Homebrew thing with no version", got)
+			}
+		})
+	}
+}
+
 func TestAThingOfTwoProductsAtOneVersionHasNoVersion(t *testing.T) {
 	got := Build([]finding.Finding{
 		fnd(brew(inventory.KindFormula, "openssl"), "CVE-2026-1", feed.SeverityHigh),

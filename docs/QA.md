@@ -1326,6 +1326,22 @@ The homepage and the sources page now have a description, a canonical address, t
 
 Chat apps keep a preview for days. If the preview is old or empty, add `?x=1` to the link and paste it again. Tell the agent what looks wrong, with the app and what showed.
 
+## 4bf. The Updated note, please verify
+
+When you update an app that still has an open flaw, the card shows a box "Updated to <version> <ago>" with the flaws that may still be open, and the "Check again" result shows the same box (spec of 2026-11-23, ruling R758). The engine remembers a change of version of a thing (`updated_from`, `updated_at`). A repo, Docker, image and Homebrew thing never gets the note. An agent tested this with test data only. It did not open the installed app. Before the steps, install the new build (the owner runs `make app`, then `make install`).
+
+1. **The first scan.** Open Flare and let it scan once with the new build. No card shows the note yet, because the first scan has no older version to compare.
+2. **An update.** Update an app that has an open flaw (for example Cursor), then press "Scan now". Its card shows, with no press, the box "Updated to <version> <time>" and the list of flaws, with "may still be open" in a muted color when a flaw is in doubt, or "is still open" in red when none is.
+3. **The same box after a check.** Press "Check again" on that card. The check result shows the same box. When some flaws are fixed, the second line starts with the count ("1 of 3 flaws fixed. 2 may still be open:").
+4. **Ignore and Undo.** Press "Ignore" on the card, then "Undo" in the note. The card comes back with its box.
+5. **A browser.** Update Zen or Arc, whose flaws come from its engine, and scan again. The card shows "Updated to <version of the app>" and not the version of the engine. A browser that you did not update shows no note.
+6. **The detail view.** Open "Details" of the updated app and press "Check again". The result shows the box. The static view shows no box.
+7. **No false note.** A Homebrew, repo or Docker card never shows the note, also after you upgrade one formula.
+
+To judge: the count chips ("3 flaws", "1 critical") show under the box and repeat it, and the spec sketch shows none. The box also stays until the next version change, so the card is taller for days (the fold budget of R749). Tell the agent if you want the chips or the box to go away after a while.
+
+Tell the agent what looks wrong, with a screenshot.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

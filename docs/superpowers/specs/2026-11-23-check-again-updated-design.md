@@ -61,8 +61,8 @@ Engine (`internal/things`, `internal/engine`):
   set) gives the app's own version, which `match.Resolve` copies into the new
   field `App.HostVersion` (owner, 2026-11-23: "yes, add it"), so Zen and Arc
   get the update too. `componentID` leaves `HostVersion` out, as it leaves
-  out `AppStore`, so no stored match is lost (my call). Repo and Docker
-  things have none (my call).
+  out `AppStore`, so no stored match is lost (my call). Repo, Docker,
+  image and Homebrew things have none (my call).
 - Each flaw of `flaw_list` gets `not_sure`: true when no finding of that flaw
   is `certain` (my call).
 - When a scan builds a thing whose stored row has another non-empty

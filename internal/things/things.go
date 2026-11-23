@@ -585,13 +585,16 @@ func describe(c inventory.Component, kind string) (name, location string) {
 }
 
 // thingVersion is the installed version of a thing, or "" when the findings
-// do not name one version. A repo and a Docker thing hold many packages, so
-// they have none. The engine finding of a host browser carries the version of
-// its app, not its own (AppInfo.HostVersion); one from an older build has no
-// such version, and then the answer is "" and not a wrong one.
+// do not name one version. A repo, a Docker thing, an image and the Homebrew
+// thing hold many products under one fixed ID. The products of one scan may
+// agree, but the next scan may hold another one, and a change of version
+// would then read as an update of a thing that was not updated. So they have
+// none. The engine finding of a host browser carries the version of its app,
+// not its own (AppInfo.HostVersion); one from an older build has no such
+// version, and then the answer is "" and not a wrong one.
 func thingVersion(kind string, fs []finding.Finding) string {
 	switch kind {
-	case KindRepo, KindDocker, KindDockerEntry, KindImage:
+	case KindRepo, KindDocker, KindDockerEntry, KindImage, KindHomebrew:
 		return ""
 	}
 	version, name := "", ""
