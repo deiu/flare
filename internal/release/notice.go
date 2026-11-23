@@ -32,7 +32,7 @@ const SiteTopBar = `<header class="bar">
 // scripts/site_test.go ties the two pages together.
 const (
 	shareImageURL = "https://flarescan.dev/images/share.png"
-	shareImageAlt = "Flare, a menu bar app that shows which security flaws affect your Mac, with its list of urgent updates."
+	shareImageAlt = "Flare, a menu bar app that shows which security flaws affect your Mac, with its list of urgent updates. A note says “Runs on your Mac. Your list stays on it.”"
 )
 
 // The sources page is served at /sources: Cloudflare Pages redirects

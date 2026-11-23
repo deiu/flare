@@ -133,7 +133,9 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
 .hero .words { min-width: 0; }
 .hero h1 { max-width: 11em; }
 .hero .lead { margin-top: 24px; max-width: 27em; }
-.hero .act { margin-top: 36px; }
+.hero .trust { display: flex; align-items: center; gap: 8px; margin-top: 20px; color: var(--muted); font-size: 0.9375rem; line-height: 1.4; }
+.hero .trust svg { flex: none; color: var(--accent); }
+.hero .act { margin-top: 28px; }
 .hero .fine { margin-top: 18px; }
 /* The icon stands above the popover, as the menu bar icon does on the Mac. */
 .show { display: grid; justify-items: center; width: fit-content; max-width: 100%; }
@@ -201,6 +203,17 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
 }
 .privacy p { max-width: 34em; color: var(--soft); font-size: clamp(1.0625rem, 1rem + 0.3vw, 1.125rem); line-height: 1.65; text-wrap: pretty; }
 .faq h2 { align-self: start; }
+/* The four facts sit under the paragraph and span both columns of the split.
+   They are two by two on a wide screen and stack on a phone. */
+.facts {
+  grid-column: 1 / -1; display: grid; gap: 24px 40px; list-style: none; margin: 0; padding: 28px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+}
+.facts li { color: var(--muted); line-height: 1.55; text-wrap: pretty; }
+.facts strong { display: block; margin-bottom: 4px; color: var(--text); font-weight: 600; letter-spacing: -0.005em; }
+@media (min-width: 640px) {
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 32px 36px; }
+}
 /* Agent access sets Flare apart, so its part has more room, larger words
    and a light of its own behind its picture (owner, 2026-11-18). The light
    is the ember of the icon (owner, 2026-11-18), and its middle is weaker
@@ -323,6 +336,7 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
   /* The one moment of the page: the words come in line by line, the icon
      lights up, and the popover opens downward from it, as on the Mac. */
   .js .hero .lead.reveal { transition-delay: 0.07s; }
+  .js .hero .trust.reveal { transition-delay: 0.1s; }
   .js .hero .act.reveal { transition-delay: 0.14s; }
   .js .hero .fine.reveal { transition-delay: 0.21s; }
   .js .hero .lamp.reveal { transform: scale(0.86); transition-duration: 1.1s; transition-delay: 0.1s; }

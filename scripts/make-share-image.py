@@ -56,12 +56,12 @@ d.rounded_rectangle((px, py, px + pw - 1, py + ph - 1), 28, outline=BORDER, widt
 
 # The icon, the headline and the sub line on the left.
 icon = Image.open("app/Resources/AppIcon-1024.png").convert("RGBA").resize((112, 112), Image.LANCZOS)
-img.paste(icon, (80, 126), icon)
+img.paste(icon, (80, 100), icon)
 d = ImageDraw.Draw(img)
 # The icon is dark, so a thin ring keeps its edge on the dark ground.
-d.rounded_rectangle((80, 126, 191, 237), 26, outline=BORDER, width=2)
+d.rounded_rectangle((80, 100, 191, 211), 26, outline=BORDER, width=2)
 head = font(54, "Bold")
-y = 288
+y = 262
 for line in wrap(d, "Know which security flaws affect your Mac.", head, 600):
     d.text((80, y), line, font=head, fill=TEXT)
     y += 66
@@ -70,6 +70,20 @@ y += 14
 for line in wrap(d, "Your apps, your code and your Docker images.", sub, 600):
     d.text((80, y), line, font=sub, fill=MUTED)
     y += 42
+
+# The privacy mark: a pill with a small lock, under the sub line.
+pill_font = font(22, "Medium")
+pill_text = "Runs on your Mac \u00b7 Your list stays on it"
+pill_w = round(d.textlength(pill_text, font=pill_font)) + 84
+pill_y = y + 22
+d.rounded_rectangle((80, pill_y, 80 + pill_w, pill_y + 52), 26, fill=(26, 30, 38), outline=BORDER, width=2)
+lx, ly = 104, pill_y + 14  # the lock: a body and a shackle, 18 pixels wide
+ACCENT = (196, 181, 253)   # #c4b5fd
+d.rounded_rectangle((lx, ly + 10, lx + 18, ly + 24), 4, outline=ACCENT, width=2)
+d.arc((lx + 3, ly, lx + 15, ly + 14), 180, 360, fill=ACCENT, width=2)
+d.line((lx + 3, ly + 7, lx + 3, ly + 10), fill=ACCENT, width=2)
+d.line((lx + 15, ly + 7, lx + 15, ly + 10), fill=ACCENT, width=2)
+d.text((lx + 32, pill_y + 26), pill_text, font=pill_font, fill=TEXT, anchor="lm")
 
 img.save("site/images/share.png", optimize=True)
 

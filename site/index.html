@@ -13,8 +13,8 @@
   licenses", "Release notes", "Contact". The headline, the sub line, the
   one-line texts, the privacy section and the FAQ answers are for the owner to
   change. The release tool sets the link of the data-release mark "notes".
-  The share image words and the text of the Open Graph tags are drafts for the
-  owner too.
+  The share image words, the text of the Open Graph tags, the hero privacy line
+  and the privacy facts are drafts for the owner too.
 -->
 <html lang="en">
 <head>
@@ -23,31 +23,31 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0f1115">
 <title>Flare · Know which security flaws affect your Mac</title>
-<meta name="description" content="Flare tells you which known security flaws affect the apps, code and Docker images on your Mac, how urgent each one is, and what to do.">
+<meta name="description" content="Flare shows which known security flaws affect the apps, code and Docker images on your Mac, and what to do. The check runs on your Mac.">
 <link rel="canonical" href="https://flarescan.dev/">
 <link rel="icon" href="images/icon.png">
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Flare">
 <meta property="og:title" content="Flare · Know which security flaws affect your Mac">
-<meta property="og:description" content="Flare tells you which known security flaws affect the apps, code and Docker images on your Mac, how urgent each one is, and what to do.">
+<meta property="og:description" content="Flare shows which known security flaws affect the apps, code and Docker images on your Mac, and what to do. The check runs on your Mac.">
 <meta property="og:url" content="https://flarescan.dev/">
 <meta property="og:image" content="https://flarescan.dev/images/share.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Flare, a menu bar app that shows which security flaws affect your Mac, with its list of urgent updates.">
+<meta property="og:image:alt" content="Flare, a menu bar app that shows which security flaws affect your Mac, with its list of urgent updates. A note says “Runs on your Mac. Your list stays on it.”">
 <meta property="og:locale" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Flare · Know which security flaws affect your Mac">
-<meta name="twitter:description" content="Flare tells you which known security flaws affect the apps, code and Docker images on your Mac, how urgent each one is, and what to do.">
+<meta name="twitter:description" content="Flare shows which known security flaws affect the apps, code and Docker images on your Mac, and what to do. The check runs on your Mac.">
 <meta name="twitter:image" content="https://flarescan.dev/images/share.png">
-<meta name="twitter:image:alt" content="Flare, a menu bar app that shows which security flaws affect your Mac, with its list of urgent updates.">
+<meta name="twitter:image:alt" content="Flare, a menu bar app that shows which security flaws affect your Mac, with its list of urgent updates. A note says “Runs on your Mac. Your list stays on it.”">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Flare",
-  "description": "Flare tells you which known security flaws affect the apps, code and Docker images on your Mac, how urgent each one is, and what to do.",
+  "description": "Flare shows which known security flaws affect the apps, code and Docker images on your Mac, and what to do. The check runs on your Mac.",
   "url": "https://flarescan.dev/",
   "operatingSystem": "macOS 15 or later",
   "applicationCategory": "SecurityApplication",
@@ -77,6 +77,7 @@
 <div class="words">
 <h1 class="reveal">Know which security flaws affect your Mac.</h1>
 <p class="lead reveal">Flare checks your apps, your code and your Docker images against known flaws, tells you which ones are urgent, and shows what to do.</p>
+<p class="trust reveal"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.75"/><path d="M5.25 7V5a2.75 2.75 0 0 1 5.5 0v2"/></svg><span>Runs on your Mac. Never sends the names or versions of your apps, packages or Docker images.</span></p>
 <p class="act reveal"><a class="button" href="https://downloads.flarescan.dev/Flare.dmg">Download for macOS</a></p>
 <p class="fine reveal"><span>macOS 15 or later ·</span> <span>Apple silicon · Free</span></p>
 </div>
@@ -143,7 +144,13 @@
 <section class="privacy">
 <div class="wrap split">
 <h2 class="reveal">Your list of apps and packages never leaves your Mac.</h2>
-<p class="reveal">Flare downloads a public list of known flaws and compares it with your Mac on your Mac. It sends nothing about what you have installed. If you turn on agent access, your AI agent reads the results, and its own service may get them.</p>
+<p class="reveal">Flare downloads a public list of known flaws and compares it with your Mac on your Mac. It sends no names or versions of what you have installed. If you turn on agent access, your AI agent reads the results, and its own service may get them.</p>
+<ul class="facts reveal">
+<li><strong>Checked on your Mac.</strong> The match of your apps and packages against the list runs on your Mac, not on a server.</li>
+<li><strong>No names or versions go out.</strong> Flare downloads only the parts of the list for the kinds of software it finds, such as npm or Debian 12. No request holds the name or version of an app, a package or a Docker image.</li>
+<li><strong>No account, no tracking.</strong> Flare needs no sign-in, and the app has no analytics. This page loads no script from another site.</li>
+<li><strong>Signed data.</strong> Flare checks every download of the list against a signed index, with keys that the app trusts.</li>
+</ul>
 </div>
 </section>
 
@@ -157,7 +164,7 @@
 </details>
 <details>
 <summary>What does Flare send off my Mac?</summary>
-<p>Nothing about your apps, your code or your images. Flare downloads the public list of flaws from feed.flarescan.dev, and that request holds nothing about your Mac. The check for a new version of Flare sends only the Flare version.</p>
+<p>No name or version of an app, a package, a repo or a Docker image. Flare downloads the parts of the public list of flaws for the kinds of software on your Mac, from feed.flarescan.dev. The host can see those kinds, such as npm or Debian 12, but no name or version. The check for a new version of Flare sends the Flare version and nothing about your Mac.</p>
 </details>
 <details>
 <summary>Where does the vulnerability data come from?</summary>

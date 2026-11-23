@@ -451,6 +451,7 @@ func TestTheSiteHasNoFileThatPagesShouldNotServe(t *testing.T) {
 var (
 	metaContentRe = regexp.MustCompile(`<meta (?:property|name)="([^"]+)" content="([^"]*)">`)
 	canonicalRe   = regexp.MustCompile(`<link rel="canonical" href="([^"]+)">`)
+	jsonLDBlockRe = regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`)
 	locRe         = regexp.MustCompile(`<loc>([^<]+)</loc>`)
 )
 
@@ -546,5 +547,35 @@ func TestThePagesShareOnePreviewImage(t *testing.T) {
 				t.Errorf("%s: %s is %q, index.html has %q", name, key, got, want)
 			}
 		}
+	}
+}
+
+// The home page says what Flare does in four places: the search description,
+// the two preview descriptions and the JSON-LD block. They are edited by hand
+// and drift, which would show a different text in a search result than in a
+// chat preview.
+func TestTheHomePageDescriptionIsTheSameInFourPlaces(t *testing.T) {
+	page := siteFiles(t, ".html")["index.html"]
+	want := metaOf(page, "description")
+	if want == "" {
+		t.Fatal("index.html has no meta description")
+	}
+	for _, key := range []string{"og:description", "twitter:description"} {
+		if got := metaOf(page, key); got != want {
+			t.Errorf("%s is %q, the meta description is %q", key, got, want)
+		}
+	}
+	m := jsonLDBlockRe.FindStringSubmatch(string(page))
+	if m == nil {
+		t.Fatal("index.html has no JSON-LD block")
+	}
+	var ld struct {
+		Description string `json:"description"`
+	}
+	if err := json.Unmarshal([]byte(m[1]), &ld); err != nil {
+		t.Fatal(err)
+	}
+	if ld.Description != want {
+		t.Errorf("the JSON-LD description is %q, the meta description is %q", ld.Description, want)
 	}
 }
