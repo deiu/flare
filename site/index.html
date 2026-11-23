@@ -6,15 +6,20 @@
   2026-11-18, so the page shows no version); the lines under the download
   buttons, "macOS 15 or later · Apple silicon · Free" in the hero and
   "macOS 15 or later · Apple silicon · Signed and notarized by Apple · Free"
-  at the bottom, are the owner's words of 2026-11-18;
+  at the bottom, are the owner's words of 2026-11-18; the heading of the
+  privacy part, "Flare respects your privacy.", is the owner's words of
+  2026-11-23;
   the blocks "Your Mac", "Your code", "Your Docker images"; the feature titles
   "See what is urgent first", "A fix plan for each repo", "Check again after a
   fix", "Your AI agent can help"; and the footer links "Data sources and
   licenses", "Release notes", "Contact". The headline, the sub line, the
-  one-line texts, the privacy section and the FAQ answers are for the owner to
-  change. The release tool sets the link of the data-release mark "notes".
-  The share image words, the text of the Open Graph tags, the hero privacy line
-  and the privacy facts are drafts for the owner too.
+  one-line texts, the four privacy facts and the FAQ answers are for the owner
+  to change. The release tool sets the link of the data-release mark "notes".
+  The share image words, the text of the Open Graph tags and the last sentence
+  of the sub line, which is the privacy promise of the hero, are drafts for
+  the owner too. The promise is part of the sub line and has no class of its
+  own, so that a browser that still holds an older style sheet shows it with
+  the style of the sub line.
 -->
 <html lang="en">
 <head>
@@ -76,8 +81,7 @@
 <div class="wrap split">
 <div class="words">
 <h1 class="reveal">Know which security flaws affect your Mac.</h1>
-<p class="lead reveal">Flare checks your apps, your code and your Docker images against known flaws, tells you which ones are urgent, and shows what to do.</p>
-<p class="trust reveal"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.75"/><path d="M5.25 7V5a2.75 2.75 0 0 1 5.5 0v2"/></svg><span>Runs on your Mac. Never sends the names or versions of your apps, packages or Docker images.</span></p>
+<p class="lead reveal">Flare checks your apps, your code and your Docker images against known flaws, tells you which ones are urgent, and shows what to do. Your list of apps never leaves your Mac.</p>
 <p class="act reveal"><a class="button" href="https://downloads.flarescan.dev/Flare.dmg">Download for macOS</a></p>
 <p class="fine reveal"><span>macOS 15 or later ·</span> <span>Apple silicon · Free</span></p>
 </div>
@@ -143,11 +147,10 @@
 
 <section class="privacy">
 <div class="wrap split">
-<h2 class="reveal">Your list of apps and packages never leaves your Mac.</h2>
-<p class="reveal">Flare downloads a public list of known flaws and checks your Mac against it, on your Mac. If you turn on agent access, your AI agent reads the results, and its own service may get them.</p>
+<h2 class="reveal">Flare respects your privacy.</h2>
 <ul class="facts reveal">
-<li><strong>Checked on your Mac.</strong> Flare matches your apps and packages against the list itself. No server gets your list.</li>
-<li><strong>No names or versions go out.</strong> Flare downloads only the parts of the list for the kinds of software it finds, such as npm or Debian 12. No request holds the name or version of an app, a package or a Docker image.</li>
+<li><strong>Checked on your Mac.</strong> Flare downloads a public list of known flaws and matches your apps and packages against it. No server does the matching.</li>
+<li><strong>No names or versions go out.</strong> Flare downloads only the parts of the list for the kinds of software it finds, such as npm or Debian&nbsp;12. No request holds the name or version of an app, a package or a Docker image.</li>
 <li><strong>No account, no tracking.</strong> Flare needs no sign-in, and the app has no analytics. This page loads no script from another site.</li>
 <li><strong>Signed data.</strong> Flare checks every download of the list against a signed index, with keys that the app trusts.</li>
 </ul>
