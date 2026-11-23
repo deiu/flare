@@ -242,3 +242,12 @@ func TestDoubtAtSaysWhenARecordMayAffectAVersionWithoutProof(t *testing.T) {
 		})
 	}
 }
+
+func TestTheFixTargetWalkReadsAnESRFixedValue(t *testing.T) {
+	a := lodashRecord("A", [2]string{"0", "4.18.0"})
+	b := lodashRecord("B", [2]string{"4.17.23", "ESR4.18.1"})
+	m := targetOf(t, "4.17.21", "A", a, b)
+	if m.Target == nil || m.Target.Version != "4.18.1" || len(m.Target.StillHas) != 0 {
+		t.Fatalf("target = %+v, want 4.18.0 moved to 4.18.1", m.Target)
+	}
+}

@@ -243,6 +243,9 @@ func nextTarget(eco string, hits []hit, cur, line string) (string, bool) {
 		for _, fixes := range h.fixes {
 			low := ""
 			for _, f := range fixes {
+				// The list holds raw event values, so "ESR68.6" is read as
+				// 68.6, the same rule as ChooseFix.
+				f = eventValue(f)
 				if c, err := version.Compare(h.eco, f, cur); err != nil || c <= 0 {
 					continue
 				}
