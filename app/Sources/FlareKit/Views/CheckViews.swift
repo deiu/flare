@@ -127,40 +127,86 @@ struct StillThereBox: View {
     static let shown = 5
 
     var body: some View {
-        let listed = Array(flaws.prefix(Self.shown))
         VStack(alignment: .leading, spacing: 8) {
             Text(headline)
                 .font(Theme.text(.smallMedium))
                 .foregroundStyle(Theme.urgent)
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(listed) { flaw in
-                HStack(spacing: 5) {
-                    LevelSquare(level: flaw.level)
-                    Text(flaw.id)
-                        .font(Theme.text(.code))
-                        .foregroundStyle(Theme.soft)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(LevelSquare.word(flaw.level))
-                        .font(Theme.text(.captionSemibold))
-                        .foregroundStyle(LevelSquare.textColor(flaw.level))
-                    if flaw.exploited {
-                        Text("Exploited")
-                            .font(Theme.text(.captionSemibold))
-                            .foregroundStyle(Theme.urgent)
-                    }
-                }
-            }
-            if remaining > listed.count, !listed.isEmpty {
-                Text(CheckWords.more(remaining - listed.count))
-                    .font(Theme.text(.caption))
-                    .foregroundStyle(Theme.muted)
-            }
+            BoxFlawRows(flaws: flaws, remaining: remaining)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.urgent.opacity(0.10)))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.urgent.opacity(0.35)))
+    }
+}
+
+/// BoxFlawRows lists the flaws of a box, at most `StillThereBox.shown` of them,
+/// and then "and N more". The red box and the update box share it.
+struct BoxFlawRows: View {
+    let flaws: [Flaw]
+    let remaining: Int
+
+    var body: some View {
+        let listed = Array(flaws.prefix(StillThereBox.shown))
+        ForEach(listed) { flaw in
+            HStack(spacing: 5) {
+                LevelSquare(level: flaw.level)
+                Text(flaw.id)
+                    .font(Theme.text(.code))
+                    .foregroundStyle(Theme.soft)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(LevelSquare.word(flaw.level))
+                    .font(Theme.text(.captionSemibold))
+                    .foregroundStyle(LevelSquare.textColor(flaw.level))
+                if flaw.exploited {
+                    Text("Exploited")
+                        .font(Theme.text(.captionSemibold))
+                        .foregroundStyle(Theme.urgent)
+                }
+            }
+        }
+        if remaining > listed.count, !listed.isEmpty {
+            Text(CheckWords.more(remaining - listed.count))
+                .font(Theme.text(.caption))
+                .foregroundStyle(Theme.muted)
+        }
+    }
+}
+
+/// UpdatedBox is the box of a thing that was updated and still has flaws: a
+/// check mark and "Updated to <version> <time>", then what stays open and the
+/// flaws. It is red only when every flaw is sure; with a flaw in doubt it has
+/// a muted fill, because Flare does not know that the flaws apply.
+struct UpdatedBox: View {
+    let note: UpdateNote
+    let flaws: [Flaw]
+    let remaining: Int
+
+    var body: some View {
+        let tint = note.sure ? Theme.urgent : Theme.muted
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.fresh)
+                    .accessibilityHidden(true)
+                Text(note.title)
+                    .font(Theme.text(.smallMedium))
+                    .foregroundStyle(Theme.fresh)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(note.headline)
+                .font(Theme.text(.smallMedium))
+                .foregroundStyle(tint)
+                .fixedSize(horizontal: false, vertical: true)
+            BoxFlawRows(flaws: flaws, remaining: remaining)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tint.opacity(note.sure ? 0.10 : 0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(tint.opacity(0.35)))
     }
 }
 
@@ -194,6 +240,8 @@ struct CheckResultView: View {
     let state: CheckState
     let thing: Thing
     var nextThing: (() -> Void)?
+    /// The time of the "Updated" note; a render test fixes it.
+    var now: Date = Date()
 
     var body: some View {
         switch state {
@@ -209,12 +257,21 @@ struct CheckResultView: View {
                 CheckNoteLine(words: CheckWords.couldNotCheck(why), imagesLeft: imagesLeft)
             case .partly(let fixed, let of, let still):
                 let left = flawsStillThere(outcome, thing: thing)
-                StillThereBox(
-                    headline: CheckWords.partly(fixed: fixed, of: of, still: still.count),
-                    flaws: left.flaws, remaining: left.remaining)
+                if let note = updateNote(thing, outcome: outcome, now: now) {
+                    UpdatedBox(note: note, flaws: left.flaws, remaining: left.remaining)
+                } else {
+                    StillThereBox(
+                        headline: CheckWords.partly(fixed: fixed, of: of, still: still.count),
+                        flaws: left.flaws, remaining: left.remaining)
+                }
             case .notFixed(let count):
                 let left = flawsStillThere(outcome, thing: thing)
-                StillThereBox(headline: CheckWords.notFixed(count: count), flaws: left.flaws, remaining: left.remaining)
+                if let note = updateNote(thing, outcome: outcome, now: now) {
+                    UpdatedBox(note: note, flaws: left.flaws, remaining: left.remaining)
+                } else {
+                    StillThereBox(
+                        headline: CheckWords.notFixed(count: count), flaws: left.flaws, remaining: left.remaining)
+                }
             }
         }
     }

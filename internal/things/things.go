@@ -62,7 +62,7 @@ type Thing struct {
 	NotSure  bool   `json:"not_sure"`
 	// Version is the installed version, when every finding of the thing
 	// agrees on one (thingVersion). UpdatedFrom and UpdatedAt are set by the
-	// engine when a check finds the thing at a newer version than before.
+	// engine when a check finds the thing at another version than before.
 	Version     string           `json:"version,omitempty"`
 	UpdatedFrom string           `json:"updated_from,omitempty"`
 	UpdatedAt   *time.Time       `json:"updated_at,omitempty"`

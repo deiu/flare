@@ -48,6 +48,8 @@ struct NextUpCard: View {
     /// when it is not installed: a repo card then keeps "Copy prompt"
     /// (ruling R750).
     var claude: EditorApp?
+    /// The time of the "Updated" note; a render test fixes it.
+    var now: Date = Date()
 
     /// The thing whose words the card says.
     private var words: Thing { group?.main ?? thing }
@@ -70,7 +72,13 @@ struct NextUpCard: View {
                 }
             }
             if let check {
-                CheckResultView(state: check, thing: words, nextThing: nextThing)
+                CheckResultView(state: check, thing: words, nextThing: nextThing, now: now)
+            } else if let note = updateNote(words, outcome: nil, now: now) {
+                // No press needed: the thing was updated and still has flaws.
+                // The thing's own flaw list is what a "not fixed" check would
+                // list, so the box reuses that rule.
+                let left = flawsStillThere(.notFixed(count: words.flawList.isEmpty ? words.flaws : words.flawList.count), thing: words)
+                UpdatedBox(note: note, flaws: left.flaws, remaining: left.remaining)
             }
             // A fixed thing or one that left the list has nothing left to
             // fix, so its details would be stale.

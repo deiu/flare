@@ -1699,7 +1699,7 @@ private func dockerAdviceOutput(main: String? = nil) throws -> ScanOutput {
 /// real attacks, so the red box shows a level, an ID and "Exploited". The
 /// names are generic, because the PNG files go into Git
 /// (inventory-stays-on-the-mac).
-private func checkOutput(flaws count: Int = 3) throws -> ScanOutput {
+private func checkOutput(flaws count: Int = 3, updated: Bool = false) throws -> ScanOutput {
     let levels = ["critical", "high", "medium", "low", "unknown"]
     let list = (1...count).map { n in
         """
@@ -1716,6 +1716,7 @@ private func checkOutput(flaws count: Int = 3) throws -> ScanOutput {
            "action": {"type": "update_app", "title": "Update Example Notes to 2.0",
                       "steps": ["Open the App Store and update Example Notes."]},
            "flaws": \(count), "critical": 1, "flaw_list": [\(list.joined(separator: ","))],
+           \(updated ? #""version": "2.0", "updated_from": "1.9", "updated_at": "2026-11-16T08:48:00Z","# : "")
            "finding_keys": ["k|notes"]}
         ]}
         """
@@ -1912,11 +1913,37 @@ private func lavenderPixels(_ image: CGImage) -> Int {
     try card(.done(.notFixed(count: 7), name: "Example Notes", imagesLeft: nil), name: "check-not-fixed")
     try card(.done(.couldNotCheck(.dockerOff), name: "Example Notes", imagesLeft: nil), name: "check-could-not")
     try card(.done(.leftList, name: "Example Notes", imagesLeft: nil), name: "check-left")
+    try updatedCards()
     let (presenter, _) = dockerPresenter(try dockerOutput())
     let group = try #require(presenter.dockerGroup("docker"))
     try card(
         .done(.fixed, name: group.main.name, imagesLeft: 4), name: "check-group-fixed",
         thing: try #require(presenter.thing("docker")), group: group)
+}
+
+// A thing that was updated and still has flaws says so on its card with no
+// press, and in a result that is partly or not fixed (spec 4, the update box).
+@MainActor
+private func updatedCards() throws {
+    let plain = try checkOutput(flaws: 3).things[0]
+    let output = try checkOutput(flaws: 3, updated: true)
+    let thing = output.things[0]
+    let now = output.generated
+    func card(_ thing: Thing, _ state: CheckState?, _ name: String) throws -> CGImage {
+        let view = NextUpCard(
+            thing: thing, label: "Do this first", open: {}, ignore: {}, check: state, checkAgain: {},
+            nextThing: {}, now: now)
+        return try render(view.background(Theme.surface), name: name)
+    }
+    let without = try card(plain, nil, "card-not-updated")
+    let with = try card(thing, nil, "card-updated")
+    expectPopoverSized(with, minHeight: 140)
+    #expect(with.height > without.height)
+    let ids = thing.flawList.map(\.id)
+    let partly = try card(thing, .done(.partly(fixed: 1, of: 4, still: ids), name: "Example Notes", imagesLeft: nil), "check-updated-partly")
+    expectPopoverSized(partly, minHeight: 140)
+    let notFixed = try card(thing, .done(.notFixed(count: 3), name: "Example Notes", imagesLeft: nil), "check-updated-not-fixed")
+    expectPopoverSized(notFixed, minHeight: 140)
 }
 
 // The detail view has the check button at the right end of the row of the
