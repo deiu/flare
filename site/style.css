@@ -60,7 +60,6 @@ p { margin: 0; }
 h1, h2 { margin: 0; font-weight: 650; line-height: 1.1; letter-spacing: -0.025em; text-wrap: balance; }
 h1 { font-size: clamp(2.5rem, 5.4vw, 4.25rem); font-weight: 660; line-height: 1.03; letter-spacing: -0.026em; word-spacing: 0.03em; }
 h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
-.privacy h2, .get h2, .feature.spot h2 { font-size: clamp(2rem, 4.2vw, 3.25rem); line-height: 1.06; letter-spacing: -0.032em; }
 .lead { color: var(--soft); font-size: clamp(1.125rem, 1rem + 0.55vw, 1.3125rem); line-height: 1.5; text-wrap: pretty; }
 .fine { color: var(--muted); font-size: 0.875rem; line-height: 1.5; text-wrap: balance; }
 /* Each fact of the small line stays whole and keeps the dot after it, so
