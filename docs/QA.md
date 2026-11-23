@@ -1322,6 +1322,8 @@ The homepage and the sources page now have a description, a canonical address, t
 
 5. **The privacy words.** Open `https://flarescan.dev/` on a wide screen and on a phone (or a narrow window). Read the line under the lead paragraph, "Runs on your Mac. Never sends the names or versions of your apps, packages or Docker images.", with its small lock, and the panel of four facts in the privacy section. The panel is two by two on a wide screen and one column on a phone. The words are drafts (ruling R754). Check that each fact is true for you, and tell the agent which words to change. The link previews of steps 1 and 2 also show a pill "Runs on your Mac · Your list stays on it" under the sub line of the share image. Check that Web Analytics is off for the Pages project `flare`, because the fact "the app has no analytics" and the page itself depend on it.
 
+6. **The 404 page.** Open `https://flarescan.dev/no-such-page` and `https://flarescan.dev/a/b`. Each shows the page "Page not found." with the top bar, the styles and a button to the homepage. In the network panel of the browser, the status of the page is 404 (not 200). The page is served at any depth, so the styles must show at `/a/b` too (ruling R755). The words of the FAQ answer "What does Flare send off my Mac?" are also new: read them.
+
 Chat apps keep a preview for days. If the preview is old or empty, add `?x=1` to the link and paste it again. Tell the agent what looks wrong, with the app and what showed.
 
 ## 5. Decisions that wait for the owner

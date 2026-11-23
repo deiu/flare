@@ -23,31 +23,31 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0f1115">
 <title>Flare · Know which security flaws affect your Mac</title>
-<meta name="description" content="Flare shows which known security flaws affect the apps, code and Docker images on your Mac, and what to do. The check runs on your Mac.">
+<meta name="description" content="Flare shows which known security flaws affect your apps, code and Docker images, and what to do. Every check runs on your Mac.">
 <link rel="canonical" href="https://flarescan.dev/">
 <link rel="icon" href="images/icon.png">
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Flare">
 <meta property="og:title" content="Flare · Know which security flaws affect your Mac">
-<meta property="og:description" content="Flare shows which known security flaws affect the apps, code and Docker images on your Mac, and what to do. The check runs on your Mac.">
+<meta property="og:description" content="Flare shows which known security flaws affect your apps, code and Docker images, and what to do. Every check runs on your Mac.">
 <meta property="og:url" content="https://flarescan.dev/">
 <meta property="og:image" content="https://flarescan.dev/images/share.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Flare, a menu bar app that shows which security flaws affect your Mac, with its list of urgent updates. A note says “Runs on your Mac. Your list stays on it.”">
+<meta property="og:image:alt" content="Flare, a menu bar app that shows which security flaws affect your Mac, with its list of urgent updates. A note says that it runs on your Mac and that your list stays on it.">
 <meta property="og:locale" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Flare · Know which security flaws affect your Mac">
-<meta name="twitter:description" content="Flare shows which known security flaws affect the apps, code and Docker images on your Mac, and what to do. The check runs on your Mac.">
+<meta name="twitter:description" content="Flare shows which known security flaws affect your apps, code and Docker images, and what to do. Every check runs on your Mac.">
 <meta name="twitter:image" content="https://flarescan.dev/images/share.png">
-<meta name="twitter:image:alt" content="Flare, a menu bar app that shows which security flaws affect your Mac, with its list of urgent updates. A note says “Runs on your Mac. Your list stays on it.”">
+<meta name="twitter:image:alt" content="Flare, a menu bar app that shows which security flaws affect your Mac, with its list of urgent updates. A note says that it runs on your Mac and that your list stays on it.">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Flare",
-  "description": "Flare shows which known security flaws affect the apps, code and Docker images on your Mac, and what to do. The check runs on your Mac.",
+  "description": "Flare shows which known security flaws affect your apps, code and Docker images, and what to do. Every check runs on your Mac.",
   "url": "https://flarescan.dev/",
   "operatingSystem": "macOS 15 or later",
   "applicationCategory": "SecurityApplication",
@@ -144,9 +144,9 @@
 <section class="privacy">
 <div class="wrap split">
 <h2 class="reveal">Your list of apps and packages never leaves your Mac.</h2>
-<p class="reveal">Flare downloads a public list of known flaws and compares it with your Mac on your Mac. It sends no names or versions of what you have installed. If you turn on agent access, your AI agent reads the results, and its own service may get them.</p>
+<p class="reveal">Flare downloads a public list of known flaws and checks your Mac against it, on your Mac. If you turn on agent access, your AI agent reads the results, and its own service may get them.</p>
 <ul class="facts reveal">
-<li><strong>Checked on your Mac.</strong> The match of your apps and packages against the list runs on your Mac, not on a server.</li>
+<li><strong>Checked on your Mac.</strong> Flare matches your apps and packages against the list itself. No server gets your list.</li>
 <li><strong>No names or versions go out.</strong> Flare downloads only the parts of the list for the kinds of software it finds, such as npm or Debian 12. No request holds the name or version of an app, a package or a Docker image.</li>
 <li><strong>No account, no tracking.</strong> Flare needs no sign-in, and the app has no analytics. This page loads no script from another site.</li>
 <li><strong>Signed data.</strong> Flare checks every download of the list against a signed index, with keys that the app trusts.</li>
@@ -164,7 +164,7 @@
 </details>
 <details>
 <summary>What does Flare send off my Mac?</summary>
-<p>No name or version of an app, a package, a repo or a Docker image. Flare downloads the parts of the public list of flaws for the kinds of software on your Mac, from feed.flarescan.dev. The host can see those kinds, such as npm or Debian 12, but no name or version. The check for a new version of Flare sends the Flare version and nothing about your Mac.</p>
+<p>Never the name or version of an app, a package, a repo or a Docker image. Flare downloads the public list of flaws from feed.flarescan.dev, but only the parts for the kinds of software on your Mac. So the server can see those kinds, such as npm or Debian 12, but not what you have installed. The check for a new version of Flare sends only the version of Flare and of its update library.</p>
 </details>
 <details>
 <summary>Where does the vulnerability data come from?</summary>
@@ -176,7 +176,7 @@
 </details>
 <details>
 <summary>Does Flare change anything on my Mac by itself?</summary>
-<p>No. Flare reads your Mac and shows what to do. It runs no fix. You do each step yourself, and Flare checks again when you ask.</p>
+<p>No. Flare reads your Mac and shows what to do, but it runs no fix: you do each step yourself. Flare scans in the background: when something on your Mac changes, when new flaw data comes out, and at least once a day. You can turn off the scans on change and on new data in the settings. After a fix, press the check button on its card to see the result at once.</p>
 </details>
 <details>
 <summary>How do updates work?</summary>

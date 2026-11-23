@@ -425,10 +425,79 @@ func TestTheSiteNamesTheNewestRelease(t *testing.T) {
 // to the other.
 func TestTheSitePagesShareOneTopBar(t *testing.T) {
 	for name, b := range siteFiles(t, ".html") {
-		if !strings.Contains(string(b), release.SiteTopBar) {
+		text := string(b)
+		if name == notFoundPage {
+			// Pages serves the 404 page at any depth, so its links start with
+			// "/". Map them to the form of the other pages, then compare.
+			text = rootedToRelative.Replace(text)
+		}
+		if !strings.Contains(text, release.SiteTopBar) {
 			t.Errorf("%s does not hold release.SiteTopBar", name)
 		}
 	}
+}
+
+const notFoundPage = "404.html"
+
+var rootedToRelative = strings.NewReplacer(
+	`href="/#`, `href="index.html#`,
+	`href="/"`, `href="index.html"`,
+	`src="/images/`, `src="images/`,
+)
+
+var urlAttrRe = regexp.MustCompile(`(?i)\s(?:href|src)\s*=\s*"([^"]*)"`)
+
+// notFoundProblems lists what would break the 404 page at a depth such as
+// /a/b/c: a relative address, and a missing noindex, which would let a search
+// engine list the page.
+func notFoundProblems(page []byte) []string {
+	var problems []string
+	for _, m := range urlAttrRe.FindAllStringSubmatch(string(page), -1) {
+		v := m[1]
+		if !strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "https://") && !strings.HasPrefix(v, "#") {
+			problems = append(problems, fmt.Sprintf("%q is a relative address", v))
+		}
+	}
+	if !strings.Contains(string(page), `<meta name="robots" content="noindex">`) {
+		problems = append(problems, "no noindex")
+	}
+	return problems
+}
+
+func TestTheNotFoundPageWorksAtAnyDepth(t *testing.T) {
+	page, err := os.ReadFile(filepath.Join(siteDir, notFoundPage))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range notFoundProblems(page) {
+		t.Error(notFoundPage + ": " + p)
+	}
+	if n := strings.Count(strings.ToLower(string(page)), "<script"); n != 0 {
+		t.Errorf("%s has %d script tags, want none", notFoundPage, n)
+	}
+	if p := notFoundProblems([]byte(`<link href="style.css">`)); len(p) == 0 {
+		t.Error("a relative address was accepted")
+	}
+}
+
+// sitemapPages are the pages that search engines and link previews see: the
+// pages of sitemap.xml. The 404 page is not one of them.
+func sitemapPages(t *testing.T) map[string][]byte {
+	t.Helper()
+	pages := siteFiles(t, ".html")
+	out := map[string][]byte{}
+	for _, loc := range sitemapLocs(t) {
+		name := pageFile(loc)
+		if b, ok := pages[name]; ok {
+			out[name] = b
+		}
+	}
+	for name := range pages {
+		if _, ok := out[name]; !ok && name != notFoundPage {
+			t.Errorf("%s is a page of the site and is not in sitemap.xml", name)
+		}
+	}
+	return out
 }
 
 func TestTheSiteHasNoFileThatPagesShouldNotServe(t *testing.T) {
@@ -508,7 +577,7 @@ func TestThePreviewImagesAndTheSitemapNameFilesThatExist(t *testing.T) {
 			t.Errorf("sitemap.xml: %s names no file of site/: %v", loc, err)
 		}
 	}
-	for name, b := range siteFiles(t, ".html") {
+	for name, b := range sitemapPages(t) {
 		for _, key := range []string{"og:image", "twitter:image"} {
 			v := metaOf(b, key)
 			if !strings.HasPrefix(v, siteOrigin) {
@@ -536,7 +605,7 @@ func TestThePreviewImagesAndTheSitemapNameFilesThatExist(t *testing.T) {
 // The two pages show one preview, so a change of the image on one page
 // cannot leave the other behind.
 func TestThePagesShareOnePreviewImage(t *testing.T) {
-	pages := siteFiles(t, ".html")
+	pages := sitemapPages(t)
 	for _, key := range []string{"og:image", "og:image:alt"} {
 		want := metaOf(pages["index.html"], key)
 		if want == "" {
