@@ -52,14 +52,20 @@ type Label struct {
 // Thing is one unit that the person fixes in one sitting. The JSON names are
 // the contract that the app and the agent read.
 type Thing struct {
-	ID          string           `json:"id"`
-	Place       string           `json:"place"`
-	Kind        string           `json:"kind"`
-	Name        string           `json:"name"`
-	Location    string           `json:"location"`
-	When        string           `json:"when"`
-	Reason      Label            `json:"reason"`
-	NotSure     bool             `json:"not_sure"`
+	ID       string `json:"id"`
+	Place    string `json:"place"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name"`
+	Location string `json:"location"`
+	When     string `json:"when"`
+	Reason   Label  `json:"reason"`
+	NotSure  bool   `json:"not_sure"`
+	// Version is the installed version, when every finding of the thing
+	// agrees on one (thingVersion). UpdatedFrom and UpdatedAt are set by the
+	// engine when a check finds the thing at a newer version than before.
+	Version     string           `json:"version,omitempty"`
+	UpdatedFrom string           `json:"updated_from,omitempty"`
+	UpdatedAt   *time.Time       `json:"updated_at,omitempty"`
 	Effort      Label            `json:"effort"`
 	Action      finding.Action   `json:"action"`
 	Actions     []finding.Action `json:"actions"`
@@ -424,6 +430,7 @@ func makeThing(id string, fs []finding.Finding, now time.Time) Thing {
 		Paths:       map[string][]string{},
 	}
 	t.Name, t.Location = describe(top.Component, kind)
+	t.Version = thingVersion(kind, fs)
 	entry, isEntry := entryOfFinding(top)
 	if isEntry {
 		t.Name, t.Location = entryName(entry, top.Component)
@@ -575,6 +582,37 @@ func describe(c inventory.Component, kind string) (name, location string) {
 		return c.Location.ImageRef, ""
 	}
 	return c.Name, c.Location.Path
+}
+
+// thingVersion is the installed version of a thing, or "" when the findings
+// do not name one version. A repo and a Docker thing hold many packages, so
+// they have none. The engine finding of a host browser carries the version of
+// its app, not its own (AppInfo.HostVersion); one from an older build has no
+// such version, and then the answer is "" and not a wrong one.
+func thingVersion(kind string, fs []finding.Finding) string {
+	switch kind {
+	case KindRepo, KindDocker, KindDockerEntry, KindImage:
+		return ""
+	}
+	version, name := "", ""
+	for i, f := range fs {
+		v := f.Component.Version
+		own := true
+		if a := f.Component.App; a != nil && a.HostProduct != "" {
+			v, own = a.HostVersion, false
+		}
+		if i > 0 && v != version {
+			return ""
+		}
+		if own {
+			if name != "" && f.Component.Name != name {
+				return ""
+			}
+			name = f.Component.Name
+		}
+		version = v
+	}
+	return version
 }
 
 // whenRank orders the time words, Today first.

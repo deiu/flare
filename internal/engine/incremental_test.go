@@ -478,3 +478,31 @@ func TestComponentIDLeavesOutWhatNoMatchReads(t *testing.T) {
 		})
 	}
 }
+
+// TestHostVersionIsNotPartOfTheComponentID: the engine component of a host
+// browser carries the version of its app for the app only, so an update of
+// the app must not make the stored matches of the engine miss.
+func TestHostVersionIsNotPartOfTheComponentID(t *testing.T) {
+	engine := func(host string) inventory.Component {
+		return inventory.Component{
+			Kind: inventory.KindApp, Ecosystem: "Flare:macapp", Name: "firefox", Version: "160.0.1",
+			Location: inventory.Location{Path: "/Applications/Zen.app"},
+			App:      &inventory.AppInfo{Channel: "release", HostProduct: "zen", HostVersion: host},
+		}
+	}
+	a, b := engine("1.17.3b"), engine("1.18.0b")
+	idA, err := componentID(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idB, err := componentID(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if idA != idB {
+		t.Error("two engine components that differ only in HostVersion have two IDs")
+	}
+	if a.App.HostVersion != "1.17.3b" {
+		t.Error("componentID changed the component of its caller")
+	}
+}

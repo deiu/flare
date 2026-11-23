@@ -328,3 +328,22 @@ func TestResolveLeavesAFormulaThatIsNotMappedAsItIs(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestTheEngineComponentOfAnAppCarriesTheAppVersion(t *testing.T) {
+	products, ecos := mappingOf(t, syncedDB(t))
+	products = withEngines(products)
+	zen := appWithEngine("app.zen-browser.zen", "1.17.3b", "/Applications/Zen.app", feed.EngineGecko, "160.0.1")
+	comps, _ := Resolve(products, ecos, nil, []inventory.Component{zen})
+	var engine *inventory.Component
+	for i := range comps {
+		if comps[i].App != nil && comps[i].App.HostProduct == "zen" {
+			engine = &comps[i]
+		}
+	}
+	if engine == nil {
+		t.Fatalf("no engine component in %+v", comps)
+	}
+	if engine.Version != "160.0.1" || engine.App.HostVersion != "1.17.3b" {
+		t.Errorf("engine version %q, host version %q; want 160.0.1 and 1.17.3b", engine.Version, engine.App.HostVersion)
+	}
+}

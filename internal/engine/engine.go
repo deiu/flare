@@ -1111,20 +1111,23 @@ func nodeModulesState(folder string, keys []string) (known, installed bool) {
 
 // componentID is the SHA-256 of the component as JSON: every field that a
 // match can read is in it, so equal IDs match the same records the same way.
-// Exposure, Docker and AppInfo.AppStore are left out because no match reads
-// them, and the live component is put back on a stored match; with them, a
+// Exposure, Docker, AppInfo.AppStore and AppInfo.HostVersion are left out
+// because no match reads them, and the live component is put back on a stored match; with them, a
 // new open port or a container that starts would match the component again
 // for nothing. Without AppStore, the stored matches of an older build stay
 // valid for an App Store copy, and its finding still gets the flag from the
-// live component (R737).
+// live component (R737). Without HostVersion, the stored matches of an older
+// build stay valid for an engine component, and an update of its app does not
+// match it again for nothing.
 func componentID(c inventory.Component) (string, error) {
 	c.Exposure = inventory.Exposure{}
 	c.Docker = nil
-	if c.App != nil && c.App.AppStore {
+	if c.App != nil && (c.App.AppStore || c.App.HostVersion != "") {
 		// App is a pointer that the caller shares, so the copy keeps the
 		// caller's component as it is.
 		a := *c.App
 		a.AppStore = false
+		a.HostVersion = ""
 		c.App = &a
 	}
 	body, err := json.Marshal(c)

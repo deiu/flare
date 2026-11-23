@@ -934,3 +934,71 @@ func TestTheAppAreaFixtureHoldsTheRuleOfThisEngine(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAppThingHasTheVersionOfItsFindings(t *testing.T) {
+	c := app("/Applications/Cursor.app", "3.31.15")
+	c.Name = "cursor"
+	got := BuildAt([]finding.Finding{
+		fnd(c, "CVE-2026-1", feed.SeverityHigh),
+		fnd(c, "CVE-2026-2", feed.SeverityHigh),
+	}, time.Now())
+	if len(got) != 1 || got[0].Version != "3.31.15" {
+		t.Fatalf("things = %+v, want one thing with version 3.31.15", got)
+	}
+}
+
+func TestAThingWithTwoVersionsHasNoVersion(t *testing.T) {
+	const path = "/Applications/Cursor.app"
+	got := Build([]finding.Finding{
+		fnd(app(path, "1.0"), "CVE-2026-1", feed.SeverityHigh),
+		fnd(app(path, "2.0"), "CVE-2026-2", feed.SeverityHigh),
+	})
+	if len(got) != 1 || got[0].Version != "" {
+		t.Fatalf("things = %+v, want one thing with no version", got)
+	}
+}
+
+func TestAnEngineFindingGivesTheVersionOfItsApp(t *testing.T) {
+	const path = "/Applications/Zen.app"
+	engine := func(hostVersion string) finding.Finding {
+		c := engineOf(path, "zen")
+		c.Version = "160.0.1"
+		c.App.HostVersion = hostVersion
+		return fnd(c, "CVE-2026-11", feed.SeverityHigh, notSure)
+	}
+	own := fnd(app(path, "1.17.3b"), "CVE-2026-10", feed.SeverityHigh)
+	tests := []struct {
+		name string
+		fs   []finding.Finding
+		want string
+	}{
+		{"engine findings only", []finding.Finding{engine("1.17.3b")}, "1.17.3b"},
+		{"engine and own findings", []finding.Finding{own, engine("1.17.3b")}, "1.17.3b"},
+		{"an engine finding of an older build", []finding.Finding{engine("")}, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Build(tc.fs)
+			if len(got) != 1 || got[0].Version != tc.want {
+				t.Errorf("version = %+v, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestARepoThingHasNoVersion(t *testing.T) {
+	got := Build([]finding.Finding{fnd(pkg("/Users/me/code/web", "left-pad"), "CVE-2026-1", feed.SeverityHigh)})
+	if len(got) != 1 || got[0].Kind != KindRepo || got[0].Version != "" {
+		t.Fatalf("things = %+v, want one repo thing with no version", got)
+	}
+}
+
+func TestAThingOfTwoProductsAtOneVersionHasNoVersion(t *testing.T) {
+	got := Build([]finding.Finding{
+		fnd(brew(inventory.KindFormula, "openssl"), "CVE-2026-1", feed.SeverityHigh),
+		fnd(brew(inventory.KindFormula, "curl"), "CVE-2026-2", feed.SeverityHigh),
+	})
+	if len(got) != 1 || got[0].Kind != KindHomebrew || got[0].Version != "" {
+		t.Fatalf("things = %+v, want one Homebrew thing with no version", got)
+	}
+}

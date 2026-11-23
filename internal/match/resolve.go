@@ -202,7 +202,7 @@ func engineComponent(c inventory.Component, host *feed.Product, byID map[string]
 		Version:   c.App.EngineVersion,
 		SourceID:  c.SourceID,
 		Location:  c.Location,
-		App:       &inventory.AppInfo{Channel: channel, HostProduct: host.ID},
+		App:       &inventory.AppInfo{Channel: channel, HostProduct: host.ID, HostVersion: c.Version},
 		Exposure:  c.Exposure,
 	}, true
 }

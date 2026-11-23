@@ -17,6 +17,7 @@ import (
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
+	"github.com/deiu/flare/internal/match"
 	"github.com/deiu/flare/internal/version"
 )
 
@@ -63,6 +64,9 @@ type Flaw struct {
 	// no fixed version, because the whole package is the problem, so the
 	// app shows "Remove this package" and not "No fix yet".
 	Malicious bool `json:"malicious,omitempty"`
+	// NotSure is true when no finding of the flaw is certain, so the app can
+	// say that the match is a doubt (doubt-means-not-sure).
+	NotSure bool `json:"not_sure,omitempty"`
 }
 
 // likelyEPSS is the EPSS from which a flaw is likely to be used soon: a 10%
@@ -110,9 +114,13 @@ func flawList(fs []finding.Finding, thingName string) ([]Flaw, FlawCounts) {
 				// A vulnerability ID is one record, so the kind of the first
 				// finding is the kind of every finding of the flaw.
 				Malicious: f.Kind == finding.KindMalicious,
+				NotSure:   f.Confidence != match.Certain,
 			}}
 			byID[f.VulnID] = e
 			all = append(all, e)
+		}
+		if f.Confidence == match.Certain {
+			e.flaw.NotSure = false
 		}
 		if l := levelOf(f); severityRank[l] > severityRank[e.flaw.Level] {
 			e.flaw.Level = l

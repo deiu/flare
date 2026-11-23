@@ -1,6 +1,7 @@
 package things
 
 import (
+	"maps"
 	"slices"
 	"testing"
 
@@ -358,5 +359,23 @@ func TestAMaliciousPackageFlawIsMarkedMalicious(t *testing.T) {
 	}
 	if seen != len(want) {
 		t.Errorf("flaws = %d, want %d", seen, len(want))
+	}
+}
+
+func TestAFlawIsNotSureOnlyWhenNoFindingOfItIsCertain(t *testing.T) {
+	zed := app("/Applications/Zed.app", "1")
+	other := app("/Applications/Zed Preview.app", "1")
+	got, _ := flawList([]finding.Finding{
+		fnd(zed, "CVE-2026-1", feed.SeverityHigh, notSure),
+		fnd(other, "CVE-2026-1", feed.SeverityHigh),
+		fnd(zed, "CVE-2026-2", feed.SeverityHigh, notSure),
+	}, "Zed")
+	notSureOf := map[string]bool{}
+	for _, f := range got {
+		notSureOf[f.ID] = f.NotSure
+	}
+	want := map[string]bool{"CVE-2026-1": false, "CVE-2026-2": true}
+	if !maps.Equal(notSureOf, want) {
+		t.Errorf("not_sure by flaw = %v, want %v", notSureOf, want)
 	}
 }

@@ -8,6 +8,7 @@ A thing is one unit of update (app design D), built from the active findings in 
 - The reason comes from the findings of the highest tier. An exposed finding is reachable only at `top` or `notify`. `critical_dev` replaces `critical` when every certain critical flaw is in a dev dependency; a package with no dependency data counts as runtime.
 - Effort: `check_advisory` for an unknown fix (and a repo whose findings all have one). A repo is `one_command` only when its whole plan is one command; a folded worktree counts its folder's commands again. An `update_app` of a copy with an App Store receipt is `app_store` whatever the entry says.
 - The main action is the group of the most urgent finding (`MoreUrgent`, which the MCP server uses too). In `Order` a thing with no active finding keeps its given place.
+- `Thing.Version` is the installed version, set only when every finding gives one version (`thingVersion`). The engine finding of a host browser gives `AppInfo.HostVersion`, the version of its app, not its own; an older stored one has none, so the version stays empty. A repo, Docker and image thing has none. `Flaw.NotSure` is true when no finding of the flaw is certain.
 - `Done` has `not_recorded` when a dry scan found it done. `IgnoredThings` gives the things of the marked findings that have no thing.
 
 ## The fix plan of a repo (`plan.go`, `manifest.go`, `cooldown.go`)

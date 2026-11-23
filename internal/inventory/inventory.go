@@ -221,6 +221,11 @@ type AppInfo struct {
 	// Zen). It is the product ID of that app, so the findings of the engine
 	// join the app's update and name it in the action.
 	HostProduct string `json:"host_product,omitempty"`
+	// HostVersion is the version of that app, set with HostProduct. The
+	// version of the engine component is the engine's, so a thing needs
+	// this to say which version of the app is installed. No match reads
+	// it, so componentID leaves it out.
+	HostVersion string `json:"host_version,omitempty"`
 	// AppStore is true when this copy of the app came from the Mac App
 	// Store: its bundle holds the receipt file Contents/_MASReceipt/receipt.
 	// The same app can also be a direct download (Slack, Telegram, Word),
