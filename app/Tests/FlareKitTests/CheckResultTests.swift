@@ -10,9 +10,17 @@ import Testing
 /// A thing as the output after the check lists it. `flaws` are flaw IDs in
 /// `flaw_list` order; `kind` decides the area.
 private func thingJSON(
-    _ id: String, kind: String = "app", flaws: [String] = [], keys: [String] = [], notChecked: String = ""
+    _ id: String, kind: String = "app", flaws: [String] = [], keys: [String] = [], notChecked: String = "",
+    version: String = "", updatedFrom: String = "", updatedAt: String = "", notSureFlaws: Set<String> = [],
+    flawCount: Int? = nil
 ) -> String {
-    let list = flaws.map { "{\"id\": \"\($0)\", \"title\": \"t\"}" }.joined(separator: ", ")
+    let list = flaws.map {
+        "{\"id\": \"\($0)\", \"title\": \"t\"\(notSureFlaws.contains($0) ? #", "not_sure": true"# : "")}"
+    }.joined(separator: ", ")
+    var update = ""
+    if !version.isEmpty { update += #", "version": "\#(version)""# }
+    if !updatedFrom.isEmpty { update += #", "updated_from": "\#(updatedFrom)""# }
+    if !updatedAt.isEmpty { update += #", "updated_at": "\#(updatedAt)""# }
     let keyList = keys.map { "\"\($0)\"" }.joined(separator: ", ")
     let nc = notChecked.isEmpty ? "" : #", "not_checked": "\#(notChecked)""#
     return """
@@ -20,8 +28,8 @@ private func thingJSON(
          "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
          "effort": {"code": "update", "label": "Update"},
          "action": {"type": "update_app", "title": "Update Arc", "command": "", "steps": null},
-         "actions": null, "flaws": \(flaws.count), "critical": 0, "flaw_list": [\(list)],
-         "finding_keys": [\(keyList)]\(nc)}
+         "actions": null, "flaws": \(flawCount ?? flaws.count), "critical": 0, "flaw_list": [\(list)],
+         "finding_keys": [\(keyList)]\(nc)\(update)}
         """
 }
 
@@ -258,4 +266,85 @@ private func checkOutcomeFollowsTheOutputAfterTheCheck(row: Row) throws {
         let look = CheckAgainLook.of(checking: checking, reduceMotion: reduceMotion)
         #expect(look == CheckAgainLook(turns: turns, words: words), Comment(rawValue: row))
     }
+}
+
+// The engine writes the version of an updated thing, the version it was, the
+// time of the update, and a doubt on a flaw. An older engine writes none.
+@Test func anUpdatedThingDecodesItsVersionAndTime() throws {
+    let updated = try output(things: [
+        thingJSON(
+            "app|Arc", flaws: ["CVE-1", "CVE-2"], version: "3.31.15", updatedFrom: "3.31.14",
+            updatedAt: "2026-11-16T08:48:00Z", notSureFlaws: ["CVE-2"])
+    ]).things[0]
+    #expect(updated.version == "3.31.15")
+    #expect(updated.updatedFrom == "3.31.14")
+    #expect(updated.updatedAt == time("2026-11-16T08:48:00Z"))
+    #expect(updated.flawList.map(\.notSure) == [false, true])
+
+    let plain = try output(things: [thingJSON("app|Arc", flaws: ["CVE-1"])]).things[0]
+    #expect(plain.version == "")
+    #expect(plain.updatedFrom == "")
+    #expect(plain.updatedAt == nil)
+    #expect(plain.flawList.map(\.notSure) == [false])
+}
+
+@Test func theUpdateWordsSayWhatTheSpecSays() {
+    #expect(CheckWords.updated(version: "3.31.15", ago: "12 min ago") == "Updated to 3.31.15 12 min ago")
+    #expect(CheckWords.openAfterUpdate(fixed: 0, of: 2, still: 2, sure: false) == "2 flaws may still be open:")
+    #expect(CheckWords.openAfterUpdate(fixed: 0, of: 1, still: 1, sure: true) == "1 flaw is still open:")
+    #expect(CheckWords.openAfterUpdate(fixed: 0, of: 2, still: 2, sure: true) == "2 flaws are still open:")
+    #expect(
+        CheckWords.openAfterUpdate(fixed: 1, of: 3, still: 2, sure: false)
+            == "1 of 3 flaws fixed. 2 may still be open:")
+    #expect(CheckWords.openAfterUpdate(fixed: 1, of: 1, still: 1, sure: true).hasPrefix("1 of 1 flaw fixed."))
+}
+
+private let updateNow = time("2026-11-16T09:00:00Z")
+private let updatedAtText = "2026-11-16T08:48:00Z"
+
+private func updatedThing(
+    version: String = "3.31.15", at: String = updatedAtText, flaws: [String] = ["CVE-1", "CVE-2"],
+    notSureFlaws: Set<String> = [], flawCount: Int? = nil
+) throws -> Thing {
+    try output(things: [
+        thingJSON("app|Arc", flaws: flaws, version: version, updatedAt: at, notSureFlaws: notSureFlaws,
+                  flawCount: flawCount)
+    ]).things[0]
+}
+
+@Test func anUpdateNoteShowsOnlyForAnUpdatedThingThatStillHasFlaws() throws {
+    let plain = try output(things: [thingJSON("app|Arc", flaws: ["CVE-1"])]).things[0]
+    #expect(updateNote(plain, outcome: nil, now: updateNow) == nil)
+    #expect(updateNote(try updatedThing(version: ""), outcome: nil, now: updateNow) == nil)
+
+    let thing = try updatedThing()
+    #expect(updateNote(thing, outcome: .fixed, now: updateNow) == nil)
+    #expect(updateNote(thing, outcome: .leftList, now: updateNow) == nil)
+    #expect(updateNote(thing, outcome: .couldNotCheck(.busy), now: updateNow) == nil)
+
+    let title = "Updated to 3.31.15 12 min ago"
+    let none = try #require(updateNote(thing, outcome: nil, now: updateNow))
+    #expect(none.title == title)
+    #expect(none.headline == "2 flaws are still open:")
+    let notFixed = try #require(updateNote(thing, outcome: .notFixed(count: 2), now: updateNow))
+    #expect(notFixed.headline == "2 flaws are still open:")
+    let partly = try #require(
+        updateNote(thing, outcome: .partly(fixed: 1, of: 3, still: ["CVE-1", "CVE-2"]), now: updateNow))
+    #expect(partly.headline == "1 of 3 flaws fixed. 2 are still open:")
+}
+
+@Test func anUpdateNoteIsSureOnlyWhenNoFlawIsNotSure() throws {
+    let doubtful = try updatedThing(flaws: ["CVE-1", "CVE-2", "CVE-3"], notSureFlaws: ["CVE-2"])
+    let note = try #require(updateNote(doubtful, outcome: nil, now: updateNow))
+    #expect(note.headline == "3 flaws may still be open:")
+    #expect(!note.sure)
+
+    let sure = try #require(updateNote(try updatedThing(), outcome: nil, now: updateNow))
+    #expect(sure.sure)
+
+    // With no flaw list there is no proof, so the count is not sure.
+    let noList = try updatedThing(flaws: [], flawCount: 2)
+    let counted = try #require(updateNote(noList, outcome: nil, now: updateNow))
+    #expect(counted.headline == "2 flaws may still be open:")
+    #expect(!counted.sure)
 }

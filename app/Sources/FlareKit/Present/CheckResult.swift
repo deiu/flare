@@ -86,6 +86,40 @@ public func checkOutcome(
     return (.partly(fixed: gone, of: Set(old).count, still: now), found.id)
 }
 
+/// UpdateNote is the note of a thing that was updated and still has flaws:
+/// what the update was, and what stays open. `sure` is false when a flaw is
+/// in doubt, and the box takes its color from it.
+public struct UpdateNote: Equatable, Sendable {
+    public let title: String
+    public let headline: String
+    public let sure: Bool
+}
+
+/// updateNote gives the note for a thing, or nil when there is none: the
+/// thing was not updated, or its check says fixed, gone or not done.
+public func updateNote(_ thing: Thing, outcome: CheckOutcome?, now: Date) -> UpdateNote? {
+    guard let updatedAt = thing.updatedAt, !thing.version.isEmpty else { return nil }
+    let fixed: Int
+    let of: Int
+    let still: Int
+    switch outcome {
+    case nil, .notFixed?:
+        // Without a flaw list the count is all there is.
+        let count = thing.flawList.isEmpty ? thing.flaws : thing.flawList.count
+        (fixed, of, still) = (0, count, count)
+    case .partly(let gone, let total, let remaining)?:
+        (fixed, of, still) = (gone, total, remaining.count)
+    default:
+        return nil
+    }
+    // No list means no proof that every flaw applies, so it is not sure.
+    let sure = !thing.flawList.isEmpty && !thing.flawList.contains { $0.notSure }
+    return UpdateNote(
+        title: CheckWords.updated(version: thing.version, ago: checkedAgo(updatedAt, now: now)),
+        headline: CheckWords.openAfterUpdate(fixed: fixed, of: of, still: still, sure: sure),
+        sure: sure)
+}
+
 /// CheckWords holds every word of a check result, so that one test can name
 /// them all (spec 4). The words of the spec are exact; the others are the
 /// builder words of R674.
@@ -104,6 +138,25 @@ public enum CheckWords {
         let flaws = of == 1 ? "flaw" : "flaws"
         let verb = still == 1 ? "is" : "are"
         return "\(fixed) of \(of) \(flaws) fixed. \(still) \(verb) still there:"
+    }
+
+    // The words of the "Updated" note: a thing that was updated and still has
+    // flaws. "may" says that Flare is not sure the flaws apply.
+
+    public static func updated(version: String, ago: String) -> String {
+        "Updated to \(version) \(ago)"
+    }
+
+    public static func openAfterUpdate(fixed: Int, of: Int, still: Int, sure: Bool) -> String {
+        if fixed == 0 {
+            // Nothing is fixed, so the count of flaws is the headline.
+            let flaws = still == 1 ? "flaw" : "flaws"
+            return sure
+                ? "\(still) \(flaws) \(still == 1 ? "is" : "are") still open:"
+                : "\(still) \(flaws) may still be open:"
+        }
+        let open = sure ? "\(still) \(still == 1 ? "is" : "are") still open:" : "\(still) may still be open:"
+        return "\(fixed) of \(of) \(of == 1 ? "flaw" : "flaws") fixed. \(open)"
     }
 
     public static func notFixed(count: Int) -> String {

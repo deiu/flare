@@ -299,9 +299,18 @@ public struct Thing: Decodable, Sendable, Identifiable {
     /// What an entry of the Docker group says on top of its thing; nil for
     /// every thing that is not an entry (kind `docker_entry`).
     public let dockerEntry: DockerEntry?
+    /// The version of the thing that the scan read when the thing was
+    /// updated, and the version it had before; "" when the engine gives
+    /// none. `updatedAt` is when the scan saw the change. The "Updated" note
+    /// of a check result needs all of them.
+    public let version: String
+    public let updatedFrom: String
+    public let updatedAt: Date?
 
     enum CodingKeys: String, CodingKey {
-        case id, place, kind, name, location, when, reason, detail, effort
+        case id, place, kind, name, location, when, reason, detail, effort, version
+        case updatedFrom = "updated_from"
+        case updatedAt = "updated_at"
         case action, actions, flaws, critical, counts, note, plan
         case dependabotURL = "dependabot_url"
         case about = "description"
@@ -348,6 +357,10 @@ public struct Thing: Decodable, Sendable, Identifiable {
         // The engine leaves both out of every other thing (omitempty).
         docker = try c.decodeIfPresent(DockerGroup.self, forKey: .docker)
         dockerEntry = try c.decodeIfPresent(DockerEntry.self, forKey: .dockerEntry)
+        // The engine leaves the three out of a thing that was not updated.
+        version = try c.decodeIfPresent(String.self, forKey: .version) ?? ""
+        updatedFrom = try c.decodeIfPresent(String.self, forKey: .updatedFrom) ?? ""
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
     }
 }
 
@@ -558,9 +571,13 @@ public struct Flaw: Decodable, Sendable, Identifiable {
     /// True for a malicious package: it has no fixed version, and the fix
     /// is to remove the package.
     public let malicious: Bool
+    /// True when Flare is not sure that the flaw applies to this thing; the
+    /// engine leaves it out when it is sure.
+    public let notSure: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, title, level, exploited, likely, fixed, url, malicious
+        case notSure = "not_sure"
         case attackURL = "attack_url"
         case fixedIn = "fixed_in"
     }
@@ -579,6 +596,7 @@ public struct Flaw: Decodable, Sendable, Identifiable {
         attackURL = try c.decodeIfPresent(String.self, forKey: .attackURL) ?? ""
         fixedIn = try c.decodeIfPresent(String.self, forKey: .fixedIn) ?? ""
         malicious = try c.decodeIfPresent(Bool.self, forKey: .malicious) ?? false
+        notSure = try c.decodeIfPresent(Bool.self, forKey: .notSure) ?? false
     }
 }
 
