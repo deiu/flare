@@ -67,6 +67,10 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
    that a narrow screen breaks the line only after a dot. The last word stays
    with the fact before it, so that it is never alone on a line. */
 .fine span { white-space: nowrap; }
+/* The privacy promise of the hero stands on its own line under the facts,
+   in the accent color, so that it reads as a promise and not as one more
+   fact. It may wrap on a narrow screen. */
+.fine .pledge { display: block; white-space: normal; color: var(--accent); font-weight: 500; }
 
 .wrap { max-width: calc(var(--page) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
 
