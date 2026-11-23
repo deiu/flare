@@ -1114,9 +1114,9 @@ func nodeModulesState(folder string, keys []string) (known, installed bool) {
 // Exposure, Docker, AppInfo.AppStore and AppInfo.HostVersion are left out
 // because no match reads them, and the live component is put back on a
 // stored match; with them, a new open port or a container that starts would
-// match the component again for nothing. Without AppStore, the stored matches of an older build stay
-// valid for an App Store copy, and its finding still gets the flag from the
-// live component (R737). Without HostVersion, the stored matches of an older
+// match the component again for nothing. Without AppStore, the stored
+// matches of an older build stay valid for an App Store copy, and its
+// finding still gets the flag from the live component (R737). Without HostVersion, the stored matches of an older
 // build stay valid for an engine component, and an update of its app does not
 // match it again for nothing.
 func componentID(c inventory.Component) (string, error) {
