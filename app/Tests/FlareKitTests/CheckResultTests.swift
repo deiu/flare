@@ -290,13 +290,13 @@ private func checkOutcomeFollowsTheOutputAfterTheCheck(row: Row) throws {
 
 @Test func theUpdateWordsSayWhatTheSpecSays() {
     #expect(CheckWords.updated(version: "3.31.15", ago: "12 min ago") == "Updated to 3.31.15 12 min ago")
-    #expect(CheckWords.openAfterUpdate(fixed: 0, of: 2, still: 2, sure: false) == "2 flaws may still be open:")
-    #expect(CheckWords.openAfterUpdate(fixed: 0, of: 1, still: 1, sure: true) == "1 flaw is still open:")
-    #expect(CheckWords.openAfterUpdate(fixed: 0, of: 2, still: 2, sure: true) == "2 flaws are still open:")
+    #expect(CheckWords.stillOpen(fixed: 0, of: 2, still: 2, sure: false) == "2 flaws may still be open:")
+    #expect(CheckWords.stillOpen(fixed: 0, of: 1, still: 1, sure: true) == "1 flaw is still open:")
+    #expect(CheckWords.stillOpen(fixed: 0, of: 2, still: 2, sure: true) == "2 flaws are still open:")
     #expect(
-        CheckWords.openAfterUpdate(fixed: 1, of: 3, still: 2, sure: false)
+        CheckWords.stillOpen(fixed: 1, of: 3, still: 2, sure: false)
             == "1 of 3 flaws fixed. 2 may still be open:")
-    #expect(CheckWords.openAfterUpdate(fixed: 1, of: 1, still: 1, sure: true).hasPrefix("1 of 1 flaw fixed."))
+    #expect(CheckWords.stillOpen(fixed: 1, of: 1, still: 1, sure: true).hasPrefix("1 of 1 flaw fixed."))
 }
 
 private let updateNow = time("2026-11-16T09:00:00Z")
@@ -331,6 +331,38 @@ private func updatedThing(
     let partly = try #require(
         updateNote(thing, outcome: .partly(fixed: 1, of: 3, still: ["CVE-1", "CVE-2"]), now: updateNow))
     #expect(partly.headline == "1 of 3 flaws fixed. 2 are still open:")
+}
+
+/// A thing with no update, built from `count` flaws; `unsure` marks all of
+/// them not sure.
+private func plainThing(count: Int, unsure: Bool, listed: Bool = true) throws -> Thing {
+    let ids = listed ? (1...count).map { "CVE-\($0)" } : []
+    return try output(things: [
+        thingJSON("app|Arc", flaws: ids, notSureFlaws: unsure ? Set(ids) : [], flawCount: count)
+    ]).things[0]
+}
+
+@Test(arguments: [
+    ("not fixed, in doubt", CheckOutcome.notFixed(count: 14), 14, true, true, "14 flaws may still be open:"),
+    (
+        "partly, in doubt", CheckOutcome.partly(fixed: 2, of: 16, still: (1...14).map { "CVE-\($0)" }), 14, true, true,
+        "2 of 16 flaws fixed. 14 may still be open:"
+    ),
+    ("no list", CheckOutcome.notFixed(count: 2), 2, true, false, "2 flaws may still be open:"),
+    ("not fixed, sure", CheckOutcome.notFixed(count: 14), 14, false, true, nil),
+    ("partly, sure", CheckOutcome.partly(fixed: 2, of: 16, still: (1...14).map { "CVE-\($0)" }), 14, false, true, nil),
+    ("no check", nil, 14, true, true, nil),
+])
+func aDoubtfulResultWithNoUpdateGetsANoteWithNoTitle(
+    _ name: String, outcome: CheckOutcome?, count: Int, unsure: Bool, listed: Bool, headline: String?
+) throws {
+    let thing = try plainThing(count: count, unsure: unsure, listed: listed)
+    let note = updateNote(thing, outcome: outcome, now: updateNow)
+    #expect(note?.headline == headline, Comment(rawValue: name))
+    if let note {
+        #expect(note.title == nil)
+        #expect(!note.sure)
+    }
 }
 
 @Test func anUpdateNoteIsSureOnlyWhenNoFlawIsNotSure() throws {

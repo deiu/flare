@@ -88,17 +88,23 @@ public func checkOutcome(
 
 /// UpdateNote is the note of a thing that was updated and still has flaws:
 /// what the update was, and what stays open. `sure` is false when a flaw is
-/// in doubt, and the box takes its color from it.
+/// in doubt, and the box takes its color from it. `title` is nil for a thing
+/// with no update whose check left flaws in doubt: the box has only the
+/// headline.
 public struct UpdateNote: Equatable, Sendable {
-    public let title: String
+    public let title: String?
     public let headline: String
     public let sure: Bool
 }
 
 /// updateNote gives the note for a thing, or nil when there is none: the
-/// thing was not updated, or its check says fixed, gone or not done.
+/// thing has nothing to say, or its check says fixed, gone or not done. A
+/// thing that was not updated has a note only for a check that left flaws in
+/// doubt, with no title.
 public func updateNote(_ thing: Thing, outcome: CheckOutcome?, now: Date) -> UpdateNote? {
-    guard let updatedAt = thing.updatedAt, !thing.version.isEmpty else { return nil }
+    let update = thing.updatedAt.flatMap { at in thing.version.isEmpty ? nil : (at, thing.version) }
+    // With no update and no check there is nothing to show.
+    if update == nil && outcome == nil { return nil }
     let fixed: Int
     let of: Int
     let still: Int
@@ -114,9 +120,11 @@ public func updateNote(_ thing: Thing, outcome: CheckOutcome?, now: Date) -> Upd
     }
     // No list means no proof that every flaw applies, so it is not sure.
     let sure = !thing.flawList.isEmpty && !thing.flawList.contains { $0.notSure }
+    // The red box of a result is enough for flaws that are sure.
+    if update == nil && sure { return nil }
     return UpdateNote(
-        title: CheckWords.updated(version: thing.version, ago: checkedAgo(updatedAt, now: now)),
-        headline: CheckWords.openAfterUpdate(fixed: fixed, of: of, still: still, sure: sure),
+        title: update.map { CheckWords.updated(version: $0.1, ago: checkedAgo($0.0, now: now)) },
+        headline: CheckWords.stillOpen(fixed: fixed, of: of, still: still, sure: sure),
         sure: sure)
 }
 
@@ -147,7 +155,7 @@ public enum CheckWords {
         "Updated to \(version) \(ago)"
     }
 
-    public static func openAfterUpdate(fixed: Int, of: Int, still: Int, sure: Bool) -> String {
+    public static func stillOpen(fixed: Int, of: Int, still: Int, sure: Bool) -> String {
         if fixed == 0 {
             // Nothing is fixed, so the count of flaws is the headline.
             let flaws = still == 1 ? "flaw" : "flaws"

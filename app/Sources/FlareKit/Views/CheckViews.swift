@@ -176,8 +176,8 @@ struct BoxFlawRows: View {
 }
 
 /// UpdatedBox is the box of a thing that was updated and still has flaws: a
-/// check mark and "Updated to <version> <time>", then what stays open and the
-/// flaws. It is red only when every flaw is sure; with a flaw in doubt it has
+/// check mark and "Updated to <version> <time>" (no title line for a thing
+/// with no update), then what stays open and the flaws. It is red only when every flaw is sure; with a flaw in doubt it has
 /// a muted fill, because Flare does not know that the flaws apply.
 struct UpdatedBox: View {
     let note: UpdateNote
@@ -187,15 +187,17 @@ struct UpdatedBox: View {
     var body: some View {
         let tint = note.sure ? Theme.urgent : Theme.muted
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.fresh)
-                    .accessibilityHidden(true)
-                Text(note.title)
-                    .font(Theme.text(.smallMedium))
-                    .foregroundStyle(Theme.fresh)
-                    .fixedSize(horizontal: false, vertical: true)
+            if let title = note.title {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.fresh)
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .font(Theme.text(.smallMedium))
+                        .foregroundStyle(Theme.fresh)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Text(note.headline)
                 .font(Theme.text(.smallMedium))

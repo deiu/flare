@@ -1911,6 +1911,20 @@ private func lavenderPixels(_ image: CGImage) -> Int {
         .done(.partly(fixed: 2, of: 9, still: notes.flawList.map(\.id)), name: "Example Notes", imagesLeft: nil),
         name: "check-partly")
     try card(.done(.notFixed(count: 7), name: "Example Notes", imagesLeft: nil), name: "check-not-fixed")
+    // A result of flaws in doubt, with no update, is the grey box and not
+    // the red one: fewer red pixels than the same result with sure flaws.
+    let doubtful = try checkOutput(flaws: 7, notSure: true).things[0]
+    let sureNotFixed = try render(
+        NextUpCard(
+            thing: notes, label: "Do this first", open: {}, ignore: {}, check: .done(.notFixed(count: 7), name: "Example Notes", imagesLeft: nil),
+            checkAgain: {}, nextThing: {}).background(Theme.surface), name: "check-not-fixed")
+    let doubtNotFixed = try render(
+        NextUpCard(
+            thing: doubtful, label: "Do this first", open: {}, ignore: {},
+            check: .done(.notFixed(count: 7), name: "Example Notes", imagesLeft: nil), checkAgain: {},
+            nextThing: {}).background(Theme.surface), name: "check-doubt-not-fixed")
+    expectPopoverSized(doubtNotFixed, minHeight: 140)
+    #expect(redPixels(doubtNotFixed) < redPixels(sureNotFixed))
     try card(.done(.couldNotCheck(.dockerOff), name: "Example Notes", imagesLeft: nil), name: "check-could-not")
     try card(.done(.leftList, name: "Example Notes", imagesLeft: nil), name: "check-left")
     try updatedCards()
