@@ -187,6 +187,12 @@ var (
 	jsBannedS = []string{"fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "import("}
 )
 
+// isJSONLD says whether the attributes of a script tag are exactly the type of
+// a JSON-LD block, which is data and not code.
+func isJSONLD(attrs string) bool {
+	return strings.TrimSpace(attrs) == `type="application/ld+json"`
+}
+
 func TestTheSiteRunsOnlyItsOwnScript(t *testing.T) {
 	pages := siteFiles(t, ".html")
 	if _, ok := pages["index.html"]; !ok {
@@ -197,7 +203,19 @@ func TestTheSiteRunsOnlyItsOwnScript(t *testing.T) {
 		if n := strings.Count(strings.ToLower(text), "<script"); n != len(scriptRe.FindAllString(text, -1)) {
 			t.Errorf("%s: a script tag is not closed", name)
 		}
+		blocks := 0
 		for _, m := range scriptRe.FindAllStringSubmatch(text, -1) {
+			if isJSONLD(m[1]) {
+				// A JSON-LD block is data that no browser runs, so the CSP
+				// does not block it (R753); it must still be plain JSON.
+				if blocks++; blocks > 1 {
+					t.Errorf("%s: more than one JSON-LD block", name)
+				}
+				if !json.Valid([]byte(m[2])) {
+					t.Errorf("%s: a JSON-LD block that is not valid JSON", name)
+				}
+				continue
+			}
 			if !regexp.MustCompile(`\bsrc="motion\.js"`).MatchString(m[1]) || strings.TrimSpace(m[2]) != "" {
 				t.Errorf("%s: a script that is not src=motion.js with no inline code", name)
 			}
@@ -206,7 +224,13 @@ func TestTheSiteRunsOnlyItsOwnScript(t *testing.T) {
 			t.Errorf("%s: an on... attribute", name)
 		}
 	}
-	if len(scriptRe.FindAllString(string(pages["index.html"]), -1)) != 1 {
+	runs := 0
+	for _, m := range scriptRe.FindAllStringSubmatch(string(pages["index.html"]), -1) {
+		if !isJSONLD(m[1]) {
+			runs++
+		}
+	}
+	if runs != 1 {
 		t.Error("index.html must have exactly one script")
 	}
 	js, err := os.ReadFile(filepath.Join(siteDir, "motion.js"))
@@ -414,12 +438,113 @@ func TestTheSiteHasNoFileThatPagesShouldNotServe(t *testing.T) {
 			return err
 		}
 		rel, _ := filepath.Rel(siteDir, p)
-		if rel == "_headers" || allowed[path.Ext(rel)] {
+		if rel == "_headers" || rel == "robots.txt" || rel == "sitemap.xml" || allowed[path.Ext(rel)] {
 			return nil
 		}
 		return errors.New("site/" + rel + " would be published")
 	})
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+var (
+	metaContentRe = regexp.MustCompile(`<meta (?:property|name)="([^"]+)" content="([^"]*)">`)
+	canonicalRe   = regexp.MustCompile(`<link rel="canonical" href="([^"]+)">`)
+	locRe         = regexp.MustCompile(`<loc>([^<]+)</loc>`)
+)
+
+const siteOrigin = "https://flarescan.dev/"
+
+// pageFile maps an address of the site to its file name: the home address is
+// index.html and /sources is sources.html, as Cloudflare Pages serves them.
+func pageFile(addr string) string {
+	switch rest := strings.TrimPrefix(addr, siteOrigin); rest {
+	case "":
+		return "index.html"
+	case "sources":
+		return "sources.html"
+	default:
+		return rest
+	}
+}
+
+func metaOf(page []byte, key string) string {
+	for _, m := range metaContentRe.FindAllStringSubmatch(string(page), -1) {
+		if m[1] == key {
+			return m[2]
+		}
+	}
+	return ""
+}
+
+func sitemapLocs(t *testing.T) []string {
+	b, err := os.ReadFile(filepath.Join(siteDir, "sitemap.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var locs []string
+	for _, m := range locRe.FindAllStringSubmatch(string(b), -1) {
+		locs = append(locs, m[1])
+	}
+	if len(locs) == 0 {
+		t.Fatal("sitemap.xml names no page")
+	}
+	return locs
+}
+
+// A rename of the share image, or of a page, would leave a link preview empty
+// or send a search engine to a 404, and no other check reads these addresses.
+func TestThePreviewImagesAndTheSitemapNameFilesThatExist(t *testing.T) {
+	inSitemap := map[string]bool{}
+	for _, loc := range sitemapLocs(t) {
+		inSitemap[loc] = true
+		if !strings.HasPrefix(loc, siteOrigin) {
+			t.Errorf("sitemap.xml: %s is not an address of the site", loc)
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(siteDir, pageFile(loc))); err != nil {
+			t.Errorf("sitemap.xml: %s names no file of site/: %v", loc, err)
+		}
+	}
+	for name, b := range siteFiles(t, ".html") {
+		for _, key := range []string{"og:image", "twitter:image"} {
+			v := metaOf(b, key)
+			if !strings.HasPrefix(v, siteOrigin) {
+				t.Errorf("%s: %s %q must start with %s", name, key, v, siteOrigin)
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(siteDir, filepath.FromSlash(strings.TrimPrefix(v, siteOrigin)))); err != nil {
+				t.Errorf("%s: %s names no file of site/: %v", name, key, err)
+			}
+		}
+		c := canonicalRe.FindStringSubmatch(string(b))
+		if c == nil {
+			t.Errorf("%s has no canonical link", name)
+			continue
+		}
+		if pageFile(c[1]) != name {
+			t.Errorf("%s: the canonical link %s names another page", name, c[1])
+		}
+		if !inSitemap[c[1]] {
+			t.Errorf("%s: the canonical link %s is not in sitemap.xml", name, c[1])
+		}
+	}
+}
+
+// The two pages show one preview, so a change of the image on one page
+// cannot leave the other behind.
+func TestThePagesShareOnePreviewImage(t *testing.T) {
+	pages := siteFiles(t, ".html")
+	for _, key := range []string{"og:image", "og:image:alt"} {
+		want := metaOf(pages["index.html"], key)
+		if want == "" {
+			t.Fatalf("index.html has no %s", key)
+		}
+		for name, b := range pages {
+			if got := metaOf(b, key); got != want {
+				t.Errorf("%s: %s is %q, index.html has %q", name, key, got, want)
+			}
+		}
 	}
 }

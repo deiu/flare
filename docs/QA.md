@@ -1311,6 +1311,17 @@ Before the steps, install the new build (`make app`, then `make install`). Steps
 
 Tell the agent what looks wrong, with the step and what showed or did not show.
 
+## 4be. The link preview, please verify
+
+The homepage and the sources page now have a description, a canonical address, the Open Graph and Twitter tags and a share image, `site/images/share.png` (ruling R753). The site also has `robots.txt` and `sitemap.xml`. Slack, iMessage, Discord, LinkedIn and X read these tags when a link is pasted. Do this check after the push to `main` has deployed the site.
+
+1. **The home link.** Paste `https://flarescan.dev/` into a message in Slack or iMessage. The preview shows the share image (the icon, the headline and the popover), the title "Flare · Know which security flaws affect your Mac" and the description.
+2. **The sources link.** Paste `https://flarescan.dev/sources`. The preview shows the same image, the title "Data sources and licenses · Flare" and the sources description.
+3. **The files.** Open `https://flarescan.dev/robots.txt` and `https://flarescan.dev/sitemap.xml` in a browser. Each shows its file. Open `https://flarescan.dev/sources.html`. It goes to `/sources`.
+4. **Optional.** Paste both links into a public preview tool, such as the LinkedIn Post Inspector, and look for a missing tag.
+
+Chat apps keep a preview for days. If the preview is old or empty, add `?x=1` to the link and paste it again. Tell the agent what looks wrong, with the app and what showed.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

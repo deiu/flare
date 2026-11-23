@@ -26,6 +26,22 @@ const SiteTopBar = `<header class="bar">
 </div>
 </header>`
 
+// shareImageURL and shareImageAlt are the preview image of every page of the
+// site. Open Graph needs an absolute address, so the address names the host.
+// site/index.html holds the same two texts by hand; a test in
+// scripts/site_test.go ties the two pages together.
+const (
+	shareImageURL = "https://flarescan.dev/images/share.png"
+	shareImageAlt = "Flare, a menu bar app that shows which security flaws affect your Mac, with its list of urgent updates."
+)
+
+// The sources page is served at /sources: Cloudflare Pages redirects
+// /sources.html to it, so the canonical address has no ".html" (R753).
+const (
+	sourcesURL         = "https://flarescan.dev/sources"
+	sourcesDescription = "The sources of Flare's vulnerability data, their licenses and the NVD notice."
+)
+
 var (
 	numberedRe = regexp.MustCompile(`^\d+[.)]\s`)
 	headingRe  = regexp.MustCompile(`^(#{1,3}) (\S.*)$`)
@@ -180,7 +196,25 @@ func NoticePage(md []byte) ([]byte, error) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Data sources and licenses · Flare</title>
+<meta name="description" content="` + sourcesDescription + `">
+<link rel="canonical" href="` + sourcesURL + `">
 <link rel="icon" href="images/icon.png">
+<link rel="apple-touch-icon" href="images/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Flare">
+<meta property="og:title" content="Data sources and licenses · Flare">
+<meta property="og:description" content="` + sourcesDescription + `">
+<meta property="og:url" content="` + sourcesURL + `">
+<meta property="og:image" content="` + shareImageURL + `">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="` + shareImageAlt + `">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Data sources and licenses · Flare">
+<meta name="twitter:description" content="` + sourcesDescription + `">
+<meta name="twitter:image" content="` + shareImageURL + `">
+<meta name="twitter:image:alt" content="` + shareImageAlt + `">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
