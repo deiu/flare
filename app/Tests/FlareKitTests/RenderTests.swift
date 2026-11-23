@@ -1699,12 +1699,12 @@ private func dockerAdviceOutput(main: String? = nil) throws -> ScanOutput {
 /// real attacks, so the red box shows a level, an ID and "Exploited". The
 /// names are generic, because the PNG files go into Git
 /// (inventory-stays-on-the-mac).
-private func checkOutput(flaws count: Int = 3, updated: Bool = false) throws -> ScanOutput {
+private func checkOutput(flaws count: Int = 3, updated: Bool = false, notSure: Bool = false) throws -> ScanOutput {
     let levels = ["critical", "high", "medium", "low", "unknown"]
     let list = (1...count).map { n in
         """
         {"id": "CVE-2026-\(1000 + n)", "title": "Example flaw \(n)", "level": "\(levels[(n - 1) % levels.count])",
-         "exploited": \(n == 1)}
+         "exploited": \(n == 1)\(notSure ? #", "not_sure": true"# : "")}
         """
     }
     let json = """
@@ -1944,6 +1944,28 @@ private func updatedCards() throws {
     expectPopoverSized(partly, minHeight: 140)
     let notFixed = try card(thing, .done(.notFixed(count: 3), name: "Example Notes", imagesLeft: nil), "check-updated-not-fixed")
     expectPopoverSized(notFixed, minHeight: 140)
+
+    // A flaw in doubt (the owner's Cursor case) says "may still be open" and
+    // takes the muted color, not the red of a sure flaw. Same words length
+    // class and rows, so the two cards have one size and differ by color.
+    let doubt = try checkOutput(flaws: 3, updated: true, notSure: true).things[0]
+    let muted = try card(doubt, nil, "card-updated-not-sure")
+    expectPopoverSized(muted, minHeight: 140)
+    #expect(redPixels(muted) < redPixels(with))
+}
+
+/// redPixels counts the pixels that are clearly red: the urgent color of a
+/// box that is sure. Used to tell the sure box from the muted one.
+private func redPixels(_ image: CGImage) -> Int {
+    let rep = NSBitmapImageRep(cgImage: image)
+    var count = 0
+    for y in 0..<rep.pixelsHigh {
+        for x in 0..<rep.pixelsWide {
+            guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            if c.redComponent > c.greenComponent + 0.2 && c.redComponent > c.blueComponent + 0.2 { count += 1 }
+        }
+    }
+    return count
 }
 
 // The detail view has the check button at the right end of the row of the
