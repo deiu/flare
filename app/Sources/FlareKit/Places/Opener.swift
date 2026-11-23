@@ -375,13 +375,14 @@ public enum Copied {
     /// update with many formulae can come near the limit. It has the shape of
     /// claudeCodePrompt, but names only the update ID (the thing ID, R502),
     /// and no name or other text of the feed, because the Flare tools give
-    /// the fix. The link opens in the home folder, which tells Claude
-    /// nothing, so the prompt names no folder. A runtime update changes its
-    /// ID (the major line is part of it), so a not_found asks Claude to find
-    /// the same tool again in flare_updates.
+    /// the fix. The link opens in the agent folder of Flare
+    /// (claudeAgentFolder), which tells Claude nothing, so the prompt names
+    /// no folder. A runtime update changes its ID (the major line is part of
+    /// it), so a not_found asks Claude to find the same tool again in
+    /// flare_updates.
     ///
     /// It is nil when canNameInLink is false for the ID and `folder`, the
-    /// home folder that the link opens, so the prompt and the check of the
+    /// agent folder that the link opens, so the prompt and the check of the
     /// card never disagree.
     static func claudeCodeUpdatePrompt(thingID: String, folder: String) -> String? {
         guard canNameInLink(thingID: thingID, folder: folder) else {
@@ -504,10 +505,10 @@ public enum Opener {
     /// perform does what the editor button or "Open in Claude" decided
     /// (claudeCodeOpen). A link that macOS could not open opens the folder
     /// instead, as the button did before R732: the repo folder, or, for a
-    /// Homebrew tool or a runtime, the home folder (ruling R760). An older Claude Desktop that
-    /// takes the link but does not know it gives no error, so nothing here
-    /// can see that case (ruling R732); "Copy prompt" in the menu of "Open in
-    /// Claude" is the way out (ruling R750).
+    /// Homebrew tool or a runtime, the agent folder (ruling R760). An older
+    /// Claude Desktop that takes the link but does not know it gives no
+    /// error, so nothing here can see that case (ruling R732); "Copy prompt"
+    /// in the menu of "Open in Claude" is the way out (ruling R750).
     @MainActor
     static func perform(_ open: EditorOpen, with app: EditorApp, on places: some PlaceOpening) async {
         switch open {
@@ -544,12 +545,12 @@ enum EditorOpen: Equatable {
 let claudeOpenWords = "Open the repo in Claude Code with a prompt about the fix plan. "
     + "Claude sends nothing until you press Return."
 
-/// claudeHomeOpenWords is the tooltip of "Open in Claude" on the card of a
-/// Homebrew tool or a runtime (ruling R760). It names the home folder,
-/// because the link opens Claude Code there, and a person who expects a
+/// claudeAgentFolderOpenWords is the tooltip of "Open in Claude" on the
+/// card of a Homebrew tool or a runtime (ruling R760). It says that Claude
+/// Code opens in an empty Flare folder, because a person who expects a
 /// project folder must not be surprised. It says "the fix", which is true
 /// for the full prompt and for the short one.
-let claudeHomeOpenWords = "Open Claude Code in your home folder with a prompt about the fix. "
+let claudeAgentFolderOpenWords = "Open Claude Code in an empty Flare folder with a prompt about the fix. "
     + "Claude sends nothing until you press Return."
 
 /// editorHelp is the tooltip of the editor button for `editor`. `fillsPrompt`
@@ -620,6 +621,21 @@ protocol PlaceOpening {
     /// openLink opens `link` with `app`, and throws when macOS says that it
     /// could not.
     func openLink(_ link: URL, with app: EditorApp) async throws
+}
+
+/// FolderMaking makes a folder. claudeCardPress takes it, so a test checks
+/// the press of a folder that cannot be made, and touches no disk.
+protocol FolderMaking {
+    /// makeFolder makes `path` and its parents, and does nothing when it is
+    /// already there. It throws when the file system refuses.
+    func makeFolder(_ path: String) throws
+}
+
+/// DiskFolders makes folders with FileManager, for the running app.
+struct DiskFolders: FolderMaking {
+    func makeFolder(_ path: String) throws {
+        try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+    }
 }
 
 /// WorkspacePlaces opens with NSWorkspace, for the running app.

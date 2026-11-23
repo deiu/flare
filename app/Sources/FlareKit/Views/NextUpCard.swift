@@ -205,17 +205,25 @@ struct CardButtons: View {
                 .help(ifAny: end.help)
                 .accessibilityLabel(end.spokenLabel ?? words.words)
             case .openInClaude(let claude, _):
-                // The prompt and the link are made only on a press, as for
-                // "Copy prompt". The fallback of a link that macOS cannot
-                // open is the folder of the link in Claude Desktop
-                // (Opener.perform): the repo, or the home folder of a
-                // Homebrew tool or a runtime, whose location is no folder
-                // (ruling R760).
+                // The prompt, the link and the agent folder are made only on
+                // a press (claudeCardPress), as the prompt of "Copy prompt".
+                // The fallback of a link that macOS cannot open is the
+                // folder of the link in Claude Desktop (Opener.perform): the
+                // repo, or the agent folder of a Homebrew tool or a runtime,
+                // whose location is no folder (ruling R760). An agent folder
+                // that cannot be made gives the copy of the prompt.
                 OpenInClaudeButton(
                     copied: copied.isOn, help: end.help, spokenLabel: end.spokenLabel,
                     open: {
-                        let open = claudeCodeOpen(for: prompt)
-                        Task { await Opener.perform(open, with: claude, on: WorkspacePlaces()) }
+                        switch claudeCardPress(for: prompt) {
+                        case .open(let open):
+                            Task { await Opener.perform(open, with: claude, on: WorkspacePlaces()) }
+                        case .copy(let text):
+                            Opener.copy(text)
+                            copied.show()
+                        case .nothing:
+                            break
+                        }
                     },
                     copy: copyPrompt)
             case .copyPrompt:
@@ -244,7 +252,7 @@ struct CardButtons: View {
 /// OpenInClaudeButton is the split button "Open in Claude ▾" at the right end
 /// of the card of a repo (ruling R750), a Homebrew tool or a runtime (ruling
 /// R760). The main part opens Claude Desktop's Code tab in the repo, or in
-/// the home folder, with the prompt filled in; the arrow opens a
+/// the agent folder of Flare, with the prompt filled in; the arrow opens a
 /// menu with "Copy prompt", because Flare cannot see a link that Claude
 /// Desktop takes but does not fill, and the person then still has the
 /// prompt. It has the neutral look, so "Details" stays the one main button

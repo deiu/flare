@@ -113,7 +113,7 @@ enum CardEndButton: Equatable {
     case open(CardOpenWords, OpenTarget)
     /// "Open in Claude" (rulings R750 and R760): opens Claude Desktop's Code
     /// tab, the app of the first value, with the prompt filled in, in the
-    /// folder that the second value names (the repo, or the home folder of a
+    /// folder that the second value names (the repo, or the agent folder of a
     /// Homebrew tool or a runtime), and its menu holds "Copy prompt". The
     /// values are only the app and the kind of folder, so nothing is made on
     /// a draw: claudeCodeOpen makes the prompt and the link on a press.
@@ -131,7 +131,7 @@ enum CardEndButton: Equatable {
         case .open(_, .softwareUpdate): "Open Software Update in System Settings"
         case .open(_, let target): target.label
         case .openInClaude(_, .repo): claudeOpenWords
-        case .openInClaude(_, .home): claudeHomeOpenWords
+        case .openInClaude(_, .agentFolder): claudeAgentFolderOpenWords
         case .copyPrompt: "Copy a prompt for your agent"
         case .none: nil
         }
@@ -147,7 +147,7 @@ enum CardEndButton: Equatable {
         switch self {
         case .open(_, let target): target.label
         case .openInClaude(_, .repo): "Open the repo in Claude Code"
-        case .openInClaude(_, .home): "Open in Claude Code"
+        case .openInClaude(_, .agentFolder): "Open in Claude Code"
         case .copyPrompt, .none: nil
         }
     }
@@ -161,13 +161,15 @@ enum CardEndButton: Equatable {
 /// (openTarget). A repo, a Homebrew tool or a runtime with a prompt gets
 /// "Open in Claude" when `claude`, Claude Desktop as the popover found it,
 /// is not nil and a link can open its folder (claudeLinkFolder: the repo, or
-/// `home` for the other two; rulings R750 and R760). Every other thing, and
-/// such a thing with no Claude Desktop, keeps "Copy prompt" of `prompt`, the
-/// thing whose prompt the card copies (cardPromptThing). The Docker group
-/// has no link place, so it keeps "Copy prompt" of its main entry. An app
-/// whose bundle is gone has neither: copiesFixPrompt gives no prompt for its
-/// kind. `exists` is the file check of openTarget. `home` is the home folder
-/// of the person, a parameter so that a test never reads the real one.
+/// the agent folder under `home` for the other two; rulings R750 and R760).
+/// The check reads only the path; the press makes the agent folder
+/// (claudeCardPress). Every other thing, and such a thing with no Claude
+/// Desktop, keeps "Copy prompt" of `prompt`, the thing whose prompt the card
+/// copies (cardPromptThing). The Docker group has no link place, so it keeps
+/// "Copy prompt" of its main entry. An app whose bundle is gone has neither:
+/// copiesFixPrompt gives no prompt for its kind. `exists` is the file check
+/// of openTarget. `home` is the home folder of the person, a parameter so
+/// that a test never reads the real one.
 func cardEndButton(
     for thing: Thing, prompt: Thing, exists: (String) -> Bool, claude: EditorApp? = nil,
     home: String = NSHomeDirectory()

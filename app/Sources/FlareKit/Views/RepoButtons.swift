@@ -11,9 +11,10 @@ import SwiftUI
 // filled in, or a short one when that is too long for the link, which the
 // person sends (rulings R732 and R750); "Open in Claude" on the card does the
 // same through the same function (claudeCodeOpen), and on the card of a
-// Homebrew tool or a runtime it opens Claude Code in the home folder (ruling
-// R760). What each button acts on is decided by plain functions, so a table
-// test checks it without drawing anything.
+// Homebrew tool or a runtime it opens Claude Code in an empty folder that
+// Flare owns (claudeAgentFolder, ruling R760). What each button acts on is
+// decided by plain functions, so a table test checks it without drawing
+// anything.
 
 /// RepoPlace is the folder that "Open in <Editor>" opens.
 struct RepoPlace: Hashable {
@@ -82,9 +83,9 @@ func repoActions(for thing: Thing, editors: [EditorApp], open: Int) -> RepoActio
 /// Claude" on the card makes too, so the two never differ for a repo. Only a
 /// repo has this button (repoActions), so only a repo gets the link here: the
 /// detail view of a Homebrew tool or a runtime keeps "Copy prompt" under its
-/// fix, and the link of its card opens the home folder, not a place of the
-/// detail view (ruling R760). It makes the prompt, so a view calls it only
-/// on a press.
+/// fix, and the link of its card opens the agent folder of Flare, not a
+/// place of the detail view (ruling R760). It makes the prompt, so a view
+/// calls it only on a press.
 func editorOpen(for thing: Thing, folder: String, editor: EditorApp) -> EditorOpen {
     editor.id == SystemClaudeDesktop.bundleID && thing.kind == "repo"
         ? claudeCodeOpen(for: thing, fallback: folder) : .folder(folder)
@@ -106,10 +107,26 @@ func takesClaudeLink(_ thing: Thing) -> Bool {
 enum ClaudeLinkPlace: Equatable {
     /// The repo folder, its location (ruling R732).
     case repo
-    /// The home folder of the person: a Homebrew tool and a runtime have no
-    /// project folder (the location of Homebrew is empty, and the one of a
-    /// runtime is a word such as "apple"), and their fix runs anywhere.
-    case home
+    /// The agent folder of Flare (claudeAgentFolder): a Homebrew tool and a
+    /// runtime have no project folder (the location of Homebrew is empty,
+    /// and the one of a runtime is a word such as "apple"), and their fix
+    /// runs from any folder.
+    case agentFolder
+}
+
+/// claudeAgentFolder gives the folder that the Claude link of a Homebrew
+/// tool or a runtime opens Claude Code in (ruling R760):
+/// `<home>/Library/Application Support/Flare/agent`. Claude Code reads the
+/// files of its start folder without a question, and the home folder holds
+/// SSH keys, signing keys and the data of other apps, so the link opens a
+/// small empty folder instead: their fixes (`brew upgrade`,
+/// `softwareupdate`, a runtime command with an absolute path) need no file
+/// there. It is a sibling of `Flare/engine/` (engineDatabaseURL), so the
+/// engine data is outside it too. `home` is the home folder of the person, a
+/// parameter so that a test passes a fixed path and never touches the real
+/// one. It only names the folder; the press makes it (claudeCardPress).
+func claudeAgentFolder(home: String) -> String {
+    (home as NSString).appendingPathComponent("Library/Application Support/Flare/agent")
 }
 
 /// claudeLinkPlace gives the place of the Claude link for the kind of
@@ -120,7 +137,7 @@ enum ClaudeLinkPlace: Equatable {
 func claudeLinkPlace(_ thing: Thing) -> ClaudeLinkPlace? {
     switch thing.kind {
     case "repo": .repo
-    case "homebrew", "runtime": .home
+    case "homebrew", "runtime": .agentFolder
     default: nil
     }
 }
@@ -129,15 +146,16 @@ func claudeLinkPlace(_ thing: Thing) -> ClaudeLinkPlace? {
 /// `thing`, or nil when the thing gets no link: a kind with no place
 /// (claudeLinkPlace), or an ID or a folder that the short prompt cannot name
 /// (Copied.canNameInLink: an empty ID or a control character, ruling R291;
-/// a folder that is not an absolute path, ClaudeLink.takes). `home` is the
-/// home folder of the
-/// person, a parameter so that a test passes a fixed path and never reads the
-/// real one. It makes no prompt, so the card asks it on a draw.
+/// a folder that is not an absolute path, ClaudeLink.takes). The folder is
+/// the repo, or the agent folder under `home` (claudeAgentFolder). `home` is
+/// the home folder of the person, a parameter so that a test passes a fixed
+/// path and never reads the real one. It makes no prompt and checks only the
+/// path, never the disk, so the card asks it on a draw.
 func claudeLinkFolder(for thing: Thing, home: String) -> String? {
     guard let place = claudeLinkPlace(thing) else {
         return nil
     }
-    let folder = place == .repo ? thing.location : home
+    let folder = place == .repo ? thing.location : claudeAgentFolder(home: home)
     return Copied.canNameInLink(thingID: thing.id, folder: folder) ? folder : nil
 }
 
@@ -156,7 +174,7 @@ func claudeLinkFolder(for thing: Thing, home: String) -> String? {
 /// prompt holds the whole plan, whose folders are under the repo (ruling
 /// R732). `fallback` is the place of the press: the editor button passes the
 /// open plan folder; the card passes nil, and the fallback is then the link
-/// folder (the repo, or the home folder). The prompt is made here, so a view
+/// folder (the repo, or the agent folder). The prompt is made here, so a view
 /// calls it only on a press.
 func claudeCodeOpen(for thing: Thing, fallback: String? = nil, home: String = NSHomeDirectory()) -> EditorOpen {
     guard let folder = claudeLinkFolder(for: thing, home: home) else {
@@ -174,6 +192,46 @@ func claudeCodeOpen(for thing: Thing, fallback: String? = nil, home: String = NS
         return .claudeCode(link, fallback: fallback)
     }
     return .folder(fallback)
+}
+
+/// ClaudePress is what a press of "Open in Claude" on the card does (ruling
+/// R760).
+enum ClaudePress: Equatable {
+    /// Open the link or the folder with Claude Desktop (Opener.perform).
+    case open(EditorOpen)
+    /// Copy this prompt and show "Copied", as "Copy prompt" in the menu does:
+    /// the agent folder could not be made, so no open would work.
+    case copy(String)
+    /// Nothing: the thing has no prompt, or its agent folder is a path that a
+    /// link may not open; the card then has no such button.
+    case nothing
+}
+
+/// claudeCardPress gives what a press of "Open in Claude" on the card of
+/// `thing` does (rulings R750 and R760). For a Homebrew tool or a runtime it
+/// first makes the agent folder (claudeAgentFolder) through `folders`, so the
+/// folder is made on a press and never on a draw; Flare never writes a file
+/// into it, never empties it and never deletes it. When the folder cannot be
+/// made, the press copies the full prompt (cardPrompt) and opens nothing, so
+/// the person still has the prompt. An agent folder that a link may not
+/// open (claudeLinkFolder is nil) gives nothing and makes no folder: the
+/// card shows "Copy prompt" then, so no press reaches here. A repo makes no
+/// folder: its link opens the repo. Every other press is claudeCodeOpen,
+/// with the link folder as the fallback.
+func claudeCardPress(
+    for thing: Thing, home: String = NSHomeDirectory(), folders: some FolderMaking = DiskFolders()
+) -> ClaudePress {
+    if claudeLinkPlace(thing) == .agentFolder {
+        guard let folder = claudeLinkFolder(for: thing, home: home) else {
+            return .nothing
+        }
+        do {
+            try folders.makeFolder(folder)
+        } catch {
+            return cardPrompt(for: thing).map(ClaudePress.copy) ?? .nothing
+        }
+    }
+    return .open(claudeCodeOpen(for: thing, home: home))
 }
 
 /// editorMenuName gives the name of an editor in the menu. Two apps with the
