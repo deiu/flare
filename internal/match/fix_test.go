@@ -45,3 +45,10 @@ func TestChooseFix(t *testing.T) {
 		})
 	}
 }
+
+func TestTheFixOfAnESRRangeHasNoPrefix(t *testing.T) {
+	got := ChooseFix("Flare:macapp", "68.5", []string{"74", "ESR68.6"})
+	if got.Version != "68.6" {
+		t.Errorf("fix = %+v, want version 68.6", got)
+	}
+}

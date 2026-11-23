@@ -87,7 +87,9 @@ var ErrBadOptions = errors.New("engine: bad options")
 // app with a receipt gets a new part in its fingerprint, so its stored input
 // is read again, an app with none keeps a stored input that is still true,
 // componentID leaves the flag out, and no thing ID or finding key changes.
-const cacheVersion = 32
+// Version 33: a range value "ESR68.6" is read as 68.6, so the matches of
+// Firefox engines are made again.
+const cacheVersion = 33
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 

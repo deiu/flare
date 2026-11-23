@@ -167,7 +167,7 @@ func inRange(ecosystem string, r feed.Range, installed string) (bool, error) {
 				affected = true
 				continue
 			}
-			c, err := version.Compare(ecosystem, installed, e.Introduced)
+			c, err := version.Compare(ecosystem, installed, eventValue(e.Introduced))
 			if err != nil {
 				return false, err
 			}
@@ -175,7 +175,7 @@ func inRange(ecosystem string, r feed.Range, installed string) (bool, error) {
 				affected = true
 			}
 		case e.Fixed != "":
-			c, err := version.Compare(ecosystem, installed, e.Fixed)
+			c, err := version.Compare(ecosystem, installed, eventValue(e.Fixed))
 			if err != nil {
 				return false, err
 			}
@@ -183,7 +183,7 @@ func inRange(ecosystem string, r feed.Range, installed string) (bool, error) {
 				affected = false
 			}
 		case e.LastAffected != "":
-			c, err := version.Compare(ecosystem, installed, e.LastAffected)
+			c, err := version.Compare(ecosystem, installed, eventValue(e.LastAffected))
 			if err != nil {
 				return false, err
 			}
@@ -191,7 +191,7 @@ func inRange(ecosystem string, r feed.Range, installed string) (bool, error) {
 				affected = false
 			}
 		case e.Limit != "":
-			c, err := version.Compare(ecosystem, installed, e.Limit)
+			c, err := version.Compare(ecosystem, installed, eventValue(e.Limit))
 			if err != nil {
 				return false, err
 			}
@@ -221,7 +221,7 @@ func isInverted(ecosystem string, r feed.Range) bool {
 		if err != nil {
 			continue
 		}
-		if c, err := version.Compare(ecosystem, cv, open.Introduced); err == nil && c < 0 {
+		if c, err := version.Compare(ecosystem, cv, eventValue(open.Introduced)); err == nil && c < 0 {
 			return true
 		}
 	}
@@ -257,7 +257,7 @@ func orderedPairs(ecosystem string, r feed.Range) [][2]feed.Event {
 // be compared with installed proves no hit.
 func inPair(ecosystem string, p [2]feed.Event, installed string) bool {
 	if p[0].Introduced != "0" {
-		c, err := version.Compare(ecosystem, installed, p[0].Introduced)
+		c, err := version.Compare(ecosystem, installed, eventValue(p[0].Introduced))
 		if err != nil || c < 0 {
 			return false
 		}
@@ -404,7 +404,20 @@ func eventVersion(e feed.Event) (string, error) {
 	if len(set) != 1 {
 		return "", fmt.Errorf("range event has %d version fields, want 1: %w", len(set), version.ErrNotComparable)
 	}
-	return set[0], nil
+	return eventValue(set[0]), nil
+}
+
+// eventValue reads a version of a range event. A Firefox advisory gives a
+// second range with fixed values such as "ESR68.6" (Extended Support
+// Release); the value is the version 68.6 with a label in front. Only the
+// upper-case prefix that the feed carries counts, and only with a digit
+// after it, so "ESR", "esr68.6" and "ESRx" stay as they are and cannot be
+// compared.
+func eventValue(v string) string {
+	if len(v) > 3 && v[:3] == "ESR" && v[3] >= '0' && v[3] <= '9' {
+		return v[3:]
+	}
+	return v
 }
 
 // compareEvents orders two events by version. The version "0" of an introduced

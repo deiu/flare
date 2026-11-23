@@ -101,6 +101,10 @@ type Fix struct {
 func ChooseFix(ecosystem, installed string, fixed []string) Fix {
 	var above []string
 	for _, f := range fixed {
+		// The list holds the raw event values, so "ESR68.6" is read as 68.6
+		// here, and the fix that is named has no prefix (the same rule as the
+		// range check).
+		f = eventValue(f)
 		c, err := version.Compare(ecosystem, f, installed)
 		if err == nil && c > 0 {
 			above = append(above, f)

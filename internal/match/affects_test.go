@@ -199,3 +199,42 @@ func TestAffectsOnlyGitRangeWithListedVersions(t *testing.T) {
 		t.Fatalf("Affects = %v, %v; want false, nil", got, err)
 	}
 }
+
+// The Firefox engine component has the ecosystem of a Mac app.
+const firefoxEngineEcosystem = "Flare:macapp"
+
+func TestAnESRFixedValueIsReadAsItsVersion(t *testing.T) {
+	a := feed.Affected{Ranges: []feed.Range{
+		rng("ECOSYSTEM", intro("0"), fixed("74")),
+		rng("ECOSYSTEM", intro("0"), fixed("ESR68.6")),
+	}}
+	tests := []struct {
+		name      string
+		installed string
+		want      bool
+	}{
+		{"Firefox 160 is far above both fixes", "160.0.1", false},
+		{"an ESR copy below the ESR fix stays affected", "68.5", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Affects(firefoxEngineEcosystem, a, tt.installed)
+			if err != nil {
+				t.Fatalf("Affects returned an error: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("Affects = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAValueThatIsNotESRAndADigitStaysUnreadable(t *testing.T) {
+	for _, x := range []string{"ESR", "esr68.6", "ESRx"} {
+		a := feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed(x))}}
+		_, err := Affects(firefoxEngineEcosystem, a, "160.0.1")
+		if !errors.Is(err, version.ErrNotComparable) {
+			t.Errorf("fixed %q: error = %v, want ErrNotComparable", x, err)
+		}
+	}
+}
