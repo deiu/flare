@@ -897,7 +897,7 @@ Tell the agent what looks wrong.
 On 2026-11-16 the owner asked for a "Check again" button on the card, so that a fixed thing can be checked at once and not at the next scan of the whole Mac. The button scans only the area of the thing (the Mac, the code or Docker) and merges that area into the saved scan (rulings R671 to R675, spec `docs/superpowers/specs/2026-11-16-check-again-design.md`). The card's main button is now "Details" (tooltip "View finding"), followed by the icon buttons "Ignore" and "Check again". An agent built it with test feeds, a fake Docker and a scripted engine. No test read or wrote your engine database, talked to your Docker or used the network.
 
 1. **Fixed.** Fix a thing, for example `docker pull` of an image of the Docker group, or an update of a package in a repo. Press "Check again" on its card. The card shows "Checking <name>…", then "Fixed. <name> has no known flaws now." The progress line counts it, and the button "Next" shows the next card.
-2. **Not fixed.** Press "Check again" on a thing that you did not fix. A red box names the flaws that are still there (at most 5, then "and N more"). With a part fixed, the box says, for example, "3 of 5 flaws fixed. 2 are still there:". With nothing fixed it says "None of the 5 flaws is fixed yet." and lists the flaws in the same way, also a new flaw that the check found.
+2. **Not fixed.** Press "Check again" on a thing that you did not fix. A box names the flaws that are still there (at most 5, then "and N more"). With a part fixed, the box says, for example, "3 of 5 flaws fixed. 2 are still there:". With nothing fixed and every remaining flaw sure, it says "None of the 5 flaws is fixed yet." and lists the flaws in the same way, also a new flaw that the check found. When a remaining flaw is in doubt, the box is grey and says, for example, "7 flaws may still be open:" (section 4bg).
 3. **Docker off.** Quit Docker, then press "Check again" on a Docker thing. The card says "Flare could not check this: Docker is not running. Start Docker, then check again." Nothing in the list changes and nothing shows as fixed. The Docker group still names the images.
 4. **A restart.** Fix and check a thing, then quit and start Flare. The thing stays fixed, and the Urgent tab does not show it again. The time in the header and the "Reason" line of the Health tab still show the last scan of the whole Mac, not the check. The not checked list of the checked area on the Health tab and the Docker line of the footer follow the check.
 5. **Ignore after a check.** Press "Check again" on a thing, then at once press "Ignore" on another thing of the same area, and then on the checked one. No error note "exit 7" shows. An ignore of a thing in another area, pressed before a check, stays hidden after the check.
@@ -1339,6 +1339,16 @@ When you update an app that still has an open flaw, the card shows a box "Update
 7. **No false note.** A Homebrew, repo or Docker card never shows the note, also after you upgrade one formula.
 
 To judge: the count chips ("3 flaws", "1 critical") show under the box and repeat it, and the spec sketch shows none. The box also stays until the next version change, so the card is taller for days (the fold budget of R749). Tell the agent if you want the chips or the box to go away after a while.
+
+Tell the agent what looks wrong, with a screenshot.
+
+## 4bg. The doubt box and ESR versions, please verify
+
+A "Check again" result whose remaining flaws are not all sure now shows the grey box "<n> flaws may still be open:", not the red "None of the <n> flaws is fixed yet." The engine also reads a Firefox range value "ESR68.6" as 68.6 (spec of 2026-11-23, ruling R759). An agent tested this with test data only. It did not open the installed app. Before the steps, install the new build (the owner runs `make app`, then `make install`).
+
+1. **The first scan.** Open Flare and let it scan once with the new build. The Zen card no longer lists the 7 Firefox flaws from 2020 with "ESR" fixes (CVE-2020-6796, CVE-2020-6800, CVE-2020-6805, CVE-2020-6806, CVE-2020-6807, CVE-2020-6811 and CVE-2020-6814). The 7 flaws with no version range stay.
+2. **The grey box.** Press "Check again" on the Zen card. The result shows the grey box "7 flaws may still be open:" and no red.
+3. **The red box.** Press "Check again" on a card whose flaws are certain. It still shows the red box.
 
 Tell the agent what looks wrong, with a screenshot.
 

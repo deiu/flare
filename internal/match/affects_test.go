@@ -204,21 +204,30 @@ func TestAffectsOnlyGitRangeWithListedVersions(t *testing.T) {
 const firefoxEngineEcosystem = "Flare:macapp"
 
 func TestAnESRFixedValueIsReadAsItsVersion(t *testing.T) {
-	a := feed.Affected{Ranges: []feed.Range{
+	both := feed.Affected{Ranges: []feed.Range{
 		rng("ECOSYSTEM", intro("0"), fixed("74")),
 		rng("ECOSYSTEM", intro("0"), fixed("ESR68.6")),
 	}}
 	tests := []struct {
 		name      string
+		a         feed.Affected
 		installed string
 		want      bool
 	}{
-		{"Firefox 160 is far above both fixes", "160.0.1", false},
-		{"an ESR copy below the ESR fix stays affected", "68.5", true},
+		{"Firefox 160 is far above both fixes", both, "160.0.1", false},
+		{"an ESR copy below the ESR fix stays affected", both, "68.5", true},
+		{"an ESR introduced value is read", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("ESR60.0"), fixed("ESR68.6"))}}, "68.5", true},
+		{"an ESR range does not reach a version above its fix", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("ESR60.0"), fixed("ESR68.6"))}}, "160.0.1", false},
+		{"an ESR last affected value is included", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), last("ESR68.5"))}}, "68.5", true},
+		{"an ESR limit value closes the range", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), limit("ESR68.6"))}}, "68.6", false},
+		{"a version below an ESR limit value is affected", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), limit("ESR68.6"))}}, "68.5", true},
+		{"an inverted pair with an ESR introduced value does not hide a hit", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("ESR68.6"), fixed("60.0"), intro("0"), fixed("ESR68.6"))}}, "68.5", true},
+		{"a pair next to an inverted one reads an ESR introduced value", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("ESR60.0"), fixed("ESR68.6"), intro("70.0"), fixed("65.0"))}}, "68.5", true},
+		{"a version above an ESR last affected value is not affected", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), last("ESR68.5"))}}, "68.6", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Affects(firefoxEngineEcosystem, a, tt.installed)
+			got, err := Affects(firefoxEngineEcosystem, tt.a, tt.installed)
 			if err != nil {
 				t.Fatalf("Affects returned an error: %v", err)
 			}
@@ -231,10 +240,12 @@ func TestAnESRFixedValueIsReadAsItsVersion(t *testing.T) {
 
 func TestAValueThatIsNotESRAndADigitStaysUnreadable(t *testing.T) {
 	for _, x := range []string{"ESR", "esr68.6", "ESRx"} {
-		a := feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed(x))}}
-		_, err := Affects(firefoxEngineEcosystem, a, "160.0.1")
-		if !errors.Is(err, version.ErrNotComparable) {
-			t.Errorf("fixed %q: error = %v, want ErrNotComparable", x, err)
-		}
+		t.Run(x, func(t *testing.T) {
+			a := feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed(x))}}
+			_, err := Affects(firefoxEngineEcosystem, a, "160.0.1")
+			if !errors.Is(err, version.ErrNotComparable) {
+				t.Errorf("fixed %q: error = %v, want ErrNotComparable", x, err)
+			}
+		})
 	}
 }

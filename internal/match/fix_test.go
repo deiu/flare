@@ -35,6 +35,7 @@ func TestChooseFix(t *testing.T) {
 		{"a fix with a letter suffix above installed is chosen", "Flare:macapp", "1.14.11b", []string{"1.19.9b"}, Fix{Version: "1.19.9b"}},
 		{"installed that does not compare", "Flare:macapp", "1.0 (beta)", []string{"2.0"}, Fix{NoFix: true}},
 		{"installed major unknown, fix above it is kept", "Go:stdlib", "1", []string{"1.22.5"}, Fix{Version: "1.22.5"}},
+		{"the fix of an ESR range has no prefix", "Flare:macapp", "68.5", []string{"74", "ESR68.6"}, Fix{Version: "68.6"}},
 		{"installed major unknown, nothing above it", "Go:stdlib", "1", []string{"0.9"}, Fix{NoFix: true}},
 	}
 	for _, tt := range tests {
@@ -43,12 +44,5 @@ func TestChooseFix(t *testing.T) {
 				t.Fatalf("ChooseFix = %+v, want %+v", got, tt.want)
 			}
 		})
-	}
-}
-
-func TestTheFixOfAnESRRangeHasNoPrefix(t *testing.T) {
-	got := ChooseFix("Flare:macapp", "68.5", []string{"74", "ESR68.6"})
-	if got.Version != "68.6" {
-		t.Errorf("fix = %+v, want version 68.6", got)
 	}
 }

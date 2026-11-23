@@ -175,10 +175,11 @@ struct BoxFlawRows: View {
     }
 }
 
-/// UpdatedBox is the box of a thing that was updated and still has flaws: a
-/// check mark and "Updated to <version> <time>" (no title line for a thing
-/// with no update), then what stays open and the flaws. It is red only when every flaw is sure; with a flaw in doubt it has
-/// a muted fill, because Flare does not know that the flaws apply.
+/// UpdatedBox is the box of a thing that was updated, or whose check left
+/// flaws in doubt: a check mark and "Updated to <version> <time>" (no title
+/// line for a thing with no update), then what stays open and the flaws. It
+/// is red only when every flaw is sure; with a flaw in doubt it has a muted
+/// fill, because Flare does not know that the flaws apply.
 struct UpdatedBox: View {
     let note: UpdateNote
     let flaws: [Flaw]

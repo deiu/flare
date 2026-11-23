@@ -86,8 +86,8 @@ public func checkOutcome(
     return (.partly(fixed: gone, of: Set(old).count, still: now), found.id)
 }
 
-/// UpdateNote is the note of a thing that was updated and still has flaws:
-/// what the update was, and what stays open. `sure` is false when a flaw is
+/// UpdateNote is the note of a thing that was updated, or whose check left
+/// flaws in doubt: what the update was, and what stays open. `sure` is false when a flaw is
 /// in doubt, and the box takes its color from it. `title` is nil for a thing
 /// with no update whose check left flaws in doubt: the box has only the
 /// headline.
