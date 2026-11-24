@@ -12,7 +12,8 @@ import Testing
 // function runs again with no note and the status comes back. "Docker was
 // not running" comes after "Notifications are off" (controller ruling of
 // 2026-11-16 on R693), and the note of the Chrome folder that Flare cannot
-// read is the lowest of all (R712).
+// read is the lowest of all (R712), with "Open Settings" when the popover can
+// open Full Disk Access (R766).
 
 /// screen gives a screen with the footer error, the data warning and the
 /// not checked reasons that a row asks for.
@@ -157,6 +158,49 @@ func eachDockerOfferKeepsItsPlaceAndOnlyLearnMoreLinks(offer: DockerStart, link:
         note: nil, screen: screen(error: false, oldData: false, notChecked: dockerAndChrome), mainView: true,
         update: nil, notifications: off, notice: false, docker: offer)
     #expect(notificationsOff == .notificationsOff(.turnOn))
+}
+
+// The Chrome note offers "Open Settings" only when the popover has the
+// controller that opens Full Disk Access, and nothing while the check after
+// the person's return runs (owner, 2026-11-24; R766).
+@Test(arguments: [
+    ("no controller keeps Learn more", false, false, ChromeAccess.learnMore),
+    ("a controller gives Open Settings", true, false, .openSettings),
+    ("a check wins over the button", true, true, .checking),
+] as [(String, Bool, Bool, ChromeAccess)])
+func theChromeNoteOffersOpenSettingsOnlyWithAController(
+    row: String, canOpen: Bool, checking: Bool, want: ChromeAccess
+) {
+    #expect(ChromeAccess.of(canOpen: canOpen, checking: checking) == want, "\(row)")
+}
+
+// The offer changes the button of the Chrome note and, while the check
+// runs, its words, never its place: "Notifications are off" and Docker off
+// still win, and another not checked reason still gives no note. Only the
+// note with no controller links to the Health tab (R766).
+@Test(arguments: [
+    (ChromeAccess.learnMore, BottomLineWords.chromeNotChecked, HealthPart?.some(.notChecked(reason: "browser_data_not_readable"))),
+    (.openSettings, BottomLineWords.chromeNotChecked, nil),
+    (.checking, BottomLineWords.chromeChecking, nil),
+] as [(ChromeAccess, String, HealthPart?)])
+func eachChromeOfferKeepsItsPlaceAndOnlyLearnMoreLinks(offer: ChromeAccess, words: String, link: HealthPart?) {
+    let message = bottomMessage(
+        note: nil, screen: screen(error: false, oldData: false, notChecked: chrome), mainView: true, update: nil,
+        notifications: .allowed, notice: false, chrome: offer)
+    #expect(message == .notChecked(words: words, part: .notChecked(reason: "browser_data_not_readable"), access: offer))
+    #expect(message?.learnMorePart == link)
+    let notificationsOff = bottomMessage(
+        note: nil, screen: screen(error: false, oldData: false, notChecked: chrome), mainView: true, update: nil,
+        notifications: off, notice: false, chrome: offer)
+    #expect(notificationsOff == .notificationsOff(.turnOn))
+    let docker = bottomMessage(
+        note: nil, screen: screen(error: false, oldData: false, notChecked: dockerAndChrome), mainView: true,
+        update: nil, notifications: .allowed, notice: false, chrome: offer)
+    #expect(docker == .dockerOff(.learnMore))
+    let otherReason = bottomMessage(
+        note: nil, screen: screen(error: false, oldData: false, notChecked: ["folder_not_readable"]), mainView: true,
+        update: nil, notifications: .allowed, notice: false, chrome: offer)
+    #expect(otherReason == nil)
 }
 
 // The popover gives the line back when the note of an Ignore goes after its

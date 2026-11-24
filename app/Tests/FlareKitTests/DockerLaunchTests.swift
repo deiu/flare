@@ -296,7 +296,7 @@ private func outputWithDockerOff() throws -> ScanOutput {
 /// HostedPopover holds a popover in a window that is never shown, so its
 /// `onAppear` runs, and draws its bottom line.
 @MainActor
-private final class HostedPopover {
+final class HostedPopover {
     let hosting: NSHostingView<PopoverView>
     let window: NSWindow
 

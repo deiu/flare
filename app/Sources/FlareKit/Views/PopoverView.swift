@@ -81,6 +81,9 @@ public struct PopoverView: View {
     /// Opens Docker.app and checks the images when Docker answers; nil
     /// keeps "Learn more" on the Docker line.
     let dockerLaunch: DockerLaunch?
+    /// Opens Full Disk Access and checks the Mac area the next time the
+    /// panel shows; nil keeps "Learn more" on the Chrome note (R766).
+    let chromeAccess: ChromeAccessCheck?
     /// The version of a ready update of Flare (`UpdateModel.ready`), or nil.
     /// A local build has no updater, so it always gives none (R677).
     let update: String?
@@ -145,7 +148,10 @@ public struct PopoverView: View {
     /// and holds its results; with none, no view has the button.
     /// `findDocker` finds Docker.app and `dockerLaunch` launches it, for
     /// "Launch Docker" on the Docker line; with either missing, that line
-    /// keeps "Learn more" (R761). `update` is
+    /// keeps "Learn more" (R761). `chromeAccess` opens Full Disk Access
+    /// for "Open Settings" on the Chrome note and checks the Mac area the
+    /// next time the panel shows; with none, that note keeps "Learn more"
+    /// (R766). `update` is
     /// the version of a ready update, which the bottom line and the gear menu
     /// offer, and `installUpdate` installs it. `panelOpen` is told when the
     /// popover opens and when it leaves. With `noCodeFolders`, the main view
@@ -158,6 +164,7 @@ public struct PopoverView: View {
         teller: Teller? = nil, notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
         settings: SettingsNavigation? = nil, ignore: IgnoreController? = nil,
         checks: CheckController? = nil, findDocker: (() -> URL?)? = nil, dockerLaunch: DockerLaunch? = nil,
+        chromeAccess: ChromeAccessCheck? = nil,
         update: String? = nil, installUpdate: @escaping () -> Void = {},
         panelOpen: @escaping (Bool) -> Void = { _ in }, noCodeFolders: Bool = false,
         popover: (any PopoverControl)? = nil
@@ -177,6 +184,7 @@ public struct PopoverView: View {
         self.checks = checks
         self.findDocker = findDocker
         self.dockerLaunch = dockerLaunch
+        self.chromeAccess = chromeAccess
         self.update = update
         self.installUpdate = installUpdate
         self.panelOpen = panelOpen
@@ -205,6 +213,14 @@ public struct PopoverView: View {
                 panelOpen(true)
                 claudeApp = findClaude?()
                 dockerApp = findDocker?()
+                // A show after "Open Settings" is the person's return from
+                // System Settings, so the one check of the Mac area runs
+                // here, never on a draw (R768). Only a shown output may
+                // close the helper: the first scan and an engine that needs
+                // an update give empty reasons that prove nothing (R773).
+                chromeAccess?.panelShown(
+                    reasons: presenter.screen.notCheckedReasons,
+                    outputShown: presenter.screen.state == .allClear || presenter.screen.state == .things)
             })
         // A click on "Flare cannot see" asks the router for the Health tab,
         // and only a view can open the Settings window. The popover that the
@@ -244,15 +260,22 @@ public struct PopoverView: View {
             // list says why where it was pressed (R550).
             // The Docker line offers "Launch Docker" only when the popover
             // found Docker.app and can launch it, and no button while a
-            // launch waits (R761).
+            // launch waits (R761). The Chrome note offers "Open Settings"
+            // only with a controller, and no button while its check runs
+            // (R766).
             DockerStartReader(launch: dockerLaunch) { starting in
-                BottomLineSlot(
-                    ignore: ignore, teller: teller,
-                    inputs: BottomLineInputs(
-                        screen: presenter.screen, mainView: router.stack.isEmpty, update: update,
-                        notice: notice != nil,
-                        docker: DockerStart.of(canLaunch: dockerLaunch != nil && dockerApp != nil, starting: starting)),
-                    undo: undo, action: bottomLineAction, learnMore: settings == nil ? nil : { showHealth(at: $0) })
+                ChromeAccessReader(access: chromeAccess) { checking in
+                    BottomLineSlot(
+                        ignore: ignore, teller: teller,
+                        inputs: BottomLineInputs(
+                            screen: presenter.screen, mainView: router.stack.isEmpty, update: update,
+                            notice: notice != nil,
+                            docker: DockerStart.of(
+                                canLaunch: dockerLaunch != nil && dockerApp != nil, starting: starting),
+                            chrome: ChromeAccess.of(canOpen: chromeAccess != nil, checking: checking)),
+                        undo: undo, action: bottomLineAction,
+                        learnMore: settings == nil ? nil : { showHealth(at: $0) })
+                }
             }
         }
         // The keys of the popover (proposal 4.4, R692) are hidden buttons, as
@@ -281,15 +304,17 @@ public struct PopoverView: View {
     }
 
     /// bottomLineAction does what the button of the bottom line says: it
-    /// installs the update, asks for notifications, or launches Docker.app
-    /// that the panel found when it showed (R761). The app to open is that
-    /// look-up of a fixed bundle ID, never text of the feed or of a scan.
+    /// installs the update, asks for notifications, launches Docker.app
+    /// that the panel found when it showed (R761), or opens Full Disk Access
+    /// (R766). The app to open is that look-up of a fixed bundle ID, and the
+    /// settings URL is a constant, never text of the feed or of a scan.
     private func bottomLineAction(_ message: BottomMessage) {
         switch message {
         case .update: installUpdate()
         case .notificationsOff(let line): notificationsButton(line)
         case .dockerOff(.launch):
             if let dockerApp { dockerLaunch?.launch(app: dockerApp) }
+        case .notChecked(_, _, .openSettings): chromeAccess?.openSettings()
         case .ignored, .error, .data, .dockerOff, .notChecked: break
         }
     }

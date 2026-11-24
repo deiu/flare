@@ -79,7 +79,7 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 ## 3g. Chrome data folder: built, waiting for the owner's check
 
 - Built on 2026-11-17: a Chrome folder that the extension scan has no permission to list gives the not checked reason `browser_data_not_readable` and no error line; the engine store keeps the stored findings and inputs under it (`withoutUnreadMac`), and the things there keep the reason and are never done (`blocksDone`); Check again says "could not check". Ruling R709, in `docs/superpowers/rulings.md`, section "Chrome data folder (2026-11-17)".
-- Built on 2026-11-17: the bottom line of the popover says "Flare cannot read Chrome's data, so it did not check the Chrome extensions." with "Learn more", at the lowest place and only in the main view (`BottomMessage.notChecked`, ruling R712).
+- Built on 2026-11-17: the bottom line of the popover says "Flare cannot read Chrome's data, so it did not check the Chrome extensions." with "Learn more", at the lowest place and only in the main view (`BottomMessage.notChecked`, ruling R712) (changed by R766: new words and "Open Settings").
 - **Owner:** `make app`, `make install`, then `docs/QA.md` section 4ak (steps 1 to 6; step 3 checks the bottom line; step 4 needs Full Disk Access for Flare).
 - Left (each a change of its own): a Firefox folder that Flare cannot read is skipped with no word (`firefoxProfiles`, `regularFile`). Fixed on 2026-11-17 by R710 and R711 (section 3h): `neededShards` did not ask for the shard `flare-browser-extension`, and `mapping/products.yaml` had no `browser_extension` product.
 

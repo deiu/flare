@@ -1145,8 +1145,9 @@ private func hasPlaceholderYellow(_ image: CGImage, rows: Int) -> Bool {
     return false
 }
 
-// The one line at the bottom draws each of its seven messages, and the
-// three offers of the Docker line (R693, R712, R761). A
+// The one line at the bottom draws each of its seven messages, the three
+// offers of the Docker line and the three of the Chrome note (R693, R712,
+// R761, R766). A
 // failed scan says "The last scan failed." whatever its raw text, so a long
 // raw text no longer makes the line taller: it is in the Health tab.
 @MainActor
@@ -1164,7 +1165,20 @@ private func hasPlaceholderYellow(_ image: CGImage, rows: Int) -> Bool {
         (
             "not-checked",
             .notChecked(
-                words: BottomLineWords.chromeNotChecked, part: .notChecked(reason: "browser_data_not_readable"))
+                words: BottomLineWords.chromeNotChecked, part: .notChecked(reason: "browser_data_not_readable"),
+                access: .learnMore)
+        ),
+        (
+            "not-checked-open-settings",
+            .notChecked(
+                words: BottomLineWords.chromeNotChecked, part: .notChecked(reason: "browser_data_not_readable"),
+                access: .openSettings)
+        ),
+        (
+            "not-checked-checking",
+            .notChecked(
+                words: BottomLineWords.chromeChecking, part: .notChecked(reason: "browser_data_not_readable"),
+                access: .checking)
         ),
     ]
     for scheme in [ColorScheme.dark, .light] {

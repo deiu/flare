@@ -39,6 +39,7 @@ struct FlareApp: App {
                                 NSWorkspace.shared.urlForApplication(withBundleIdentifier: DockerLaunch.bundleID)
                             },
                             dockerLaunch: model.dockerLaunch,
+                            chromeAccess: model.chromeAccess,
                             update: ready, installUpdate: model.update.update,
                             panelOpen: { AppDelegate.notifier?.panelOpen = $0 }, noCodeFolders: noCode,
                             popover: MenuBarPopover())
@@ -453,6 +454,10 @@ final class AppModel: ObservableObject {
     /// the images when Docker answers (R761); nil when the engine is
     /// missing.
     let dockerLaunch: DockerLaunch?
+    /// "Open Settings" of the Chrome note: it opens Full Disk Access and
+    /// checks the Mac area the next time the popover shows (R766); nil when
+    /// the engine is missing.
+    let chromeAccess: ChromeAccessCheck?
     /// The update state (R678), driven by Sparkle in a release build. A local
     /// build has no update keys and so no driver, and it shows nothing.
     let update: UpdateModel
@@ -528,6 +533,7 @@ final class AppModel: ObservableObject {
             scheduler = nil
             check = nil
             dockerLaunch = nil
+            chromeAccess = nil
             eventWatch = nil
             summaries = nil
             // With no engine the welcome could save no folder, and the
@@ -684,6 +690,9 @@ final class AppModel: ObservableObject {
         scheduler.afterResult = { [ignore] result in await ignore.scanEnded(result) }
         self.scheduler = scheduler
         check = CheckController(checker: scheduler)
+        // The URL is the controller's constant, so NSWorkspace opens only
+        // Full Disk Access in System Settings (R767).
+        chromeAccess = ChromeAccessCheck(checker: scheduler, open: { NSWorkspace.shared.open($0) })
         // The decision is synchronous, so the scene knows it before it shows
         // (welcome design, section 4). The first scan makes the engine
         // database in its first seconds, so the file is read before

@@ -6,7 +6,8 @@ import Foundation
 // with one message, the most serious one, and the order below decides it.
 // "Docker was not running" is a message of its own near the end (controller
 // ruling of 2026-11-16 on R693), and R712 adds one note after it: the Chrome
-// folder that Flare cannot read.
+// folder that Flare cannot read. That note has "Open Settings" when the
+// popover can open Full Disk Access (owner, 2026-11-24; R766).
 // The rule holds no view code, so a test reads it without drawing.
 
 /// BottomMessage is the one message of the bottom line.
@@ -36,19 +37,25 @@ public enum BottomMessage: Equatable, Sendable {
     /// An input that the scan did not check and that the person can fix
     /// outside Flare: the Chrome data folder that macOS keeps Flare out of
     /// (R709, R712). `part` is where "Learn more" opens the Health tab.
-    case notChecked(words: String, part: HealthPart)
+    /// `access` says what the line offers: "Open Settings", which opens Full
+    /// Disk Access, when the popover can do that, no button while the check
+    /// after the person's return runs, else "Learn more" (owner,
+    /// 2026-11-24; R766).
+    case notChecked(words: String, part: HealthPart, access: ChromeAccess)
 
     /// learnMorePart is where "Learn more" of the message opens the Health
-    /// tab (R676): the part that an error, a warning or the Chrome note
-    /// names, and for Docker off with no Docker.app the group of the not
-    /// checked list for Docker. A message with a button of its own ("Launch
-    /// Docker" among them), the line of a Docker that starts, or the note of
-    /// an Ignore, has no link (R761).
+    /// tab (R676): the part that an error, a warning or the Chrome note with
+    /// no button names, and for Docker off with no Docker.app the group of
+    /// the not checked list for Docker. A message with a button of its own
+    /// ("Launch Docker" and "Open Settings" among them), a line that waits,
+    /// or the note of an Ignore, has no link (R761, R766).
     var learnMorePart: HealthPart? {
         switch self {
-        case .error(_, let part), .data(_, let part), .notChecked(_, let part): part
+        case .error(_, let part), .data(_, let part), .notChecked(_, let part, .learnMore): part
         case .dockerOff(.learnMore): .notChecked(reason: Presenter.dockerNotRunning)
-        case .dockerOff(.launch), .dockerOff(.starting), .ignored, .update, .notificationsOff: nil
+        case .dockerOff(.launch), .dockerOff(.starting), .notChecked(_, _, .openSettings),
+            .notChecked(_, _, .checking), .ignored, .update, .notificationsOff:
+            nil
         }
     }
 }
@@ -81,6 +88,29 @@ public enum DockerStart: Equatable, Sendable {
     }
 }
 
+/// ChromeAccess is what the Chrome note offers (owner, 2026-11-24; R766).
+public enum ChromeAccess: Equatable, Sendable {
+    /// The popover has no way to open System Settings and check again (no
+    /// controller: a bundle with no engine, most tests): "Learn more" opens
+    /// the Chrome group of the Health tab, as before.
+    case learnMore
+    /// "Open Settings" opens Full Disk Access in System Settings, and the
+    /// next time the popover shows, Flare checks the Mac area once.
+    case openSettings
+    /// That check runs (`ChromeAccessCheck.checking`). The line says so and
+    /// has no button, as the line of a Docker that starts (R761).
+    case checking
+
+    /// of gives the offer when the popover can open the settings
+    /// (`canOpen`: it has a controller) and when the check runs
+    /// (`checking`). A check wins, so the line never shows a live button
+    /// while it runs.
+    static func of(canOpen: Bool, checking: Bool) -> ChromeAccess {
+        if checking { return .checking }
+        return canOpen ? .openSettings : .learnMore
+    }
+}
+
 /// bottomMessage gives the message of the bottom line, or nil when there is
 /// nothing to say, in the order of R693: the Ignore note, an error, old data
 /// or a failed part, a ready update, "Notifications are off", then "Docker
@@ -107,14 +137,16 @@ public enum DockerStart: Equatable, Sendable {
 /// warning of old data: the scan is complete, and only the Chrome
 /// extensions are not checked.
 ///
-/// `docker` is what the Docker line offers (R761): it changes the button
-/// of that line, never its place in the order.
+/// `docker` is what the Docker line offers (R761), and `chrome` what the
+/// Chrome note offers (R766): each changes the button of its line, and the
+/// Chrome offer its words while the check runs, never the place of the line
+/// in the order.
 ///
 /// With a `notice` no scan can run, so nothing but the note shows: the
 /// notice is the one thing to say, and an Undo must stay in reach.
 func bottomMessage(
     note: IgnoreNote?, screen: Screen, mainView: Bool, update: String?, notifications: MacNotificationsLine?,
-    notice: Bool, docker: DockerStart = .learnMore
+    notice: Bool, docker: DockerStart = .learnMore, chrome: ChromeAccess = .learnMore
 ) -> BottomMessage? {
     if let note {
         return .ignored(note)
@@ -141,8 +173,11 @@ func bottomMessage(
     }
     guard mainView else { return nil }
     if screen.notCheckedReasons.contains(browserDataNotReadable) {
+        // The offer applies to this reason only: it is the one reason whose
+        // fix is a fixed place in System Settings (R766).
         return .notChecked(
-            words: BottomLineWords.chromeNotChecked, part: .notChecked(reason: browserDataNotReadable))
+            words: chrome == .checking ? BottomLineWords.chromeChecking : BottomLineWords.chromeNotChecked,
+            part: .notChecked(reason: browserDataNotReadable), access: chrome)
     }
     return nil
 }
@@ -164,7 +199,17 @@ enum BottomLineWords {
     /// The button that opens Docker.app (owner, 2026-11-24).
     static let launchDocker = "Launch Docker"
     /// The Chrome note says what Flare did not check and why. What the
-    /// person can do (Full Disk Access) is in the Health tab, which "Learn
-    /// more" opens, because the line has room for one short sentence.
-    static let chromeNotChecked = "Flare cannot read Chrome's data, so it did not check the Chrome extensions."
+    /// person can do is give Flare Full Disk Access: "Open Settings" opens
+    /// that place of System Settings (R766), and with no controller "Learn
+    /// more" opens the Health tab, which says it, because the line has room
+    /// for one short sentence. The words have the form of the Docker line,
+    /// because the sentence of R712 did not fit in two rows beside the
+    /// button (R766).
+    static let chromeNotChecked = "Flare cannot read Chrome's data: extensions not checked"
+    /// The line while the check after "Open Settings" runs (R766). It names
+    /// what Flare does, not whether the access works, because the check
+    /// tells that.
+    static let chromeChecking = "Checking the Chrome extensions…"
+    /// The button that opens Full Disk Access (owner, 2026-11-24).
+    static let openSettings = "Open Settings"
 }

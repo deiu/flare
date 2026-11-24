@@ -342,7 +342,8 @@ func dockerOffComesLastOnTheBottomLine(
         note: nil, screen: presenter.screen, mainView: true, update: nil, notifications: .allowed, notice: false)
     #expect(
         message == .notChecked(
-            words: BottomLineWords.chromeNotChecked, part: .notChecked(reason: "browser_data_not_readable")))
+            words: BottomLineWords.chromeNotChecked, part: .notChecked(reason: "browser_data_not_readable"),
+            access: .learnMore))
 }
 
 @MainActor

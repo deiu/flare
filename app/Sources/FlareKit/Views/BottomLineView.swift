@@ -5,7 +5,8 @@ import SwiftUI
 // "Notifications are off" and the footer, which could stack as three bars.
 // It also draws "Docker was not running", with "Launch Docker" when
 // Docker.app is on the Mac (R761), and the note of the Chrome folder that
-// Flare cannot read (R712).
+// Flare cannot read (R712), with "Open Settings" when the popover can open
+// Full Disk Access (R766).
 // `bottomMessage` decides what it says; this file only draws it.
 
 /// BottomLineView draws one message of the bottom line: its glyph, its
@@ -14,8 +15,8 @@ struct BottomLineView: View {
     let message: BottomMessage
     /// Takes back the ignore of the note.
     let undo: (Thing.ID) -> Void
-    /// The button of an update, of "Notifications are off" or "Launch
-    /// Docker". It gets the message that the person saw, so a state that changes between the
+    /// The button of an update, of "Notifications are off", "Launch
+    /// Docker" or "Open Settings". It gets the message that the person saw, so a state that changes between the
     /// drawing and the click cannot change what the button does.
     let action: (BottomMessage) -> Void
     /// Opens the Health tab at a part; nil gives no "Learn more" link, for a
@@ -65,7 +66,7 @@ struct BottomLineView: View {
     private var words: String {
         switch message {
         case .ignored(let note): note.text
-        case .error(let words, _), .data(let words, _), .notChecked(let words, _): words
+        case .error(let words, _), .data(let words, _), .notChecked(let words, _, _): words
         case .update(let version): UpdateWords.ready(version)
         case .notificationsOff: NotificationsOff.sentence
         case .dockerOff(.starting): BottomLineWords.dockerStarting
@@ -106,7 +107,16 @@ struct BottomLineView: View {
             // No button while Flare waits: a second press would do nothing
             // (R761).
             EmptyView()
-        case .error, .data, .dockerOff(.learnMore), .notChecked:
+        case .notChecked(_, _, .openSettings):
+            lineButton(
+                BottomLineWords.openSettings,
+                help: "Open Full Disk Access in System Settings, then check the Chrome extensions when you come back"
+            ) { action(message) }
+        case .notChecked(_, _, .checking):
+            // No button while the check runs, as while Docker starts: the
+            // check answers what a press would ask (R766).
+            EmptyView()
+        case .error, .data, .dockerOff(.learnMore), .notChecked(_, _, .learnMore):
             if let learnMore, let part = message.learnMorePart {
                 LearnMoreLink { learnMore(part) }
             }
@@ -137,13 +147,16 @@ struct BottomLineInputs: Equatable {
     /// What the Docker line offers (R761); "Learn more" unless the popover
     /// can launch Docker.app.
     var docker: DockerStart = .learnMore
+    /// What the Chrome note offers (R766); "Learn more" unless the popover
+    /// can open Full Disk Access.
+    var chrome: ChromeAccess = .learnMore
 
     /// message gives the message of the line for `note` and `line`
     /// (bottomMessage).
     func message(note: IgnoreNote?, line: MacNotificationsLine?) -> BottomMessage? {
         bottomMessage(
             note: note, screen: screen, mainView: mainView, update: update, notifications: line, notice: notice,
-            docker: docker)
+            docker: docker, chrome: chrome)
     }
 }
 
@@ -169,6 +182,30 @@ struct DockerStartReader<Content: View>: View {
         let content: (Bool) -> Content
 
         var body: some View { content(launch.starting) }
+    }
+}
+
+/// ChromeAccessReader gives its content whether the check after "Open
+/// Settings" runs (`ChromeAccessCheck.checking`, R766), for the reason that
+/// `DockerStartReader` gives: the controller is optional, so the reader
+/// observes it only when it is given, and hands the content the value.
+struct ChromeAccessReader<Content: View>: View {
+    let access: ChromeAccessCheck?
+    @ViewBuilder let content: (Bool) -> Content
+
+    var body: some View {
+        if let access {
+            Observing(access: access, content: content)
+        } else {
+            content(false)
+        }
+    }
+
+    private struct Observing: View {
+        @ObservedObject var access: ChromeAccessCheck
+        let content: (Bool) -> Content
+
+        var body: some View { content(access.checking) }
     }
 }
 
