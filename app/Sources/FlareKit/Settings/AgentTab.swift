@@ -19,6 +19,12 @@ struct AgentTab: View {
                 Toggle(isOn: isOn) {
                     Text("Let agents read what Flare found")
                     FormSubtitle(agentStateLine(isOn: model.on, since: model.since))
+                    // A change of the welcome window that waits for a scan
+                    // keeps this switch disabled too, so the tab says why
+                    // (R778).
+                    if let turningOn = model.waitingToTurn {
+                        FormSubtitle(agentWaitLine(turningOn: turningOn))
+                    }
                 }
                 .disabled(model.busy)
             }
@@ -82,6 +88,15 @@ func agentStateLine(isOn: Bool, since: Date?) -> String {
     guard isOn else { return "Off. No agent can read what Flare found." }
     guard let since else { return "On" }
     return "On since \(since.formatted(date: .long, time: .shortened))"
+}
+
+/// agentWaitLine is the line of a change of agent access that waits for
+/// the running scan to end (R778). The welcome's Done page and the tab say
+/// it in the same words.
+func agentWaitLine(turningOn: Bool) -> String {
+    turningOn
+        ? "Flare turns access on when the running scan ends."
+        : "Flare turns access off when the running scan ends."
 }
 
 /// agentSetupLine is the sentence under the group "Connect an agent" while
@@ -224,8 +239,9 @@ private struct SetupBlock: View {
 }
 
 /// makeAccessAlert makes the dialog that asks before agent access goes on
-/// (ruling R191). The app shows it as a sheet on the Settings window, so it
-/// takes the window's look and never blocks the rest of the app.
+/// (ruling R191). The app shows it as a sheet on the Settings window or the
+/// welcome window (R779), so it takes the window's look and never blocks
+/// the rest of the app.
 ///
 /// "Cancel" is the first button and has Return as its key, and "Turn on"
 /// has no key, so a stray Return never turns access on. The keys are set

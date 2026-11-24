@@ -123,6 +123,7 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 
 - Built on 2026-11-19: the welcome window of the first launch (spec `docs/superpowers/specs/2026-11-19-onboarding-design.md`, Tasks 1 to 7 of `docs/superpowers/plans/2026-11-19-onboarding.md`, the final review and its fix wave), rulings R744 to R747 (`docs/DECISIONS.md` section 4, item 54; R744 changes R191, and R745 changes when macOS asks about notifications). Go, Swift and Docs pass. No agent can launch the app, so nobody saw the window open.
 - Changed on 2026-11-24: Flare shows its Dock icon while the welcome window is open, so that it comes to the front (R775, which changes R748; `docs/DECISIONS.md` section 4, item 63). Steps 1, 8, 11 and 17 of section 4az check it.
+- Changed on 2026-11-24 after the owner's live test: "Back" on every page after the first, two privacy points in place of the count of the first scan on the Done page, and the agent access switch there. The welcome also shows no icons but the app icon and the menu bar picture, and its window is shorter (R776 to R781; `docs/DECISIONS.md` section 4, item 64). Part C of section 4az (steps 20 to 26) checks it.
 - **Owner:** `make app`, `make install`, then `docs/QA.md` section 4az.
 
 ## 4. The owner's checks and the watch list

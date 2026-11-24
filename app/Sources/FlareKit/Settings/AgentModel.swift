@@ -1,7 +1,8 @@
 import Foundation
 
-// Agent access in the Settings window (app stages 3 and 4 plan, Task 17;
-// ruling R191; engine design 12.2 to 12.6). With access on, the local agent
+// Agent access in the Settings window and on the Done page of the welcome
+// window, which share one model (app stages 3 and 4 plan, Task 17; rulings
+// R191 and R778; engine design 12.2 to 12.6). With access on, the local agent
 // reads Flare's findings over the MCP server and sends them to its model
 // provider, the one accepted exception to "the inventory stays on the Mac".
 // So the engine turns access on without its typed yes only through
@@ -17,8 +18,9 @@ import Foundation
 
 /// AccessConfirming asks the person whether agent access may go on, with
 /// the warning (ruling R191). The app shows the alert of `makeAccessAlert`
-/// as a sheet on the Settings window; the tests use a fake, because a test
-/// must never open a window.
+/// as a sheet on the window of the switch, the Settings window or the
+/// welcome window (R779); the tests use a fake, because a test must never
+/// open a window.
 @MainActor
 public protocol AccessConfirming {
     /// confirmAccess gives true only when the person pressed "Turn on".
@@ -109,6 +111,16 @@ public final class AgentModel: ObservableObject {
     /// switch off then, and a second action does nothing, so the app never
     /// runs a second engine process that would only meet the lock.
     @Published public private(set) var busy = false
+    /// The access that a change of the welcome window waits to store while
+    /// a scan holds the engine lock (R778); nil when no change waits. The
+    /// Settings tab never waits, so only the welcome sets it.
+    @Published public private(set) var waitingToTurn: Bool?
+
+    /// The tries of a change that meets the engine lock while the caller
+    /// waits for an idle engine. The wait returns at once when a terminal
+    /// holds the lock, so the bound keeps the change from going on with no
+    /// end, as the folder save of the welcome (R744).
+    static let lockedTries = 5
 
     /// The number of actions that started, so a load can tell that an
     /// action began while it read.
@@ -268,7 +280,13 @@ public final class AgentModel: ObservableObject {
     /// --app` only when the person pressed "Turn on" there (ruling R191).
     /// The model counts as busy while the dialog shows, so the switch is off
     /// and no load or second action runs then.
-    public func turnOn() async {
+    ///
+    /// With `waitForIdle`, a change that meets the engine lock waits for an
+    /// idle engine and goes again, at most `lockedTries` times, and the
+    /// dialog shows only once, before the first try (R778). The welcome
+    /// passes it, because the first scan holds the lock on most Macs then;
+    /// the Settings tab passes none and shows the lock, as before.
+    public func turnOn(waitForIdle: (() async -> Void)? = nil) async {
         guard !busy else { return }
         busy = true
         actions += 1
@@ -284,7 +302,7 @@ public final class AgentModel: ObservableObject {
             problem = nil
             return
         }
-        switch await runner.agent(true) {
+        switch await change(true, waitForIdle: waitForIdle) {
         case .done:
             problem = nil
             on = true
@@ -311,13 +329,14 @@ public final class AgentModel: ObservableObject {
 
     /// turnOff runs `agent disable`. It needs no dialog: turning access off
     /// gives nothing away (R41, ruling R191). It reads nothing first: a
-    /// second disable changes nothing that the person sees.
-    public func turnOff() async {
+    /// second disable changes nothing that the person sees. `waitForIdle`
+    /// is the wait of `turnOn`.
+    public func turnOff(waitForIdle: (() async -> Void)? = nil) async {
         guard !busy else { return }
         busy = true
         actions += 1
         defer { busy = false }
-        switch await runner.agent(false) {
+        switch await change(false, waitForIdle: waitForIdle) {
         case .done:
             problem = nil
             on = false
@@ -334,6 +353,30 @@ public final class AgentModel: ObservableObject {
         case .changed:
             problem = .failed("Flare could not change agent access (exit 7)")
         }
+    }
+
+    /// change runs `agent enable --app` or `agent disable`. With
+    /// `waitForIdle`, a lock waits for an idle engine and tries again, and
+    /// the last lock is the result; with none, the first result is the
+    /// result. The wait never starts a scan. After each wait it reads the
+    /// access again and stops, as done, when a terminal or the Settings tab
+    /// set the wanted state meanwhile: a second enable would move the time
+    /// of access (`agent_access_since`), as `turnOn` says.
+    private func change(_ wanted: Bool, waitForIdle: (() async -> Void)?) async -> CommandResult {
+        guard let waitForIdle else { return await runner.agent(wanted) }
+        defer { waitingToTurn = nil }
+        for attempt in 1...Self.lockedTries {
+            let result = await runner.agent(wanted)
+            guard result == .locked, attempt < Self.lockedTries else { return result }
+            waitingToTurn = wanted
+            await waitForIdle()
+            // A read that fails says nothing about the state, so the change
+            // goes on and the engine decides.
+            if case .success(let settings) = await runner.settings(), settings.agentAccess == wanted {
+                return .done
+            }
+        }
+        return .locked
     }
 
     /// show shows the access of a settings read and gives the settings, or

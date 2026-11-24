@@ -2,25 +2,36 @@ import AppKit
 import SwiftUI
 
 // The welcome window at the first launch (welcome design, sections 5 and 6).
-// One page shows at a time, with the page dots at the bottom left and the
-// buttons at the bottom right. The view holds no setting: each press goes to
-// WelcomeModel, which changes the setting through the model that owns it
-// (spec 5). The colors and the text styles come from Theme only, so the
+// One page shows at a time, with "Back" and the page dots at the bottom left
+// (R776) and the buttons at the bottom right. The view holds no setting:
+// each press goes to WelcomeModel, which changes the setting through the
+// model that owns it (spec 5). The colors and the text styles come from Theme only, so the
 // window has a dark and a light form (R706) and keeps the four text sizes
 // of R690.
 
 /// welcomeSize is the fixed size of the welcome window in points (spec 5).
-/// Every page fits it, so the window never changes its size between pages.
-public let welcomeSize = CGSize(width: 480, height: 420)
+/// Every page fits it, so the window never changes its size between pages
+/// and the buttons never move under the pointer. The height is the tallest
+/// page, the done page with a failed folder save and the agent switch (379
+/// points), and a margin of about 10, rounded (owner, 2026-11-24: the
+/// window was too tall for its content; R781). The render test fails when a
+/// page no longer fits.
+public let welcomeSize = CGSize(width: 480, height: 390)
 
 /// WelcomeView draws the pages of the welcome window: five, or the Login
-/// page and Done for a welcome of the Login page only (R747).
+/// page and Done for a welcome of the Login page only (R747), with "Back"
+/// on each page after the first (R776).
 public struct WelcomeView: View {
     @ObservedObject var model: WelcomeModel
     let presenter: Presenter
     let openFlare: () -> Void
     let openFolders: () -> Void
     let icon: NSImage?
+    /// True when the view takes the height of its content in place of the
+    /// fixed height of the window. Only the render test sets it, to check
+    /// that every page fits `welcomeSize`: in the fixed frame a page that is
+    /// too tall runs under the buttons and the size still matches.
+    var naturalHeight = false
 
     /// The press of the main button that runs. It names its page, because
     /// on the notifications page the press waits for the macOS dialog while
@@ -68,7 +79,7 @@ public struct WelcomeView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             bottomBar
         }
-        .frame(width: welcomeSize.width, height: welcomeSize.height)
+        .frame(width: welcomeSize.width, height: naturalHeight ? nil : welcomeSize.height)
         .background(Theme.surface)
     }
 
@@ -89,6 +100,20 @@ public struct WelcomeView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 8) {
+            // "Back" sits at the left, away from the main button, as in the
+            // assistants of macOS (R776). The first page has none. It is off
+            // while a move of the model waits, and while a press of this
+            // page's main button runs (the macOS dialog of the
+            // Notifications page), so a late end never moves a page that
+            // the person left. It never stops the folder save, which runs
+            // in a task of the model.
+            if !model.shown.isEmpty {
+                Button("Back") { model.back() }
+                    .buttonStyle(FlareButtonStyle(.neutral))
+                    .disabled(!model.canGoBack || press?.page == model.page)
+                    .help("Go to the previous page")
+                    .padding(.trailing, 4)
+            }
             WelcomeDots(page: model.page, pages: model.pages)
             Spacer(minLength: 0)
             if let words = secondaryWords {
@@ -215,25 +240,6 @@ private struct WelcomeTitle: View {
     }
 }
 
-/// WelcomeTile is the glyph tile at the top of a page, as the tile of the
-/// calm blocks of the popover (MessageBlock), so the window reads as part
-/// of the same app.
-private struct WelcomeTile: View {
-    let symbol: String
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 9, style: .continuous)
-            .fill(Theme.surface.mix(with: Theme.accent, by: 0.14))
-            .frame(width: 36, height: 36)
-            .overlay {
-                Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.accent)
-            }
-            .accessibilityHidden(true)
-    }
-}
-
 /// WelcomeIntroPage is page 1 (spec 6.1). The Mac scan runs already, and
 /// the page says so without its progress.
 private struct WelcomeIntroPage: View {
@@ -260,7 +266,10 @@ private struct WelcomeIntroPage: View {
                 title: "Welcome to Flare",
                 lines: [
                     "Flare finds known vulnerabilities in the apps, tools, code dependencies and Docker images on this Mac, and tells you what to fix first.",
-                    "The list of what you have never leaves this Mac. Flare downloads the vulnerability data and does the checks here.",
+                    // The words of the first privacy point of the done page
+                    // (R777): the window also offers agent access, so it
+                    // must not say that the list never leaves the Mac.
+                    welcomePrivacyPoints[0],
                 ])
             Text("Flare is checking your Mac now.")
                 .font(Theme.text(.small))
@@ -276,7 +285,6 @@ private struct WelcomeCodePage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            WelcomeTile(symbol: "folder")
             WelcomeTitle(
                 title: "Which folders hold your code?",
                 lines: ["Flare reads the lock files and Dockerfiles in these folders. It changes nothing."])
@@ -361,7 +369,6 @@ private struct WelcomeNotificationsPage: View {
     var body: some View {
         let time = SummaryTime.standard
         VStack(alignment: .leading, spacing: 16) {
-            WelcomeTile(symbol: "bell")
             WelcomeTitle(
                 title: "Flare tells you when something needs action",
                 lines: [
@@ -380,7 +387,6 @@ private struct WelcomeLoginPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            WelcomeTile(symbol: "power")
             WelcomeTitle(
                 title: "Start Flare when you log in?",
                 lines: ["Flare checks in the background. If it does not run, it cannot tell you about a new problem."])
@@ -416,17 +422,19 @@ private struct WelcomeLoginPage: View {
 }
 
 /// WelcomeDonePage is page 5 (spec 6.5). It alone reads the presenter, so
-/// a scan result redraws only this page. Its lines say what the first scan
-/// found and what happens to the code folders (`welcomeDoneLines`).
+/// a scan result redraws only this page. Its status lines say that the
+/// first scan runs and what happens to the code folders
+/// (`welcomeDoneLines`); then come the two privacy points and the switch of
+/// agent access (owner, 2026-11-24; R777, R778).
 private struct WelcomeDonePage: View {
     @ObservedObject var model: WelcomeModel
     @ObservedObject var presenter: Presenter
     let openFolders: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 12) {
             MenuBarPointer()
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text("Flare is in the menu bar")
                     .font(Theme.text(.title))
                     .foregroundStyle(Theme.text)
@@ -437,14 +445,120 @@ private struct WelcomeDonePage: View {
                         .foregroundStyle(Theme.soft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let failed = welcomeFoldersFailedRow(model.folders) {
+                    // The button sits in the row of its line, in the size of
+                    // a button in a row, so the page needs no row for it and
+                    // the window can stay short (R781).
+                    HStack(spacing: 12) {
+                        Text(failed)
+                            .font(Theme.text(.body))
+                            .foregroundStyle(Theme.soft)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Button("Open Settings", action: openFolders)
+                            .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
+                            .fixedSize()
+                            .help("Open the Folders tab of Settings")
+                    }
+                }
             }
-            if model.folders == .failed {
-                Button("Open Settings", action: openFolders)
-                    .buttonStyle(FlareButtonStyle(.neutral))
-                    .help("Open the Folders tab of Settings")
+            WelcomePrivacyPoints()
+            if let agent = model.agent {
+                WelcomeAgentSwitch(model: model, agent: agent)
             }
         }
     }
+}
+
+/// WelcomePrivacyPoints are the two privacy points of the done page (R777),
+/// as two short lines of text with no glyph: the welcome shows no icon but
+/// the app icon and the menu bar picture (owner, 2026-11-24; R780).
+private struct WelcomePrivacyPoints: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(welcomePrivacyPoints, id: \.self) { line in
+                Text(line)
+                    .font(Theme.text(.small))
+                    .foregroundStyle(Theme.soft)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// WelcomeAgentSwitch is the switch of agent access on the done page
+/// (R778). It shows the state that the engine reports, read as the Agent
+/// Access tab reads it, and changes it through the welcome model, which
+/// asks with the dialog of R191 before access goes on. The setup of an
+/// agent stays in Settings; the line under the switch points there.
+private struct WelcomeAgentSwitch: View {
+    let model: WelcomeModel
+    @ObservedObject var agent: AgentModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            // One labeled control, as the login switch, so VoiceOver reads
+            // the label once, with the switch. The words are those of the
+            // Settings tab, so the person finds the same switch there.
+            LabeledContent {
+                Toggle("Let agents read what Flare found", isOn: isOn)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(Theme.accent)
+                    .disabled(agent.busy)
+            } label: {
+                Text("Let agents read what Flare found")
+                    .font(Theme.text(.body))
+                    .foregroundStyle(Theme.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Theme.ground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.border))
+            Text(welcomeAgentLine(on: agent.on, waitingToTurn: agent.waitingToTurn, problem: agent.problem))
+                .font(Theme.text(.caption))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+        }
+        // A terminal or the Settings tab can change the access, so the
+        // switch reads it each time the page shows, as the tab does.
+        .task { await agent.load() }
+    }
+
+    /// isOn turns access on only through the welcome model, which shows
+    /// the dialog first; the switch stays off until the engine says that
+    /// access is on.
+    private var isOn: Binding<Bool> {
+        Binding(
+            get: { agent.on },
+            set: { wanted in Task { await model.setAgentAccess(wanted) } })
+    }
+}
+
+/// welcomeAgentLine gives the line under the agent switch of the done
+/// page (R778): what the switch means, and with access on where an agent
+/// is connected; else the wait for a scan, or a problem. Every line is a
+/// fixed sentence of at most two rows, so the page keeps one height and
+/// fits the window. A problem gets no text of the engine, whose reason or
+/// error line can be of any length; the switch of the Agent Access tab
+/// says why when the person uses it there, with the terminal command of a
+/// refusal (R189).
+func welcomeAgentLine(on: Bool, waitingToTurn: Bool?, problem: FoldersProblem?) -> String {
+    if let waitingToTurn {
+        return agentWaitLine(turningOn: waitingToTurn)
+            + (waitingToTurn ? " Your agent then sends what it reads to its AI provider." : "")
+    }
+    if problem != nil {
+        return "Flare could not read or change agent access here. Use the switch in Settings, Agent Access, which says why."
+    }
+    // Each line says that the agent sends what it reads off the Mac, as the
+    // dialog of R191 does, because the privacy points above it say what
+    // Flare never sends.
+    return on
+        ? "An agent on this Mac can read what Flare found and send it to its AI provider. To connect one, open Settings, Agent Access."
+        : "With this on, an agent on this Mac, such as Claude, can read what Flare found and send it to its AI provider. You can change it in Settings."
 }
 
 /// MenuBarPointer is a small picture of the right end of the menu bar with

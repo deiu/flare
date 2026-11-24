@@ -18,6 +18,7 @@ private struct Welcome {
     let picker: FakeFolderPicker
     let notifier: FakeNotifier
     let login: FakeLoginControl
+    let confirmer: FakeConfirmer
 }
 
 /// makeWelcome makes a welcome with the real models over fakes. The teller
@@ -43,13 +44,18 @@ private func makeWelcome(
     let app = inApplications ? "/Applications/Flare.app" : "/Volumes/Flare/Flare.app"
     let login = LoginModel(
         control: control, app: URL(filePath: app), applicationFolders: [URL(filePath: "/Applications")])
+    // The agent model of the Settings tab, over the same fake engine, with
+    // the fake dialog of AgentModelTests (R778).
+    let confirmer = FakeConfirmer(true)
+    let agent = AgentModel(runner: runner, confirmer: confirmer)
     let model = WelcomeModel(
         findSuggestions: {
             await suggestionsGate?.wait()
             return suggestions
-        }, home: home, picker: picker, folders: folders, teller: teller, login: login,
+        }, home: home, picker: picker, folders: folders, teller: teller, login: login, agent: agent,
         start: start, waitForIdle: waitForIdle)
-    return Welcome(model: model, runner: runner, picker: picker, notifier: notifier, login: control)
+    return Welcome(
+        model: model, runner: runner, picker: picker, notifier: notifier, login: control, confirmer: confirmer)
 }
 
 /// folderURL makes the URL of a folder as the open panel gives it: a
@@ -171,6 +177,28 @@ func theCodePageShowsOnlyAfterTheSuggestionsAreFound(skip: Bool) async {
     await w.model.next()
     await w.model.waitForSave()
     #expect(w.runner.sets.count == 5)
+    #expect(w.model.folders == .failed)
+}
+
+// A second "Continue" with the same rows while their save waits for the
+// engine sends nothing, so a refusal of R189 is never sent twice (R776).
+// The held engine fixes the order: the second press comes while the first
+// save waits.
+@MainActor
+@Test func aSecondPressWithTheSameRowsSendsARefusedSaveOnce() async {
+    let engine = Gate()
+    let w = await makeWelcome(
+        suggestions: [FolderSuggestion(path: "/Users/me/dev", repoCount: 2)], gate: engine, permission: .allowed)
+    w.runner.setResult = .refused("this build of Flare is not signed")
+    await w.model.next()
+    await w.model.next()
+    #expect(w.model.page == .login)
+    #expect(w.model.folders == .saving)
+    w.model.back()
+    await w.model.next()
+    engine.open()
+    await w.model.waitForSave()
+    #expect(w.runner.sets.count == 1)
     #expect(w.model.folders == .failed)
 }
 
@@ -365,46 +393,39 @@ struct DoneCase: Sendable, CustomTestStringConvertible {
     var scanning = false
     var folders: WelcomeFolders = .none
     let want: [String]
+    /// The line of the row with "Open Settings", or nil for no such row.
+    var failedRow: String?
 
     var testDescription: String { name }
 }
 
-// The done page says what the first scan found, and what happens to the
-// code folders (spec 6.5 and 7). The sentences are the page's contract.
+// The done page says that the first scan runs, until it gives a result,
+// and what happens to the code folders (spec 6.5 and 7). It never says what
+// the first scan found: at that time only the Mac part has run, so a count
+// misled (owner, 2026-11-24; R777). The sentences are the page's contract.
 @MainActor
 @Test(arguments: [
-    DoneCase(name: "still scanning", scanning: true, want: ["Flare is still checking your Mac."]),
+    DoneCase(
+        name: "still scanning", scanning: true,
+        want: ["Flare is still checking your Mac. Click the icon to see the results."]),
     DoneCase(
         name: "first scan failed", footerError: "The last scan failed.",
         want: ["Flare could not finish its first scan. It tries again later."]),
-    DoneCase(
-        name: "one thing, urgent", state: .things, urgent: 1,
-        want: ["Flare found 1 thing to fix.", "1 of them is urgent."]),
-    DoneCase(
-        name: "things, some urgent", state: .things, urgent: 2, others: 3,
-        want: ["Flare found 5 things to fix.", "2 of them are urgent."]),
-    DoneCase(
-        name: "things, none urgent", state: .things, others: 2,
-        want: ["Flare found 2 things to fix.", "None of them is urgent."]),
-    DoneCase(name: "all clear", state: .allClear, want: ["Flare found nothing to fix on this Mac."]),
+    DoneCase(name: "things, some urgent", state: .things, urgent: 2, others: 3, want: []),
+    DoneCase(name: "all clear", state: .allClear, want: []),
     DoneCase(name: "unknown output", state: .needsUpdate, want: []),
     DoneCase(
-        name: "folders saving", state: .allClear, folders: .saving,
-        want: ["Flare found nothing to fix on this Mac.", "Your code is checked next."]),
+        name: "folders saving", state: .things, urgent: 1, folders: .saving, want: ["Your code is checked next."]),
     DoneCase(
         name: "folders saved, scan runs", state: .allClear, scanning: true, folders: .saved,
-        want: ["Flare found nothing to fix on this Mac.", "Your code is checked next."]),
-    DoneCase(
-        name: "folders saved, scan done", state: .allClear, folders: .saved,
-        want: ["Flare found nothing to fix on this Mac."]),
+        want: ["Your code is checked next."]),
+    DoneCase(name: "folders saved, scan done", state: .allClear, folders: .saved, want: []),
     DoneCase(
         name: "folders failed", scanning: true, folders: .failed,
-        want: [
-            "Flare is still checking your Mac.",
-            "Flare could not save your code folders. Open Settings to add them.",
-        ]),
+        want: ["Flare is still checking your Mac. Click the icon to see the results."],
+        failedRow: "Flare could not save your code folders."),
 ])
-func theDonePageSaysWhatTheFirstScanFound(row: DoneCase) {
+func theDonePageSaysThatTheFirstScanRunsAndNeverItsCount(row: DoneCase) {
     var screen = Screen.initial
     screen.state = row.state
     screen.tabs[.urgent] = (0..<row.urgent).map { "urgent-\($0)" }
@@ -413,4 +434,241 @@ func theDonePageSaysWhatTheFirstScanFound(row: DoneCase) {
     screen.footerError = row.footerError
     screen.scanning = row.scanning
     #expect(welcomeDoneLines(screen: screen, folders: row.folders) == row.want)
+    #expect(welcomeFoldersFailedRow(row.folders) == row.failedRow)
+}
+
+// "Back" goes to the page that showed before, on every page after the
+// first, and undoes nothing (R776): the folders that "Continue" saved stay
+// saved, the answer to macOS stays, and the login switch keeps its state.
+// The Notifications page shows only when macOS has not asked, so "Back"
+// from the Login page goes to the page that really showed.
+@MainActor
+@Test(arguments: [NotifyPermission.notAsked, .allowed])
+func backGoesToThePageThatShowedBeforeAndUndoesNothing(permission: NotifyPermission) async {
+    let w = await makeWelcome(suggestions: [FolderSuggestion(path: "/Users/me/dev", repoCount: 2)], permission: permission)
+    #expect(!w.model.canGoBack)
+    await w.model.next()
+    await w.model.next()
+    await w.model.waitForSave()
+    if permission == .notAsked {
+        #expect(w.model.page == .notifications)
+        await w.model.next()
+    }
+    #expect(w.model.page == .login)
+    w.model.startAtLogin = false
+    await w.model.next()
+    #expect(w.model.page == .done)
+    var walked: [WelcomePage] = []
+    while w.model.canGoBack {
+        w.model.back()
+        walked.append(w.model.page)
+    }
+    let want: [WelcomePage] =
+        permission == .notAsked ? [.login, .notifications, .code, .welcome] : [.login, .code, .welcome]
+    #expect(walked == want)
+    #expect(w.runner.sets == [["/Users/me/dev"]])
+    #expect(w.model.folders == .saved)
+    #expect(w.model.rows.map(\.selected) == [true])
+    #expect(w.notifier.asked == (permission == .notAsked ? 1 : 0))
+    #expect(!w.model.startAtLogin)
+    #expect(w.login.registered == 0)
+}
+
+// After "Back", each page moves on again, and a second "Continue" on the
+// code page sends only a new choice: the same rows send nothing, and a row
+// added after "Back" goes out (R776).
+@MainActor
+@Test func continueAfterBackMovesOnAgainAndSendsOnlyANewChoice() async {
+    let w = await makeWelcome(
+        suggestions: [
+            FolderSuggestion(path: "/Users/me/dev", repoCount: 2), FolderSuggestion(path: "/Users/me/code", repoCount: 0),
+        ], permission: .allowed)
+    await w.model.next()
+    await w.model.next()
+    await w.model.waitForSave()
+    #expect(w.model.page == .login)
+    w.model.back()
+    w.model.back()
+    #expect(w.model.page == .welcome)
+    await w.model.next()
+    #expect(w.model.page == .code)
+    await w.model.next()
+    await w.model.waitForSave()
+    #expect(w.model.page == .login)
+    #expect(w.runner.sets == [["/Users/me/dev"]])
+    w.model.back()
+    w.model.toggle("/Users/me/code")
+    await w.model.next()
+    await w.model.waitForSave()
+    #expect(w.runner.sets == [["/Users/me/dev"], ["/Users/me/dev", "/Users/me/code"]])
+    #expect(w.model.folders == .saved)
+}
+
+// A row added after "Back" while the first save still waits for the engine
+// goes out after that save, and never next to it (R776).
+@MainActor
+@Test func aNewChoiceWhileASaveRunsGoesOutAfterIt() async {
+    let gate = Gate()
+    let w = await makeWelcome(
+        suggestions: [
+            FolderSuggestion(path: "/Users/me/dev", repoCount: 2), FolderSuggestion(path: "/Users/me/code", repoCount: 0),
+        ], gate: gate, permission: .allowed)
+    await w.model.next()
+    await w.model.next()
+    #expect(w.model.page == .login)
+    #expect(w.model.folders == .saving)
+    w.model.back()
+    w.model.toggle("/Users/me/code")
+    await w.model.next()
+    #expect(w.runner.sets.isEmpty)
+    gate.open()
+    await w.model.waitForSave()
+    await eventually("the second save ends") { w.runner.sets.count == 2 && w.model.folders == .saved }
+    #expect(w.runner.sets == [["/Users/me/dev"], ["/Users/me/dev", "/Users/me/code"]])
+}
+
+// A later "Continue" with no row, or "Skip", is the newest choice: the rows
+// that waited for the running save do not go out after it (R776).
+@MainActor
+@Test(arguments: [false, true])
+func anEmptyChoiceOrSkipDropsTheRowsThatWaited(skip: Bool) async {
+    let gate = Gate()
+    let w = await makeWelcome(
+        suggestions: [
+            FolderSuggestion(path: "/Users/me/dev", repoCount: 2), FolderSuggestion(path: "/Users/me/code", repoCount: 0),
+        ], gate: gate, permission: .allowed)
+    await w.model.next()
+    await w.model.next()
+    w.model.back()
+    w.model.toggle("/Users/me/code")
+    await w.model.next()
+    w.model.back()
+    if skip {
+        w.model.skip()
+    } else {
+        w.model.toggle("/Users/me/dev")
+        w.model.toggle("/Users/me/code")
+        await w.model.next()
+    }
+    await w.model.waitForPage()
+    gate.open()
+    await w.model.waitForSave()
+    await settle()
+    #expect(w.runner.sets == [["/Users/me/dev"]])
+}
+
+// After "Not now" during the macOS dialog and then "Back", the Notifications
+// page is a new visit: the late answer of macOS does not move it (R776).
+@MainActor
+@Test func aLateAnswerOfMacOSDoesNotMoveThePageAfterBack() async {
+    let w = await makeWelcome()
+    await w.model.next()
+    await w.model.next()
+    #expect(w.model.page == .notifications)
+    // The dialog shows while the teller's read of the permission waits.
+    let dialog = Gate()
+    w.notifier.permissionGate = dialog
+    let press = Task { await w.model.next() }
+    await settle()
+    w.model.skip()
+    #expect(w.model.page == .login)
+    w.model.back()
+    #expect(w.model.page == .notifications)
+    dialog.open()
+    await press.value
+    #expect(w.model.page == .notifications)
+}
+
+// "Back" is off while the move from the code page waits for the read of
+// the permission: a move that ended after it would put the person on a
+// page that they left (R776). The save does not hold it.
+@MainActor
+@Test(arguments: [false, true])
+func backIsOffWhileTheCodePageMoves(skip: Bool) async {
+    let read = Gate()
+    let w = await makeWelcome(permission: .allowed, permissionGate: read)
+    await w.model.next()
+    #expect(w.model.page == .code)
+    #expect(w.model.canGoBack)
+    let press = Task { if skip { w.model.skip() } else { await w.model.next() } }
+    await eventually("the move waits") { w.model.moving }
+    #expect(!w.model.canGoBack)
+    w.model.back()
+    #expect(w.model.page == .code)
+    read.open()
+    await press.value
+    await w.model.waitForPage()
+    #expect(w.model.page == .login)
+    #expect(w.model.canGoBack)
+}
+
+// The welcome of the Login page only has two pages, and "Back" on Done goes
+// to the Login page, where the switch keeps its state (R747, R776).
+@MainActor
+@Test func backOnALoginOnlyWelcomeGoesToTheLoginPage() async {
+    let w = await makeWelcome(start: .login)
+    #expect(!w.model.canGoBack)
+    await w.model.next()
+    #expect(w.model.page == .done)
+    w.model.back()
+    #expect(w.model.page == .login)
+    #expect(w.model.startAtLogin)
+    #expect(!w.model.canGoBack)
+    #expect(w.login.registered == 1)
+}
+
+// The first scan holds the engine lock on most Macs while the welcome
+// shows, so a locked change waits for an idle engine and goes again, and
+// the dialog shows once, before the first try (R778). The person never
+// sees "A scan is running" in the welcome.
+// When a terminal or the Settings tab set the wanted state during the
+// wait, the change stops with no second run, so the time of access of the
+// other change stays.
+@MainActor
+@Test(arguments: [(true, false), (false, false), (true, true), (false, true)])
+func aLockedAgentChangeWaitsForTheScanAndAsksOnce(wanted: Bool, setElsewhere: Bool) async {
+    let idle = IdleWaits()
+    var runner: FakeSettingsRunner?
+    var waiting: Bool?
+    var agent: AgentModel?
+    let elsewhere = Date(timeIntervalSince1970: 1_700_000_000)
+    let w = await makeWelcome(start: .login) {
+        idle.count += 1
+        waiting = agent?.waitingToTurn
+        if setElsewhere {
+            // A terminal changed the access while the scan ran; the engine
+            // stays locked for this change.
+            runner?.access = wanted
+            runner?.accessSince = wanted ? elsewhere : nil
+        } else {
+            // The running scan ends while the welcome waits.
+            runner?.agentResult = .done
+        }
+    }
+    runner = w.runner
+    agent = w.model.agent
+    w.runner.access = !wanted
+    w.runner.agentResult = .locked
+    await w.model.setAgentAccess(wanted)
+    #expect(w.runner.agentCalls == (setElsewhere ? [wanted] : [wanted, wanted]))
+    if setElsewhere && wanted { #expect(w.model.agent?.since == elsewhere) }
+    #expect(idle.count == 1)
+    #expect(waiting == wanted)
+    #expect(w.model.agent?.waitingToTurn == nil)
+    #expect(w.model.agent?.on == wanted)
+    #expect(w.model.agent?.problem == nil)
+    #expect(w.confirmer.asks == (wanted ? 1 : 0))
+}
+
+// The wait has a bound, as the folder save: after 5 locks the change
+// gives up and shows the lock, so the switch is never held for ever.
+@MainActor
+@Test func fiveLockedAgentChangesShowTheLock() async {
+    let w = await makeWelcome(start: .login)
+    w.runner.agentResult = .locked
+    await w.model.setAgentAccess(true)
+    #expect(w.runner.agentCalls == Array(repeating: true, count: 5))
+    #expect(w.model.agent?.problem == .locked)
+    #expect(w.model.agent?.on == false)
+    #expect(w.confirmer.asks == 1)
 }

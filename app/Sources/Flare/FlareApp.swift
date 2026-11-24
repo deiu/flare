@@ -744,6 +744,13 @@ final class AppModel: ObservableObject {
             break
         }
         showWelcome = decision == .show || decision == .loginOnly
+        // Access goes on only from the "Turn on" button of the dialog, never
+        // from a stored value or an argument; see AgentModel. The Agent
+        // Access tab and the welcome's Done page share this one model, so
+        // both show one state (R778).
+        let agent = AgentModel(
+            runner: runner, confirmer: SheetAccessConfirmer(), engine: engine, claudeDesktop: SystemClaudeDesktop())
+        self.agent = agent
         // The welcome saves its folders through the same FoldersModel as the
         // Folders tab (spec 5). On `locked` it waits for the scheduler to go
         // idle, never for a timer (R744). The suggestions are found in a
@@ -756,14 +763,10 @@ final class AppModel: ObservableObject {
                 findSuggestions: {
                     await Task.detached(priority: .userInitiated) { FolderSuggestions.find(home: home) }.value
                 }, home: home, picker: SheetFolderPicker(startFolder: home), folders: folders, teller: teller,
-                login: login,
+                login: login, agent: agent,
                 start: decision == .show ? .welcome : .login,
                 waitForIdle: { [scheduler] in await scheduler.untilIdle() })
             : nil
-        // Access goes on only from the "Turn on" button of the tab's dialog,
-        // never from a stored value or an argument; see AgentModel.
-        agent = AgentModel(
-            runner: runner, confirmer: SheetAccessConfirmer(), engine: engine, claudeDesktop: SystemClaudeDesktop())
         // The summary reads the time from the app's UserDefaults (ruling
         // R194). The calendar follows the Mac, so a change of the time zone
         // moves the summary to the chosen wall clock time of the new zone.
@@ -963,18 +966,22 @@ struct SheetFolderPicker: FolderPicking {
 }
 
 /// SheetAccessConfirmer asks before agent access goes on, with the alert of
-/// makeAccessAlert as a sheet on the Settings window (ruling R191). Like the
-/// open panel, it never sits on the popover's panel and is never app-modal.
-/// No test makes one; the tests use a fake.
+/// makeAccessAlert as a sheet on the window of the switch: the Settings
+/// window, or the welcome window, whose Done page has the same switch
+/// (rulings R191 and R779). Like the open panel, it never sits on the
+/// popover's panel and is never app-modal. No test makes one; the tests use
+/// a fake.
 @MainActor
 struct SheetAccessConfirmer: AccessConfirming {
     /// The key code of Escape.
     private static let escape: UInt16 = 53
 
     func confirmAccess() async -> Bool {
-        // The person turned the switch on in the Settings window, so it is
-        // the key window now. With no such window there is nothing to put
-        // the sheet on, and no answer means no access.
+        // The person turned the switch on in the Settings window or in the
+        // welcome window, so that window is the key window now. Both are
+        // windows of a SwiftUI scene, never an NSPanel. With no such window
+        // there is nothing to put the sheet on, and no answer means no
+        // access.
         NSApp.activate()
         guard let window = NSApp.keyWindow, !(window is NSPanel) else { return false }
         let alert = makeAccessAlert()

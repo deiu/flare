@@ -57,14 +57,26 @@ private func masterIcon(packageFile: String = #filePath) -> NSImage? {
 /// page has two suggestions and a chosen folder under Documents, which gets
 /// the line of macOS's question. `outsideApplications` puts the app on a
 /// disk image, and `foldersFail` makes the engine refuse the folders, so the
-/// done page shows its "Open Settings".
+/// done page shows its "Open Settings". `agent` is the agent access that
+/// the engine reports, read before the render as the page reads it; with
+/// `.problem` every read of the engine fails with a long line, so the page
+/// shows a problem under the switch; with `.waiting` the switch was turned
+/// on and its change waits for `idle`, as for a running scan.
 @MainActor
 private func welcomeAt(
-    _ page: WelcomePage, outsideApplications: Bool, foldersFail: Bool
+    _ page: WelcomePage, outsideApplications: Bool, foldersFail: Bool, agent state: AgentShown = .off,
+    idle: Gate? = nil
 ) async -> WelcomeModel {
     let home = URL(filePath: NSHomeDirectory())
     let runner = FakeSettingsRunner(stored: [])
+    runner.access = state == .on
     if foldersFail { runner.setResult = .refused("this build of Flare is not signed") }
+    if state == .waiting { runner.agentResult = .locked }
+    let agent = AgentModel(runner: runner, confirmer: FakeConfirmer(state == .waiting))
+    if state == .problem {
+        runner.readError = .failed("flare-engine settings: open the engine database: unable to open database file")
+    }
+    await agent.load()
     let picker = FakeFolderPicker([home.appending(path: "Documents/work", directoryHint: .isDirectory)])
     let folders = FoldersModel(runner: runner, picker: picker, scanNow: {})
     let teller = Teller(notifier: FakeNotifier(.notAsked), clock: TestClock())
@@ -79,7 +91,7 @@ private func welcomeAt(
     ]
     let model = WelcomeModel(
         findSuggestions: { suggestions }, home: home, picker: picker, folders: folders, teller: teller, login: login,
-        waitForIdle: {})
+        agent: agent, waitForIdle: { await idle?.wait() })
     if page == .welcome { return model }
     model.skip()
     await model.waitForPage()
@@ -96,22 +108,67 @@ private func welcomeAt(
     return model
 }
 
+/// AgentShown is the state of the agent switch that a render draws.
+enum AgentShown: String, CaseIterable, Sendable {
+    case off, on, problem, waiting
+}
+
+/// expectFits draws `model` with the height of its content and checks that
+/// the page and the buttons fit the fixed window. In the fixed frame a page
+/// that is too tall runs under the buttons and the size still matches, so
+/// only this draw can see it.
+@MainActor
+private func expectFits(_ model: WelcomeModel, presenter: Presenter, name: String, scheme: ColorScheme) async throws {
+    var view = WelcomeView(model: model, presenter: presenter, openFlare: {}, openFolders: {}, icon: masterIcon())
+    view.naturalHeight = true
+    let size = try await renderWelcome(view, name: "\(name)-natural", scheme: scheme)
+    print("welcome natural height: \(name) \(size.height)")
+    #expect(size.height <= welcomeSize.height, "\(name) needs \(size.height) points")
+}
+
 // Each page fits the fixed window of spec 5 in both looks (R706), so no word
 // is cut and the window never grows. The light run of the login page is
-// outside the Applications folder and the light run of the done page has
-// folders that failed, so the two longest forms of those pages are drawn.
+// outside the Applications folder, and the light run of the done page has
+// folders that failed and a first scan that runs, so the longest forms of
+// those pages are drawn; the dark run of the done page has a result.
 @MainActor
 @Test(arguments: [WelcomePage.welcome, .code, .notifications, .login, .done], [ColorScheme.dark, .light])
 func theWelcomePagesDraw(page: WelcomePage, scheme: ColorScheme) async throws {
     let model = await welcomeAt(page, outsideApplications: scheme == .light, foldersFail: scheme == .light)
     #expect(model.page == page)
     let presenter = Presenter()
-    let output = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
-    presenter.apply(.output(output), now: output.generated.addingTimeInterval(120))
+    if scheme == .dark {
+        let output = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
+        presenter.apply(.output(output), now: output.generated.addingTimeInterval(120))
+    }
     let view = WelcomeView(
         model: model, presenter: presenter, openFlare: {}, openFolders: {}, icon: masterIcon())
     let size = try await renderWelcome(view, name: "welcome-\(page)-\(scheme)", scheme: scheme)
     #expect(size == welcomeSize)
+    try await expectFits(model, presenter: presenter, name: "welcome-\(page)-\(scheme)", scheme: scheme)
+}
+
+// The done page with the agent switch off, on, waiting for a scan, and with
+// a problem under it (R778), in its longest form: the first scan runs and the folders failed
+// with "Open Settings". Each fits the window.
+@MainActor
+@Test(arguments: AgentShown.allCases, [ColorScheme.dark, .light])
+func theDonePageDrawsWithTheAgentSwitch(state: AgentShown, scheme: ColorScheme) async throws {
+    let idle = Gate()
+    defer { idle.open() }
+    let model = await welcomeAt(.done, outsideApplications: false, foldersFail: true, agent: state, idle: idle)
+    if state == .waiting {
+        Task { await model.setAgentAccess(true) }
+        await eventually("the change waits for the scan") { model.agent?.waitingToTurn == true }
+    }
+    #expect(model.agent?.on == (state == .on))
+    let presenter = Presenter()
+    let name = "welcome-done-agent-\(state)-\(scheme)"
+    let view = WelcomeView(model: model, presenter: presenter, openFlare: {}, openFolders: {}, icon: masterIcon())
+    let size = try await renderWelcome(view, name: name, scheme: scheme)
+    #expect(size == welcomeSize)
+    try await expectFits(model, presenter: presenter, name: name, scheme: scheme)
+    #expect((model.agent?.problem != nil) == (state == .problem))
 }
 
 // The welcome of the Login page only (R747) fits the same window, and its
@@ -132,6 +189,7 @@ func theLoginOnlyWelcomeDraws(scheme: ColorScheme) async throws {
         model: model, presenter: Presenter(), openFlare: {}, openFolders: {}, icon: masterIcon())
     let size = try await renderWelcome(view, name: "welcome-login-only-\(scheme)", scheme: scheme)
     #expect(size == welcomeSize)
+    try await expectFits(model, presenter: Presenter(), name: "welcome-login-only-\(scheme)", scheme: scheme)
 }
 
 // A code row counts the Git repos of a suggestion. A folder that the person
@@ -143,6 +201,31 @@ func theLoginOnlyWelcomeDraws(scheme: ColorScheme) async throws {
 ] as [(Int?, String?)])
 func aCodeRowSaysHowManyGitReposItHolds(count: Int?, words: String?) {
     #expect(welcomeRepoWords(count) == words)
+}
+
+// The line under the agent switch of the done page (R778) says what the
+// switch means, also that the agent sends what it reads to its AI
+// provider, and with access on where an agent is connected; a wait for
+// the scan or a problem takes its place, so the page keeps its height. The
+// sentences are the page's contract.
+@Test(arguments: [
+    ("off", false, nil, nil,
+     "With this on, an agent on this Mac, such as Claude, can read what Flare found and send it to its AI provider. You can change it in Settings."),
+    ("on", true, nil, nil,
+     "An agent on this Mac can read what Flare found and send it to its AI provider. To connect one, open Settings, Agent Access."),
+    ("waits to turn on", false, true, nil,
+     "Flare turns access on when the running scan ends. Your agent then sends what it reads to its AI provider."),
+    ("waits to turn off", true, false, nil, "Flare turns access off when the running scan ends."),
+    ("locked", false, nil, FoldersProblem.locked,
+     "Flare could not read or change agent access here. Use the switch in Settings, Agent Access, which says why."),
+    ("refused, with no engine text", false, nil,
+     FoldersProblem.refused(reason: String(repeating: "a long reason ", count: 20), command: "flare-engine agent enable"),
+     "Flare could not read or change agent access here. Use the switch in Settings, Agent Access, which says why."),
+] as [(String, Bool, Bool?, FoldersProblem?, String)])
+func theLineUnderTheAgentSwitchFollowsItsState(
+    name: String, on: Bool, waiting: Bool?, problem: FoldersProblem?, want: String
+) {
+    #expect(welcomeAgentLine(on: on, waitingToTurn: waiting, problem: problem) == want, "\(name)")
 }
 
 // The press of the welcome page moves on in one turn, so its button is

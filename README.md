@@ -162,7 +162,7 @@ If macOS blocks the app, open it from System Settings, Privacy & Security.
 
 ### First steps in the app
 
-1. At the first launch, the welcome window opens while the first scan runs. Its pages say what Flare checks, let you choose the folders that hold your code, ask about notifications and offer to start Flare at login. You can skip each page. After it, Flare is in the menu bar. When the first launch is from the disk image, the welcome shows its Login page once more at the first launch from Applications, where start at login works.
+1. At the first launch, the welcome window opens while the first scan runs. Its pages say what Flare checks, let you choose the folders that hold your code, ask about notifications and offer to start Flare at login. The last page also has the agent access switch, which asks you before access goes on. You can skip each page, and "Back" goes to the page before. After it, Flare is in the menu bar. When the first launch is from the disk image, the welcome shows its Login page once more at the first launch from Applications, where start at login works.
 2. Open the Settings window with the gear in the popover ("Settings…", or ⌘,). It has six tabs, each a grouped form:
    - **General:** the switch "Notifications" with the state of macOS notifications, the time of the daily summary, the switch "Scan when something changes" (on: Flare scans when the feed has new data, or when an app, a repo or Docker changes, and once a day; off: once a day and when you press Scan now), start at login, and "Appearance" ("System", "Light" or "Dark").
    - **Code Folders:** the folders that Flare scans for lock files and Dockerfiles, and the switch "Scan Git worktrees".
@@ -174,7 +174,7 @@ If macOS blocks the app, open it from System Settings, Privacy & Security.
 
 ## 3. Agent access (MCP)
 
-Turn on agent access in the Agent Access tab of the app, or in a terminal with `/Applications/Flare.app/Contents/MacOS/flare-engine agent enable` (it asks you to type `yes`). Then print the config lines:
+Turn on agent access in the Agent Access tab of the app (or on the last page of the welcome window), or in a terminal with `/Applications/Flare.app/Contents/MacOS/flare-engine agent enable` (it asks you to type `yes`). Then print the config lines:
 
 ```sh
 /Applications/Flare.app/Contents/MacOS/flare-engine agent setup

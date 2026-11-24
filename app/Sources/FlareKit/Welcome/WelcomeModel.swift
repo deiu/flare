@@ -1,9 +1,9 @@
 import Foundation
 
 // The welcome window at the first launch (welcome design, sections 6 and 7).
-// The model moves through the five pages and changes each setting through
-// the model that owns it (FoldersModel, Teller, LoginModel), so the welcome
-// keeps no second copy of a setting (spec 5).
+// The model moves through the five pages, and back (R776), and changes each
+// setting through the model that owns it (FoldersModel, Teller, LoginModel,
+// AgentModel), so the welcome keeps no second copy of a setting (spec 5).
 
 /// WelcomePage is one page of the welcome, in the order it shows.
 public enum WelcomePage: Sendable {
@@ -64,6 +64,22 @@ public final class WelcomeModel: ObservableObject {
     /// False when Flare is outside the Applications folders, where macOS
     /// refuses a login item (spec 6.4).
     public let loginAvailable: Bool
+    /// True while the move from the Welcome page or from the code page
+    /// waits (for the suggestions, or for the read of the permission).
+    /// "Back" is off then, so a move that ends after it cannot put the
+    /// person on a page that they left (R776).
+    @Published public private(set) var moving = false
+    /// The pages that showed before this one, the last one last. "Back"
+    /// goes to the last one, which is not always the page before in
+    /// `pages`: the Notifications page shows only when macOS has not asked.
+    @Published public private(set) var shown: [WelcomePage] = []
+    /// The number of page changes, so a press that waits can tell that the
+    /// person left its page and came back with "Back" while it waited.
+    private var visit = 0
+    /// The agent access of the Done page (R778): the same model as the
+    /// Agent Access tab of Settings, so both show one state. Nil when the
+    /// engine is missing; the page then has no switch.
+    public let agent: AgentModel?
 
     private let home: URL
     private let picker: any FolderPicking
@@ -72,8 +88,14 @@ public final class WelcomeModel: ObservableObject {
     private let login: LoginModel
     private let waitForIdle: () async -> Void
     /// The save of the code folders. The model owns it, not the view, so it
-    /// ends also after the person closes the window (spec 7).
+    /// ends also after the person closes the window (spec 7). It is nil
+    /// again once its last save has ended.
     private var saveTask: Task<Void, Never>?
+    /// The rows of the save that runs, or of the last save.
+    private var sentPaths: [String] = []
+    /// The rows of a "Continue" that came while a save ran, after "Back";
+    /// the save sends them when it ends (R776).
+    private var nextPaths: [String]?
     /// The read of the notification permission that the model starts when
     /// it is made. Until it ends, `Teller.permission` says `.notAsked` also
     /// on a Mac that answered, so the page after the code page waits for it.
@@ -92,11 +114,12 @@ public final class WelcomeModel: ObservableObject {
     /// folder that may hold code, and must not run on the main actor: the
     /// listing reads the disk, and the app makes the model before the menu
     /// bar shows. `start` is the first page; `waitForIdle` returns when no
-    /// scan of the app holds the engine.
+    /// scan of the app holds the engine. `agent` is the model of agent
+    /// access, nil when the engine is missing.
     public init(
         findSuggestions: @escaping @Sendable () async -> [FolderSuggestion], home: URL, picker: any FolderPicking,
-        folders: FoldersModel, teller: Teller, login: LoginModel, start: WelcomeStart = .welcome,
-        waitForIdle: @escaping () async -> Void
+        folders: FoldersModel, teller: Teller, login: LoginModel, agent: AgentModel? = nil,
+        start: WelcomeStart = .welcome, waitForIdle: @escaping () async -> Void
     ) {
         switch start {
         case .welcome:
@@ -111,6 +134,7 @@ public final class WelcomeModel: ObservableObject {
         foldersModel = folders
         self.teller = teller
         self.login = login
+        self.agent = agent
         self.waitForIdle = waitForIdle
         rows = []
         loginAvailable = login.inApplications
@@ -148,12 +172,15 @@ public final class WelcomeModel: ObservableObject {
             startSave()
             await leaveCode().value
         case .notifications:
+            let pressed = visit
             await teller.start()
-            // A "Not now" during the macOS dialog has moved on already.
-            if page == .notifications { page = .login }
+            // A "Not now" during the macOS dialog has moved on already. After
+            // "Not now" and then "Back", the page shows again as a new visit,
+            // and the late answer must not move it (R776).
+            if visit == pressed { go(to: .login) }
         case .login:
             if loginAvailable { login.set(startAtLogin) }
-            page = .done
+            go(to: .done)
         case .done:
             break
         }
@@ -163,10 +190,52 @@ public final class WelcomeModel: ObservableObject {
     public func skip() {
         switch page {
         case .welcome: leaveWelcome()
-        case .code: leaveCode()
-        case .notifications: page = .login
-        case .login: page = .done
+        case .code:
+            // "Skip" sends nothing, so rows that a "Continue" left for after
+            // the running save do not go out either: the newest choice wins
+            // (R776).
+            nextPaths = nil
+            leaveCode()
+        case .notifications: go(to: .login)
+        case .login: go(to: .done)
         case .done: break
+        }
+    }
+
+    /// canGoBack is true when "Back" works: a page showed before this one,
+    /// and no move waits.
+    public var canGoBack: Bool { !shown.isEmpty && !moving }
+
+    /// back goes to the page that showed before this one (R776). It undoes
+    /// nothing: folders that "Continue" sent stay sent, and a save that
+    /// runs goes on; an answer to macOS stays; the login switch keeps its
+    /// state. It does nothing while a move waits.
+    public func back() {
+        guard canGoBack, let previous = shown.popLast() else { return }
+        visit += 1
+        page = previous
+    }
+
+    /// go shows `next` and keeps the page that showed, for "Back".
+    private func go(to next: WelcomePage) {
+        shown.append(page)
+        visit += 1
+        page = next
+    }
+
+    /// setAgentAccess is the switch of the Done page (R778). It goes
+    /// through the AgentModel of the Settings tab: on asks with the dialog
+    /// of R191 first and runs `agent enable --app` only after "Turn on";
+    /// off runs `agent disable`. The first scan holds the engine lock on
+    /// most Macs while the welcome shows, so a lock waits for an idle
+    /// engine, as the folder save does (R744), and the person never sees
+    /// "A scan is running" here.
+    public func setAgentAccess(_ on: Bool) async {
+        guard let agent else { return }
+        if on {
+            await agent.turnOn(waitForIdle: waitForIdle)
+        } else {
+            await agent.turnOff(waitForIdle: waitForIdle)
         }
     }
 
@@ -201,10 +270,15 @@ public final class WelcomeModel: ObservableObject {
     @discardableResult
     private func leaveWelcome() -> Task<Void, Never> {
         if let leavingWelcome { return leavingWelcome }
+        moving = true
         let move = Task {
             await self.suggestionsFound?.value
+            // The move ends here, so a "Continue" after "Back" starts a new
+            // one and does not get this finished task.
+            self.leavingWelcome = nil
+            self.moving = self.leavingCode != nil
             guard self.page == .welcome else { return }
-            self.page = .code
+            self.go(to: .code)
         }
         leavingWelcome = move
         return move
@@ -220,10 +294,13 @@ public final class WelcomeModel: ObservableObject {
     @discardableResult
     private func leaveCode() -> Task<Void, Never> {
         if let leavingCode { return leavingCode }
+        moving = true
         let move = Task {
             await self.permissionRead.value
+            self.leavingCode = nil
+            self.moving = self.leavingWelcome != nil
             guard self.page == .code else { return }
-            self.page = self.teller.permission == .notAsked ? .notifications : .login
+            self.go(to: self.teller.permission == .notAsked ? .notifications : .login)
         }
         leavingCode = move
         return move
@@ -233,13 +310,49 @@ public final class WelcomeModel: ObservableObject {
     /// at once, because "Continue" never waits for the engine (spec 7). With
     /// no row selected it sends nothing, as "Skip". The code page stays
     /// while the read of the permission runs, so the person can press
-    /// "Continue" again; a save that runs already keeps its place, and no
-    /// second change goes out next to it.
+    /// "Continue" again, and "Back" brings the page again (R776). The same
+    /// rows again send nothing, except after a failed save. A save that
+    /// runs keeps its place, and no second change goes out next to it: the
+    /// newest other rows go out after it ends, and the save adds them to
+    /// the stored folders, so a row that the person cleared after a save
+    /// stays stored.
     private func startSave() {
         let paths = rows.filter(\.selected).map(\.path)
-        guard !paths.isEmpty, saveTask == nil else { return }
+        guard !paths.isEmpty else {
+            // No row is "Skip": it adds nothing, so older rows that wait for
+            // the running save do not go out either (R776).
+            nextPaths = nil
+            return
+        }
+        if paths == sentPaths, folders != .failed {
+            nextPaths = nil
+            return
+        }
+        if saveTask != nil {
+            nextPaths = paths
+            return
+        }
+        // The rows and the state are set at the press, not in the task, so
+        // a double press sees this save and sends nothing, also before the
+        // task starts (R776).
+        sentPaths = paths
         folders = .saving
-        saveTask = Task { await self.save(paths) }
+        saveTask = Task { await self.saveInTurn(paths) }
+    }
+
+    /// saveInTurn saves `first`, then the rows that a later "Continue" left
+    /// in `nextPaths`, one save at a time.
+    private func saveInTurn(_ first: [String]) async {
+        var current = first
+        while true {
+            await save(current)
+            guard let next = nextPaths else { break }
+            nextPaths = nil
+            sentPaths = next
+            folders = .saving
+            current = next
+        }
+        saveTask = nil
     }
 
     /// save adds `paths` to the stored folders. The first scan holds the
@@ -277,37 +390,44 @@ public final class WelcomeModel: ObservableObject {
     }
 }
 
-/// welcomeDoneLines gives the lines of the done page: what the first scan
-/// found, then what happens to the code folders (spec 6.5 and 7).
+/// welcomePrivacyPoints are the two privacy points of the done page
+/// (owner, 2026-11-24). Each is true of the code (R777): the app and the
+/// engine send requests only to the feed and to the update address, and the
+/// update check sends no system profile, so no request holds the list of
+/// what the Mac has; an agent reads the findings only after the person
+/// turns access on, and the agent, not Flare, sends them. No part of Flare
+/// runs a command of a fix: the app only opens and copies, and the MCP
+/// server has no tool that changes the Mac.
+public let welcomePrivacyPoints = [
+    "Flare never sends the list of what you have. It downloads only public vulnerability data and its own updates.",
+    "Flare never runs a fix by itself. It shows the steps, and you choose.",
+]
+
+/// welcomeDoneLines gives the status lines of the done page: one line while
+/// the first scan has given no result, then the line of a folder save that
+/// runs (spec 6.5 and 7). A save that failed has its own row with a button
+/// (`welcomeFoldersFailedRow`). The page no longer says what the first scan
+/// found, because at that time only the Mac part has run, so a count read
+/// as the count of the whole Mac and code (owner, 2026-11-24; R777).
 public func welcomeDoneLines(screen: Screen, folders: WelcomeFolders) -> [String] {
     var lines: [String] = []
-    switch screen.state {
-    case .firstScan:
+    if screen.state == .firstScan {
         lines.append(
             screen.footerError == nil
-                ? "Flare is still checking your Mac."
+                ? "Flare is still checking your Mac. Click the icon to see the results."
                 : "Flare could not finish its first scan. It tries again later.")
-    case .things:
-        let all = UrgencyTab.allCases.reduce(0) { $0 + (screen.tabs[$1]?.count ?? 0) }
-        let urgent = screen.tabs[.urgent]?.count ?? 0
-        lines.append(all == 1 ? "Flare found 1 thing to fix." : "Flare found \(all) things to fix.")
-        switch urgent {
-        case 0: lines.append("None of them is urgent.")
-        case 1: lines.append("1 of them is urgent.")
-        default: lines.append("\(urgent) of them are urgent.")
-        }
-    case .allClear:
-        lines.append("Flare found nothing to fix on this Mac.")
-    case .needsUpdate:
-        // The app cannot read this output, so it says nothing about it; the
-        // popover asks for an update.
-        break
     }
     if folders == .saving || (folders == .saved && screen.scanning) {
         lines.append("Your code is checked next.")
     }
-    if folders == .failed {
-        lines.append("Flare could not save your code folders. Open Settings to add them.")
-    }
     return lines
+}
+
+/// welcomeFoldersFailedRow gives the line of the done page for code folders
+/// that the engine did not store (spec 7), or nil when the save did not
+/// fail. The page shows it in one row with its "Open Settings" button, so
+/// the line no longer says "Open Settings to add them." and the button
+/// needs no row of its own (R781).
+public func welcomeFoldersFailedRow(_ folders: WelcomeFolders) -> String? {
+    folders == .failed ? "Flare could not save your code folders." : nil
 }
