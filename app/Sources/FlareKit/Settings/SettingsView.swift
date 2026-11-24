@@ -101,6 +101,9 @@ public struct SettingsView: View {
         }
         .frame(width: settingsWidth)
         .background(Theme.surface)
+        // The anchor sits on the root, not in a tab, so a tab change does
+        // not move it, and it records the window for each open (R765).
+        .background(SettingsFrontAnchor(front: navigation.front))
         // No color scheme is forced here: the window takes the appearance
         // that the setting "Appearance" gives the whole app (R706), and its
         // native controls and the colors of Theme follow it.

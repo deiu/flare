@@ -94,6 +94,15 @@ public struct PopoverView: View {
     /// code yet." (showsNoCodeRow, welcome design section 8). The app gives
     /// it from the folders that the engine stores.
     let noCodeFolders: Bool
+    /// Closes the popover as a click on the menu bar icon does, before the
+    /// Settings window opens (R765). While Settings is open Flare stays the
+    /// active app, so nothing else closes the popover, and its panel, at the
+    /// level of a pop-up menu, would cover the Settings window.
+    let closePanel: () -> Void
+    /// Whether the popover's panel shows now; the app gives
+    /// `FlareApp.popoverShows`. A click on "Flare cannot see" waits for it
+    /// before it opens Settings (R765).
+    let panelShows: () -> Bool
     /// The file check of the card's open button (openTarget, R736). The
     /// site pictures give their own, because the apps of their outputs are
     /// not on the Mac that draws them.
@@ -142,6 +151,8 @@ public struct PopoverView: View {
     /// popover opens and when it leaves. With `noCodeFolders`, the main view
     /// ends with the quiet row that opens the Folders tab, and the all clear
     /// block speaks of the Mac only.
+    /// `closePanel` closes the popover before the Settings window opens, and
+    /// `panelShows` says whether the popover's panel shows.
     public init(
         presenter: Presenter, router: PopoverRouter, now: Date, scanNow: @escaping () -> Void,
         notice: String? = nil, chooser: EditorChooser? = nil, findClaude: (() -> EditorApp?)? = nil,
@@ -149,8 +160,11 @@ public struct PopoverView: View {
         settings: SettingsNavigation? = nil, ignore: IgnoreController? = nil,
         checks: CheckController? = nil, findDocker: (() -> URL?)? = nil, dockerLaunch: DockerLaunch? = nil,
         update: String? = nil, installUpdate: @escaping () -> Void = {},
-        panelOpen: @escaping (Bool) -> Void = { _ in }, noCodeFolders: Bool = false
+        panelOpen: @escaping (Bool) -> Void = { _ in }, noCodeFolders: Bool = false,
+        closePanel: @escaping () -> Void = {}, panelShows: @escaping () -> Bool = { true }
     ) {
+        self.closePanel = closePanel
+        self.panelShows = panelShows
         self.presenter = presenter
         self.router = router
         self.now = now
@@ -197,11 +211,16 @@ public struct PopoverView: View {
         // A click on "Flare cannot see" asks the router for the Health tab,
         // and only a view can open the Settings window. The popover that the
         // click opens may be made after the request, so the first check
-        // reads it too (ruling R703).
+        // reads it too (ruling R703). The open waits until the panel shows,
+        // at most about 1 second, so that it closes the popover; else the
+        // popover would open later on top of Settings (R765).
         .onChange(of: router.healthRequested, initial: true) { _, requested in
             guard requested else { return }
             router.healthShown()
-            showHealth(at: .top)
+            Task { @MainActor in
+                _ = await waitForPanel(shows: panelShows, pause: { try? await Task.sleep(for: .milliseconds(50)) })
+                showHealth(at: .top)
+            }
         }
     }
 
@@ -824,19 +843,28 @@ public struct PopoverView: View {
     /// presentSettings opens the Settings window with its Health tab set to
     /// scroll to `part` (R676). The gear opens at the top, so a Health tab
     /// never opens where an earlier link left it.
-    ///
-    /// It brings Flare to the front before it opens the window (ruling
-    /// R193), because an app with no Dock icon (LSUIElement) does not come
-    /// to the front by itself, and the window would open behind the window
-    /// that the person used last. If the owner's check shows the window
-    /// behind other windows, the fallback is
-    /// `NSApp.setActivationPolicy(.regular)` before the activation, and
-    /// `.accessory` again when the Settings window closes; a Window scene in
-    /// place of the Settings scene does not change the activation.
     private func presentSettings(at part: HealthPart) {
         settings?.healthPart = part
-        NSApp.activate()
-        openSettings()
+        openSettingsInFront()
+    }
+
+    /// openSettingsInFront is the one way the popover opens the Settings
+    /// window (R765, which changes R193). Flare has no Dock icon
+    /// (LSUIElement), and macOS can refuse to bring an accessory app forward,
+    /// so the window opened behind the window that the person used last.
+    /// `SettingsFront` makes Flare a regular app while Settings is open and
+    /// brings the window to the front on every open. The popover closes
+    /// first, as after a click on the menu bar icon, so that it does not
+    /// cover the window; the router keeps its views, as after any close.
+    /// With no navigation (some tests) the window only opens: a front made
+    /// here would not live to see the close, and the Dock icon would stay.
+    private func openSettingsInFront() {
+        closePanel()
+        if let front = settings?.front {
+            front.open { openSettings() }
+        } else {
+            openSettings()
+        }
     }
 
     /// showHealth opens the Settings window on the Health tab at `part`, for
@@ -851,12 +879,10 @@ public struct PopoverView: View {
 
     /// showFolders opens the Settings window on the Folders tab, for the
     /// quiet row's "Add folders…". The tab is set first, so the window opens
-    /// on it, and Flare comes to the front first, as for the Health tab
-    /// (ruling R193).
+    /// on it, and it comes to the front as for the Health tab (R765).
     private func showFolders() {
         settings?.tab = .folders
-        NSApp.activate()
-        openSettings()
+        openSettingsInFront()
     }
 
     /// quit ends the app and acts on nothing on the Mac. An engine scan

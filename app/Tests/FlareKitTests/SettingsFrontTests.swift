@@ -1,0 +1,234 @@
+import AppKit
+import Testing
+import os
+
+@testable import FlareKit
+
+// The Settings window comes to the front on every open: Flare is a regular
+// app (with a Dock icon) while Settings is open, and an accessory app again
+// after the last window of Flare closes (R765). A Dock icon that stays is a
+// bug, and a join of the window with no open must change nothing (R193). No
+// test can show the real window order or the Dock, so these check what
+// SettingsFront asks of a fake system during the last step of a row: the
+// windows it brings forward and the activation changes. The fake never
+// activates the test process, never shows a window and never sleeps.
+
+/// FakeSettingsSystem records what SettingsFront asks for. Its pause counts
+/// the looks and yields, so that two opens can look at the same time.
+@MainActor
+private final class FakeSettingsSystem: SettingsFrontSystem {
+    var regular: [Bool] = []
+    var brought: [NSWindow] = []
+    var shown: [NSWindow] = []
+    var looks = 0
+    /// Runs at each look with the count of looks so far.
+    var onLook: (Int) -> Void = { _ in }
+    /// The bring after which the window becomes key; 0 for never.
+    var keyAfterBrings = 1
+    /// The bring after which Flare is active.
+    var activeAfterBrings = 1
+
+    func setRegular(_ regular: Bool) -> Bool {
+        self.regular.append(regular)
+        return true
+    }
+    func activate() {}
+    func isActive() -> Bool { brought.count >= activeAfterBrings }
+    func windows() -> [NSWindow] { shown }
+    func bring(_ window: NSWindow) {
+        brought.append(window)
+        if keyAfterBrings > 0, brought.count >= keyAfterBrings, let window = window as? ShownWindow {
+            window.key = true
+        }
+    }
+    func pause() async {
+        looks += 1
+        onLook(looks)
+        await Task.yield()
+    }
+}
+
+/// ShownWindow is a window that is never put on screen but can say that it
+/// shows and that it is key, as a window does after SwiftUI opens it.
+private final class ShownWindow: NSWindow {
+    var shows = false
+    var key = false
+    var asSheet = false
+    override var isVisible: Bool { shows }
+    override var isKeyWindow: Bool { key }
+    override var isSheet: Bool { asSheet }
+}
+
+/// FrontCase is one row. The windows: 0 is the Settings window, 1 the
+/// welcome window, 2 another window of Flare (an update window, or a second
+/// Settings window that SwiftUI makes). `brought` lists the windows that the
+/// last step brings forward, in order; `regular` lists the activation changes
+/// of the last step (true for regular, false for accessory).
+struct FrontCase: Sendable, CustomTestStringConvertible {
+    enum Step: Sendable {
+        /// An open whose `openSettings` shows `shows` at the look `atLook`
+        /// (0: at once), and whose anchor joins the first of them when
+        /// `joins` is true.
+        case open(shows: [Int], atLook: Int = 0, joins: Bool = false)
+        /// An open that shows no window and is not waited for.
+        case openNoWait
+        /// Waits until the fake has counted this many looks in all.
+        case waitLooks(Int)
+        /// The anchor joins a window with no open.
+        case join(Int)
+        /// A window shows, or hides with no close (SwiftUI drops it).
+        case show(Int)
+        /// A window shows as a sheet.
+        case showSheet(Int)
+        case hide(Int)
+        /// The person closes a window.
+        case close(Int)
+    }
+
+    let name: String
+    let steps: [Step]
+    var keyAfterBrings = 1
+    var activeAfterBrings = 1
+    let brought: [Int]
+    let regular: [Bool]
+
+    var testDescription: String { name }
+}
+
+private let frontCases: [FrontCase] = [
+    FrontCase(
+        name: "the first open brings the window forward with a Dock icon",
+        steps: [.open(shows: [0], joins: true)], brought: [0], regular: [true]),
+    // SwiftUI can keep the window after a close, so the anchor does not join
+    // again on a reopen, and the open itself must front it.
+    FrontCase(
+        name: "a reopen of the kept window",
+        steps: [.open(shows: [0], joins: true), .close(0), .open(shows: [0])], brought: [0], regular: [true]),
+    FrontCase(
+        name: "the close takes the Dock icon away",
+        steps: [.open(shows: [0], joins: true), .close(0)], brought: [], regular: [false]),
+    FrontCase(
+        name: "a close after a second open while Settings shows takes the Dock icon away",
+        steps: [.open(shows: [0], joins: true), .open(shows: [0]), .close(0)], brought: [], regular: [false]),
+    FrontCase(
+        name: "an open that shows no window takes the Dock icon away after its looks",
+        steps: [.open(shows: [])], brought: [], regular: [true, false]),
+    FrontCase(name: "a join with no open changes nothing", steps: [.show(0), .join(0)], brought: [], regular: []),
+    // The anchor may never join: the one window that showed after the open
+    // is the Settings window.
+    FrontCase(
+        name: "a new window is found when the anchor never joins",
+        steps: [.open(shows: [0])], brought: [0], regular: [true]),
+    // The welcome window is not taken for Settings; it still shows after
+    // the looks, so Flare keeps its Dock icon for it.
+    FrontCase(
+        name: "the welcome window is never taken for Settings",
+        steps: [.open(shows: [1])], brought: [], regular: [true]),
+    // Two new windows: none is brought, rather than the wrong one. The Dock
+    // icon stays while they show, and goes with the last of them.
+    FrontCase(
+        name: "two new windows bring none, and the Dock icon goes with the last",
+        steps: [.open(shows: [0, 2]), .close(0), .close(2)], brought: [], regular: [false]),
+    FrontCase(
+        name: "a window that shows only at a later look is brought",
+        steps: [.open(shows: [0], atLook: 5)], brought: [0], regular: [true]),
+    FrontCase(
+        name: "a bring that leaves the window not key is tried again",
+        steps: [.open(shows: [0], joins: true)], keyAfterBrings: 2, brought: [0, 0], regular: [true]),
+    FrontCase(
+        name: "a bring that leaves Flare not active is tried again",
+        steps: [.open(shows: [0], joins: true)], activeAfterBrings: 2, brought: [0, 0], regular: [true]),
+    FrontCase(
+        name: "the brings stop at their limit",
+        steps: [.open(shows: [0], joins: true)], keyAfterBrings: 0,
+        brought: Array(repeating: 0, count: SettingsFront.maxBrings), regular: [true]),
+    FrontCase(
+        name: "an old, closed window is never brought back",
+        steps: [.open(shows: [0], joins: true), .close(0), .open(shows: [])], brought: [], regular: [true, false]),
+    // Another window of Flare keeps the Dock icon after Settings closes,
+    // and its own close takes it away.
+    FrontCase(
+        name: "another window of Flare keeps the Dock icon after the close",
+        steps: [.open(shows: [0], joins: true), .show(2), .close(0)], brought: [], regular: []),
+    FrontCase(
+        name: "the close of the last other window takes the Dock icon away",
+        steps: [.open(shows: [0], joins: true), .show(2), .close(0), .close(2)], brought: [], regular: [false]),
+    // A sheet ends with no willClose, so it must not keep the Dock icon.
+    FrontCase(
+        name: "a sheet does not keep the Dock icon after the close",
+        steps: [.open(shows: [0], joins: true), .showSheet(2), .close(0)], brought: [], regular: [false]),
+    // SwiftUI moves the content to a new window after the open found the
+    // old one; the close of the new window ends the open.
+    FrontCase(
+        name: "a new window joins after an earlier window was found, then closes",
+        steps: [.open(shows: [0], joins: true), .hide(0), .show(2), .join(2), .close(2)], brought: [],
+        regular: [false]),
+    // An older open that shows no window times out while a newer open still
+    // looks; it must not take the Dock icon away.
+    FrontCase(
+        name: "an older open's timeout leaves a newer open alone",
+        steps: [
+            .openNoWait, .waitLooks(SettingsFront.maxLooks - 5), .open(shows: [0], atLook: SettingsFront.maxLooks + 20),
+        ],
+        brought: [0], regular: [true]),
+]
+
+@MainActor
+@Test(.serialized, arguments: frontCases)
+func theSettingsWindowComesToTheFrontAndTheDockIconGoesAfter(_ row: FrontCase) async {
+    let windows = (0..<3).map { _ in
+        ShownWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled], backing: .buffered,
+            defer: true)
+    }
+    windows[1].identifier = NSUserInterfaceItemIdentifier("welcome")
+    let system = FakeSettingsSystem()
+    system.shown = windows
+    system.keyAfterBrings = row.keyAfterBrings
+    system.activeAfterBrings = row.activeAfterBrings
+    // A disabled log keeps the test's lines out of the system log.
+    let front = SettingsFront(system: system, log: Logger(OSLog.disabled))
+    var pending: [Task<Void, Never>] = []
+    for (index, step) in row.steps.enumerated() {
+        if index == row.steps.count - 1 {
+            system.brought = []
+            system.regular = []
+        }
+        switch step {
+        case .open(let shows, let atLook, let joins):
+            let task = front.open {
+                let show = {
+                    for window in shows { windows[window].shows = true }
+                    if joins, let first = shows.first { front.joined(windows[first]) }
+                }
+                if atLook == 0 {
+                    show()
+                } else {
+                    system.onLook = { if $0 == atLook { show() } }
+                }
+            }
+            await task.value
+        case .openNoWait:
+            pending.append(front.open {})
+        case .waitLooks(let looks):
+            // Bounded, so that a broken open that stops looking fails the
+            // row instead of hanging the run.
+            for _ in 0..<10_000 where system.looks < looks { await Task.yield() }
+        case .join(let window):
+            front.joined(windows[window])
+        case .show(let window):
+            windows[window].shows = true
+        case .showSheet(let window):
+            windows[window].asSheet = true
+            windows[window].shows = true
+        case .hide(let window):
+            windows[window].shows = false
+        case .close(let window):
+            NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: windows[window])
+            windows[window].shows = false
+        }
+    }
+    for task in pending { await task.value }
+    #expect(system.brought.map { brought in windows.firstIndex { $0 === brought } } == row.brought.map { Optional($0) })
+    #expect(system.regular == row.regular)
+}

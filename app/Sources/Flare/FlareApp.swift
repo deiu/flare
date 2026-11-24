@@ -1,6 +1,7 @@
 import Combine
 import FlareKit
 import SwiftUI
+import os
 
 /// FlareApp is the menu bar app (app stages design, section 4, stage 1): the
 /// spark icon of the owner's design of 2026-11-08 and the popover of board
@@ -39,7 +40,8 @@ struct FlareApp: App {
                             },
                             dockerLaunch: model.dockerLaunch,
                             update: ready, installUpdate: model.update.update,
-                            panelOpen: { AppDelegate.notifier?.panelOpen = $0 }, noCodeFolders: noCode)
+                            panelOpen: { AppDelegate.notifier?.panelOpen = $0 }, noCodeFolders: noCode,
+                            closePanel: { FlareApp.closePopover() }, panelShows: { FlareApp.popoverShows() })
                     }
                 }
                 // The icons of the rows come from this Mac only
@@ -58,9 +60,14 @@ struct FlareApp: App {
                 .accessibilityLabel(MenuIcon.accessibilityLabel(for: model.presenter.screen.icon))
         }
         .menuBarExtraStyle(.window)
-        // The Settings window opens only from the gear of the popover and
-        // from the "Learn more" link of its footer; a Settings scene never
-        // opens by itself at launch (ruling R193).
+        // The Settings window opens only from a press of the person in Flare
+        // (the gear or ⌘,, "Learn more", a click on the notification "Flare
+        // cannot see", "Add folders…" and the welcome window), always
+        // through `SettingsFront.open`, which shows the Dock icon while the
+        // window is open and brings it to the front (R765). The "Settings…"
+        // item that SwiftUI adds to the app menu skips it, but Flare is the
+        // active app there already. A Settings scene never opens by itself
+        // at launch (ruling R193).
         Settings {
             SettingsView(
                 navigation: model.settings, store: DefaultsChoiceStore(), teller: model.teller, login: model.login,
@@ -103,27 +110,14 @@ struct FlareApp: App {
     /// open popover. With no button, the route stays in the router, and the
     /// next click on the icon shows it.
     @MainActor static func openPopover() -> Bool {
-        func button(in view: NSView?) -> NSStatusBarButton? {
-            guard let view else { return nil }
-            if let button = view as? NSStatusBarButton { return button }
-            return view.subviews.lazy.compactMap { button(in: $0) }.first
-        }
-        guard let button = NSApp.windows.lazy.compactMap({ button(in: $0.contentView) }).first else {
+        guard let button = statusButton() else {
             return false
-        }
-        // The popover is open when its own panel shows: a panel at the level
-        // of a pop-up menu (seen on macOS 26.6). An open or save panel is
-        // left out, and the Settings window is not a panel. The state of the
-        // button is not used: it stays on when the panel hides as Flare
-        // loses the focus, and a click that saw it would open nothing.
-        let popoverShows = NSApp.windows.contains {
-            $0 is NSPanel && !($0 is NSSavePanel) && $0.level == .popUpMenu && $0.isVisible
         }
         // A click opens the panel only after this turn, so a second
         // notification click right after the first still sees it hidden;
         // a second click would then close it.
         let now = ContinuousClock.now
-        if popoverShows || lastOpenClick.map({ now - $0 < .seconds(1) }) == true {
+        if popoverShows() || lastOpenClick.map({ now - $0 < .seconds(1) }) == true {
             return true
         }
         lastOpenClick = now
@@ -136,6 +130,50 @@ struct FlareApp: App {
 
     /// The time of the last click of openPopover, kept only in memory.
     @MainActor private static var lastOpenClick: ContinuousClock.Instant?
+
+    /// closePopover closes the popover as a click on the menu bar icon does,
+    /// for an open of the Settings window from the popover (R765). Flare
+    /// stays the active app while Settings is open, so the popover's panel,
+    /// at the level of a pop-up menu, would stay on top of the window. The
+    /// click goes through MenuBarExtra's own toggle, so the button and the
+    /// views end as after a close by the person; closing the panel itself
+    /// could leave the button on. It clicks only when the panel shows, or
+    /// the click would open it. The risk is that of openPopover.
+    @MainActor static func closePopover() {
+        guard popoverShows(), let button = statusButton() else { return }
+        button.performClick(nil)
+        // The guard of openPopover must not take a notification click
+        // within the next second for a second click on an open popover.
+        lastOpenClick = nil
+        settingsLog.notice("popover closed")
+    }
+
+    /// The lines of the Settings open, in the category of `SettingsFront`,
+    /// so that one `log show` command shows them all (`docs/QA.md` 4bj).
+    private static let settingsLog = Logger(subsystem: "dev.deiu.flare", category: "settings-front")
+
+    /// statusButton finds the status item button (NSStatusBarButton) of the
+    /// menu bar icon in the app's windows, or nil.
+    @MainActor private static func statusButton() -> NSStatusBarButton? {
+        func button(in view: NSView?) -> NSStatusBarButton? {
+            guard let view else { return nil }
+            if let button = view as? NSStatusBarButton { return button }
+            return view.subviews.lazy.compactMap { button(in: $0) }.first
+        }
+        return NSApp.windows.lazy.compactMap({ button(in: $0.contentView) }).first
+    }
+
+    /// popoverShows says whether the popover is open: its own panel shows,
+    /// a panel at the level of a pop-up menu (seen on macOS 26.6). An open
+    /// or save panel is left out, and the Settings window is not a panel.
+    /// The state of the button is not used: it stays on when the panel
+    /// hides as Flare loses the focus, and a click that saw it would open
+    /// nothing.
+    @MainActor static func popoverShows() -> Bool {
+        NSApp.windows.contains {
+            $0 is NSPanel && !($0 is NSSavePanel) && $0.level == .popUpMenu && $0.isVisible
+        }
+    }
 }
 
 /// AppDelegate makes the notifier before the app finishes launching (plan
@@ -171,12 +209,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// applicationShouldHandleReopen keeps a reopen from showing a window.
-    /// A double click on Flare in Finder while it runs is a reopen, and
-    /// SwiftUI can then present a window scene: the welcome window, which is
-    /// empty at a launch with no welcome, and which would show the welcome
-    /// again after it closed in this session. Returning false asks AppKit to
-    /// do nothing, which is right for a menu bar app: the popover opens from
-    /// the icon (R746). This covers every reopen; a welcome window that
+    /// A double click on Flare in Finder while it runs is a reopen, and so
+    /// is a click on Flare's Dock icon, which shows while Settings is open
+    /// (R765; the click still makes Flare active, so Settings comes
+    /// forward). On a reopen, SwiftUI can present a window scene: the
+    /// welcome window, which is empty at a launch with no welcome, and which
+    /// would show the welcome again after it closed in this session.
+    /// Returning false asks AppKit to do nothing, which is right for a menu
+    /// bar app: the popover opens from the icon (R746). This covers every reopen; a welcome window that
     /// closes itself when it has no content would cover only the launch
     /// with no welcome, and would flash.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -232,11 +272,11 @@ struct WelcomeWindow: View {
             },
             openFolders: {
                 app.settings.tab = .folders
-                // An app with no Dock icon does not come to the front by
-                // itself, so the Settings window would open behind others
-                // (ruling R193).
-                NSApp.activate()
-                openSettings()
+                // macOS can refuse to bring an app with no Dock icon
+                // forward, so the Settings window opens through the same
+                // front as from the popover, which makes Flare a regular app
+                // while Settings is open (R765).
+                app.settings.front.open { openSettings() }
             })
         // Flare has no Dock icon (LSUIElement), so the window opens behind
         // the window that the person used last unless Flare brings it to the

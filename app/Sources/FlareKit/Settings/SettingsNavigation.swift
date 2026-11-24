@@ -21,6 +21,10 @@ public final class SettingsNavigation: ObservableObject {
     /// once when it shows already (R676). The tab clears it once it has
     /// scrolled, so a later visit keeps the person's own place.
     @Published public var healthPart: HealthPart?
+    /// Opens the window and brings it to the front (R765). It lives here
+    /// because every place that opens Settings and the window's own content
+    /// already hold this navigation.
+    public let front = SettingsFront()
 
     /// Makes a navigation that starts on `tab`.
     public init(tab: SettingsTab = .general) {

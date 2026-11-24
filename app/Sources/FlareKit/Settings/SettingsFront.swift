@@ -1,0 +1,341 @@
+import AppKit
+import SwiftUI
+import os
+
+// The Settings window comes to the front on every open (R765, which changes
+// R193). The owner saw it open behind the window of the app in front (macOS
+// 27.2), and Flare has no Dock icon and is not in Command-Tab, so a person
+// cannot bring it forward. A first fix with only the calls of R748
+// (`activate(ignoringOtherApps:)`, `makeKeyAndOrderFront` and
+// `orderFrontRegardless` one turn later) failed in the owner's live test of
+// 2026-11-24. So Flare now becomes a regular app (with a Dock icon) while
+// Settings is open, which is the fallback that R748 named: macOS brings a
+// regular app's window forward, and refuses it for an accessory app.
+
+/// SettingsFrontSystem is what `SettingsFront` asks of AppKit. The app uses
+/// `AppKitSettingsSystem`; a test gives a fake, so that no test changes the
+/// activation of the test process, shows a window or sleeps.
+@MainActor
+public protocol SettingsFrontSystem {
+    /// Makes Flare a regular app (true: a Dock icon, and macOS lets it come
+    /// to the front) or an accessory app again (false: no Dock icon), and
+    /// says whether macOS took the change.
+    func setRegular(_ regular: Bool) -> Bool
+    /// Asks macOS to make Flare the active app.
+    func activate()
+    /// Whether Flare is the active app now.
+    func isActive() -> Bool
+    /// The windows of the app (`NSApp.windows`).
+    func windows() -> [NSWindow]
+    /// Makes `window` the key window and puts it in front.
+    func bring(_ window: NSWindow)
+    /// Waits a short time between two looks for the window.
+    func pause() async
+}
+
+/// SettingsFront opens the Settings window and brings it to the front. Every
+/// place in Flare that opens Settings goes through `open`, so they cannot
+/// drift. The one exception is the "Settings…" item that SwiftUI adds to the
+/// app menu (⌘, while a Flare window other than the popover is key): Flare is
+/// already the active app there, so the window comes forward anyway.
+///
+/// An open makes Flare a regular app, activates it, opens the window, then
+/// looks for the window from the next turn of the main actor on, for at most
+/// `maxLooks` looks. When it finds it, it brings it to the front, and brings
+/// it again (at most `maxBrings` times in all) while Flare is not active or
+/// the window is not key. It watches the window: its close ends the open.
+/// When no window shows in that time, the open ends too. At the end of an
+/// open, Flare becomes an accessory app again once no other window of Flare
+/// shows (the welcome window, an update window), so a Dock icon never stays
+/// after the last of them.
+@MainActor
+public final class SettingsFront {
+    /// How many times an open looks for the window. With the pause of
+    /// `AppKitSettingsSystem`, 60 looks are about 3 seconds; a first open of
+    /// Settings takes well under a second.
+    nonisolated static let maxLooks = 60
+    /// How many times an open brings the window forward when Flare is still
+    /// not active or the window not key after a bring. The owner's live log
+    /// showed one bring enough; the others cover a slow activation.
+    nonisolated static let maxBrings = 4
+
+    /// The window of the Settings scene, as the anchor last saw it. It is
+    /// weak, so a window that SwiftUI lets go is not kept alive here.
+    private weak var anchored: NSWindow?
+    /// The window whose close ends the open, and the observer token.
+    private weak var watched: NSWindow?
+    private var closeObserver: (any NSObjectProtocol)?
+    /// The observer of every window close, while Flare stays a regular app
+    /// for another window of Flare after Settings.
+    private var othersObserver: (any NSObjectProtocol)?
+    /// True from an open until the Settings window closes or the open finds
+    /// no window. Only then does a window that the anchor joins get watched,
+    /// so a window that SwiftUI shows with no open (the app menu item)
+    /// changes nothing (R193).
+    private var inEffect = false
+    /// True while this front has made Flare a regular app.
+    private var regularNow = false
+    /// Counts the opens, so that only the last open's timeout ends the open;
+    /// an older open's look must not take the Dock icon away while a newer
+    /// open still looks.
+    private var generation = 0
+    private let system: any SettingsFrontSystem
+    /// The lines of each step, for the owner's live check (`docs/QA.md`
+    /// section 4bj). They are at the level notice, because macOS keeps info
+    /// and debug lines only in memory, and `log show` would miss them later.
+    /// They hold window numbers and counts only, no path and no user data.
+    private let log: Logger
+
+    /// Makes a front that acts through `system` and writes its lines to
+    /// `log`; the app uses the defaults. Tests give a disabled log, so that
+    /// the owner's `log show` holds only the app's lines.
+    public init(
+        system: any SettingsFrontSystem = AppKitSettingsSystem(),
+        log: Logger = Logger(subsystem: "dev.deiu.flare", category: "settings-front")
+    ) {
+        self.system = system
+        self.log = log
+    }
+
+    /// open makes Flare a regular app, activates it and calls `show` (the
+    /// `openSettings` action of a view). Then it looks for the window and
+    /// brings it to the front (see the type). It gives back that task, so
+    /// that a test can wait for it.
+    @discardableResult
+    public func open(_ show: () -> Void) -> Task<Void, Never> {
+        generation += 1
+        let mine = generation
+        inEffect = true
+        log.notice("open requested (\(mine, privacy: .public))")
+        setRegular(true)
+        system.activate()
+        // The windows that show before the open, so that a window that
+        // shows after it can be told apart when the anchor has none.
+        let before = Set(system.windows().filter(\.isVisible).map(ObjectIdentifier.init))
+        show()
+        return Task { @MainActor in
+            var brings = 0
+            for _ in 0..<Self.maxLooks {
+                guard let window = self.find(shownBefore: before) else {
+                    await self.system.pause()
+                    continue
+                }
+                self.watch(window)
+                brings += 1
+                self.log.notice(
+                    "bring \(brings, privacy: .public) of window \(window.windowNumber, privacy: .public)")
+                self.system.bring(window)
+                // The state after one more pause, so that a slow activation
+                // gets another bring, and a live test that fails shows which
+                // part did not happen.
+                await self.system.pause()
+                let active = self.system.isActive()
+                let key = window.isKeyWindow
+                let visible = window.isVisible
+                self.log.notice("after bring \(brings, privacy: .public): active \(active, privacy: .public)")
+                self.log.notice("after bring \(brings, privacy: .public): key \(key, privacy: .public)")
+                self.log.notice("after bring \(brings, privacy: .public): visible \(visible, privacy: .public)")
+                if (active && key) || brings == Self.maxBrings { return }
+            }
+            guard brings == 0 else { return }
+            // No window showed: SwiftUI did not open one. A newer open looks
+            // on its own, and decides for itself.
+            guard mine == self.generation else { return }
+            self.log.notice("no Settings window after \(Self.maxLooks, privacy: .public) looks")
+            self.inEffect = false
+            self.endIfAlone(closing: nil)
+        }
+    }
+
+    /// joined records the window that the anchor joined, or logs that the
+    /// anchor left its window (nil). While an open is in effect, SwiftUI may
+    /// move the Settings content to a new window after the open found the
+    /// old one; the close of the new window then ends the open, so the
+    /// watch follows the anchor. A join with no open changes neither the
+    /// activation, nor the window order, nor the watch, so it never shows
+    /// Settings (R193).
+    func joined(_ window: NSWindow?) {
+        guard let window else {
+            log.notice("anchor left its window")
+            return
+        }
+        log.notice("anchor joined window \(window.windowNumber, privacy: .public)")
+        anchored = window
+        if inEffect {
+            watch(window)
+        }
+    }
+
+    /// find gives the Settings window when it shows. First the window of the
+    /// anchor, the one sure mark: the anchor is Flare's own view in the
+    /// Settings content. Else the window that an earlier open found. Each of
+    /// them only when it shows, so an old, closed window is never brought
+    /// back; a later look tries again. Else, when the anchor never joined,
+    /// the one window that showed after this open: a visible window at the
+    /// normal level that is not a panel (the popover, an open panel, an
+    /// alert) and not the welcome window. The welcome check works if SwiftUI
+    /// gives that window an identifier that starts with its scene id
+    /// "welcome", which no document promises; the welcome shows only at
+    /// launch, so it is rarely new at an open anyway. When more than one
+    /// showed, it gives none rather than bring the wrong window forward. It
+    /// never looks for a private SwiftUI identifier of the Settings window
+    /// or for its title, which SwiftUI and a language can change.
+    private func find(shownBefore before: Set<ObjectIdentifier>) -> NSWindow? {
+        if let anchored, anchored.isVisible {
+            log.notice("window found by the anchor")
+            return anchored
+        }
+        if let watched, watched.isVisible {
+            log.notice("window found as the one an earlier open found")
+            return watched
+        }
+        let new = system.windows().filter {
+            isFlareWindow($0) && !($0.identifier?.rawValue.hasPrefix("welcome") ?? false)
+                && !before.contains(ObjectIdentifier($0))
+        }
+        if new.count == 1 {
+            log.notice("window found as the one new window")
+            return new[0]
+        }
+        return nil
+    }
+
+    /// isFlareWindow says whether `window` is a window of Flare that a person
+    /// sees and works in: visible, at the normal level, not a panel and not
+    /// a sheet. A sheet ends with `endSheet`, which posts no willClose, so a
+    /// sheet counted here would keep the Dock icon after it.
+    private func isFlareWindow(_ window: NSWindow) -> Bool {
+        window.isVisible && window.level == .normal && !(window is NSPanel) && !window.isSheet
+            && window.sheetParent == nil
+    }
+
+    /// watch makes the close of `window` end the open. AppKit posts
+    /// willClose on the main thread, and the observer has no queue, so it
+    /// runs at once on that thread.
+    private func watch(_ window: NSWindow) {
+        guard window !== watched else { return }
+        if let closeObserver {
+            NotificationCenter.default.removeObserver(closeObserver)
+        }
+        watched = window
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: window, queue: nil
+        ) { [weak self, weak window] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.log.notice("Settings window closes")
+                self.inEffect = false
+                self.endIfAlone(closing: window)
+            }
+        }
+    }
+
+    /// endIfAlone makes Flare an accessory app again when no other window
+    /// of Flare shows; `closing` is left out, because it still shows while
+    /// its willClose runs. Otherwise Flare stays a regular app, so that the
+    /// other window keeps its Dock icon and stays reachable, and the close of
+    /// any window checks again; the close of the last one takes the Dock
+    /// icon away.
+    private func endIfAlone(closing: NSWindow?) {
+        let others = system.windows().filter { $0 !== closing && isFlareWindow($0) }
+        guard others.isEmpty else {
+            log.notice("stays regular while \(others.count, privacy: .public) other windows show")
+            guard othersObserver == nil else { return }
+            othersObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification, object: nil, queue: nil
+            ) { [weak self] note in
+                let window = note.object as? NSWindow
+                MainActor.assumeIsolated {
+                    guard let self, !self.inEffect else { return }
+                    self.endIfAlone(closing: window)
+                }
+            }
+            return
+        }
+        if let othersObserver {
+            NotificationCenter.default.removeObserver(othersObserver)
+            self.othersObserver = nil
+        }
+        if regularNow {
+            setRegular(false)
+        }
+    }
+
+    private func setRegular(_ regular: Bool) {
+        regularNow = regular
+        let taken = system.setRegular(regular)
+        let policy = regular ? "regular" : "accessory"
+        log.notice("activation policy \(policy, privacy: .public), taken \(taken, privacy: .public)")
+    }
+}
+
+/// AppKitSettingsSystem is the real `SettingsFrontSystem`.
+public struct AppKitSettingsSystem: SettingsFrontSystem {
+    public init() {}
+
+    /// setRegular sets the activation policy of the app. A regular app has a
+    /// Dock icon from the bundle (`CFBundleIconFile`), so no icon is set here.
+    public func setRegular(_ regular: Bool) -> Bool {
+        NSApp.setActivationPolicy(regular ? .regular : .accessory)
+    }
+
+    /// activate uses the older call, which activates "regardless" (its SDK
+    /// words), where the plain `activate()` can be refused; the SDK marks it
+    /// as deprecated only in a future release, so it gives no warning yet
+    /// (R748).
+    public func activate() {
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// isActive reads the app's state, for the check after a bring.
+    public func isActive() -> Bool { NSApp.isActive }
+
+    /// windows are all the app's windows, because the anchor may never join
+    /// and the Settings window must then be found among them.
+    public func windows() -> [NSWindow] { NSApp.windows }
+
+    /// bring activates the app again and puts the window in front. The
+    /// person asked for the window, so Flare may take the front.
+    /// orderFrontRegardless puts the window in front also when macOS refuses
+    /// the activation. The window keeps its normal level, so it does not
+    /// float above other apps later.
+    public func bring(_ window: NSWindow) {
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+    }
+
+    /// pause waits 50 ms between two looks: long enough for SwiftUI to show
+    /// a window, short enough that the person sees no wait.
+    public func pause() async {
+        try? await Task.sleep(for: .milliseconds(50))
+    }
+}
+
+/// SettingsFrontAnchor is an empty view in the Settings content that tells
+/// `front` each time it joins or leaves a window. `onAppear` is not used,
+/// because it can run before the view has a window.
+struct SettingsFrontAnchor: NSViewRepresentable {
+    let front: SettingsFront
+
+    func makeNSView(context: Context) -> AnchorView { AnchorView(front: front) }
+    func updateNSView(_ view: AnchorView, context: Context) {}
+
+    /// AnchorView passes its window to the front when it joins one.
+    final class AnchorView: NSView {
+        private let front: SettingsFront
+
+        init(front: SettingsFront) {
+            self.front = front
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            front.joined(window)
+        }
+    }
+}

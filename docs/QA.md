@@ -281,7 +281,7 @@ Stage 3:
 
 Stage 4:
 
-20. Press the gear in the popover header. The Settings window opens in front of other windows (R193). Click a window of another app, then open the popover and press the gear again: the Settings window comes to the front again. If it stays behind, tell the agent.
+20. (Since R765, section 4bj, Flare shows its Dock icon while Settings is open and brings the window to the front on every open.) Press the gear in the popover header. The Settings window opens in front of other windows (R193). Click a window of another app, then open the popover and press the gear again: the Settings window comes to the front again. If it stays behind, tell the agent.
 21. General: the switch row "Notifications" at the top of the tab says whether macOS allows Flare's notifications (R669, section 4ab). Set the summary time a few minutes ahead, on a day when the daily summary has not run yet (before the summary time). At that time the summary runs when it is due (R69). After the day's summary has run, a new time starts on the next day (R237). On the day of the first launch of stage 3, a new time also starts on the next day (R184, R237). If nothing is new and no week has passed, no notification comes; `/Applications/Flare.app/Contents/MacOS/flare-engine summary` in a terminal shows `"due": false` then.
 22. Read the popover header at different ages of the last scan: it says "Checked 45 min ago", "Checked 3 hours ago", and so on, next to "Scan now", the gear and the power button (R238).
 23. General: turn on "Start at login" (R197). Check that Flare is in System Settings, General, Login Items. Log out and log in: Flare starts. Turn it off: Flare leaves Login Items. If macOS asks for approval, the tab says "macOS needs your approval in Login Items." with "Open Login Items": press it, allow Flare, and come back to Flare; the line goes away (R241, R243). If the switch goes back to off with "Start at login works when Flare is in the Applications folder." or "Flare could not change this setting.", although Flare is in `/Applications`, tell the agent (R245).
@@ -295,7 +295,7 @@ Stage 4:
 App icon:
 
 30. After `make app` and `make install`, look for the app icon (R422, which replaces the arc flare of R295). It is your design of 2026-11-08: a dark rounded tile with an orange glowing 4-point spark at the top right and a smoky white trail that falls to the bottom left. Please verify:
-    - It shows in Finder (`/Applications`, and Get Info), in the title bar of the Settings window, in System Settings, General, Login Items, and in the Flare notification banners. Flare is a menu bar app (`LSUIElement`), so it has no Dock icon and no About box, also while the Settings window is open; if either shows, tell the agent what it shows.
+    - It shows in Finder (`/Applications`, and Get Info), in the title bar of the Settings window, in System Settings, General, Login Items, and in the Flare notification banners. Flare is a menu bar app (`LSUIElement`), so it has no Dock icon and no About box. The exception (R765, section 4bj): while the Settings window is open, Flare shows its Dock icon, and that icon is this app icon. If a Dock icon shows at another time, or an About box shows, tell the agent what it shows.
     - It looks right at small sizes (Finder list view, Login Items, the banner) and at large sizes (Finder icon view at the largest size, Quick Look). Below 32 pixels the smoke is lost and only the spark and the tile show; that is expected (R422). Tell the agent if the edge of the tile shows a dark or light rim, or if the icon looks soft.
     - Whether macOS 26 draws a second frame around it (a gray rounded square or a glass effect around the tile).
 
@@ -1381,6 +1381,30 @@ At your request of 2026-11-24, the line "Docker was not running: images not chec
 7. **No Docker.app.** Only if you have a Mac with Colima or another Docker and no Docker.app: with that Docker off, the line keeps "Learn more", and "Learn more" opens the Health tab at the Docker group, as before.
 
 Tell the agent what looks wrong, with the step and a screenshot. If the line stays at "Starting Docker…" after Docker runs, tell the agent how long you waited.
+
+## 4bj. The Settings window in front, please verify
+
+At your report of 2026-11-24, the Settings window opened behind the window of the app in front, and you could not bring it forward (ruling R765). The first fix failed in your live test of the same day. Now Flare becomes a normal app with a Dock icon while Settings is open, and the window comes to the front and becomes the active window on every open. When Settings closes, the Dock icon goes away, unless another window of Flare is still open (the welcome window or an update window); then it goes when the last of them closes. You accepted the Dock icon on 2026-11-24. The window keeps its normal level: when you click another app, that app comes in front of it. An agent tested this with a test system only. It did not open the installed app. Before the steps, install the new build: run `make app`, then `make install`.
+
+1. **The gear.** Click a window of another app (for example a browser), so that it is in front. Open the popover, press the gear, then "Settings…". The popover closes, and the Settings window opens in front of the browser, and its title bar is active (not gray). Nothing covers the window. Press ⌘W: the Settings window closes, because it is the active window.
+2. **The Dock icon.** Open Settings again. While it is open, Flare's icon shows in the Dock and in Command-Tab. The icon is Flare's own app icon, the same as in Finder (`/Applications/Flare.app`), not a generic app icon. Close Settings: within a second the Dock icon goes away, and Flare is not in Command-Tab. If the icon stays after the close, tell the agent.
+3. **Close and open again.** Click the browser again. Open the popover and choose "Settings…" again. The window is in front and active again. Press ⌘W. Do this step three times, because the first open and a later open use different code. After each close, the Dock icon goes away.
+4. **Settings is open but behind.** Open Settings, then click the browser so that it covers Settings. Choose "Settings…" again from the popover. The Settings window comes in front of the browser. Close it: the Dock icon goes away.
+5. **Learn more.** When the bottom line of the popover has "Learn more" (for example "Docker was not running" on a Mac with no Docker.app, or a failed scan), click a window of another app first, then press "Learn more". The Settings window opens in front, on the Health tab.
+6. **⌘, from the popover.** Click a window of another app first. Open the popover and press ⌘, (Command and comma). The Settings window opens in front and active.
+7. **Flare cannot see.** Only when Notification Center holds a Flare notification "Flare cannot see": click a window of another app first, then click that notification. The popover may show for a moment, then it closes, and the Settings window opens in front, on the Health tab. Nothing covers the window.
+8. **Add folders.** When the popover ends with "Flare checks no code yet." (no code folder), click a window of another app first, then press "Add folders…". The Settings window opens in front, on the Code Folders tab.
+9. **The welcome window.** Only when the Done page of the welcome window shows "Open Settings" (the folders could not be saved): press it. The Settings window opens in front of the welcome window, on the Code Folders tab.
+10. **The popover closes.** In steps 1 and 3 to 8, each time Settings opens from the popover (the gear, ⌘,, "Learn more", "Add folders…" or the notification of step 7), the popover closes at once. Open the popover again: it shows the same view as before the open of Settings, as after a normal close.
+11. **The red button.** Open Settings, then close it with the red button at the top left of its window (not ⌘W). The Dock icon goes away, as after ⌘W.
+12. **Another window of Flare.** Only when an update window of Flare or the welcome window is open: open Settings, then close it. The Dock icon stays while the other window is open. Close that window: the Dock icon goes away. If that window goes away in another way than a close (for example it hides by itself), the Dock icon can stay until you open and close Settings again; this is a known cost (R765).
+13. **Not by itself.** Quit Flare and start it again. The Settings window does not open by itself, and no Dock icon shows.
+
+Write `/usr/bin/log` in full: in zsh, `log` alone is a built-in command and fails with "too many arguments". If a step fails, run this in Terminal within 5 minutes of the step, and send the agent its output with the step number. It shows only Flare's lines about the Settings window, with no paths and no data of yours:
+
+```
+/usr/bin/log show --last 5m --predicate 'subsystem == "dev.deiu.flare" AND category == "settings-front"' --debug --info
+```
 
 ## 5. Decisions that wait for the owner
 
