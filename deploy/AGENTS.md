@@ -4,7 +4,7 @@ The three ways the pipeline publishes the feed: the feed workflow in GitHub Acti
 
 ## The feed workflow: `.github/workflows/feed.yml` and `deploy/ci/`
 
-- Two scheduled runs a day and runs by hand (input `new_store`: start empty, run longer, pass `--accept-drops`). One job, with a global lock `flare-feed` that never cancels a run. Never start it, and never change it or `deploy/ci/` without the owner's go.
+- Two scheduled runs a day and runs by hand (input `new_store`: start empty, run longer, pass `--accept-drops`; input `accept_drops`: a normal run that passes `--accept-drops`, for a real loss upstream). One job, with a global lock `flare-feed` that never cancels a run. Never start it, and never change it or `deploy/ci/` without the owner's go.
 - The keys reach `~/flare-secrets` from the repo secrets through `env:` only.
 - The pipeline runs under coreutils `timeout --signal=INT -k 2m`, shorter than the step limit, so the step limit never leaves the pipeline running while the state is saved. Exit 124 is that stop.
 - The state is saved after every run that has a `pipeline.db`, and the job fails on a run exit code other than 0 only after that save. A run with exit 6 (the bucket is ahead) saves no state, because that state is behind the public feed.
