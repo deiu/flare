@@ -73,19 +73,23 @@ public enum AgentChoice: String, CaseIterable, Sendable {
 /// lines that connect an agent, and the turn on and turn off actions.
 @MainActor
 public final class AgentModel: ObservableObject {
-    /// The title of the dialog that asks before access goes on.
-    public nonisolated static let warningTitle = "Turn on agent access?"
+    /// The title of the dialog that asks before access goes on (R782).
+    public nonisolated static let warningTitle = "Let agents read what Flare found?"
 
     /// The text of that dialog: what `agent.Warning` in
     /// internal/agent/settings.go says in a terminal, in the app's words.
-    /// When one changes, change the other.
-    public nonisolated static let warning = """
-        Your local agent (Claude Code, Cursor, Codex and others) can then read what Flare found on this Mac: \
-        the findings, the names of the apps, packages and repos in them, the "not checked" list and the \
-        notifications. Your agent sends what it reads to its model provider, so these names leave this Mac. \
-        The agent can also start a scan and mark a finding as not relevant. It cannot change settings or \
-        folders, and it cannot remove your marks. You can turn access off here at any time.
-        """
+    /// Paragraphs 1 to 3 say the same in both; paragraph 4 names the way off
+    /// of each place. When one changes, change the other. The paragraphs are
+    /// four short ones because the owner found one long paragraph a wall of
+    /// text (R782). The last one says "in Settings" and not "here", because
+    /// the dialog also shows on the welcome window.
+    public nonisolated static let warning = [
+        "An agent on this Mac, such as Claude Code, Cursor or Codex, can then read Flare's results. "
+            + "They hold the names of your apps, packages and repos.",
+        "The agent sends what it reads to its AI provider, so these names leave this Mac.",
+        "The agent can also start a scan and hide a finding. It cannot change your settings or folders.",
+        "You can turn access off in Settings, Agent Access, at any time.",
+    ].joined(separator: "\n\n")
 
     /// True when the engine says that agent access is on.
     @Published public private(set) var on = false

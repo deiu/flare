@@ -32,15 +32,20 @@ var ErrNoTerminal = errors.New("agent: this command needs a person at a terminal
 var ErrNotConfirmed = errors.New("agent: not confirmed")
 
 // Warning is what `flare-engine agent enable` shows before it asks (engine
-// design 12.2): the agent's model provider receives the findings and the
-// names in them.
-const Warning = `Agent access lets your local agent (Claude Code, Cursor, Codex and others)
-read what Flare found on this Mac: the findings, the names of the apps,
-packages and repos in them, the "not checked" list and the notifications.
-Your agent sends what it reads to its model provider, so these names leave
-this Mac. The agent can also start a scan and mark a finding irrelevant. It
-cannot change settings or folders, and it cannot remove your marks.
-Turn access off at any time with: flare-engine agent disable
+// design 12.2): the agent's AI provider receives the findings and the
+// names in them. Paragraphs 1 to 3 say the same as AgentModel.warning in
+// app/Sources/FlareKit/Settings/AgentModel.swift; paragraph 4 names the way
+// off in a terminal. When one changes, change the other (R782).
+const Warning = `An agent on this Mac, such as Claude Code, Cursor or Codex, can then read
+Flare's results. They hold the names of your apps, packages and repos.
+
+The agent sends what it reads to its AI provider, so these names leave this
+Mac.
+
+The agent can also start a scan and hide a finding. It cannot change your
+settings or folders.
+
+Turn it off at any time with: flare-engine agent disable
 `
 
 // Confirm asks a person to type yes. With no terminal it returns

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/deiu/flare/internal/engine"
@@ -61,5 +62,19 @@ func TestSetFoldersKeepsAStoredFolderThatIsGone(t *testing.T) {
 		if !slices.Equal(st.Folders, s.want) {
 			t.Errorf("%s: folders = %v, want %v", s.name, st.Folders, s.want)
 		}
+	}
+}
+
+// TestWarningIsFourShortParagraphsAndNamesTheWayOff checks R782: the terminal
+// warning keeps the paragraphs of the app's dialog (the first three say the
+// same) and ends with the command that turns access off, which is the
+// contract of the last paragraph.
+func TestWarningIsFourShortParagraphsAndNamesTheWayOff(t *testing.T) {
+	paragraphs := strings.Split(strings.TrimSpace(Warning), "\n\n")
+	if len(paragraphs) != 4 {
+		t.Fatalf("the warning has %d paragraphs, want 4", len(paragraphs))
+	}
+	if !strings.Contains(paragraphs[3], "flare-engine agent disable") {
+		t.Errorf("the last paragraph does not name the command that turns access off")
 	}
 }

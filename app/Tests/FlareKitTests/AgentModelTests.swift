@@ -99,6 +99,19 @@ private let bundleEngine = URL(
     #expect(alert.informativeText == AgentModel.warning)
 }
 
+// R782: the owner found one long paragraph a wall of text, so the dialog has
+// four short paragraphs with a blank line between them. The way off says
+// "Settings" and never "here", because the dialog also shows on the welcome
+// window. NSAlert keeps the newlines of its text, so the alert shows them.
+@MainActor
+@Test func theDialogTextIsFourShortParagraphsThatNameSettingsForTheWayOff() {
+    let paragraphs = makeAccessAlert().informativeText.components(separatedBy: "\n\n")
+    #expect(paragraphs.count == 4)
+    #expect(paragraphs.allSatisfy { !$0.isEmpty && !$0.contains("\n") })
+    #expect(paragraphs[3].contains("Settings"))
+    #expect(!AgentModel.warning.lowercased().contains("here"))
+}
+
 @MainActor
 @Test func confirmTurnsAccessOnWithTheAppPath() async {
     let runner = FakeSettingsRunner(stored: [])
