@@ -6,6 +6,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -293,6 +294,53 @@ func TestNoUploadAfterARefusedPublish(t *testing.T) {
 	runs := w.history(t)
 	if len(runs) != 2 || runs[0].Result != store.ResultRefused || runs[0].Upload != (store.UploadRun{}) {
 		t.Fatalf("history = %+v, want a refused run with no upload fields", runs)
+	}
+}
+
+// withdrawNPM makes OSV withdraw the npm records GHSA-test-from to
+// GHSA-test-to, each with a new line on top of the CSV, so an incremental
+// run reads them.
+func (w *world) withdrawNPM(from, to int, at time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i := from; i <= to; i++ {
+		id := fmt.Sprintf("GHSA-test-%d", i)
+		ts := at.Add(time.Duration(i) * time.Second)
+		w.npm[id] = bytes.Replace(npmRecord(id, ts, "1.0.0"), []byte(`{"id":`),
+			[]byte(fmt.Sprintf(`{"withdrawn":%q,"id":`, ts.Format(time.RFC3339Nano))), 1)
+		w.csv = append([]csvLine{{ts, id}}, w.csv...)
+	}
+}
+
+// The CI case of 2026-11-24 (R785): OSV withdraws most of a shard. The
+// publish prunes the change log before the upload of the same run, and the
+// bucket is one seq behind, so the upload must read the withdrawals from
+// their own table, or it refuses what the publish let through.
+func TestAWithdrawnLossPassesThePublishAndTheUploadOfOneRun(t *testing.T) {
+	w := newWorld(t)
+	b := newBucket(t)
+	w.uploadTo(t, b)
+	w.setNPMCount(150)
+	w.run(t, Options{})
+
+	w.withdrawNPM(21, 150, t0.Add(24*time.Hour))
+	rep, err := w.runWith(t, testHooks(), Options{})
+	if err != nil || rep.UploadErr != nil {
+		t.Fatalf("run: %v, upload: %v; want both to pass", err, rep.UploadErr)
+	}
+	if want := []publish.Excused{{Shard: "npm", Was: 150, Now: 20, Withdrawn: 130}}; !slices.Equal(rep.Excused, want) {
+		t.Fatalf("excused = %+v, want %+v", rep.Excused, want)
+	}
+	if got, ok := b.object("manifest.json"); !ok || !bytes.Equal(got, w.localManifest(t)) {
+		t.Fatal("the bucket does not hold the local manifest")
+	}
+	st, err := store.Open(w.cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if left, err := st.WithdrawnBetween(0, rep.Seq); err != nil || len(left) != 0 {
+		t.Fatalf("withdrawals after the upload = %v, %v; want them pruned", left, err)
 	}
 }
 

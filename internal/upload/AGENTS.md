@@ -10,7 +10,7 @@ Uploads the published feed to an S3 compatible bucket (feed hosting design 5.9 t
 
 1. Verify the local manifest, and the size and SHA-256 of each file on disk before the first PUT (`ErrLocalFeed`). Refuse a path that is not plain and relative.
 2. Read the bucket's manifest through the S3 API. Refuse a higher seq, or other bytes at the same seq (`ErrBucketAhead`). A manifest that does not parse is a plain error.
-3. Run the drop check against the bucket's manifest (`publish.DropError`, `AcceptDrops`, `Retired`).
+3. Run the drop check against the bucket's manifest (`publish.DropError`, `AcceptDrops`, `Retired`). It subtracts the withdrawals between the two manifests, `WithdrawnBetween(bucket seq, local seq)` (R785); the upper bound keeps out the withdrawals of a later run that the local feed lacks. After the manifest is in the bucket, `PruneWithdrawals(local seq)`; a failed prune is only a warning.
 4. Refuse a file whose row or object holds other bytes (`ErrPathReused`). An object with no `x-amz-meta-sha256` is the same file only when its ETag is the MD5 of the bytes, so a multipart ETag is refused.
 5. Send the shard files that `uploaded_files` lacks, 4 at a time, each after a HEAD. A row is trusted only when the bucket's manifest is the last one this store put there, or the local one; so a new or emptied bucket gets every file. A row with an unlisted time gets a HEAD too.
 6. Send `manifest.json`, then `changes.atom` and `NOTICE.md`, each only when its SHA-256 differs from `upload_state` or the bucket is not trusted. A failure of either is `ErrChangelogUpload` or `ErrNoticeUpload`, returned after the cleanup, and the caller treats it as a warning.

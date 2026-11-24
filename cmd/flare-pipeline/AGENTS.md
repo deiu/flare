@@ -4,7 +4,7 @@ The command that collects the sources, publishes the signed feed and uploads it 
 
 ## Subcommands
 
-- `run`: one run (`internal/pipeline`). `--accept-drops` accepts a shard drop that the drop check refused. The summary gives each source's duration, bytes and requests, an `upload` line after `manifest seq=` when the upload ran, and a total line.
+- `run`: one run (`internal/pipeline`). `--accept-drops` accepts a shard drop that the drop check refused. The summary gives each source's duration, bytes and requests, an `upload` line after `manifest seq=` when the upload ran, one `accepted: shard <s> lost <n> records, <w> withdrawn upstream` line for each loss that withdrawals let through the drop check (R785), and a total line.
 - `runs`: the run history of `pipeline.db` (`--limit`, `--sources`). Read-only, no lock, and it never makes the file. A run that uploaded shows `upload_files=`, `upload_bytes=` and `upload_deleted=`; `--sources` adds its `upload error:`.
 - `upload`: uploads the current local feed with no run. It takes the run lock and records no run. `--accept-drops`; `--timeout` (default 1h).
 - `upload --check`: reads only the bucket's manifest and sends a HEAD for each file that it names. It prints the `curl` lines for `public_url` and does not request them.

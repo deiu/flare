@@ -135,3 +135,17 @@ CREATE TABLE IF NOT EXISTS upload_state (
     uploaded_at     INTEGER NOT NULL,
     notice_sha256   TEXT NOT NULL DEFAULT ''
 );
+
+-- The records that OSV withdrew and that are still withdrawn (R785): one row
+-- per (source, shard, id), with the seq of the withdrawal. The drop check
+-- subtracts them. They cannot live in the changes table, because the publish
+-- prunes it before the upload of the same run reads them. A Put of the
+-- record removes its row; the upload (or the run, with the upload off)
+-- prunes the rows up to the seq that went out.
+CREATE TABLE IF NOT EXISTS withdrawals (
+    source TEXT NOT NULL,
+    shard  TEXT NOT NULL,
+    id     TEXT NOT NULL,
+    seq    INTEGER NOT NULL,
+    PRIMARY KEY (source, shard, id)
+) WITHOUT ROWID;

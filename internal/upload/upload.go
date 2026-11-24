@@ -167,8 +167,20 @@ func Upload(ctx context.Context, st *store.Store, c *Client, o Options, now time
 		for name, si := range m.Shards {
 			counts[name] = si.Records
 		}
-		if drops := publish.FindDrops(bm, counts, o.Retired); len(drops) > 0 && !o.AcceptDrops {
+		// The records withdrawn upstream between the two manifests do not
+		// count as lost (R785). The upper bound keeps out the withdrawals of
+		// a later run, refused or not yet published, that this feed lacks.
+		withdrawn, err := st.WithdrawnBetween(bm.Seq, m.Seq)
+		if err != nil {
+			return stats, err
+		}
+		drops, excused := publish.FindDrops(bm, counts, withdrawn, o.Retired)
+		if len(drops) > 0 && !o.AcceptDrops {
 			return stats, &publish.DropError{Drops: drops}
+		}
+		for _, x := range excused {
+			slog.Info("upload: a loss of withdrawn records is accepted", "shard", x.Shard,
+				"lost", x.Was-x.Now, "withdrawn", x.Withdrawn)
 		}
 	}
 
@@ -217,6 +229,13 @@ func Upload(ctx context.Context, st *store.Store, c *Client, o Options, now time
 	state.ManifestSeq, state.ManifestSHA256 = m.Seq, sumHex(raw)
 	if err := st.SetUploadState(state); err != nil {
 		return stats, err
+	}
+	// The bucket now holds seq m.Seq, so no later check compares with an
+	// older manifest and the withdrawals up to it are spent (R785). A row
+	// left by a failed prune is harmless, because each check counts only the
+	// rows after the manifest it compares with.
+	if err := st.PruneWithdrawals(m.Seq); err != nil {
+		slog.Warn("upload: old withdrawals not pruned; the next upload tries again", "error", err)
 	}
 
 	// 6. The changelog and the notice of the source licenses (R420). A

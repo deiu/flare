@@ -197,6 +197,71 @@ func TestPruneChanges(t *testing.T) {
 	}
 }
 
+// The drop check subtracts withdrawals (R785), so only a withdrawal that still
+// stands may count: not a plain delete, not a record that came back, and not
+// one after the seq that the check compares with.
+func TestWithdrawnBetweenCountsOnlyWithdrawalsThatStand(t *testing.T) {
+	s := openTemp(t)
+	m := time.Unix(1, 0).UTC()
+	for _, id := range []string{"a", "b", "c", "d"} {
+		if _, err := s.Put("osv", "s", vuln(id, m, "x"), 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	steps := []struct {
+		withdraw bool
+		id       string
+		seq      int64
+	}{{true, "a", 2}, {false, "b", 2}, {true, "c", 2}, {true, "d", 4}}
+	for _, st := range steps {
+		del := s.Delete
+		if st.withdraw {
+			del = s.Withdraw
+		}
+		if ok, err := del("osv", "s", st.id, st.seq); err != nil || !ok {
+			t.Fatalf("delete %s: %v, %v", st.id, ok, err)
+		}
+	}
+	if _, err := s.Put("osv", "s", vuln("c", m, "back"), 3); err != nil {
+		t.Fatal(err)
+	}
+	between := func(after, upTo int64) map[string]int64 {
+		t.Helper()
+		got, err := s.WithdrawnBetween(after, upTo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got, want := between(1, 3), map[string]int64{"s": 1}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("WithdrawnBetween(1, 3) = %v, want %v (a only)", got, want)
+	}
+	if got, want := between(1, 4), map[string]int64{"s": 2}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("WithdrawnBetween(1, 4) = %v, want %v (a and d)", got, want)
+	}
+	// A withdrawal is an ordinary del for the feed.
+	if got := collectChanges(t, s, "s", 3, 4); len(got) != 1 || got[0].ID != "d" || got[0].Op != feed.OpDel {
+		t.Fatalf("changes of seq 4 = %+v, want one del of d", got)
+	}
+	if got, want := between(2, 4), map[string]int64{"s": 1}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("WithdrawnBetween(2, 4) = %v, want %v (d only)", got, want)
+	}
+	// The publish prunes the change log before the upload of the same run
+	// reads the withdrawals, so that prune must not touch them.
+	if err := s.PruneChanges(4); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := between(1, 4), map[string]int64{"s": 2}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after PruneChanges(4): WithdrawnBetween(1, 4) = %v, want %v", got, want)
+	}
+	if err := s.PruneWithdrawals(2); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := between(0, 4), map[string]int64{"s": 1}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("after PruneWithdrawals(2): WithdrawnBetween(0, 4) = %v, want %v (d only)", got, want)
+	}
+}
+
 func TestSourceAndPublishState(t *testing.T) {
 	s := openTemp(t)
 	if st, err := s.SourceState("nvd"); err != nil || st != (State{}) {
@@ -702,6 +767,14 @@ func TestDropShardLeavesNoChangeLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, sh := range []string{"gone", "kept"} {
+		if _, err := s.Put("osv", sh, vuln("W-"+sh, m, "x"), 1); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Withdraw("osv", sh, "W-"+sh, 2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, sh := range []string{"gone", "kept"} {
 		if err := s.SetPublishState(sh, PublishState{LastPublishedSeq: 1}); err != nil {
 			t.Fatal(err)
 		}
@@ -724,8 +797,11 @@ func TestDropShardLeavesNoChangeLog(t *testing.T) {
 	if len(shards) != 1 || shards[0] != "kept" || len(published) != 1 || published[0] != "kept" {
 		t.Fatalf("Shards = %v, PublishedShards = %v", shards, published)
 	}
-	if got := collectChanges(t, s, "kept", 0, 10); len(got) != 1 {
+	if got := collectChanges(t, s, "kept", 0, 10); len(got) != 2 {
 		t.Fatalf("changes of the kept shard = %+v", got)
+	}
+	if got, err := s.WithdrawnBetween(0, 10); err != nil || !reflect.DeepEqual(got, map[string]int64{"kept": 1}) {
+		t.Fatalf("withdrawals after the drop = %v, %v; want only the kept shard", got, err)
 	}
 	var aliases int
 	if err := s.db.QueryRow(`SELECT count(*) FROM aliases WHERE shard='gone'`).Scan(&aliases); err != nil || aliases != 0 {

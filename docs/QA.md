@@ -1469,6 +1469,16 @@ At your request of 2026-11-24, one thin accent ring that turns replaces the smal
 
 Tell the agent what looks wrong, with the step and a screenshot.
 
+## 4bn. Withdrawn records pass the drop check, please verify
+
+At your request of 2026-11-24, a shard loss that OSV marks as withdrawn passes the drop check by itself (R785). No unit test can show a real withdrawal at OSV, so check the first one after this change. You do not start anything: wait for a scheduled run of the feed workflow.
+
+1. **The first withdrawal.** When a scheduled feed run deletes many OSV records (the source line of an OSV ecosystem shows many `deletes=`), open the GitHub summary of that run. It shows one line per shard, for example `accepted: shard debian-11 lost 1113 records, 1050 withdrawn upstream`, and the run passes with no `refused:` line and no exit code 4.
+2. **The records are really withdrawn.** For one of the IDs, open the record on osv.dev: it shows the record as withdrawn.
+3. **The next run.** The next scheduled run passes too. It shows an `accepted:` line for the same shard only when OSV withdrew many more of its records since the last run.
+
+Tell the agent when a run is refused with exit code 4 for a loss that osv.dev shows as withdrawn, or when an `accepted:` line names a shard whose records osv.dev does not show as withdrawn. Copy the `accepted:` and `refused:` lines.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

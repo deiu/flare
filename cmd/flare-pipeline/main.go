@@ -207,8 +207,9 @@ func runCmd(f cmdFlags, stdout, stderr io.Writer) int {
 
 // printSummary prints one line per source that ran, in run order, with its
 // duration and downloads, the manifest sequence number when the run published,
-// one line per shard drop that refused the publish, with what the owner can do
-// about it, and a last line with the duration of the whole run.
+// one line per shard loss that withdrawals let through, one line per shard
+// drop that refused the publish, with what the owner can do about it, and a
+// last line with the duration of the whole run.
 func printSummary(w io.Writer, names []string, rep pipeline.Report) {
 	for _, n := range names {
 		st, ok := rep.Stats[n]
@@ -226,6 +227,11 @@ func printSummary(w io.Writer, names []string, rep pipeline.Report) {
 	}
 	if rep.Manifest.Seq != 0 {
 		fmt.Fprintf(w, "manifest seq=%d\n", rep.Manifest.Seq)
+	}
+	// A loss that withdrawals upstream explain went out with no check by
+	// the owner, so the summary names it (R785).
+	for _, x := range rep.Excused {
+		fmt.Fprintf(w, "accepted: shard %s lost %d records, %d withdrawn upstream\n", x.Shard, x.Was-x.Now, x.Withdrawn)
 	}
 	printUpload(w, rep.UploadRan, rep.Upload, rep.UploadDuration, rep.UploadErr)
 	if rep.CompactNote != "" {

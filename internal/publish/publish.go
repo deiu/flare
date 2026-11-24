@@ -52,6 +52,15 @@ type Drop struct {
 	Was, Now int64
 }
 
+// Excused is a shard whose loss the drop check would refuse, but that records
+// withdrawn upstream explain (R785): Was is its count in the last manifest,
+// Now its count in the store, and Withdrawn the withdrawals since that
+// manifest. The run reports it, so the owner sees the loss that went out.
+type Excused struct {
+	Shard               string
+	Was, Now, Withdrawn int64
+}
+
 // DropError is the refusal of a publish because of shard drops (ruling R68).
 type DropError struct {
 	Drops []Drop
@@ -131,17 +140,29 @@ type Fields struct {
 // Each listed shard carries its record count. When a shard holds far fewer
 // records than the manifest in outDir says it had (see Drop), Publish returns
 // a *DropError and writes nothing, unless acceptDrops is set (ruling R68).
+// Records that their source withdrew since that manifest do not count as
+// lost (R785).
 //
 // fields sets the expires, next_key, moved_to and filters of the manifest.
 func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, retention time.Duration, now time.Time, acceptDrops bool, fields Fields) (feed.Manifest, error) {
+	m, _, err := PublishWithExcused(st, outDir, seq, key, retention, now, acceptDrops, fields)
+	return m, err
+}
+
+// PublishWithExcused is Publish that also returns the shards whose loss the
+// withdrawals upstream let through the drop check (R785). The run reports
+// them; the other callers need only the manifest, so Publish keeps its
+// signature. The drop check subtracts, per shard, the records withdrawn
+// after the seq of the last manifest.
+func PublishWithExcused(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, retention time.Duration, now time.Time, acceptDrops bool, fields Fields) (feed.Manifest, []Excused, error) {
 	if len(key) != ed25519.PrivateKeySize {
-		return feed.Manifest{}, errors.New("publish: invalid private key")
+		return feed.Manifest{}, nil, errors.New("publish: invalid private key")
 	}
 	prev, hasPrev, err := readManifest(outDir)
 	if err != nil {
-		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
+		return feed.Manifest{}, nil, fmt.Errorf("publish: %w", err)
 	} else if hasPrev && seq <= prev.Seq {
-		return feed.Manifest{}, fmt.Errorf("%w: run seq %d, feed seq %d in %s", ErrSeqBehindFeed, seq, prev.Seq, outDir)
+		return feed.Manifest{}, nil, fmt.Errorf("%w: run seq %d, feed seq %d in %s", ErrSeqBehindFeed, seq, prev.Seq, outDir)
 	}
 	retired := make(map[string]bool, len(fields.Retired))
 	for _, sh := range fields.Retired {
@@ -149,34 +170,44 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 	}
 	shards, err := listShards(st, retired)
 	if err != nil {
-		return feed.Manifest{}, fmt.Errorf("publish: list shards: %w", err)
+		return feed.Manifest{}, nil, fmt.Errorf("publish: list shards: %w", err)
 	}
 	states := make(map[string]store.PublishState, len(shards))
 	for _, shard := range shards {
 		if shard == "" || shard == "." || shard == ".." || strings.ContainsAny(shard, `/\`) {
-			return feed.Manifest{}, fmt.Errorf("publish: invalid shard name %q", shard)
+			return feed.Manifest{}, nil, fmt.Errorf("publish: invalid shard name %q", shard)
 		}
 		p, err := st.PublishState(shard)
 		if err != nil {
-			return feed.Manifest{}, fmt.Errorf("publish: state of %s: %w", shard, err)
+			return feed.Manifest{}, nil, fmt.Errorf("publish: state of %s: %w", shard, err)
 		}
 		if p.LastPublishedSeq >= seq {
-			return feed.Manifest{}, fmt.Errorf("publish: seq %d is not after the published seq %d of %s", seq, p.LastPublishedSeq, shard)
+			return feed.Manifest{}, nil, fmt.Errorf("publish: seq %d is not after the published seq %d of %s", seq, p.LastPublishedSeq, shard)
 		}
 		states[shard] = p
 	}
 	counts, err := st.ShardCounts()
 	if err != nil {
-		return feed.Manifest{}, fmt.Errorf("publish: count records: %w", err)
+		return feed.Manifest{}, nil, fmt.Errorf("publish: count records: %w", err)
+	}
+	// The withdrawals after the last manifest stay in the store through a
+	// refused run, so the next run still subtracts them (R785). With no
+	// manifest there is nothing to compare with, and nothing to read.
+	withdrawn := map[string]int64{}
+	if hasPrev {
+		if withdrawn, err = st.WithdrawnBetween(prev.Seq, seq); err != nil {
+			return feed.Manifest{}, nil, fmt.Errorf("publish: count withdrawals: %w", err)
+		}
 	}
 	// The check comes before the first folder or file, so a refused publish
 	// leaves the feed folder exactly as the last publish left it.
-	if drops := findDrops(prev, counts, retired); len(drops) > 0 && !acceptDrops {
-		return feed.Manifest{}, &DropError{Drops: drops}
+	drops, excused := findDrops(prev, counts, withdrawn, retired)
+	if len(drops) > 0 && !acceptDrops {
+		return feed.Manifest{}, nil, &DropError{Drops: drops}
 	}
 	root := filepath.Join(outDir, shardsDir)
 	if err := os.MkdirAll(root, 0o755); err != nil {
-		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
+		return feed.Manifest{}, nil, fmt.Errorf("publish: %w", err)
 	}
 	m := feed.Manifest{Version: 1, Generated: now, Seq: seq, Shards: make(map[string]feed.ShardInfo, len(shards)),
 		NextKey: fields.NextKey, MovedTo: fields.MovedTo, Filters: fields.Filters}
@@ -189,7 +220,7 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 	for _, shard := range shards {
 		p, ch, err := publishShard(st, outDir, shard, states[shard], seq, retention, now)
 		if err != nil {
-			return feed.Manifest{}, fmt.Errorf("publish: shard %s: %w", shard, err)
+			return feed.Manifest{}, nil, fmt.Errorf("publish: shard %s: %w", shard, err)
 		}
 		if ch.total() > 0 {
 			changes[shard] = ch
@@ -198,34 +229,34 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 		m.Shards[shard] = feed.ShardInfo{Seq: p.LastPublishedSeq, Snapshot: p.Snapshot, Deltas: p.Deltas, Records: counts[shard]}
 	}
 	if err := syncDir(root); err != nil {
-		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
+		return feed.Manifest{}, nil, fmt.Errorf("publish: %w", err)
 	}
 	if beforeManifest != nil {
 		if err := beforeManifest(); err != nil {
-			return feed.Manifest{}, err
+			return feed.Manifest{}, nil, err
 		}
 	}
 	env, err := feed.SignManifest(m, key)
 	if err != nil {
-		return feed.Manifest{}, fmt.Errorf("publish: sign manifest: %w", err)
+		return feed.Manifest{}, nil, fmt.Errorf("publish: sign manifest: %w", err)
 	}
 	if _, err := writeFile(outDir, manifestName, func(w io.Writer) (bool, error) {
 		_, err := w.Write(env)
 		return true, err
 	}); err != nil {
-		return feed.Manifest{}, fmt.Errorf("publish: write manifest: %w", err)
+		return feed.Manifest{}, nil, fmt.Errorf("publish: write manifest: %w", err)
 	}
 	if err := syncDir(outDir); err != nil {
-		return feed.Manifest{}, fmt.Errorf("publish: %w", err)
+		return feed.Manifest{}, nil, fmt.Errorf("publish: %w", err)
 	}
 	if afterManifest != nil {
 		if err := afterManifest(); err != nil {
-			return feed.Manifest{}, fmt.Errorf("publish: after manifest: %w", err)
+			return feed.Manifest{}, nil, fmt.Errorf("publish: after manifest: %w", err)
 		}
 	}
 	for _, shard := range shards {
 		if err := st.SetPublishState(shard, states[shard]); err != nil {
-			return feed.Manifest{}, fmt.Errorf("publish: save state of %s: %w", shard, err)
+			return feed.Manifest{}, nil, fmt.Errorf("publish: save state of %s: %w", shard, err)
 		}
 	}
 	// The manifest no longer names a retired shard, so its rows can go. A
@@ -233,12 +264,12 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 	// again; they never reach a reader, because listShards skips them.
 	for _, sh := range fields.Retired {
 		if err := st.DropShard(sh); err != nil {
-			return feed.Manifest{}, fmt.Errorf("publish: drop retired shard %s: %w", sh, err)
+			return feed.Manifest{}, nil, fmt.Errorf("publish: drop retired shard %s: %w", sh, err)
 		}
 	}
 	// Every change up to seq is now in a listed snapshot or delta.
 	if err := st.PruneChanges(seq); err != nil {
-		return feed.Manifest{}, fmt.Errorf("publish: prune changes: %w", err)
+		return feed.Manifest{}, nil, fmt.Errorf("publish: prune changes: %w", err)
 	}
 	// The changelog comes after the manifest and the state, so a failure
 	// here leaves a complete publish. A crash between the manifest and the
@@ -258,9 +289,9 @@ func Publish(st *store.Store, outDir string, seq int64, key ed25519.PrivateKey, 
 		errs = append(errs, fmt.Errorf("%w: %w", ErrCleanup, err))
 	}
 	if len(errs) > 0 {
-		return m, errors.Join(errs...)
+		return m, excused, errors.Join(errs...)
 	}
-	return m, nil
+	return m, excused, nil
 }
 
 // FeedSeq returns the seq of the manifest.json in outDir; ok is false when
@@ -313,34 +344,49 @@ func ParseManifest(raw []byte) (feed.Manifest, error) {
 }
 
 // FindDrops is findDrops with the shards that a feed retires left out (R68,
-// R383). counts maps a shard to its record count now. The upload calls it
-// with the manifest of the bucket as prev.
-func FindDrops(prev feed.Manifest, counts map[string]int64, retired []string) []Drop {
+// R383). counts maps a shard to its record count now, and withdrawn to the
+// records withdrawn upstream since prev (R785). The upload calls it with the
+// manifest of the bucket as prev.
+func FindDrops(prev feed.Manifest, counts, withdrawn map[string]int64, retired []string) ([]Drop, []Excused) {
 	set := make(map[string]bool, len(retired))
 	for _, sh := range retired {
 		set[sh] = true
 	}
-	return findDrops(prev, counts, set)
+	return findDrops(prev, counts, withdrawn, set)
 }
 
 // findDrops compares the counts of the last manifest with the store counts
-// now and returns the drops sorted by shard. A retired shard is skipped. A
-// shard with no count in prev (a new shard, or a manifest from before the
-// count) is never a drop, because there is nothing to compare with.
-func findDrops(prev feed.Manifest, counts map[string]int64, retired map[string]bool) []Drop {
+// now and returns the drops and the excused losses, each sorted by shard. A
+// retired shard is skipped. A shard with no count in prev (a new shard, or a
+// manifest from before the count) is never a drop, because there is nothing
+// to compare with.
+//
+// Only the part of a loss that withdrawals do not explain counts against the
+// thresholds (R785): OSV marks a withdrawal itself, while a format change
+// upstream drops records with no mark, and that is what the check is for. A
+// loss that is a drop only before the subtraction is excused.
+func findDrops(prev feed.Manifest, counts, withdrawn map[string]int64, retired map[string]bool) ([]Drop, []Excused) {
 	var drops []Drop
+	var excused []Excused
+	isDrop := func(lost, was int64) bool { return lost > dropMinRecords && lost*dropMinShare > was }
 	for shard, si := range prev.Shards {
 		// A retired shard leaves on purpose, so its loss is no drop.
 		if si.Records <= 0 || retired[shard] {
 			continue
 		}
 		lost := si.Records - counts[shard]
-		if lost > dropMinRecords && lost*dropMinShare > si.Records {
+		if !isDrop(lost, si.Records) {
+			continue
+		}
+		if isDrop(lost-withdrawn[shard], si.Records) {
 			drops = append(drops, Drop{Shard: shard, Was: si.Records, Now: counts[shard]})
+		} else {
+			excused = append(excused, Excused{Shard: shard, Was: si.Records, Now: counts[shard], Withdrawn: withdrawn[shard]})
 		}
 	}
 	sort.Slice(drops, func(i, j int) bool { return drops[i].Shard < drops[j].Shard })
-	return drops
+	sort.Slice(excused, func(i, j int) bool { return excused[i].Shard < excused[j].Shard })
+	return drops, excused
 }
 
 // listShards returns the shards with records or changes, and the shards

@@ -290,6 +290,11 @@ func (s *Store) Put(source, shard string, e feed.Entry, seq int64) (bool, error)
 		if _, err := tx.Exec(`DELETE FROM aliases WHERE source=? AND shard=? AND id=?`, source, shard, e.ID); err != nil {
 			return err
 		}
+		// A record that comes back is no longer withdrawn, so the drop check
+		// must not subtract it (R785).
+		if _, err := tx.Exec(`DELETE FROM withdrawals WHERE source=? AND shard=? AND id=?`, source, shard, e.ID); err != nil {
+			return err
+		}
 		for _, cve := range cveIDs(e) {
 			if _, err := tx.Exec(`INSERT OR IGNORE INTO aliases (cve, source, shard, id) VALUES (?,?,?,?)`,
 				cve, source, shard, e.ID); err != nil {
@@ -339,6 +344,56 @@ func (s *Store) Delete(source, shard, id string, seq int64) (bool, error) {
 		return err
 	})
 	return ok, err
+}
+
+// Withdraw is Delete for a record that its source marks as withdrawn (OSV's
+// withdrawn field). The feed gets an ordinary del change, and the store keeps
+// a withdrawals row, so the drop check can tell this loss from a format break
+// upstream (R785). It reports false, and writes no row, when the record is
+// absent.
+func (s *Store) Withdraw(source, shard, id string, seq int64) (bool, error) {
+	var ok bool
+	err := s.tx(func(tx *sql.Tx) (err error) {
+		if ok, err = deleteRecord(tx, source, shard, id, seq); err != nil || !ok {
+			return err
+		}
+		_, err = tx.Exec(`INSERT INTO withdrawals (source, shard, id, seq) VALUES (?,?,?,?)
+			ON CONFLICT(source, shard, id) DO UPDATE SET seq=excluded.seq`, source, shard, id, seq)
+		return err
+	})
+	return ok, err
+}
+
+// WithdrawnBetween counts, per shard, the records that are still withdrawn
+// and were withdrawn in a run with after < seq <= upTo. The drop check
+// compares a manifest of seq after with the feed of seq upTo; the upper
+// bound keeps out the withdrawals of a later run that the feed of upTo does
+// not hold. A shard with none is not in the map.
+func (s *Store) WithdrawnBetween(after, upTo int64) (map[string]int64, error) {
+	rows, err := s.db.Query(`SELECT shard, count(*) FROM withdrawals WHERE seq>? AND seq<=? GROUP BY shard`, after, upTo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var shard string
+		var n int64
+		if err := rows.Scan(&shard, &n); err != nil {
+			return nil, err
+		}
+		out[shard] = n
+	}
+	return out, rows.Err()
+}
+
+// PruneWithdrawals deletes the withdrawals rows with seq <= upTo. The upload
+// passes the seq that it put in the bucket, and a run with the upload off
+// passes the seq that it published: no later drop check compares with an
+// older manifest.
+func (s *Store) PruneWithdrawals(upTo int64) error {
+	_, err := s.db.Exec(`DELETE FROM withdrawals WHERE seq<=?`, upTo)
+	return err
 }
 
 // DeleteMissing deletes records of source and shard whose ID is not in seen.
@@ -478,6 +533,8 @@ func (s *Store) PruneChanges(upTo int64) error {
 // (aliases only has rows for a shard that has records), so a shard that is
 // already gone costs three index lookups. A crash before the drop leaves the
 // rows or the publish state, so the next call still finds something to drop.
+// The withdrawals table needs no check of its own: a shard with a withdrawals
+// row also has a change row or, after a publish, a publish state.
 func (s *Store) DropShard(shard string) error {
 	var any int
 	err := s.db.QueryRow(`SELECT 1 FROM (
@@ -496,6 +553,7 @@ func (s *Store) DropShard(shard string) error {
 			`DELETE FROM aliases WHERE shard=?`,
 			`DELETE FROM changes WHERE shard=?`,
 			`DELETE FROM publish_state WHERE shard=?`,
+			`DELETE FROM withdrawals WHERE shard=?`,
 		} {
 			if _, err := tx.Exec(q, shard); err != nil {
 				return err

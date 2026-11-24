@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -358,6 +359,69 @@ func TestOSVWithdrawn(t *testing.T) {
 	}
 }
 
+// withdrawnRec is osvRec with the withdrawn field that OSV sets on a record
+// it takes back.
+func withdrawnRec(id string, modified time.Time, ecos ...string) []byte {
+	b := osvRec(id, modified, ecos...)
+	return bytes.Replace(b, []byte(`{"id":`), []byte(fmt.Sprintf(`{"withdrawn":%q,"id":`, modified.Format(time.RFC3339Nano))), 1)
+}
+
+// withdrawn returns the stored withdrawals of every seq so far.
+func (h *harness) withdrawn() map[string]int64 {
+	h.t.Helper()
+	got, err := h.st.WithdrawnBetween(0, h.env.Seq)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return got
+}
+
+// seedDebian stores DSA-1 in debian-11 and debian-12, and DSA-2 in debian-12
+// only, with a full sync.
+func seedDebian(t *testing.T) *harness {
+	t.Helper()
+	h := newHarnessEco(t, "Debian")
+	h.f.set("DSA-1", ts(1), osvRec("DSA-1", ts(1), "Debian:11", "Debian:12"))
+	h.f.set("DSA-2", ts(2), osvRec("DSA-2", ts(2), "Debian:12"))
+	h.sync()
+	if !h.ids("debian-11")["DSA-1"] || !h.ids("debian-12")["DSA-1"] || !h.ids("debian-12")["DSA-2"] {
+		t.Fatal("the full sync did not store the seed")
+	}
+	return h
+}
+
+// A withdrawn record is marked as withdrawn in each shard that held it, so
+// the drop check can let its loss through (R785).
+func TestAnIncrementalSyncMarksAWithdrawnRecordInEachShard(t *testing.T) {
+	h := seedDebian(t)
+	h.f.set("DSA-1", ts(20), withdrawnRec("DSA-1", ts(20), "Debian:11", "Debian:12"))
+	s := h.sync()
+	if s.Deletes != 2 || h.ids("debian-11")["DSA-1"] || h.ids("debian-12")["DSA-1"] {
+		t.Fatalf("stats %+v, debian-11 %v, debian-12 %v", s, h.ids("debian-11"), h.ids("debian-12"))
+	}
+	if got, want := h.withdrawn(), map[string]int64{"debian-11": 1, "debian-12": 1}; !maps.Equal(got, want) {
+		t.Fatalf("withdrawn = %v, want %v", got, want)
+	}
+}
+
+// A full sync marks a withdrawn record of the zip as withdrawn, and the sweep
+// of a record that is missing from the zip is no withdrawal (R785).
+func TestAFullSyncMarksAWithdrawnRecordAndNotAMissingOne(t *testing.T) {
+	h := seedDebian(t)
+	h.f.mu.Lock()
+	h.f.records["DSA-1"] = withdrawnRec("DSA-1", ts(20), "Debian:11", "Debian:12")
+	delete(h.f.records, "DSA-2")
+	h.f.mu.Unlock()
+	h.env.Full = true
+	s := h.sync()
+	if s.Deletes != 3 || len(h.ids("debian-11")) != 0 || len(h.ids("debian-12")) != 0 {
+		t.Fatalf("stats %+v, debian-11 %v, debian-12 %v", s, h.ids("debian-11"), h.ids("debian-12"))
+	}
+	if got, want := h.withdrawn(), map[string]int64{"debian-11": 1, "debian-12": 1}; !maps.Equal(got, want) {
+		t.Fatalf("withdrawn = %v, want %v", got, want)
+	}
+}
+
 // A record listed in modified_id.csv that gives 404 keeps its stored copy (the
 // 404 can be transient, and hourly runs never sweep); the cursor moves on.
 func TestOSVNotFoundKeepsCopy(t *testing.T) {
@@ -433,6 +497,11 @@ func TestOSVIncrementalDropsShard(t *testing.T) {
 	}
 	if h.ids("debian-11")["DSA-1"] || !h.ids("debian-12")["DSA-1"] {
 		t.Fatalf("debian-11 %v debian-12 %v", h.ids("debian-11"), h.ids("debian-12"))
+	}
+	// A record that stops naming a shard looks like a format change upstream,
+	// so it must not pass the drop check as a withdrawal (R785).
+	if got := h.withdrawn(); len(got) != 0 {
+		t.Fatalf("withdrawn = %v, want none", got)
 	}
 }
 

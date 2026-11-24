@@ -84,6 +84,10 @@ type Report struct {
 	// check against the bucket (the local feed is then published); Run
 	// returns the *publish.DropError in both cases.
 	Drops []publish.Drop
+	// Excused lists the shards whose loss the drop check would refuse, but
+	// that records withdrawn upstream explain, so the publish went out
+	// (R785).
+	Excused []publish.Excused
 	// Start and End are the times of the run on the injected clock. They are
 	// set on every return, also when the run failed or stopped.
 	Start, End time.Time
@@ -401,7 +405,7 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	}
 
 	pstart := h.now()
-	man, err := publish.Publish(st, cfg.OutDir, seq, key, cfg.DeltaRetention, pstart.UTC(), o.AcceptDrops, fields)
+	man, excused, err := publish.PublishWithExcused(st, cfg.OutDir, seq, key, cfg.DeltaRetention, pstart.UTC(), o.AcceptDrops, fields)
 	rep.PublishDuration = h.now().Sub(pstart)
 	if de := (*publish.DropError)(nil); errors.As(err, &de) {
 		// The sources kept what they stored; the next run publishes it once
@@ -432,6 +436,22 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 		return rep, err
 	}
 	rep.Manifest = man
+	// A loss that withdrawals upstream explain goes out with no check by the
+	// owner (R785), so the log and the summary name each one.
+	rep.Excused = excused
+	for _, x := range excused {
+		h.log.Info("a loss of withdrawn records is accepted", "shard", x.Shard,
+			"lost", x.Was-x.Now, "withdrawn", x.Withdrawn, "was", x.Was, "now", x.Now)
+	}
+	if uc == nil {
+		// With no upload, no later check compares with a manifest older
+		// than this one, so the withdrawals up to it are spent. A row left
+		// by a failure is harmless: each check counts only the rows after
+		// the manifest it compares with.
+		if perr := st.PruneWithdrawals(man.Seq); perr != nil {
+			h.log.Warn("old withdrawals not pruned; the next run tries again", "error", perr)
+		}
+	}
 	// The duration is the run so far; the compaction below comes after it and
 	// has its own line.
 	h.log.Info("published", "seq", man.Seq, "shards", len(man.Shards), "failed_sources", len(rep.Errors),

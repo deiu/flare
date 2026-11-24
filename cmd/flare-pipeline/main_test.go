@@ -396,6 +396,20 @@ func TestRunsListsARunMadeByRun(t *testing.T) {
 	}
 }
 
+// A loss that withdrawals let through goes out with no check by the owner, so
+// the summary, which the workflow shows on GitHub, names it (R785). The line
+// is what the owner reads, so its text is the contract.
+func TestPrintSummaryNamesEachLossThatWithdrawalsExcuse(t *testing.T) {
+	rep := pipeline.Report{Stats: map[string]source.Stats{},
+		Excused: []publish.Excused{{Shard: "debian-11", Was: 2643, Now: 1530, Withdrawn: 1050}}}
+	rep.Manifest.Seq = 7
+	var out bytes.Buffer
+	printSummary(&out, nil, rep)
+	if want := "manifest seq=7\naccepted: shard debian-11 lost 1113 records, 1050 withdrawn upstream\n"; out.String() != want {
+		t.Errorf("summary %q, want %q", out.String(), want)
+	}
+}
+
 func TestPrintSummaryShowsTheUploadLine(t *testing.T) {
 	st := upload.Stats{Files: 4, Bytes: 12_300_000, Deleted: 1}
 	base := pipeline.Report{Stats: map[string]source.Stats{}, Upload: st, UploadDuration: 3 * time.Second, UploadRan: true}

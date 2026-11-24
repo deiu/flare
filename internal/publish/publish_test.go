@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1023,6 +1024,17 @@ func (e *env) setCount(shard string, have, n int, seq int64) {
 	}
 }
 
+// withdraw withdraws the last n of the have records of shard at seq, the
+// ones that setCount would delete first.
+func (e *env) withdraw(shard string, have, n int, seq int64) {
+	e.t.Helper()
+	for i := have - n; i < have; i++ {
+		if ok, err := e.st.Withdraw("osv", shard, fmt.Sprintf("%s-%d", shard, i), seq); err != nil || !ok {
+			e.t.Fatalf("withdraw %s-%d: %v, %v", shard, i, ok, err)
+		}
+	}
+}
+
 // dropRecordCounts rewrites manifest.json as a build before the records count
 // wrote it: the same manifest with no records field, signed with the test key.
 func (e *env) dropRecordCounts() {
@@ -1083,7 +1095,12 @@ func TestPublishRefusesAShardThatLostManyRecords(t *testing.T) {
 		first, second map[string]int
 		oldManifest   bool // the first manifest has no records counts
 		accept        bool
-		want          []Drop // nil: the second publish goes out
+		// withdrawn is how many of the lost records of a shard OSV withdrew;
+		// the rest are plain deletes (R785).
+		withdrawn map[string]int
+		retired   []string
+		want      []Drop    // nil: the second publish goes out
+		excused   []Excused // the losses that the withdrawals let through
 	}{
 		{name: "a loss of 150 of 1000 is refused",
 			first: map[string]int{"npm": 1000}, second: map[string]int{"npm": 850},
@@ -1103,6 +1120,23 @@ func TestPublishRefusesAShardThatLostManyRecords(t *testing.T) {
 		{name: "a shard of 500 records that is gone from the store is refused",
 			first: map[string]int{"npm": 10, "pypi": 500}, second: map[string]int{"npm": 10, "pypi": 0},
 			want: []Drop{{Shard: "pypi", Was: 500, Now: 0}}},
+		{name: "the loss of 2026-11-24 with no withdrawal is refused",
+			first: map[string]int{"debian-11": 2643}, second: map[string]int{"debian-11": 1530},
+			want: []Drop{{Shard: "debian-11", Was: 2643, Now: 1530}}},
+		{name: "a loss that withdrawals explain up to 63 records publishes",
+			first: map[string]int{"debian-11": 2643}, second: map[string]int{"debian-11": 1530},
+			withdrawn: map[string]int{"debian-11": 1050},
+			excused:   []Excused{{Shard: "debian-11", Was: 2643, Now: 1530, Withdrawn: 1050}}},
+		{name: "a loss of 500 of 1000 with 300 withdrawn is refused, because 200 are unexplained",
+			first: map[string]int{"npm": 1000}, second: map[string]int{"npm": 500},
+			withdrawn: map[string]int{"npm": 300},
+			want:      []Drop{{Shard: "npm", Was: 1000, Now: 500}}},
+		{name: "a small loss of withdrawn records is no excuse to report",
+			first: map[string]int{"npm": 1000}, second: map[string]int{"npm": 950},
+			withdrawn: map[string]int{"npm": 50}},
+		{name: "a retired shard that is gone is neither a drop nor an excuse",
+			first: map[string]int{"old": 2643, "npm": 10}, second: map[string]int{"old": 0, "npm": 10},
+			retired: []string{"old"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1117,7 +1151,8 @@ func TestPublishRefusesAShardThatLostManyRecords(t *testing.T) {
 			}
 			s2 := e.begin()
 			for shard, n := range c.second {
-				e.setCount(shard, c.first[shard], n, s2)
+				e.withdraw(shard, c.first[shard], c.withdrawn[shard], s2)
+				e.setCount(shard, c.first[shard]-c.withdrawn[shard], n, s2)
 			}
 			manifestBefore, err := os.ReadFile(filepath.Join(e.out, "manifest.json"))
 			if err != nil {
@@ -1131,7 +1166,7 @@ func TestPublishRefusesAShardThatLostManyRecords(t *testing.T) {
 				}
 			}
 
-			m, err := Publish(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), c.accept, Fields{})
+			m, excused, err := PublishWithExcused(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), c.accept, Fields{Retired: c.retired})
 
 			if c.want != nil {
 				var de *DropError
@@ -1161,11 +1196,51 @@ func TestPublishRefusesAShardThatLostManyRecords(t *testing.T) {
 			}
 			e.checkDisk(m)
 			for shard, n := range c.second {
+				if slices.Contains(c.retired, shard) {
+					continue
+				}
 				if got := m.Shards[shard].Records; got != int64(n) {
 					t.Errorf("shard %s records = %d, want %d", shard, got, n)
 				}
 			}
+			if !reflect.DeepEqual(excused, c.excused) {
+				t.Errorf("excused = %+v, want %+v", excused, c.excused)
+			}
 		})
+	}
+}
+
+// A refused run saves its withdrawals, and the next run compares with the
+// same old manifest, so it must still subtract them (R785).
+func TestARunAfterARefusedRunStillSubtractsItsWithdrawals(t *testing.T) {
+	e := newEnv(t)
+	s1 := e.begin()
+	e.setCount("debian-11", 0, 2643, s1)
+	e.setCount("pypi", 0, 500, s1)
+	e.publish(s1, time.Hour, t0)
+
+	// Run 2: OSV withdraws most of debian-11, and pypi loses every record
+	// with no mark, so the run is refused for pypi only.
+	s2 := e.begin()
+	e.withdraw("debian-11", 2643, 1050, s2)
+	e.setCount("debian-11", 2643-1050, 1530, s2)
+	e.setCount("pypi", 500, 0, s2)
+	_, _, err := PublishWithExcused(e.st, e.out, s2, e.key, time.Hour, t0.Add(time.Minute), false, Fields{})
+	var de *DropError
+	if !errors.As(err, &de) || !reflect.DeepEqual(de.Drops, []Drop{{Shard: "pypi", Was: 500, Now: 0}}) {
+		t.Fatalf("run 2: err = %v, want a DropError for pypi only", err)
+	}
+
+	// Run 3: pypi is back, and debian-11 has no new withdrawal.
+	s3 := e.begin()
+	e.setCount("pypi", 0, 500, s3)
+	m, excused, err := PublishWithExcused(e.st, e.out, s3, e.key, time.Hour, t0.Add(2*time.Minute), false, Fields{})
+	if err != nil {
+		t.Fatalf("run 3: %v", err)
+	}
+	e.checkDisk(m)
+	if want := []Excused{{Shard: "debian-11", Was: 2643, Now: 1530, Withdrawn: 1050}}; !reflect.DeepEqual(excused, want) {
+		t.Fatalf("run 3: excused = %+v, want %+v", excused, want)
 	}
 }
 

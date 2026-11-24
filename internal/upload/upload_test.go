@@ -493,6 +493,99 @@ func TestTheBucketDropCheckRefusesALoss(t *testing.T) {
 	}
 }
 
+// The bucket holds seq 1 and the local feed is seq 2, which lost 150 of 400
+// records with no withdrawal. Run 3 then withdrew 150 more and was refused,
+// so its withdrawals are in the store but not in the feed of seq 2. They
+// must not hide the loss of seq 2 from the upload (R785).
+func TestTheUploadCountsNoWithdrawalAfterTheLocalFeed(t *testing.T) {
+	e := newFeedEnv(t, "k1")
+	e.publish(map[string]int{"npm": 400})
+	bucketManifest := e.manifestBytes()
+
+	seq, err := e.st.BeginRun()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 150 {
+		if _, err := e.st.Delete("osv", "npm", fmt.Sprintf("npm-1-%d", i), seq); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := publish.Publish(e.st, e.out, seq, e.key, 168*time.Hour, tBase.Add(2*time.Hour), true, publish.Fields{}); err != nil {
+		t.Fatal(err)
+	}
+	refused, err := e.st.BeginRun()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 150; i < 300; i++ {
+		if _, err := e.st.Withdraw("osv", "npm", fmt.Sprintf("npm-1-%d", i), refused); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := newFakeS3(t)
+	f.Seed("manifest.json", bucketManifest, nil)
+
+	_, err = e.upload(f, tBase)
+
+	var de *publish.DropError
+	if !errors.As(err, &de) || len(de.Drops) != 1 || de.Drops[0] != (publish.Drop{Shard: "npm", Was: 400, Now: 250}) {
+		t.Fatalf("err = %v, want a DropError for npm 400 -> 250", err)
+	}
+	if f.Count(http.MethodPut) != 0 {
+		t.Fatalf("PUTs after a refusal: %v", putKeys(f))
+	}
+}
+
+// An upload that fails before its manifest is in the bucket must keep the
+// withdrawals: the bucket still holds the old manifest, so the next upload
+// compares with it again and needs them (R785).
+func TestAFailedUploadKeepsTheWithdrawalsForTheNextUpload(t *testing.T) {
+	e := newFeedEnv(t, "k1")
+	e.parallel = 1
+	e.publish(map[string]int{"npm": 400})
+	f := newFakeS3(t)
+	e.mustUpload(f, tBase)
+	oldManifest := e.manifestBytes()
+
+	seq, err := e.st.BeginRun()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 300 {
+		if _, err := e.st.Withdraw("osv", "npm", fmt.Sprintf("npm-1-%d", i), seq); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := publish.Publish(e.st, e.out, seq, e.key, 168*time.Hour, tBase.Add(2*time.Hour), false, publish.Fields{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Request 1 is the GET of the manifest, then a HEAD and a PUT for the one
+	// new shard file, then the PUT of the manifest.
+	missing := 0
+	for _, ref := range listedFiles(m) {
+		if _, ok := f.Object(ref.Path); !ok {
+			missing++
+		}
+	}
+	if missing != 1 {
+		t.Fatalf("setup: %d new files, want 1", missing)
+	}
+	f.FailRequest(f.Count("")+4, http.StatusInternalServerError)
+	if _, err := e.upload(f, tBase.Add(time.Hour)); err == nil || errors.Is(err, publish.ErrShardDrop) {
+		t.Fatalf("the cut upload: err = %v, want a failed manifest PUT", err)
+	}
+	if o, _ := f.Object("manifest.json"); !bytes.Equal(o.Body, oldManifest) {
+		t.Fatal("setup: the manifest in the bucket changed")
+	}
+
+	e.mustUpload(f, tBase.Add(2*time.Hour))
+	if o, _ := f.Object("manifest.json"); !bytes.Equal(o.Body, e.manifestBytes()) {
+		t.Fatal("the next upload did not bring the new manifest")
+	}
+}
+
 func TestEachFileGetsItsCacheHeaders(t *testing.T) {
 	e := newFeedEnv(t, "k1")
 	e.publish(map[string]int{"npm": 20})

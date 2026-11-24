@@ -16,9 +16,10 @@ on:
         description: "Start a new store after the bucket's seq and accept the shard drops of a reset; only when the state is lost or behind"
         type: boolean
         default: false
-      # A scheduled run never accepts a drop. A real loss upstream (such as
-      # the withdrawal of a whole OSV release) stops every run until one
-      # run by hand accepts it, after a look at the source.
+      # A scheduled run never accepts a drop. A loss that OSV marks as
+      # withdrawn passes by itself (R785); any other real loss upstream
+      # stops every run until one run by hand accepts it, after a look at
+      # the source.
       accept_drops:
         description: "Publish even when shards lost many records since the last publish; only after you checked that the records are really gone upstream"
         type: boolean

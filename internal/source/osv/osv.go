@@ -235,6 +235,7 @@ func (r *run) full(ctx context.Context, old store.State) error {
 	}
 	seen := map[string]map[string]struct{}{}
 	keep := map[string]struct{}{} // IDs of records that did not parse
+	var withdrawn []string
 	err = consumeJobs(ctx, r, r.env.Workers, files, func(ctx context.Context, f *zip.File) result {
 		return r.decodeZipEntry(f)
 	}, func(res result) error {
@@ -243,7 +244,8 @@ func (r *run) full(ctx context.Context, old store.State) error {
 			return nil
 		}
 		if res.withdrawn {
-			return nil // not stored; the sweep removes older copies
+			withdrawn = append(withdrawn, res.id) // removed before the sweep
+			return nil
 		}
 		for shard, rec := range res.recs {
 			if seen[shard] == nil {
@@ -269,6 +271,19 @@ func (r *run) full(ctx context.Context, old store.State) error {
 		}
 		for id := range keep {
 			seen[shard][id] = struct{}{}
+		}
+		// A withdrawn record goes before the sweep, so its delete is marked as
+		// a withdrawal and the drop check can let it through (R785). The sweep
+		// removes the rest, which is no withdrawal: a record missing from the
+		// zip can be a fault upstream.
+		for _, id := range withdrawn {
+			deleted, err := r.env.Store.Withdraw(r.s.name, shard, id, r.env.Seq)
+			if err != nil {
+				return err
+			}
+			if deleted {
+				r.stats.Deletes++
+			}
 		}
 		n, err := r.env.Store.DeleteMissing(r.s.name, shard, seen[shard], r.env.Seq)
 		if err != nil {
@@ -449,7 +464,14 @@ func (r *run) applyIncremental(res result) error {
 		if _, ok := recs[shard]; ok {
 			continue
 		}
-		deleted, err := r.env.Store.Delete(r.s.name, shard, res.id, r.env.Seq)
+		// Only OSV's withdrawn field marks a withdrawal (R785). A record that
+		// no longer names a shard looks the same as a format change upstream,
+		// which the drop check must still catch, so it is a plain delete.
+		del := r.env.Store.Delete
+		if res.withdrawn {
+			del = r.env.Store.Withdraw
+		}
+		deleted, err := del(r.s.name, shard, res.id, r.env.Seq)
 		if err != nil {
 			return err
 		}
