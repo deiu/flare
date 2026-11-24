@@ -125,7 +125,9 @@ public struct WelcomeView: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(press?.page == model.page)
         }
-        .padding(.horizontal, 24)
+        // The same side margin as the page above, so the edges of the
+        // buttons line up with the text and the boxes of every page.
+        .padding(.horizontal, 32)
         .padding(.bottom, 20)
     }
 
@@ -414,7 +416,6 @@ private struct WelcomeLoginPage: View {
                         .font(Theme.text(.caption))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 12)
                 }
             }
         }
@@ -520,7 +521,6 @@ private struct WelcomeAgentSwitch: View {
                 .font(Theme.text(.caption))
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
         }
         // A terminal or the Settings tab can change the access, so the
         // switch reads it each time the page shows, as the tab does.
