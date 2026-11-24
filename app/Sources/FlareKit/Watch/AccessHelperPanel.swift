@@ -1,10 +1,12 @@
 import AppKit
 import Foundation
+import SwiftUI
 
 // The AppKit side of the drag helper (R770 to R774): the floating panel with
 // Flare's icon, its drag, and the macOS calls of `HelperSystem`. The rules
 // of when it shows, where and until when are in `AccessHelper.swift`, where
-// the tests reach them with fakes. No test makes this panel, because a test
+// the tests reach them with fakes. The curved arrow between the icon and the
+// line shows that the icon, not the panel, is what to drag (R783). No test makes this panel, because a test
 // process must not put a window on the owner's screen.
 
 /// HelperWords are the words of the helper (R770).
@@ -141,12 +143,13 @@ private final class HelperContent: NSView {
         layer?.borderWidth = 1
 
         let iconView = HelperIconView(icon: icon, bundle: bundle)
+        let arrow = HelperArrowView()
         let label = NSTextField(wrappingLabelWithString: HelperWords.line)
         label.font = .systemFont(ofSize: 13)
         label.textColor = .labelColor
         label.preferredMaxLayoutWidth = 220
         let close = FirstClickButton(onPress: onClose)
-        for view in [iconView, label, close] as [NSView] {
+        for view in [iconView, arrow, label, close] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -156,7 +159,13 @@ private final class HelperContent: NSView {
             iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             iconView.topAnchor.constraint(equalTo: topAnchor, constant: 12),
             iconView.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -12),
-            label.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 12),
+            // The arrow leaves the icon at its middle height and rises
+            // toward System Settings, above the panel (R783).
+            arrow.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 2),
+            arrow.widthAnchor.constraint(equalToConstant: helperArrowSize.width),
+            arrow.heightAnchor.constraint(equalToConstant: helperArrowSize.height),
+            arrow.bottomAnchor.constraint(equalTo: iconView.centerYAnchor, constant: 4),
+            label.leadingAnchor.constraint(equalTo: arrow.trailingAnchor, constant: 6),
             label.centerYAnchor.constraint(equalTo: iconView.centerYAnchor),
             label.widthAnchor.constraint(equalToConstant: 220),
             label.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 12),
@@ -188,6 +197,58 @@ private final class HelperContent: NSView {
 /// the System Settings window on macOS 15; macOS 26 rounds its windows more,
 /// and a radius per version is not worth the code for a small panel (R774).
 let helperCornerRadius: CGFloat = 12
+
+/// The size of the arrow of the helper, in points: about half the icon.
+let helperArrowSize = CGSize(width: 28, height: 30)
+
+/// HelperArrowShape is the curved arrow: it leaves the icon at the left,
+/// bends and points up, toward the System Settings window over the panel.
+/// A vector path, so it is sharp on any display scale; an SF Symbol such as
+/// `arrow.turn.left.up` has a fixed look and weight and sits less well
+/// beside the icon (R783).
+struct HelperArrowShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let tip = CGPoint(x: rect.maxX - 7, y: rect.minY + 2)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + 1, y: rect.maxY - 3))
+        path.addCurve(
+            to: tip,
+            control1: CGPoint(x: rect.midX, y: rect.maxY - 3),
+            control2: CGPoint(x: tip.x, y: rect.midY + 4))
+        // The head follows the last part of the curve, which runs straight up.
+        path.move(to: CGPoint(x: tip.x - 4.5, y: tip.y + 6.5))
+        path.addLine(to: tip)
+        path.addLine(to: CGPoint(x: tip.x + 4.5, y: tip.y + 6.5))
+        return path
+    }
+}
+
+/// HelperArrowView hosts the arrow. It is decoration: it takes no click, so
+/// a press on it reaches the panel and starts no drag, and VoiceOver skips
+/// it. Only the icon is the drag source (R783).
+@MainActor
+private final class HelperArrowView: NSView {
+    init() {
+        super.init(frame: .zero)
+        setAccessibilityElement(false)
+        let host = NSHostingView(
+            rootView: HelperArrowShape()
+                .stroke(Theme.accent, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                .accessibilityHidden(true))
+        host.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(host)
+        NSLayoutConstraint.activate([
+            host.leadingAnchor.constraint(equalTo: leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: trailingAnchor),
+            host.topAnchor.constraint(equalTo: topAnchor),
+            host.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
 
 /// FirstClickButton is the close button. The panel is never key, so a
 /// normal button would spend the first click on the window; this one acts on
@@ -238,6 +299,13 @@ private final class HelperIconView: NSView, NSDraggingSource {
 
     override func draw(_ dirtyRect: NSRect) {
         icon.draw(in: bounds)
+    }
+
+    // The open hand says that the icon can be dragged (R783). Cursor rects
+    // are a hint, and a panel that is never key may not show them; nothing
+    // depends on it.
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .openHand)
     }
 
     // The panel is never key and Flare is not active, so the first press

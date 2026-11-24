@@ -9,9 +9,9 @@ import Foundation
 // area, the scan that "Check again" uses, and the Chrome extensions are part
 // of it. The check's output is merged into the saved one, which drops the
 // saved not checked entries of the Mac area (`internal/engine/merge.go`), so
-// the note goes when Flare can read the folder now. Nobody knows yet whether
-// an engine that a running Flare starts sees an access that the person gave
-// after Flare started; macOS often asks to quit and reopen the app (R769).
+// the note goes when Flare can read the folder now. The owner checked that an
+// engine that a running Flare starts sees an access that the person gave
+// after Flare started, with no quit and reopen of Flare (R769).
 // When the check still cannot read the folder, the note comes back with its
 // button, and the launch scan of a reopened Flare checks again.
 //
