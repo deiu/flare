@@ -123,6 +123,26 @@ func theFirstScanMessageSaysOnlyWhatFlareKnows(last: String, error: String?, tit
     #expect(message.line == line, "\(last)")
 }
 
+// The ring in the tile of the first-scan block turns only while a scan runs
+// and has not failed: after a failed scan the words say that Flare could not
+// finish, so nothing turns, also while a retry runs. With Reduce motion the
+// tile keeps the still magnifying glass (R784).
+@MainActor
+@Test(arguments: [
+    ("scanning", true, false, false, true),
+    ("scanning with Reduce motion", true, false, true, false),
+    ("scanning after a failed scan", true, true, false, false),
+    ("not scanning", false, false, false, false),
+] as [(String, Bool, Bool, Bool, Bool)])
+func theFirstScanTileTurnsOnlyWhileTheScanRuns(
+    name: String, scanning: Bool, failed: Bool, reduceMotion: Bool, turns: Bool
+) {
+    let presenter = Presenter()
+    if failed { presenter.apply(.failed("boom"), now: scan) }
+    if scanning { presenter.scanStarted() }
+    #expect(firstScanTileTurns(presenter.screen, reduceMotion: reduceMotion) == turns, "\(name)")
+}
+
 // A monorepo with 24 lock folders opens only its most urgent folder, which
 // heads the plan; every other folder is one folded row with its count of
 // steps, in plan order, and a folded folder opens on click (repo fix plan

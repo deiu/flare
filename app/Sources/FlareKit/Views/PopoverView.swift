@@ -54,6 +54,15 @@ func firstScanMessage(_ screen: Screen) -> (title: String, line: String?) {
     return (screen.noSavedScan ? "Flare is checking your Mac for the first time." : "Flare is checking your Mac.", nil)
 }
 
+/// firstScanTileTurns says whether the ring of the first-scan block turns:
+/// only while a scan runs and has not failed, because after a failed scan the
+/// block says that Flare could not finish and no work runs (`footerError` is
+/// also set while a retry runs, so the tile stays still then). With Reduce
+/// motion the tile keeps the still magnifying glass (R784).
+func firstScanTileTurns(_ screen: Screen, reduceMotion: Bool) -> Bool {
+    screen.scanning && screen.footerError == nil && !reduceMotion
+}
+
 /// PopoverView is everything that the menu bar icon opens.
 public struct PopoverView: View {
     @ObservedObject var presenter: Presenter
@@ -549,7 +558,9 @@ public struct PopoverView: View {
             switch presenter.screen.state {
             case .firstScan:
                 let message = firstScanMessage(presenter.screen)
-                MessageBlock(symbol: "magnifyingglass", title: message.title, line: message.line)
+                MessageBlock(
+                    symbol: "magnifyingglass", title: message.title, line: message.line,
+                    busy: firstScanTileTurns(presenter.screen, reduceMotion: reduceMotion))
             case .needsUpdate:
                 MessageBlock(
                     symbol: "arrow.down.circle", title: "Flare needs an update",
@@ -965,8 +976,8 @@ extension PopoverCommand {
 
 /// ScanNowIconButton is "Scan now" in the main header: the arrow of
 /// `arrow.clockwise` with the tooltip "Scan now", in the plain look of the
-/// gear next to it (owner, 2026-11-17, R713). While a scan runs a small
-/// system spinner takes the place of the arrow, the tooltip and VoiceOver say "Scanning" and it takes no click.
+/// gear next to it (owner, 2026-11-17, R713). While a scan runs the
+/// ring takes the place of the arrow, the tooltip and VoiceOver say "Scanning" and it takes no click.
 /// The card's "Check again" uses the same arrow; the tooltips tell the two
 /// apart. The button keeps its 28 points when a scan starts or ends, so the
 /// header does not move; only with Reduce motion on does it grow to say
@@ -987,7 +998,7 @@ struct ScanNowIconButton: View {
 }
 
 /// ScanNowButton is "Scan now" in words, for the Health tab, whose text
-/// says "Press Scan now". While a scan runs it shows a spinner and
+/// says "Press Scan now". While a scan runs it shows a ring and
 /// "Scanning…" and takes no click. Both labels are laid out and only one
 /// shows, so the button keeps the width of the wider one and does not jump
 /// when a scan starts or ends.
@@ -1003,22 +1014,24 @@ struct ScanNowButton: View {
     var size: FlareButtonStyle.Size = .regular
     let action: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         Button(action: action) {
             ZStack {
                 Text(words)
                     .opacity(scanning ? 0 : 1)
                 HStack(spacing: 5) {
-                    // The spinner exists only while a scan runs, so it never
-                    // spins out of sight. The clear color keeps its place,
+                    // The ring exists only while a scan runs, so it never
+                    // turns out of sight. The clear color keeps its place,
                     // because an empty view with a frame takes no width.
                     ZStack {
                         Color.clear
                         if scanning {
-                            // The system spinner follows the color scheme, as
-                            // the colors of Theme do (R706), so it shows on
-                            // the light and the dark popover.
-                            ProgressView().controlSize(.small)
+                            // The ring takes the colors of Theme, so it shows
+                            // on the light and the dark popover (R706, R784).
+                            // With Reduce motion it stands still.
+                            ScanRing(turning: !reduceMotion)
                         }
                     }
                     .frame(width: Self.spinnerSize, height: Self.spinnerSize)
@@ -1029,14 +1042,14 @@ struct ScanNowButton: View {
         }
         // The plain look by default: words only, because a scan is a quiet
         // act that Flare also does by itself (R691). While a scan runs the
-        // button is disabled, and keeps its full opacity so the spinner
+        // button is disabled, and keeps its full opacity so the ring
         // stays readable.
         .buttonStyle(FlareButtonStyle(look, size: size, dimsWhenDisabled: false))
         .disabled(scanning)
         .accessibilityLabel(scanning ? "Scanning" : words)
     }
 
-    /// The side of a small system spinner, in points.
+    /// The side of the ring, in points.
     private static let spinnerSize: CGFloat = 16
 }
 

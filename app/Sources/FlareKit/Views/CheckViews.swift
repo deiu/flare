@@ -8,7 +8,7 @@ import SwiftUI
 
 /// CheckAgainLook is how an arrow button shows while its work runs: the
 /// arrow of "Check again", and since R713 the arrow of "Scan now" in the
-/// header. `turns` puts a spinner in place of the arrow. Nothing turns with
+/// header. `turns` puts a ring in place of the arrow. Nothing turns with
 /// Reduce motion on, so then the arrow stands still and the button says `words` ("Checking…" for a check, "Scanning…"
 /// for a scan) (R674).
 struct CheckAgainLook: Equatable {
@@ -22,7 +22,7 @@ struct CheckAgainLook: Equatable {
     }
 }
 
-/// CheckAgainButton is the "Check again" icon: it shows a spinner and takes no press
+/// CheckAgainButton is the "Check again" icon: it shows a ring and takes no press
 /// while its check runs (spec 4, result 1).
 struct CheckAgainButton: View {
     let checking: Bool

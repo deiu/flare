@@ -322,7 +322,7 @@ struct DockerEntryRow: View {
                 }
                 Spacer(minLength: 0)
             }
-            // While the check runs the icon shows a spinner and this line
+            // While the check runs the icon shows a ring and this line
             // says "Checking <name>…"; at its end the line says what the
             // check found.
             if let check {

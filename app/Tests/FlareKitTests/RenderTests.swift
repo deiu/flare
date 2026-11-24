@@ -176,12 +176,12 @@ func theMainViewDrawsTheNoCodeRow(scheme: ColorScheme) throws {
     #expect(image.height > none.height)
 }
 
-// While a scan runs, a small system spinner takes the place of the "Scan
-// now" arrow of the header, and the button takes no click (R713; owner,
-// 2026-11-17). A person reads this picture for the spinner next to the gear:
-// it must not move the gear or the time words from their place in
-// `header-longest`. ImageRenderer does not draw a system spinner, so the
-// picture comes from a window.
+// While a scan runs, the ring takes the place of the "Scan now" arrow of the
+// header, and the button takes no click (R713, R784; owner, 2026-11-17). A
+// person reads this picture for the ring next to the gear: it must not move
+// the gear or the time words from their place in `header-longest`. The
+// picture comes from a window, because the popover holds a ScrollView, which
+// ImageRenderer does not draw.
 @MainActor
 @Test func theHeaderShowsAScanThatRuns() async throws {
     let presenter = Presenter()
@@ -193,6 +193,36 @@ func theMainViewDrawsTheNoCodeRow(scheme: ColorScheme) throws {
     let image = try await renderInWindow(
         PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: "header-scanning")
     expectPopoverSized(image, minHeight: 100)
+}
+
+// While the first scan runs, the ring takes the place of the magnifying glass
+// in the tile (R784). The header arrow changes too while a scan runs, so the
+// test compares only the tile of the two pictures (36 points, at scale 2, at
+// the left of the block, below the header). They differ only if the block
+// draws the ring, and the ring must show on the dark and the light popover.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theFirstScanBlockShowsTheRing(scheme: ColorScheme) throws {
+    let suffix = scheme == .light ? "light" : "dark"
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    func tileData(scanning: Bool, name: String) throws -> Data {
+        let presenter = Presenter()
+        presenter.applySaved(.noSavedScan, now: now)
+        if scanning { presenter.scanStarted() }
+        #expect(presenter.screen.state == .firstScan)
+        let image = try render(
+            PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}), name: name,
+            scheme: scheme)
+        // The tile is 36 points wide and starts 16 points from the left,
+        // about 57 points from the top, far below the header arrow. The
+        // box is a little larger than the tile.
+        let tile = CGRect(x: 14 * 2, y: 54 * 2, width: 40 * 2, height: 42 * 2)
+        let crop = try #require(image.cropping(to: tile))
+        return try #require(NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:]))
+    }
+    let running = try tileData(scanning: true, name: "first-scan-scanning-\(suffix)")
+    let idle = try tileData(scanning: false, name: "first-scan-idle-\(suffix)")
+    #expect(running != idle)
 }
 
 // A last scan 23 hours old gives the longest time words that the header

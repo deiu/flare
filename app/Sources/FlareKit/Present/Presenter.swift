@@ -52,7 +52,7 @@ public struct Screen: Sendable, Equatable {
     public var notCheckedReasons: Set<String>
     public var icon: IconState
     /// True from the start of a scan until its result, of any kind: the
-    /// "Scan now" button of the header shows a spinner (R713), and the "Scan now" of
+    /// "Scan now" button of the header shows a ring (R713), and the "Scan now" of
     /// the Health tab says "Scanning…". The icon does not change (app stages
     /// design, section 4).
     public var scanning: Bool

@@ -24,7 +24,7 @@ struct FlareButtonStyle: ButtonStyle {
     /// a width of its own (IconButton).
     let iconOnly: Bool
     /// False for a control that shows progress while it is disabled (the
-    /// spinner of "Scan now" and of "Check again"): it is disabled for
+    /// ring of "Scan now" and of "Check again"): it is disabled for
     /// the pointer and for VoiceOver but keeps its full opacity, so the
     /// progress stays readable.
     let dimsWhenDisabled: Bool
@@ -216,8 +216,9 @@ extension View {
 /// IconButton is a glyph button: 28 by 28 points (24 by 24 inside a row, as
 /// in an open entry of the Docker group view, R697), with a tooltip that is
 /// also its VoiceOver label, because an icon has no words. While `spinning`
-/// the small system spinner takes the place of the glyph (owner, 2026-11-17:
-/// a turning arrow does not read as work in progress), and with Reduce
+/// the accent ring (`ScanRing`) takes the place of the glyph (owner,
+/// 2026-11-17 and 2026-11-24: a turning arrow does not read as work in
+/// progress; R784), and with Reduce
 /// motion on the glyph stands still and the button says `busyWords` in words
 /// (R674); then the button is as wide as its words.
 ///
@@ -246,11 +247,11 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                // The spinner exists only while the work runs, so it never
-                // spins out of sight. The system spinner follows the color
-                // scheme, as the colors of Theme do (R706).
+                // The ring exists only while the work runs, so it never
+                // turns out of sight. It takes the colors of Theme, so it
+                // follows the color scheme (R706, R784).
                 if look.turns {
-                    ProgressView().controlSize(.small)
+                    ScanRing()
                 } else {
                     Image(systemName: symbol)
                         .font(.system(size: plain ? 13 : 12, weight: .medium))

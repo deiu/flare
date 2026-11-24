@@ -11,6 +11,9 @@ struct MessageBlock: View {
     let title: String
     let line: String?
     var tint: Color = Theme.accent
+    /// While true, the ring of a running scan takes the place of the symbol
+    /// (R784).
+    var busy = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -18,9 +21,13 @@ struct MessageBlock: View {
                 .fill(Theme.surface.mix(with: tint, by: 0.14))
                 .frame(width: 36, height: 36)
                 .overlay {
-                    Image(systemName: symbol)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(tint)
+                    if busy {
+                        ScanRing(size: 18, lineWidth: 2.5)
+                    } else {
+                        Image(systemName: symbol)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(tint)
+                    }
                 }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
