@@ -99,6 +99,14 @@ struct FlareApp: App {
         .defaultPosition(.center)
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(model.showWelcome ? .presented : .suppressed)
+        // Flare has an app menu while the welcome or Settings is open
+        // (R765, R775), and a Window scene adds an item to its Window menu
+        // that opens the window. That item would show the welcome again
+        // after it closed, or an empty window at a launch with no welcome,
+        // so the scene gives no commands. It opens only by the launch
+        // behavior above; Apple's documentation of the modifier says that a
+        // window then appears only programmatically (R775).
+        .commandsRemoved()
     }
 
     /// openPopover opens the popover as a click on the menu bar icon does
@@ -110,7 +118,13 @@ struct FlareApp: App {
     /// the popover's panel; then no button is found, or a click closes an
     /// open popover. With no button, the route stays in the router, and the
     /// next click on the icon shows it.
-    @MainActor static func openPopover() -> Bool {
+    ///
+    /// `regardless` activates Flare with `activate(ignoringOtherApps:)` in
+    /// place of the plain call, for "Open Flare" of the welcome window, which
+    /// opens the popover right after Flare became an accessory app (R775).
+    /// The other callers keep the plain call, whose activation no live test
+    /// showed to fail.
+    @MainActor static func openPopover(regardless: Bool = false) -> Bool {
         guard let button = statusButton() else {
             return false
         }
@@ -123,8 +137,14 @@ struct FlareApp: App {
         }
         lastOpenClick = now
         // The click opens the popover; the app must be active, or the
-        // popover does not take the keyboard focus.
-        NSApp.activate()
+        // popover does not take the keyboard focus. The older call
+        // activates "regardless" (its SDK words); the SDK marks it as
+        // deprecated only in a future release, so it gives no warning yet.
+        if regardless {
+            NSApp.activate(ignoringOtherApps: true)
+        } else {
+            NSApp.activate()
+        }
         button.performClick(nil)
         return true
     }
@@ -245,15 +265,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// applicationShouldHandleReopen keeps a reopen from showing a window.
     /// A double click on Flare in Finder while it runs is a reopen, and so
-    /// is a click on Flare's Dock icon, which shows while Settings is open
-    /// (R765; the click still makes Flare active, so Settings comes
-    /// forward). On a reopen, SwiftUI can present a window scene: the
-    /// welcome window, which is empty at a launch with no welcome, and which
-    /// would show the welcome again after it closed in this session.
-    /// Returning false asks AppKit to do nothing, which is right for a menu
-    /// bar app: the popover opens from the icon (R746). This covers every reopen; a welcome window that
-    /// closes itself when it has no content would cover only the launch
-    /// with no welcome, and would flash.
+    /// is a click on Flare's Dock icon, which shows while Settings or the
+    /// welcome is open (R765, R775; the click still makes Flare active, so
+    /// the window comes forward). On a reopen, SwiftUI can present a window
+    /// scene: the welcome window, which is empty at a launch with no
+    /// welcome, and which would show the welcome again after it closed in
+    /// this session. Returning false asks AppKit to do nothing, which is
+    /// right for a menu bar app: the popover opens from the icon (R746).
+    /// This covers every reopen; a welcome window that closes itself when it
+    /// has no content would cover only the launch with no welcome, and
+    /// would flash.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         false
     }
@@ -302,8 +323,14 @@ struct WelcomeWindow: View {
         WelcomeView(
             model: model, presenter: app.presenter,
             openFlare: {
+                // The welcome ends first and the popover opens one pause
+                // later, so that a deactivation that the change to an
+                // accessory app causes comes before the click, not after it:
+                // the popover closes when Flare is not active (R775). The
+                // open activates "regardless", because macOS can refuse the
+                // plain call for an accessory app (R748, R765).
+                app.settings.front.endWelcome(thenOpen: { _ = FlareApp.openPopover(regardless: true) })
                 dismissWindow(id: "welcome")
-                _ = FlareApp.openPopover()
             },
             openFolders: {
                 app.settings.tab = .folders
@@ -315,9 +342,10 @@ struct WelcomeWindow: View {
             })
         // Flare has no Dock icon (LSUIElement), so the window opens behind
         // the window that the person used last unless Flare brings it to the
-        // front (spec 5). WelcomeFront does that once, when the window
-        // exists (R748).
-        .background(WelcomeFront())
+        // front (spec 5). WelcomeFront does that when the window exists,
+        // through the front that also owns the Dock icon of Settings (R748,
+        // R775).
+        .background(WelcomeFront(front: app.settings.front))
         .onAppear {
             WelcomeRecord(store: DefaultsChoiceStore()).markStarted()
         }
@@ -332,41 +360,39 @@ struct WelcomeWindow: View {
     }
 }
 
-/// WelcomeFront is an empty view that brings the welcome window to the
-/// front once, when the window first holds it (R748). The owner saw the
-/// window open at launch on screen but behind the other apps' windows
-/// (macOS 27.2): since macOS 14, `NSApp.activate()` only asks, and macOS can
-/// refuse it, and a person cannot bring an app with no Dock icon forward.
-/// `onAppear` is not used, because it can run before the view has a window,
-/// and SwiftUI shows the window after that.
+/// WelcomeFront is an empty view that hands the welcome window to
+/// `SettingsFront.holdWelcome` when the window first holds it. The owner saw
+/// the window open at launch on screen but behind the other apps' windows
+/// (macOS 27.2), and the calls of R748 alone failed live for the Settings
+/// window on 2026-11-24, so Flare is a regular app with its Dock icon while
+/// the welcome shows (R775). `onAppear` is not used, because it can run
+/// before the view has a window, and SwiftUI shows the window after that.
 private struct WelcomeFront: NSViewRepresentable {
-    func makeNSView(context: Context) -> WelcomeFrontView { WelcomeFrontView() }
+    let front: SettingsFront
+
+    func makeNSView(context: Context) -> WelcomeFrontView { WelcomeFrontView(front: front) }
     func updateNSView(_ view: WelcomeFrontView, context: Context) {}
 }
 
-/// WelcomeFrontView brings its window to the front when it first joins one.
+/// WelcomeFrontView hands its window to the front when it first joins one;
+/// a later join (SwiftUI moves the view) must not bring the window again.
 private final class WelcomeFrontView: NSView {
+    private let front: SettingsFront
     private var done = false
+
+    init(front: SettingsFront) {
+        self.front = front
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard !done, let window else { return }
         done = true
-        // One turn later, so that SwiftUI's own show of the window comes
-        // first and does not put it back behind the active app.
-        Task { @MainActor [weak window] in
-            guard let window else { return }
-            // The person started Flare, so it may take the front. The older
-            // call activates "regardless" (its SDK words), where the plain
-            // `activate()` can be refused; the SDK marks it as deprecated
-            // only in a future release, so it gives no warning yet.
-            // orderFrontRegardless puts the window in front also when macOS
-            // refuses the activation. The window keeps its normal level, so
-            // it does not float above other apps later.
-            NSApp.activate(ignoringOtherApps: true)
-            window.makeKeyAndOrderFront(nil)
-            window.orderFrontRegardless()
-        }
+        front.holdWelcome(window)
     }
 }
 

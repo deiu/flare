@@ -105,6 +105,16 @@ struct FrontCase: Sendable, CustomTestStringConvertible {
         case hide(Int)
         /// The person closes a window.
         case close(Int)
+        /// The welcome window shows at launch in the window `in` (1 has the
+        /// identifier "welcome", 2 has none) and its view hands it to the
+        /// front; with `wait`, the step waits for the brings.
+        case welcome(in: Int = 1, wait: Bool = true)
+        /// "Open Flare" ends the welcome before it closes the window, and
+        /// waits for the popover's open.
+        case openFlare
+        /// An open whose `openSettings` shows the Settings window (0) only
+        /// at the look `atLook`, and is not waited for.
+        case openShowsLater(atLook: Int)
     }
 
     let name: String
@@ -193,6 +203,63 @@ private let frontCases: [FrontCase] = [
             .openNoWait, .waitLooks(SettingsFront.maxLooks - 5), .open(shows: [0], atLook: SettingsFront.maxLooks + 20),
         ],
         brought: [0], regular: [true]),
+    // The welcome window of the first launch gets the Dock icon of Settings
+    // (R775): one front owns the policy of both windows, so the close of one
+    // never takes the Dock icon from the other.
+    FrontCase(
+        name: "the welcome brings its window forward with a Dock icon",
+        steps: [.welcome()], brought: [1], regular: [true]),
+    FrontCase(
+        name: "the welcome's close alone takes the Dock icon away",
+        steps: [.welcome(), .close(1)], brought: [], regular: [false]),
+    // "Open Flare" ends the welcome before it closes the window and opens
+    // the popover, so the policy does not change after the popover opens.
+    FrontCase(
+        name: "Open Flare takes the Dock icon away before the window closes",
+        steps: [.welcome(), .openFlare], brought: [], regular: [false]),
+    // Another window of Flare that shows with no open (an update window, or
+    // Settings from the app menu) keeps the Dock icon after the welcome.
+    FrontCase(
+        name: "the welcome's close while another window shows keeps the Dock icon",
+        steps: [.welcome(), .show(2), .close(1)], brought: [], regular: []),
+    FrontCase(
+        name: "Settings' close after the welcome's close takes the Dock icon away",
+        steps: [.welcome(), .open(shows: [0], joins: true), .close(1), .close(0)], brought: [], regular: [false]),
+    FrontCase(
+        name: "Settings' close while the welcome shows keeps the Dock icon",
+        steps: [.welcome(), .open(shows: [0], joins: true), .close(0)], brought: [], regular: []),
+    // After Settings closes, two observers see the welcome's close: the
+    // welcome's own and the one for other windows. Only one change.
+    FrontCase(
+        name: "the welcome's close after Settings' close takes the Dock icon away once",
+        steps: [.welcome(), .open(shows: [0], joins: true), .close(0), .close(1)], brought: [], regular: [false]),
+    FrontCase(
+        name: "a welcome bring that leaves the window not key is tried again",
+        steps: [.welcome()], keyAfterBrings: 0, brought: Array(repeating: 1, count: SettingsFront.maxBrings),
+        regular: [true]),
+    FrontCase(
+        name: "a welcome bring that leaves Flare not active is tried again",
+        steps: [.welcome()], activeAfterBrings: 2, brought: [1, 1], regular: [true]),
+    // "Open Flare" before the first bring: the brings stop, so the closing
+    // window is not brought forward.
+    FrontCase(
+        name: "a welcome that ended before its brings is not brought",
+        steps: [.welcome(wait: false), .openFlare], brought: [], regular: [false]),
+    // A welcome window that SwiftUI gives no "welcome" identifier and that
+    // shows after an open of Settings is not taken for Settings.
+    FrontCase(
+        name: "a held welcome is never taken for Settings",
+        steps: [.openShowsLater(atLook: 10), .welcome(in: 2)], brought: [2, 0], regular: [true]),
+    // A minimized welcome is not visible, but the person reaches it from
+    // the Dock, so it keeps the Dock icon after Settings closes.
+    FrontCase(
+        name: "a minimized welcome keeps the Dock icon after Settings closes",
+        steps: [.welcome(), .hide(1), .open(shows: [0], joins: true), .close(0)], brought: [], regular: []),
+    // A Settings open that SwiftUI has not shown yet keeps the Dock icon
+    // when the welcome closes; the open's own end decides.
+    FrontCase(
+        name: "the welcome's close while an open of Settings looks keeps the Dock icon",
+        steps: [.welcome(), .openShowsLater(atLook: 10), .waitLooks(3), .close(1)], brought: [0], regular: []),
 ]
 
 @MainActor
@@ -248,6 +315,19 @@ func theSettingsWindowComesToTheFrontAndTheDockIconGoesAfter(_ row: FrontCase) a
         case .close(let window):
             NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: windows[window])
             windows[window].shows = false
+        case .welcome(let window, let wait):
+            windows[window].shows = true
+            let task = front.holdWelcome(windows[window])
+            if wait {
+                await task.value
+            } else {
+                pending.append(task)
+            }
+        case .openFlare:
+            await front.endWelcome(thenOpen: {}).value
+        case .openShowsLater(let atLook):
+            system.onLook = { if $0 == atLook { windows[0].shows = true } }
+            pending.append(front.open {})
         }
     }
     for task in pending { await task.value }
