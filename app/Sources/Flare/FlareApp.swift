@@ -41,7 +41,7 @@ struct FlareApp: App {
                             dockerLaunch: model.dockerLaunch,
                             update: ready, installUpdate: model.update.update,
                             panelOpen: { AppDelegate.notifier?.panelOpen = $0 }, noCodeFolders: noCode,
-                            closePanel: { FlareApp.closePopover() }, panelShows: { FlareApp.popoverShows() })
+                            popover: MenuBarPopover())
                     }
                 }
                 // The icons of the rows come from this Mac only
@@ -131,26 +131,55 @@ struct FlareApp: App {
     /// The time of the last click of openPopover, kept only in memory.
     @MainActor private static var lastOpenClick: ContinuousClock.Instant?
 
-    /// closePopover closes the popover as a click on the menu bar icon does,
-    /// for an open of the Settings window from the popover (R765). Flare
-    /// stays the active app while Settings is open, so the popover's panel,
-    /// at the level of a pop-up menu, would stay on top of the window. The
-    /// click goes through MenuBarExtra's own toggle, so the button and the
-    /// views end as after a close by the person; closing the panel itself
-    /// could leave the button on. It clicks only when the panel shows, or
-    /// the click would open it. The risk is that of openPopover.
-    @MainActor static func closePopover() {
-        guard popoverShows(), let button = statusButton() else { return }
-        button.performClick(nil)
-        // The guard of openPopover must not take a notification click
-        // within the next second for a second click on an open popover.
-        lastOpenClick = nil
-        settingsLog.notice("popover closed")
+    /// hidePopover hides the popover's panel itself and puts the menu bar
+    /// button back to its normal state, for an open of Settings when
+    /// SwiftUI's dismiss did not close the popover (R765). A click on the
+    /// button did not close it in the owner's live test of 2026-11-24, so
+    /// no click is used. The button loses its highlight and its "on" state,
+    /// so that it looks closed; whether the next click opens the popover at
+    /// once depends on MenuBarExtra's own state, which only a live test
+    /// shows (`docs/QA.md` section 4bj). It also forgets the last open
+    /// click, so that the guard of openPopover takes a notification click
+    /// in the next second as a new open.
+    @MainActor static func hidePopover() {
+        for panel in NSApp.windows where isPopoverPanel(panel) && panel.isVisible {
+            panel.orderOut(nil)
+        }
+        if let button = statusButton() {
+            button.highlight(false)
+            if button.state == .on {
+                button.state = .off
+            }
+        }
+        forgetOpenClick()
     }
 
-    /// The lines of the Settings open, in the category of `SettingsFront`,
-    /// so that one `log show` command shows them all (`docs/QA.md` 4bj).
-    private static let settingsLog = Logger(subsystem: "dev.deiu.flare", category: "settings-front")
+    /// forgetOpenClick clears the time of the last open click, after any
+    /// close of the popover for Settings (the dismiss or `hidePopover`), so
+    /// that the guard of openPopover takes a notification click in the next
+    /// second as a new open, not as a second click on an open popover.
+    @MainActor static func forgetOpenClick() {
+        lastOpenClick = nil
+    }
+
+    /// popoverState is one line of the popover's panel and the button, for
+    /// the log of `SettingsFront`: numbers and flags only.
+    @MainActor static func popoverState() -> String {
+        let panels = NSApp.windows.filter(isPopoverPanel).map {
+            "panel \($0.windowNumber) visible \($0.isVisible) level \($0.level.rawValue)"
+        }
+        let button = statusButton().map {
+            "button state \($0.state.rawValue) highlighted \($0.isHighlighted)"
+        }
+        return ((panels.isEmpty ? ["no panel"] : panels) + [button ?? "no button"]).joined(separator: ", ")
+    }
+
+    /// isPopoverPanel says whether `window` is the popover's panel: a panel
+    /// at the level of a pop-up menu (seen on macOS 26.6). An open or save
+    /// panel is left out, and the Settings window is not a panel.
+    @MainActor private static func isPopoverPanel(_ window: NSWindow) -> Bool {
+        window is NSPanel && !(window is NSSavePanel) && window.level == .popUpMenu
+    }
 
     /// statusButton finds the status item button (NSStatusBarButton) of the
     /// menu bar icon in the app's windows, or nil.
@@ -163,17 +192,22 @@ struct FlareApp: App {
         return NSApp.windows.lazy.compactMap({ button(in: $0.contentView) }).first
     }
 
-    /// popoverShows says whether the popover is open: its own panel shows,
-    /// a panel at the level of a pop-up menu (seen on macOS 26.6). An open
-    /// or save panel is left out, and the Settings window is not a panel.
-    /// The state of the button is not used: it stays on when the panel
-    /// hides as Flare loses the focus, and a click that saw it would open
-    /// nothing.
+    /// popoverShows says whether the popover is open: its own panel
+    /// (`isPopoverPanel`) shows. The state of the button is not used: it
+    /// stays on when the panel hides as Flare loses the focus, and a click
+    /// that saw it would open nothing.
     @MainActor static func popoverShows() -> Bool {
-        NSApp.windows.contains {
-            $0 is NSPanel && !($0 is NSSavePanel) && $0.level == .popUpMenu && $0.isVisible
-        }
+        NSApp.windows.contains { isPopoverPanel($0) && $0.isVisible }
     }
+}
+
+/// MenuBarPopover is the popover of the menu bar icon for `SettingsFront`
+/// (R765): it finds the panel as `FlareApp.openPopover` does.
+struct MenuBarPopover: PopoverControl {
+    func shows() -> Bool { FlareApp.popoverShows() }
+    func close() { FlareApp.hidePopover() }
+    func closed() { FlareApp.forgetOpenClick() }
+    func state() -> String { FlareApp.popoverState() }
 }
 
 /// AppDelegate makes the notifier before the app finishes launching (plan

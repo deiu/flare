@@ -14,7 +14,9 @@ import os
 // activates the test process, never shows a window and never sleeps.
 
 /// FakeSettingsSystem records what SettingsFront asks for. Its pause counts
-/// the looks and yields, so that two opens can look at the same time.
+/// the looks and yields, so that two opens can look at the same time. Its
+/// clock moves only when SettingsFront pauses (50 ms) or waits, so no test
+/// sleeps.
 @MainActor
 private final class FakeSettingsSystem: SettingsFrontSystem {
     var regular: [Bool] = []
@@ -27,6 +29,10 @@ private final class FakeSettingsSystem: SettingsFrontSystem {
     var keyAfterBrings = 1
     /// The bring after which Flare is active.
     var activeAfterBrings = 1
+    var time: TimeInterval = 0
+    private var focus: (@MainActor (FocusEvent) -> Void)?
+    /// Whether the front still observes the focus.
+    var focusObserved: Bool { focus != nil }
 
     func setRegular(_ regular: Bool) -> Bool {
         self.regular.append(regular)
@@ -35,8 +41,11 @@ private final class FakeSettingsSystem: SettingsFrontSystem {
     func activate() {}
     func isActive() -> Bool { brought.count >= activeAfterBrings }
     func windows() -> [NSWindow] { shown }
+    /// The steps of the popover close and the brings, in order.
+    var events: [String] = []
     func bring(_ window: NSWindow) {
         brought.append(window)
+        events.append("bring")
         if keyAfterBrings > 0, brought.count >= keyAfterBrings, let window = window as? ShownWindow {
             window.key = true
         }
@@ -44,6 +53,19 @@ private final class FakeSettingsSystem: SettingsFrontSystem {
     func pause() async {
         looks += 1
         onLook(looks)
+        await advance(by: 0.05)
+    }
+    func clock() -> TimeInterval { time }
+    func wait(_ seconds: TimeInterval) async { await advance(by: seconds) }
+    func observeFocus(_ handler: @escaping @MainActor (FocusEvent) -> Void) -> AnyObject {
+        focus = handler
+        return NSObject()
+    }
+    func stopObserving(_ token: AnyObject) { focus = nil }
+
+    /// advance moves the clock, then yields, so that another open runs.
+    private func advance(by seconds: TimeInterval) async {
+        time += seconds
         await Task.yield()
     }
 }
@@ -231,4 +253,83 @@ func theSettingsWindowComesToTheFrontAndTheDockIconGoesAfter(_ row: FrontCase) a
     for task in pending { await task.value }
     #expect(system.brought.map { brought in windows.firstIndex { $0 === brought } } == row.brought.map { Optional($0) })
     #expect(system.regular == row.regular)
+    // The focus lines end with the open's task, so no observer stays.
+    #expect(!system.focusObserved)
+}
+
+/// FakePopover is the popover's panel: it shows until a close.
+@MainActor
+private final class FakePopover: PopoverControl {
+    let system: FakeSettingsSystem
+    var visible = true
+
+    init(system: FakeSettingsSystem) { self.system = system }
+
+    func shows() -> Bool { visible }
+    func close() {
+        visible = false
+        system.events.append("close")
+    }
+    func closed() { system.events.append("closed") }
+    func state() -> String { "fake" }
+}
+
+// The popover must be gone before Settings comes to the front, or its panel
+// covers the window (the owner's live tests of 2026-11-24, R765). The open
+// calls SwiftUI's dismiss and tells the app (`closed`, which clears the
+// open click guard); one turn later, before the bring, a panel that still
+// shows is closed. The rows check the order of these steps and the bring.
+@MainActor
+@Test(.serialized, arguments: [
+    (name: "a dismiss that works needs no panel close", dismissWorks: true,
+     events: ["dismiss", "closed", "bring"]),
+    (name: "a panel that still shows is closed before the bring", dismissWorks: false,
+     events: ["dismiss", "closed", "close", "bring"]),
+])
+func thePopoverClosesBeforeTheBring(name: String, dismissWorks: Bool, events: [String]) async {
+    let window = ShownWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled], backing: .buffered, defer: true)
+    let system = FakeSettingsSystem()
+    system.shown = [window]
+    let popover = FakePopover(system: system)
+    let front = SettingsFront(system: system, log: Logger(OSLog.disabled))
+    await front.open(
+        popover: popover,
+        dismiss: {
+            system.events.append("dismiss")
+            if dismissWorks { popover.visible = false }
+        }
+    ) {
+        window.shows = true
+        front.joined(window)
+    }.value
+    #expect(system.events == events)
+}
+
+// The focus lines run from an open until 2 s after its last bring, and only
+// the newest open ends them: an older open that ends while a newer one
+// still looks must leave them on, or the newer open's lines are lost.
+@MainActor
+@Test func theFocusLinesEndOnlyWithTheNewestOpen() async {
+    let window = ShownWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled], backing: .buffered, defer: true)
+    let system = FakeSettingsSystem()
+    system.shown = [window]
+    let front = SettingsFront(system: system, log: Logger(OSLog.disabled))
+    let first = front.open {
+        window.shows = true
+        front.joined(window)
+    }
+    // Bounded, so that a broken open fails the test instead of hanging it.
+    for _ in 0..<10_000 where system.time < 0.3 { await Task.yield() }
+    // The newer open finds its window only after many looks, so the first
+    // open ends while the newer one still looks.
+    window.shows = false
+    let later = system.looks + 30
+    system.onLook = { if $0 == later { window.shows = true } }
+    let second = front.open {}
+    await first.value
+    #expect(system.focusObserved)
+    await second.value
+    #expect(!system.focusObserved)
 }

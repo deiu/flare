@@ -31,6 +31,42 @@ public protocol SettingsFrontSystem {
     func bring(_ window: NSWindow)
     /// Waits a short time between two looks for the window.
     func pause() async
+    /// The time now, in seconds from any fixed start (the system uptime).
+    func clock() -> TimeInterval
+    /// Waits `seconds`.
+    func wait(_ seconds: TimeInterval) async
+    /// Starts to tell `handler` of each change of the active app, and gives
+    /// a token for `stopObserving`.
+    func observeFocus(_ handler: @escaping @MainActor (FocusEvent) -> Void) -> AnyObject
+    /// Ends the observation that `observeFocus` started with `token`.
+    func stopObserving(_ token: AnyObject)
+}
+
+/// PopoverControl is the popover of the menu bar icon, as `SettingsFront`
+/// sees it: whether its panel shows, a close of the panel itself, and a
+/// line of its state for the log. The app gives `MenuBarPopover`; a test
+/// gives a fake.
+@MainActor
+public protocol PopoverControl {
+    /// Whether the popover's panel shows now.
+    func shows() -> Bool
+    /// Hides the popover's panel and puts the menu bar button back to its
+    /// normal state.
+    func close()
+    /// Tells the app that the popover was asked to close, so that the guard
+    /// of a later open click does not take the next click for a second one.
+    func closed()
+    /// The panel's window number, visibility and level, and the button's
+    /// state, with no user data, for the log.
+    func state() -> String
+}
+
+/// FocusEvent is one change of the active app that `SettingsFront` logs.
+public enum FocusEvent: Sendable {
+    /// Flare stopped being the active app.
+    case flareResigned
+    /// An app became the active app; `isFlare` says whether it is Flare.
+    case activated(bundleID: String?, isFlare: Bool)
 }
 
 /// SettingsFront opens the Settings window and brings it to the front. Every
@@ -58,6 +94,11 @@ public final class SettingsFront {
     /// not active or the window not key after a bring. The owner's live log
     /// showed one bring enough; the others cover a slow activation.
     nonisolated static let maxBrings = 4
+    /// How long after the last bring the focus changes are logged.
+    nonisolated static let watchTime: TimeInterval = 2
+    /// When, in seconds after the open request, the key state of the
+    /// window and the state of the popover are logged.
+    nonisolated static let checkTimes: [TimeInterval] = [0.1, 0.25, 0.5, 1]
 
     /// The window of the Settings scene, as the anchor last saw it. It is
     /// weak, so a window that SwiftUI lets go is not kept alive here.
@@ -79,11 +120,27 @@ public final class SettingsFront {
     /// an older open's look must not take the Dock icon away while a newer
     /// open still looks.
     private var generation = 0
+    /// The time of the open request, for the times in the focus lines.
+    private var openedAt: TimeInterval = 0
+    /// The time of the last bring; the focus lines run until `watchTime`
+    /// after it.
+    private var lastBringAt: TimeInterval = 0
+    /// The token of the focus observer, while one runs.
+    private var focusToken: AnyObject?
+    /// The popover of the current open, when it opened from the popover.
+    private var popover: (any PopoverControl)?
     private let system: any SettingsFrontSystem
     /// The lines of each step, for the owner's live check (`docs/QA.md`
-    /// section 4bj). They are at the level notice, because macOS keeps info
-    /// and debug lines only in memory, and `log show` would miss them later.
-    /// They hold window numbers and counts only, no path and no user data.
+    /// section 4bj): the open, the policy, how the window was found, each
+    /// bring and the state after it, the popover's state (window number,
+    /// visibility, level, the button's state) around its close, the key
+    /// state of Settings and whether the popover shows at `checkTimes`, and
+    /// each resign of Flare and app activation with its time since the
+    /// open. They are at the level notice, because macOS keeps info and
+    /// debug lines only in memory, and `log show` would miss them later.
+    /// They hold numbers and flags only; the bundle ID of an activated app
+    /// is private, so the log does not name it, and no path or user data
+    /// is logged.
     private let log: Logger
 
     /// Makes a front that acts through `system` and writes its lines to
@@ -101,12 +158,36 @@ public final class SettingsFront {
     /// `openSettings` action of a view). Then it looks for the window and
     /// brings it to the front (see the type). It gives back that task, so
     /// that a test can wait for it.
+    ///
+    /// An open from the popover gives `popover` and `dismiss` (SwiftUI's
+    /// dismiss of the MenuBarExtra content). The popover must close before
+    /// the bring: Flare stays active while Settings is open, so nothing
+    /// else closes it, and its panel at the level of a pop-up menu would
+    /// cover Settings. A click on the menu bar button did not close it (the
+    /// owner's live test of 2026-11-24, 11:13 and 11:25); the dismiss did
+    /// (11:44). So the open calls `dismiss` and `PopoverControl.closed`;
+    /// one turn later, before the first bring, a panel that still shows is
+    /// closed by `PopoverControl.close`. Each step is logged.
     @discardableResult
-    public func open(_ show: () -> Void) -> Task<Void, Never> {
+    public func open(
+        popover: (any PopoverControl)? = nil, dismiss: () -> Void = {}, _ show: () -> Void
+    ) -> Task<Void, Never> {
         generation += 1
         let mine = generation
         inEffect = true
         log.notice("open requested (\(mine, privacy: .public))")
+        openedAt = system.clock()
+        self.popover = popover
+        if let popover {
+            log.notice("popover before dismiss: shows \(popover.shows(), privacy: .public)")
+            log.notice("popover before dismiss: \(popover.state(), privacy: .public)")
+            dismiss()
+            popover.closed()
+            log.notice("popover after dismiss: shows \(popover.shows(), privacy: .public)")
+        }
+        if focusToken == nil {
+            focusToken = system.observeFocus { [weak self] event in self?.focusChanged(event) }
+        }
         setRegular(true)
         system.activate()
         // The windows that show before the open, so that a window that
@@ -114,6 +195,7 @@ public final class SettingsFront {
         let before = Set(system.windows().filter(\.isVisible).map(ObjectIdentifier.init))
         show()
         return Task { @MainActor in
+            self.closePopoverBeforeBring()
             var brings = 0
             for _ in 0..<Self.maxLooks {
                 guard let window = self.find(shownBefore: before) else {
@@ -124,6 +206,7 @@ public final class SettingsFront {
                 brings += 1
                 self.log.notice(
                     "bring \(brings, privacy: .public) of window \(window.windowNumber, privacy: .public)")
+                self.lastBringAt = self.system.clock()
                 self.system.bring(window)
                 // The state after one more pause, so that a slow activation
                 // gets another bring, and a live test that fails shows which
@@ -135,16 +218,85 @@ public final class SettingsFront {
                 self.log.notice("after bring \(brings, privacy: .public): active \(active, privacy: .public)")
                 self.log.notice("after bring \(brings, privacy: .public): key \(key, privacy: .public)")
                 self.log.notice("after bring \(brings, privacy: .public): visible \(visible, privacy: .public)")
-                if (active && key) || brings == Self.maxBrings { return }
+                if (active && key) || brings == Self.maxBrings { break }
             }
-            guard brings == 0 else { return }
+            guard brings == 0 else {
+                await self.afterBrings(mine)
+                return
+            }
             // No window showed: SwiftUI did not open one. A newer open looks
             // on its own, and decides for itself.
             guard mine == self.generation else { return }
             self.log.notice("no Settings window after \(Self.maxLooks, privacy: .public) looks")
             self.inEffect = false
             self.endIfAlone(closing: nil)
+            self.stopFocus()
         }
+    }
+
+    /// afterBrings logs the key state of the window and whether the popover
+    /// shows at `checkTimes` after the open request, then keeps the focus
+    /// lines until `watchTime` after the last bring. It only logs. Only the
+    /// newest open stops the focus lines, so an older open does not end
+    /// those of a newer one.
+    private func afterBrings(_ mine: Int) async {
+        let start = openedAt
+        for check in Self.checkTimes {
+            let left = start + check - system.clock()
+            if left > 0 { await system.wait(left) }
+            let key = watched?.isKeyWindow ?? false
+            log.notice("key \(key, privacy: .public) at \(check, privacy: .public) s after the open")
+            if let popover {
+                log.notice("popover at \(check, privacy: .public) s: shows \(popover.shows(), privacy: .public)")
+            }
+        }
+        while true {
+            let left = lastBringAt + Self.watchTime - system.clock()
+            guard left > 0 else { break }
+            await system.wait(left)
+        }
+        guard mine == generation else { return }
+        stopFocus()
+    }
+
+    /// focusChanged logs a change of the active app with its time since the
+    /// open; the bundle ID of another app is private, only whether it is
+    /// Flare is public. It only logs: a pull-back to Settings would fight a
+    /// person who clicks another app, and no live log showed a need for it.
+    private func focusChanged(_ event: FocusEvent) {
+        let since = system.clock() - openedAt
+        switch event {
+        case .activated(let bundleID, let isFlare):
+            let app = bundleID ?? "none"
+            log.notice("app activated at +\(since, privacy: .public) s: \(app, privacy: .private)")
+            log.notice("app activated at +\(since, privacy: .public) s: Flare \(isFlare, privacy: .public)")
+        case .flareResigned:
+            log.notice("Flare resigned active at +\(since, privacy: .public) s")
+        }
+    }
+
+    /// closePopoverBeforeBring logs the popover's state one turn after the
+    /// dismiss and, when its panel still shows, closes it with
+    /// `PopoverControl.close` and logs the result. This close cannot fight
+    /// the person: it runs once, before the window comes forward.
+    private func closePopoverBeforeBring() {
+        guard let popover else { return }
+        let shows = popover.shows()
+        log.notice("popover before the bring: \(popover.state(), privacy: .public)")
+        guard shows else {
+            log.notice("popover closed by the dismiss")
+            return
+        }
+        popover.close()
+        log.notice("popover closed by the panel close: shows \(popover.shows(), privacy: .public)")
+    }
+
+    /// stopFocus ends the focus lines of the open, so that no observer of
+    /// the active app stays after the open is logged.
+    private func stopFocus() {
+        guard let focusToken else { return }
+        system.stopObserving(focusToken)
+        self.focusToken = nil
     }
 
     /// joined records the window that the anchor joined, or logs that the
@@ -309,6 +461,55 @@ public struct AppKitSettingsSystem: SettingsFrontSystem {
     /// a window, short enough that the person sees no wait.
     public func pause() async {
         try? await Task.sleep(for: .milliseconds(50))
+    }
+
+    /// clock is the system uptime, which a change of the wall clock does
+    /// not move.
+    public func clock() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// wait sleeps for real; only the app uses it.
+    public func wait(_ seconds: TimeInterval) async {
+        try? await Task.sleep(for: .seconds(seconds))
+    }
+
+    /// observeFocus watches Flare's own resign (`NotificationCenter.default`)
+    /// and every app activation (`NSWorkspace.shared.notificationCenter`,
+    /// whose note names the app). The queue `.main` runs the handler on the
+    /// main thread.
+    public func observeFocus(_ handler: @escaping @MainActor (FocusEvent) -> Void) -> AnyObject {
+        let resign = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { handler(.flareResigned) }
+        }
+        let flare = ProcessInfo.processInfo.processIdentifier
+        let activate = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let bundleID = app?.bundleIdentifier
+            let isFlare = app?.processIdentifier == flare
+            MainActor.assumeIsolated { handler(.activated(bundleID: bundleID, isFlare: isFlare)) }
+        }
+        return FocusTokens(resign: resign, activate: activate)
+    }
+
+    /// stopObserving removes both observers that `observeFocus` added, so
+    /// that no handler runs after the open's focus lines end.
+    public func stopObserving(_ token: AnyObject) {
+        guard let tokens = token as? FocusTokens else { return }
+        NotificationCenter.default.removeObserver(tokens.resign)
+        NSWorkspace.shared.notificationCenter.removeObserver(tokens.activate)
+    }
+
+    /// FocusTokens holds the two observer tokens of `observeFocus`.
+    private final class FocusTokens {
+        let resign: any NSObjectProtocol
+        let activate: any NSObjectProtocol
+        init(resign: any NSObjectProtocol, activate: any NSObjectProtocol) {
+            self.resign = resign
+            self.activate = activate
+        }
     }
 }
 

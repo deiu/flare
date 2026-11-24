@@ -94,21 +94,21 @@ public struct PopoverView: View {
     /// code yet." (showsNoCodeRow, welcome design section 8). The app gives
     /// it from the folders that the engine stores.
     let noCodeFolders: Bool
-    /// Closes the popover as a click on the menu bar icon does, before the
-    /// Settings window opens (R765). While Settings is open Flare stays the
-    /// active app, so nothing else closes the popover, and its panel, at the
-    /// level of a pop-up menu, would cover the Settings window.
-    let closePanel: () -> Void
-    /// Whether the popover's panel shows now; the app gives
-    /// `FlareApp.popoverShows`. A click on "Flare cannot see" waits for it
-    /// before it opens Settings (R765).
-    let panelShows: () -> Bool
+    /// The popover's panel as the app sees it (`MenuBarPopover`), or nil
+    /// in tests. An open of Settings closes it before the bring (R765), and
+    /// a click on "Flare cannot see" waits until it shows before it opens
+    /// Settings.
+    let popover: (any PopoverControl)?
     /// The file check of the card's open button (openTarget, R736). The
     /// site pictures give their own, because the apps of their outputs are
     /// not on the Mac that draws them.
     var exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
     /// Opens the window of the app's Settings scene (ruling R193).
     @Environment(\.openSettings) private var openSettings
+    /// Closes the MenuBarExtra window that holds this view, as SwiftUI's own
+    /// close does, so that the menu bar button and the extra's state stay
+    /// as after a close by the person (R765).
+    @Environment(\.dismiss) private var dismiss
     /// With Reduce motion on, a view that opens fades and does not slide
     /// (proposal 4.5).
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -151,8 +151,7 @@ public struct PopoverView: View {
     /// popover opens and when it leaves. With `noCodeFolders`, the main view
     /// ends with the quiet row that opens the Folders tab, and the all clear
     /// block speaks of the Mac only.
-    /// `closePanel` closes the popover before the Settings window opens, and
-    /// `panelShows` says whether the popover's panel shows.
+    /// `popover` is the popover's panel, which an open of Settings closes.
     public init(
         presenter: Presenter, router: PopoverRouter, now: Date, scanNow: @escaping () -> Void,
         notice: String? = nil, chooser: EditorChooser? = nil, findClaude: (() -> EditorApp?)? = nil,
@@ -161,10 +160,9 @@ public struct PopoverView: View {
         checks: CheckController? = nil, findDocker: (() -> URL?)? = nil, dockerLaunch: DockerLaunch? = nil,
         update: String? = nil, installUpdate: @escaping () -> Void = {},
         panelOpen: @escaping (Bool) -> Void = { _ in }, noCodeFolders: Bool = false,
-        closePanel: @escaping () -> Void = {}, panelShows: @escaping () -> Bool = { true }
+        popover: (any PopoverControl)? = nil
     ) {
-        self.closePanel = closePanel
-        self.panelShows = panelShows
+        self.popover = popover
         self.presenter = presenter
         self.router = router
         self.now = now
@@ -218,7 +216,8 @@ public struct PopoverView: View {
             guard requested else { return }
             router.healthShown()
             Task { @MainActor in
-                _ = await waitForPanel(shows: panelShows, pause: { try? await Task.sleep(for: .milliseconds(50)) })
+                _ = await waitForPanel(
+                    shows: { popover?.shows() ?? true }, pause: { try? await Task.sleep(for: .milliseconds(50)) })
                 showHealth(at: .top)
             }
         }
@@ -854,14 +853,16 @@ public struct PopoverView: View {
     /// so the window opened behind the window that the person used last.
     /// `SettingsFront` makes Flare a regular app while Settings is open and
     /// brings the window to the front on every open. The popover closes
-    /// first, as after a click on the menu bar icon, so that it does not
-    /// cover the window; the router keeps its views, as after any close.
-    /// With no navigation (some tests) the window only opens: a front made
-    /// here would not live to see the close, and the Dock icon would stay.
+    /// before the bring, first through SwiftUI's `dismiss`, then by a close
+    /// of its panel when it still shows, so that it does not cover the
+    /// window; the router keeps its views, as after any close. A click on
+    /// the menu bar button did not close it (the owner's live test of
+    /// 2026-11-24, 11:25). With no navigation (some tests) the window only
+    /// opens: a front made here would not live to see the close, and the
+    /// Dock icon would stay.
     private func openSettingsInFront() {
-        closePanel()
         if let front = settings?.front {
-            front.open { openSettings() }
+            front.open(popover: popover, dismiss: { dismiss() }) { openSettings() }
         } else {
             openSettings()
         }
