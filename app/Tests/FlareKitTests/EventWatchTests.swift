@@ -433,6 +433,49 @@ func aStreamThatEndsIsNotRestartedByAScanResult(code: Int32) async throws {
     await eventually("the run after the tick") { rig.docker.runCount == 2 }
 }
 
+// "Launch Docker" checks the images when Docker answers, and a check does
+// not call scanEnded. dockerStarted starts the stream at once with its
+// `ready` not counted, because the check covers it; the next event counts.
+// With no such call, the stream would wait for the feed tick, and its
+// `ready` would give one more full scan (R763). Before the watch starts,
+// with the switch off, or with a run that runs, it starts nothing.
+enum DockerStartedCase: String, CaseIterable, Sendable {
+    case dockerWasOff, notStarted, switchOff, runRuns
+}
+
+@MainActor
+@Test(arguments: DockerStartedCase.allCases)
+func dockerStartedStartsTheStreamWithItsReadyCovered(start: DockerStartedCase) async throws {
+    let rig = Rig()
+    if start == .notStarted {
+        rig.watch.dockerStarted()
+        await settle()
+        #expect(rig.docker.runCount == 0, "dockerStarted ran Docker before the watch started")
+        return
+    }
+    await rig.startWatching()
+    if start != .runRuns {
+        rig.docker.end(0, code: 9)
+        await eventually("the end of the run") { !rig.watch.dockerRunning }
+    }
+    if start == .switchOff {
+        rig.watch.setEnabled(false)
+    }
+
+    rig.watch.dockerStarted()
+    await settle()
+    guard start == .dockerWasOff else {
+        #expect(rig.docker.runCount == 1, "dockerStarted started a second run")
+        return
+    }
+    #expect(rig.docker.runCount == 2)
+    rig.docker.send(1, ready)
+    await settle()
+    #expect(rig.scheduler.events.isEmpty, "the ready that the check covers counted")
+    rig.docker.send(1, pull)
+    await eventually("the pull") { rig.scheduler.events == [.docker] }
+}
+
 @MainActor
 @Test func scanEndedStartsNothingWhileTheSwitchIsOff() async throws {
     let rig = Rig()

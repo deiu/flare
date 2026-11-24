@@ -1145,7 +1145,8 @@ private func hasPlaceholderYellow(_ image: CGImage, rows: Int) -> Bool {
     return false
 }
 
-// The one line at the bottom draws each of its seven messages (R693, R712). A
+// The one line at the bottom draws each of its seven messages, and the
+// three offers of the Docker line (R693, R712, R761). A
 // failed scan says "The last scan failed." whatever its raw text, so a long
 // raw text no longer makes the line taller: it is in the Health tab.
 @MainActor
@@ -1157,7 +1158,9 @@ private func hasPlaceholderYellow(_ image: CGImage, rows: Int) -> Bool {
         ("data", .data(words: "The vulnerability data is 11 days old", part: .top)),
         ("update", .update(version: "1.4.0")),
         ("notifications-off", .notificationsOff(.turnOn)),
-        ("docker-off", .dockerOff),
+        ("docker-off", .dockerOff(.learnMore)),
+        ("docker-launch", .dockerOff(.launch)),
+        ("docker-starting", .dockerOff(.starting)),
         (
             "not-checked",
             .notChecked(

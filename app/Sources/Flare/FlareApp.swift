@@ -31,7 +31,14 @@ struct FlareApp: App {
                             teller: model.teller,
                             notificationsButton: model.notificationsButton, settings: model.settings,
                             ignore: model.ignore,
-                            checks: model.check, update: ready, installUpdate: model.update.update,
+                            checks: model.check,
+                            // Docker.app is found by its fixed bundle ID,
+                            // each time the panel shows (R761).
+                            findDocker: {
+                                NSWorkspace.shared.urlForApplication(withBundleIdentifier: DockerLaunch.bundleID)
+                            },
+                            dockerLaunch: model.dockerLaunch,
+                            update: ready, installUpdate: model.update.update,
                             panelOpen: { AppDelegate.notifier?.panelOpen = $0 }, noCodeFolders: noCode)
                     }
                 }
@@ -368,6 +375,10 @@ final class AppModel: ObservableObject {
     /// The check of one thing, on the scheduler (check again design, section
     /// 5); nil when the engine is missing.
     let check: CheckController?
+    /// "Launch Docker" of the bottom line: it opens Docker.app and checks
+    /// the images when Docker answers (R761); nil when the engine is
+    /// missing.
+    let dockerLaunch: DockerLaunch?
     /// The update state (R678), driven by Sparkle in a release build. A local
     /// build has no update keys and so no driver, and it shows nothing.
     let update: UpdateModel
@@ -442,6 +453,7 @@ final class AppModel: ObservableObject {
             ignore = nil
             scheduler = nil
             check = nil
+            dockerLaunch = nil
             eventWatch = nil
             summaries = nil
             // With no engine the welcome could save no folder, and the
@@ -515,7 +527,27 @@ final class AppModel: ObservableObject {
         // The popover shows the result first; the banner follows. Only the
         // results of the scheduler's scans reach the teller: the output of
         // `last` below was shown when its scan ran (ruling R188).
-        scheduler.onResult = { [weak scheduler, presenter, teller, blind, eventWatch, folders] result, recorded, reasons in
+        // The launch of Docker is made before the result handler, which
+        // tells it each shown result. It waits with the Docker stream of the
+        // runner, checks through the scheduler, and tells the event watch
+        // when Docker answers, so the watch's stream starts with no extra
+        // scan (R761, R763).
+        let dockerLaunch = DockerLaunch(
+            streamer: runner, checker: scheduler,
+            open: { app in
+                // openApplication starts Docker.app, not the link of R752:
+                // that link opens only the window of a Docker.app that runs,
+                // and it does not start the backend. When Docker.app already
+                // runs with its engine stopped (for example after "Stop" in
+                // its menu), this call probably does not start the engine:
+                // the wait then ends after its 2 minutes and the button comes
+                // back (R764).
+                (try? await NSWorkspace.shared.openApplication(at: app, configuration: .init())) != nil
+            },
+            dockerStarted: { eventWatch.dockerStarted() },
+            sleep: { try await ContinuousClock().sleep(for: $0) })
+        self.dockerLaunch = dockerLaunch
+        scheduler.onResult = { [weak scheduler, presenter, teller, blind, eventWatch, folders, dockerLaunch] result, recorded, reasons in
             // A check does only the steps of R673: it never saves the reason
             // record, never reaches the blind or the event watch, and a
             // failed or locked one shows only on its card.
@@ -535,6 +567,9 @@ final class AppModel: ObservableObject {
             }
             if steps.present {
                 presenter.apply(result, now: Date())
+                // A shown result with the images checked ends a wait for
+                // Docker: the line it waited to clear is gone (R761).
+                dockerLaunch.resultShown(result)
                 // A terminal can change the folders, so the quiet row reads
                 // them again with each shown result (welcome design, section
                 // 8). The read takes no lock.

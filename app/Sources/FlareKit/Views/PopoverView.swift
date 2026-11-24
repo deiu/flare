@@ -73,6 +73,14 @@ public struct PopoverView: View {
     let settings: SettingsNavigation?
     let ignore: IgnoreController?
     let checks: CheckController?
+    /// Finds Docker.app (`DockerLaunch.bundleID`), for "Launch Docker" on
+    /// the line "Docker was not running" (R761). Like `findClaude`, it asks
+    /// Launch Services, so the popover asks it only when the panel shows,
+    /// never on a draw.
+    let findDocker: (() -> URL?)?
+    /// Opens Docker.app and checks the images when Docker answers; nil
+    /// keeps "Learn more" on the Docker line.
+    let dockerLaunch: DockerLaunch?
     /// The version of a ready update of Flare (`UpdateModel.ready`), or nil.
     /// A local build has no updater, so it always gives none (R677).
     let update: String?
@@ -103,6 +111,10 @@ public struct PopoverView: View {
     /// out of the Applications folder (to the Desktop or the Trash); the card
     /// then offers "Open in Claude" for that copy, as the editor list does.
     @State private var claudeApp: EditorApp?
+    /// Docker.app as the last look-up found it, asked each time the panel
+    /// shows for the reason of `claudeApp`. A Mac with Colima or another
+    /// Docker has none, and its Docker line keeps "Learn more" (R761).
+    @State private var dockerApp: URL?
 
     /// Makes the popover. `router` holds the views opened on top of the
     /// main view. `now` is the time that the header counts the age of the
@@ -121,7 +133,10 @@ public struct PopoverView: View {
     /// R193); with none, it has no link. `ignore` runs Ignore and Undo and
     /// gives the note of the bottom line; with none, the card has no Ignore
     /// button, for the tests that are not about it. `checks` runs "Check again"
-    /// and holds its results; with none, no view has the button. `update` is
+    /// and holds its results; with none, no view has the button.
+    /// `findDocker` finds Docker.app and `dockerLaunch` launches it, for
+    /// "Launch Docker" on the Docker line; with either missing, that line
+    /// keeps "Learn more" (R761). `update` is
     /// the version of a ready update, which the bottom line and the gear menu
     /// offer, and `installUpdate` installs it. `panelOpen` is told when the
     /// popover opens and when it leaves. With `noCodeFolders`, the main view
@@ -132,7 +147,8 @@ public struct PopoverView: View {
         notice: String? = nil, chooser: EditorChooser? = nil, findClaude: (() -> EditorApp?)? = nil,
         teller: Teller? = nil, notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
         settings: SettingsNavigation? = nil, ignore: IgnoreController? = nil,
-        checks: CheckController? = nil, update: String? = nil, installUpdate: @escaping () -> Void = {},
+        checks: CheckController? = nil, findDocker: (() -> URL?)? = nil, dockerLaunch: DockerLaunch? = nil,
+        update: String? = nil, installUpdate: @escaping () -> Void = {},
         panelOpen: @escaping (Bool) -> Void = { _ in }, noCodeFolders: Bool = false
     ) {
         self.presenter = presenter
@@ -147,6 +163,8 @@ public struct PopoverView: View {
         self.settings = settings
         self.ignore = ignore
         self.checks = checks
+        self.findDocker = findDocker
+        self.dockerLaunch = dockerLaunch
         self.update = update
         self.installUpdate = installUpdate
         self.panelOpen = panelOpen
@@ -174,6 +192,7 @@ public struct PopoverView: View {
             onEnter: {
                 panelOpen(true)
                 claudeApp = findClaude?()
+                dockerApp = findDocker?()
             })
         // A click on "Flare cannot see" asks the router for the Health tab,
         // and only a view can open the Settings window. The popover that the
@@ -205,11 +224,18 @@ public struct PopoverView: View {
             // an Undo is still in reach when the Ignore emptied the main view
             // into the all-clear view, and a failed Show again of the ignored
             // list says why where it was pressed (R550).
-            BottomLineSlot(
-                ignore: ignore, teller: teller,
-                inputs: BottomLineInputs(
-                    screen: presenter.screen, mainView: router.stack.isEmpty, update: update, notice: notice != nil),
-                undo: undo, action: bottomLineAction, learnMore: settings == nil ? nil : { showHealth(at: $0) })
+            // The Docker line offers "Launch Docker" only when the popover
+            // found Docker.app and can launch it, and no button while a
+            // launch waits (R761).
+            DockerStartReader(launch: dockerLaunch) { starting in
+                BottomLineSlot(
+                    ignore: ignore, teller: teller,
+                    inputs: BottomLineInputs(
+                        screen: presenter.screen, mainView: router.stack.isEmpty, update: update,
+                        notice: notice != nil,
+                        docker: DockerStart.of(canLaunch: dockerLaunch != nil && dockerApp != nil, starting: starting)),
+                    undo: undo, action: bottomLineAction, learnMore: settings == nil ? nil : { showHealth(at: $0) })
+            }
         }
         // The keys of the popover (proposal 4.4, R692) are hidden buttons, as
         // the ⌘Q button was: a shortcut of a hidden button works while the
@@ -237,11 +263,15 @@ public struct PopoverView: View {
     }
 
     /// bottomLineAction does what the button of the bottom line says: it
-    /// installs the update, or asks for notifications.
+    /// installs the update, asks for notifications, or launches Docker.app
+    /// that the panel found when it showed (R761). The app to open is that
+    /// look-up of a fixed bundle ID, never text of the feed or of a scan.
     private func bottomLineAction(_ message: BottomMessage) {
         switch message {
         case .update: installUpdate()
         case .notificationsOff(let line): notificationsButton(line)
+        case .dockerOff(.launch):
+            if let dockerApp { dockerLaunch?.launch(app: dockerApp) }
         case .ignored, .error, .data, .dockerOff, .notChecked: break
         }
     }

@@ -319,7 +319,7 @@ func theProgressCountsOnlyUrgentThings(row: ProgressRow) throws {
     ("a failed part wins over Docker off", 1.0, ["mac"], .allowed,
      .data(words: "Part of the scan failed", part: .failedAreas)),
     ("notifications off wins over Docker off", 1.0, [], .needed(.turnOn), .notificationsOff(.turnOn)),
-    ("Docker off alone", 1.0, [], .allowed, .dockerOff),
+    ("Docker off alone", 1.0, [], .allowed, .dockerOff(.learnMore)),
 ] as [(String, Double, [String], MacNotificationsLine, BottomMessage)])
 func dockerOffComesLastOnTheBottomLine(
     name: String, feedDays: Double, failed: [String], notifications: MacNotificationsLine, want: BottomMessage

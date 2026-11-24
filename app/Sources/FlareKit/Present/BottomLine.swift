@@ -28,8 +28,11 @@ public enum BottomMessage: Equatable, Sendable {
     /// the update and "Notifications are off", because Docker can be off for
     /// weeks and the line would then never show a more serious message
     /// (controller ruling of 2026-11-16 on R693). Health and the Docker
-    /// group still say it.
-    case dockerOff
+    /// group still say it. `start` says what the line offers: "Launch
+    /// Docker" when Docker.app is on this Mac, "Learn more" when it is not,
+    /// and no button while Flare waits for the Docker that it opened (owner,
+    /// 2026-11-24; R761).
+    case dockerOff(DockerStart)
     /// An input that the scan did not check and that the person can fix
     /// outside Flare: the Chrome data folder that macOS keeps Flare out of
     /// (R709, R712). `part` is where "Learn more" opens the Health tab.
@@ -37,15 +40,44 @@ public enum BottomMessage: Equatable, Sendable {
 
     /// learnMorePart is where "Learn more" of the message opens the Health
     /// tab (R676): the part that an error, a warning or the Chrome note
-    /// names, and for Docker off the group of the not checked list for
-    /// Docker. A message with a button of its own, or the note of an Ignore,
-    /// has no link.
+    /// names, and for Docker off with no Docker.app the group of the not
+    /// checked list for Docker. A message with a button of its own ("Launch
+    /// Docker" among them), the line of a Docker that starts, or the note of
+    /// an Ignore, has no link (R761).
     var learnMorePart: HealthPart? {
         switch self {
         case .error(_, let part), .data(_, let part), .notChecked(_, let part): part
-        case .dockerOff: .notChecked(reason: Presenter.dockerNotRunning)
-        case .ignored, .update, .notificationsOff: nil
+        case .dockerOff(.learnMore): .notChecked(reason: Presenter.dockerNotRunning)
+        case .dockerOff(.launch), .dockerOff(.starting), .ignored, .update, .notificationsOff: nil
         }
+    }
+}
+
+/// DockerStart is what the line "Docker was not running" offers (owner,
+/// 2026-11-24; R761).
+public enum DockerStart: Equatable, Sendable {
+    /// Docker.app is not on this Mac, or the popover has no way to start it:
+    /// "Learn more" opens the Docker group of the Health tab, as before. A
+    /// Mac with Colima or another Docker has no Docker.app, and Flare does
+    /// not know how that Docker starts.
+    case learnMore
+    /// Docker.app is on this Mac: "Launch Docker" opens it, and Flare checks
+    /// the images once Docker answers.
+    case launch
+    /// Flare opened Docker.app and waits for it to answer (`DockerLaunch`).
+    /// The line says so and has no button, because a second press would do
+    /// nothing (R761).
+    case starting
+
+    /// of gives the offer when Docker.app can be launched (`canLaunch`:
+    /// the popover found Docker.app and has a launch controller) and when a
+    /// launch waits for Docker (`starting`). A wait wins, so the line never
+    /// shows a live button while Docker starts. A popover with no
+    /// controller (a bundle with no engine, most tests) keeps "Learn more",
+    /// so a button that could do nothing never shows.
+    static func of(canLaunch: Bool, starting: Bool) -> DockerStart {
+        if starting { return .starting }
+        return canLaunch ? .launch : .learnMore
     }
 }
 
@@ -75,11 +107,14 @@ public enum BottomMessage: Equatable, Sendable {
 /// warning of old data: the scan is complete, and only the Chrome
 /// extensions are not checked.
 ///
+/// `docker` is what the Docker line offers (R761): it changes the button
+/// of that line, never its place in the order.
+///
 /// With a `notice` no scan can run, so nothing but the note shows: the
 /// notice is the one thing to say, and an Undo must stay in reach.
 func bottomMessage(
     note: IgnoreNote?, screen: Screen, mainView: Bool, update: String?, notifications: MacNotificationsLine?,
-    notice: Bool
+    notice: Bool, docker: DockerStart = .learnMore
 ) -> BottomMessage? {
     if let note {
         return .ignored(note)
@@ -102,7 +137,7 @@ func bottomMessage(
         }
     }
     if screen.notCheckedReasons.contains(Presenter.dockerNotRunning) {
-        return .dockerOff
+        return .dockerOff(docker)
     }
     guard mainView else { return nil }
     if screen.notCheckedReasons.contains(browserDataNotReadable) {
@@ -123,6 +158,11 @@ let browserDataNotReadable = "browser_data_not_readable"
 /// note (R712); the update words are `UpdateWords`.
 enum BottomLineWords {
     static let dockerOff = "Docker was not running: images not checked"
+    /// The line while Flare waits for the Docker that it opened (R761). It
+    /// names no time, because Docker can take a few seconds or two minutes.
+    static let dockerStarting = "Starting Docker…"
+    /// The button that opens Docker.app (owner, 2026-11-24).
+    static let launchDocker = "Launch Docker"
     /// The Chrome note says what Flare did not check and why. What the
     /// person can do (Full Disk Access) is in the Health tab, which "Learn
     /// more" opens, because the line has room for one short sentence.

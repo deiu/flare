@@ -3,8 +3,9 @@ import SwiftUI
 // The one line at the bottom of the popover (redesign proposal 5.2, mockup
 // 1.5; R693). It takes the place of the note of an Ignore, the line
 // "Notifications are off" and the footer, which could stack as three bars.
-// It also draws "Docker was not running" and the note of the Chrome folder
-// that Flare cannot read (R712).
+// It also draws "Docker was not running", with "Launch Docker" when
+// Docker.app is on the Mac (R761), and the note of the Chrome folder that
+// Flare cannot read (R712).
 // `bottomMessage` decides what it says; this file only draws it.
 
 /// BottomLineView draws one message of the bottom line: its glyph, its
@@ -13,8 +14,8 @@ struct BottomLineView: View {
     let message: BottomMessage
     /// Takes back the ignore of the note.
     let undo: (Thing.ID) -> Void
-    /// The button of an update or of "Notifications are off". It gets the
-    /// message that the person saw, so a state that changes between the
+    /// The button of an update, of "Notifications are off" or "Launch
+    /// Docker". It gets the message that the person saw, so a state that changes between the
     /// drawing and the click cannot change what the button does.
     let action: (BottomMessage) -> Void
     /// Opens the Health tab at a part; nil gives no "Learn more" link, for a
@@ -67,6 +68,7 @@ struct BottomLineView: View {
         case .error(let words, _), .data(let words, _), .notChecked(let words, _): words
         case .update(let version): UpdateWords.ready(version)
         case .notificationsOff: NotificationsOff.sentence
+        case .dockerOff(.starting): BottomLineWords.dockerStarting
         case .dockerOff: BottomLineWords.dockerOff
         }
     }
@@ -96,7 +98,15 @@ struct BottomLineView: View {
             if let id = note.undo {
                 lineButton("Undo", help: "Show it again in its tab") { undo(id) }
             }
-        case .error, .data, .dockerOff, .notChecked:
+        case .dockerOff(.launch):
+            lineButton(
+                BottomLineWords.launchDocker, help: "Open Docker, then check the Docker images when it runs"
+            ) { action(message) }
+        case .dockerOff(.starting):
+            // No button while Flare waits: a second press would do nothing
+            // (R761).
+            EmptyView()
+        case .error, .data, .dockerOff(.learnMore), .notChecked:
             if let learnMore, let part = message.learnMorePart {
                 LearnMoreLink { learnMore(part) }
             }
@@ -124,11 +134,41 @@ struct BottomLineInputs: Equatable {
     let mainView: Bool
     let update: String?
     let notice: Bool
+    /// What the Docker line offers (R761); "Learn more" unless the popover
+    /// can launch Docker.app.
+    var docker: DockerStart = .learnMore
 
     /// message gives the message of the line for `note` and `line`
     /// (bottomMessage).
     func message(note: IgnoreNote?, line: MacNotificationsLine?) -> BottomMessage? {
-        bottomMessage(note: note, screen: screen, mainView: mainView, update: update, notifications: line, notice: notice)
+        bottomMessage(
+            note: note, screen: screen, mainView: mainView, update: update, notifications: line, notice: notice,
+            docker: docker)
+    }
+}
+
+/// DockerStartReader gives its content whether a launch of Docker waits
+/// (`DockerLaunch.starting`, R761). The controller is optional and a
+/// property wrapper cannot be, so the reader observes it only when it is
+/// given; with none, nothing waits. It hands the content the value, never
+/// a closure, for the reason that `BottomLineSlot` gives.
+struct DockerStartReader<Content: View>: View {
+    let launch: DockerLaunch?
+    @ViewBuilder let content: (Bool) -> Content
+
+    var body: some View {
+        if let launch {
+            Observing(launch: launch, content: content)
+        } else {
+            content(false)
+        }
+    }
+
+    private struct Observing: View {
+        @ObservedObject var launch: DockerLaunch
+        let content: (Bool) -> Content
+
+        var body: some View { content(launch.starting) }
     }
 }
 

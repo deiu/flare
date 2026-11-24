@@ -107,7 +107,7 @@ func bottomLineShowsTheMostSeriousMessage(
     let docker = bottomMessage(
         note: nil, screen: screen(error: false, oldData: false, notChecked: ["docker_not_running"]), mainView: false,
         update: nil, notifications: nil, notice: false)
-    #expect(docker == .dockerOff)
+    #expect(docker == .dockerOff(.learnMore))
     #expect(docker?.learnMorePart == .notChecked(reason: "docker_not_running"))
     let chromeNote = bottomMessage(
         note: nil, screen: screen(error: false, oldData: false, notChecked: chrome), mainView: true, update: nil,
@@ -122,6 +122,41 @@ func bottomLineShowsTheMostSeriousMessage(
         note: nil, screen: screen(error: false, oldData: false), mainView: true, update: nil,
         notifications: .needed(.allow), notice: false)
     #expect(line == .notificationsOff(.allow))
+}
+
+// The Docker line offers "Launch Docker" only when the popover found
+// Docker.app and can launch it, and nothing while a launch waits, so it
+// never shows a live button during the wait (owner, 2026-11-24; R761).
+@Test(arguments: [
+    ("no Docker.app keeps Learn more", false, false, DockerStart.learnMore),
+    ("Docker.app gives Launch Docker", true, false, .launch),
+    ("a wait wins over the button", true, true, .starting),
+    ("a wait shows also with no Docker.app found now", false, true, .starting),
+] as [(String, Bool, Bool, DockerStart)])
+func theDockerLineOffersALaunchOnlyWhenItCanStartDocker(
+    row: String, canLaunch: Bool, starting: Bool, want: DockerStart
+) {
+    #expect(DockerStart.of(canLaunch: canLaunch, starting: starting) == want, "\(row)")
+}
+
+// The offer changes the button of the Docker line, never its place in the
+// order, and only the line with no Docker.app links to the Health tab: a
+// line with "Launch Docker" or a wait has no "Learn more" (R761).
+@Test(arguments: [
+    (DockerStart.learnMore, HealthPart?.some(.notChecked(reason: "docker_not_running"))),
+    (.launch, nil),
+    (.starting, nil),
+] as [(DockerStart, HealthPart?)])
+func eachDockerOfferKeepsItsPlaceAndOnlyLearnMoreLinks(offer: DockerStart, link: HealthPart?) {
+    let docker = bottomMessage(
+        note: nil, screen: screen(error: false, oldData: false, notChecked: dockerAndChrome), mainView: true,
+        update: nil, notifications: .allowed, notice: false, docker: offer)
+    #expect(docker == .dockerOff(offer))
+    #expect(docker?.learnMorePart == link)
+    let notificationsOff = bottomMessage(
+        note: nil, screen: screen(error: false, oldData: false, notChecked: dockerAndChrome), mainView: true,
+        update: nil, notifications: off, notice: false, docker: offer)
+    #expect(notificationsOff == .notificationsOff(.turnOn))
 }
 
 // The popover gives the line back when the note of an Ignore goes after its

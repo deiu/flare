@@ -143,6 +143,20 @@ public final class EventWatch {
         runFeedChecks(firstWait: Scheduler.quietTime)
     }
 
+    /// dockerStarted is called by `DockerLaunch` when the Docker that the
+    /// person launched answers (R763). The launch then asks for a check of
+    /// the Docker area, and a check does not call `scanEnded`, so with no
+    /// call here the stream would stay off until the next feed tick, and the
+    /// `ready` of that run would count as an event and give one more full
+    /// scan. So, when the switch is on and no run runs, a run starts here
+    /// whose `ready` does not count: the check covers it. `dockerWasOff`
+    /// is left as it is: while the run runs no scan result can start
+    /// another, and `dockerEnded` sets it again when the run ends.
+    public func dockerStarted() {
+        guard started, enabled, dockerTask == nil else { return }
+        startDocker(readyCounts: false)
+    }
+
     // MARK: The switch
 
     private func turnOn() {
@@ -280,15 +294,18 @@ public final class EventWatch {
 
     // MARK: The Docker stream
 
-    /// startDocker starts a Docker run when none runs (R597).
-    private func startDocker() {
+    /// startDocker starts a Docker run when none runs (R597). `readyCounts`
+    /// false keeps the `ready` of the run from counting as an event, for a
+    /// run that a check already covers (`dockerStarted`, R763); nil leaves
+    /// it to R597.
+    private func startDocker(readyCounts given: Bool? = nil) {
         guard enabled, dockerTask == nil else { return }
         dockerRun += 1
         let run = dockerRun
         // Whether this run's `ready` counts is fixed now: the `ready` of the
         // first run of the session (or after the launch of the watch) is
         // covered by the launch scan.
-        let readyCounts = dockerEndedBefore
+        let readyCounts = given ?? dockerEndedBefore
         let printedReady = ReadyFlag()
         let onLine: @Sendable (DockerEventLine) -> Void = { [weak self] line in
             // The flag is set here, before the run returns, because the hop
