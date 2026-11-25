@@ -17,9 +17,10 @@ import (
 )
 
 // seedCriticalApp saves a scan output with one critical, exposed Mac app
-// finding, which has tier notify but is no alert, so it is a summary item.
-// The output has its thing too, as a scan saves it, so that a "Tomorrow"
-// mark can name it.
+// finding, which has tier notify but is no proven threat. The output has its
+// thing too, as a scan saves it, so that a "Tomorrow" mark can name it. With
+// no sent row the finding alerts at the next scan (ruling R788) and is no
+// summary item; seedFirstRow makes it an item of the first summary.
 func seedCriticalApp(t *testing.T, dir string, now time.Time) finding.Finding {
 	t.Helper()
 	f := finding.Finding{
@@ -59,10 +60,31 @@ func seedCriticalApp(t *testing.T, dir string, now time.Time) finding.Finding {
 	return f
 }
 
+// seedFirstRow saves the row that the first scan records for f on
+// channel first: the first scan does not alert, so the first summary lists
+// what it saw.
+func seedFirstRow(t *testing.T, dir string, f finding.Finding, at time.Time) {
+	t.Helper()
+	db, err := edb.Open(filepath.Join(dir, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	facts, err := json.Marshal(f.Facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := edb.NotifiedRow{Key: f.Key, VulnID: finding.NotifyID(f), Tier: f.Tier, Facts: facts, Date: at, Channel: finding.ChannelFirst}
+	if err := db.SaveNotified([]edb.NotifiedRow{row}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSummaryRecordsOnlyWhenDueAndAsked(t *testing.T) {
 	now := time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
 	f := seedCriticalApp(t, dir, now.Add(-time.Hour))
+	seedFirstRow(t, dir, f, now.Add(-time.Hour))
 	o := Options{DataDir: dir}
 
 	// Without record nothing is written, so a second look is the same.

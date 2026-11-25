@@ -993,9 +993,45 @@ func runSummary(t *testing.T, data string, extra ...string) (summaryJSON, int) {
 	return s, code
 }
 
+// seedFirstRows saves, for each finding of the saved scan, the row that the
+// first scan records on channel first. With no row an Urgent finding alerts
+// at the next scan (ruling R788) and is no summary item; the first summary
+// lists what the first scan saw.
+func seedFirstRows(t *testing.T, data string, at time.Time) {
+	t.Helper()
+	db, err := edb.Open(filepath.Join(data, "engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	body, ok, err := db.LastOutput()
+	if err != nil || !ok {
+		t.Fatalf("saved output: %v, found %v", err, ok)
+	}
+	var out finding.Output
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	var rows []edb.NotifiedRow
+	for _, f := range out.Findings {
+		// The saved JSON has no facts, so they come from the finding, as the
+		// summary command reads them.
+		f.Facts = finding.FactsOf(f)
+		facts, err := json.Marshal(f.Facts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, edb.NotifiedRow{Key: f.Key, VulnID: finding.NotifyID(f), Tier: f.Tier, Facts: facts, Date: at, Channel: finding.ChannelFirst})
+	}
+	if err := db.SaveNotified(rows); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTheSummaryCommandShowsAndRecords(t *testing.T) {
 	data := t.TempDir()
 	seedSavedScan(t, data)
+	seedFirstRows(t, data, time.Date(2026, 11, 5, 8, 0, 0, 0, time.UTC))
 	for _, record := range [][]string{nil, nil} {
 		s, code := runSummary(t, data, record...)
 		if code != exitOK || !s.Due || len(s.New) != 1 || s.Open != 1 {

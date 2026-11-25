@@ -157,28 +157,33 @@ const engineReminderAfter = 30 * 24 * time.Hour
 // Notifications returns the alerts to send now and the findings they cover,
 // by key, with the tier, facts and channel to record as sent.
 //
-// Ruling R69 (owner decision 2026-11-05): only a proven threat interrupts the
-// person (Alerts). Every other due finding waits for the daily summary
-// (BuildSummary), so here the tier alone never makes an alert.
+// Ruling R788 (owner decision 2026-11-25) changes ruling R69 (owner decision
+// 2026-11-05): every new Urgent finding alerts at once (UrgentDue), not only
+// a proven threat (Alerts). A proven threat keeps what is its own: the 3-day
+// reminder (Reminders), a new alert when its "Tomorrow" mark ends, and the
+// sound. A finding below the Urgent tier never alerts; it waits for the
+// daily summary (BuildSummary).
 //
 // Main design 7.2: one CVE in many repos or components is one alert, and it
 // alerts again only when it becomes more urgent. Ruling R28: the state is per
 // primary ID, not per finding key, because a repeated alarm is the owner's
 // worst error; a version bump that is still affected, a rebuilt image with a
 // new digest or a repo read for the first time gives a new key for a CVE the
-// person was already told about.
+// person was already told about. So a thing that is already in Urgent alerts
+// only for a new flaw ID, never again for the flaws it was told.
 //
-// A finding is due when Alerts is true and its notify ID has no sent row, or
-// it is more urgent than the merge of the rows of that ID (MoreUrgent), or
-// its fix came since then (fixCame): a finding used by attackers with no fix
-// waited in the summary, and its fix is the news. The merge of a group has a
-// fix when any member had one, so the finding's own row is read for this too
-// (ruling R71); its key holds the installed version, which a new fix in the
-// feed does not change. The rows of every channel
-// count here. A summary row told the person already, and a row on channel
-// first stands for a finding that the first summary lists, so neither may
-// make an alert of the same facts. A row from before ruling R69 reads as an
-// alert row (edb), so a KEV finding that the old rule told stays quiet.
+// A finding is due when UrgentDue is true and its notify ID has no sent row,
+// or it is more urgent than the merge of the rows of that ID (MoreUrgent), or
+// its fix came since then (fixCame): a finding with no fix that the person
+// was told about alerts again when its fix comes, because the fix is the
+// news. The merge of a group has a fix when any member had one, so the
+// finding's own row is read for this too (ruling R71); its key holds the
+// installed version, which a new fix in the feed does not change. The rows of
+// every channel count here. A summary row told the person already, and a row
+// on channel first stands for a finding that the first summary lists, so
+// neither may make an alert of the same facts. A row from before ruling R69
+// reads as an alert row (edb), so a finding that the old rule told stays
+// quiet.
 //
 // The first scan never alerts (first true): the person has just installed
 // Flare, and the first summary lists all it found. Its due findings are
@@ -191,11 +196,11 @@ const engineReminderAfter = 30 * 24 * time.Hour
 // so that an update that is still behind keeps the state. Ruling R59 does the
 // same for the vulnerabilities of one Mac tool. A group alert lists every
 // member, so it records every member that the summary would list too (tier
-// notify, or EngineDue), with its own facts: else a critical member that did
-// not alert would be news to the next summary, right after the alert.
+// notify, or EngineDue), with its own facts: else a member that did not
+// alert would be news to the next summary, right after the alert.
 //
 // Ruling R66: an engine finding of a host browser alerts, marked not sure,
-// when Alerts says so, although its tier stays top. The row records that
+// when EngineDue says so, although its tier stays top. The row records that
 // real tier, so the host's own certain finding is still more urgent than it.
 //
 // The due findings of one primary ID make one alert, which takes its title,
@@ -206,8 +211,9 @@ const engineReminderAfter = 30 * 24 * time.Hour
 // ended in this scan (things design, section 5). Such a finding is due when
 // Alerts is true, whatever the sent rows say: the owner chose that an alert
 // put aside comes again, with the same reason and urgency, which goes past
-// the notify-once rule of R28 and R69. Every caller other than the scan
-// passes nil.
+// the notify-once rule of R28 and R69. Only a proven threat comes again this
+// way (ruling R788): an Urgent thing that the person puts aside each day
+// must not alert each day. Every caller other than the scan passes nil.
 func Notifications(active []Finding, sent map[string]Sent, now time.Time, first bool, returning map[string]bool) ([]Notification, map[string]Sent) {
 	channel := ChannelAlert
 	if first {
@@ -239,14 +245,26 @@ func Notifications(active []Finding, sent map[string]Sent, now time.Time, first 
 	return buildNotifications(due, active, nil, nil, now), recorded
 }
 
-// alertDue reports whether a finding alerts now: Alerts is true, and its
-// notify ID has no sent row, or it is more urgent than the merge of the rows
-// of that ID, or its fix came since the merge or since its own row (ruling
-// R71). told is sentByVuln of all of sent, the rows of every channel.
-// Notifications sends what it says, and BuildSummary leaves it out (ruling
-// R75), so that a summary never records a row that silences an alert.
+// UrgentDue reports whether a finding is of the kind that alerts at once
+// when it is new (ruling R788): it would put its thing in the Urgent tab
+// (tier notify, or EngineDue, as the things read it), or it is a proven
+// threat (Alerts). A hidden finding never alerts, because the person cannot
+// see it.
+func UrgentDue(f Finding) bool {
+	return f.Tier != Hidden && (f.Tier == Notify || EngineDue(f) || Alerts(f))
+}
+
+// alertDue reports whether a finding alerts now: UrgentDue is true (ruling
+// R788), and its notify ID has no sent row, or it is more urgent than the
+// merge of the rows of that ID, or its fix came since the merge or since its
+// own row (ruling R71). told is sentByVuln of all of sent, the rows of every
+// channel. Notifications sends what it says, and BuildSummary leaves it out
+// (ruling R75), so that a summary never records a row that silences an
+// alert. Only a proven threat (Alerts) has the reminder, the return of a
+// "Tomorrow" mark and the sound; this test is the same for every Urgent
+// finding.
 func alertDue(f Finding, told, sent map[string]Sent) bool {
-	if !Alerts(f) {
+	if !UrgentDue(f) {
 		return false
 	}
 	s, ok := told[NotifyID(f)]

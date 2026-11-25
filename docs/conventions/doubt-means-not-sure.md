@@ -14,10 +14,11 @@ requirement: >
   Python that is not certain, not malicious and not exploited is at the
   list tier at most (owner, ruling R667), and that a certain critical flaw
   of a dev dependency is at the top tier, not the list tier (owner, ruling
-  R668). Ruling R69 decides which due findings
-  interrupt the person, in place of the notification tables of the specs.
-  The engine notification of a host browser (R66) interrupts only when
-  attackers use the flaw. An input that Flare cannot check goes
+  R668). Ruling R69, as ruling R788 changes it, decides which due findings
+  interrupt the person, in place of the notification tables of the specs:
+  every new Urgent finding interrupts. The engine notification of a host
+  browser (R66) interrupts as any Urgent finding, marked not sure. An input
+  that Flare cannot check goes
   to the "not checked" list with a reason; it is never skipped without a
   word.
 purpose: >

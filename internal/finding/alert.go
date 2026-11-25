@@ -6,13 +6,18 @@ import (
 	"time"
 )
 
-// Alerts reports whether a finding interrupts the person at once (ruling
-// R69). Only a proven threat does: a certain malicious package, or a certain
-// finding that attackers use and that has a fix. A finding that attackers use
-// and that has no fix, or whose fix is unknown (lacksFix), waits in the
-// summary, and alerts when the fix comes (fixCame). The engine finding of a host browser is never certain, so it has
-// its own path (ruling R66): it alerts on the same proof, and its text says
-// "not sure".
+// Alerts reports whether a finding is a proven threat (ruling R69): a
+// certain malicious package, or a certain finding that attackers use and that
+// has a fix. A finding that attackers use and that has no fix, or whose fix
+// is unknown (lacksFix), is no proven threat until the fix comes (fixCame).
+// The engine finding of a host browser is never certain, so it has its own
+// path (ruling R66): it is a proven threat on the same proof, and its text
+// says "not sure".
+//
+// Since ruling R788 every new Urgent finding alerts at once (UrgentDue), and
+// Alerts no longer decides that alone. A proven threat keeps what is its
+// own: the 3-day reminder (Reminders), a new alert when its "Tomorrow" mark
+// ends (Notifications), the sound and the order of the banner (alertRank).
 func Alerts(f Finding) bool {
 	if f.Tier == Hidden {
 		return false
@@ -37,9 +42,10 @@ func Alerts(f Finding) bool {
 	return EngineDue(f) && Exploited(facts) && !lacksFix(facts)
 }
 
-// fixCame reports whether a fix came for a finding that had none, which is the
-// moment that a finding used by attackers alerts after it waited in the summary.
-// A change between no fix and an unknown fix is not a fix that came.
+// fixCame reports whether a fix came for a finding that had none. The fix is
+// news, so the finding alerts again, although the person was told about it
+// without a fix. A change between no fix and an unknown fix is not a fix that
+// came.
 func fixCame(old, cur Facts) bool {
 	return lacksFix(old) && !lacksFix(cur)
 }
@@ -59,8 +65,8 @@ func fixCame(old, cur Facts) bool {
 // facts it must not end the mark and alert again. A member that grew but
 // stays below the merge does not end it either, as it would not notify.
 //
-// When the mark never saw the notify ID, f ends it when it alerts, or when
-// its tier is above every tier the mark kept: a new flaw that is less urgent
+// When the mark never saw the notify ID, f ends it when it is a proven
+// threat (Alerts), or when its tier is above every tier the mark kept: a new flaw that is less urgent
 // than what the person put aside is no reason to show the thing early.
 func EndsTomorrow(stored map[string]Sent, f Finding) bool {
 	if s, ok := sentByVuln(stored)[NotifyID(f)]; ok {

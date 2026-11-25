@@ -429,6 +429,7 @@ func TestTheSummaryLeavesOutAMarkedThing(t *testing.T) {
 	now := time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
 	f := seedCriticalApp(t, dir, now.Add(-time.Hour))
+	seedFirstRow(t, dir, f, now.Add(-time.Hour))
 	id, _, _ := things.ID(f.Component)
 	o := Options{DataDir: dir, Now: func() time.Time { return now }}
 	if err := Tomorrow(o, id, now.Add(10*time.Hour)); err != nil {
@@ -442,8 +443,8 @@ func TestTheSummaryLeavesOutAMarkedThing(t *testing.T) {
 	if len(s.New) != 0 || s.Open != 0 {
 		t.Errorf("summary = %+v while the mark holds, want the app left out", s)
 	}
-	if _, ok := notifiedRows(t, o)[f.Key]; ok {
-		t.Error("the summary recorded a row for the app put aside")
+	if row := notifiedRows(t, o)[f.Key]; row.Channel != finding.ChannelFirst {
+		t.Errorf("row = %+v, want only the first scan's row for the app put aside", row)
 	}
 	s, err = Summary(o, false, now.Add(10*time.Hour))
 	if err != nil {

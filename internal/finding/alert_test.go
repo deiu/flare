@@ -156,8 +156,8 @@ func TestATomorrowMarkEndsOnlyWhenTheFindingGetsWorse(t *testing.T) {
 
 // TestAReturningFindingAlertsAgainOnlyWhenItAlerts checks the returning
 // keys of Notifications: a finding whose "Tomorrow" mark ended alerts again
-// although its alert was sent, and a returning finding that is no alert
-// stays with the summary.
+// although its alert was sent, and a told returning finding that is not a
+// proven threat stays quiet (ruling R788).
 func TestAReturningFindingAlertsAgainOnlyWhenItAlerts(t *testing.T) {
 	kev := kevMacOS()
 	sent := alertRow(kev, ChannelAlert, now.Add(-time.Hour))
@@ -169,7 +169,8 @@ func TestAReturningFindingAlertsAgainOnlyWhenItAlerts(t *testing.T) {
 		t.Fatalf("alerts = %+v, recorded %v; want the alert again, recorded now", got, rec)
 	}
 	critical := appVuln("Chrome", "CVE-2026-0001", "121.0", feed.SeverityCritical, false)
-	if got, _ := Notifications([]Finding{critical}, nil, now, false, map[string]bool{critical.Key: true}); len(got) != 0 {
+	told := alertRow(critical, ChannelSummary, now.Add(-time.Hour))
+	if got, _ := Notifications([]Finding{critical}, told, now, false, map[string]bool{critical.Key: true}); len(got) != 0 {
 		t.Fatalf("alerts = %+v for a returning summary item, want none", got)
 	}
 }
