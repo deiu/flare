@@ -110,12 +110,16 @@ import Testing
 // A click on "Flare cannot see" opens the Health tab of the Settings window,
 // which only a view can do (it holds the openSettings action). The router
 // keeps the request until the popover acts on it, so a click that launches
-// Flare, before the popover exists, is not lost (ruling R703).
+// Flare, before the popover exists, is not lost (ruling R703). A tab request
+// of an earlier click that the main view has not taken yet must not move the
+// main view behind the Health tab.
 @MainActor
 @Test func aClickOnABlindAlertAsksForTheHealthPage() {
     let router = PopoverRouter(stack: [.detail("repo|/src/app")])
+    router.show(tab: .high)
     router.openHealth()
     #expect(router.healthRequested)
+    #expect(router.requestedTab == nil)
     #expect(router.stack.isEmpty)
     router.healthShown()
     #expect(!router.healthRequested)

@@ -519,10 +519,13 @@ final class AppModel: ObservableObject {
         // early return for a missing engine below must still give the model.
         let updater = SparkleUpdater(info: Bundle.main.infoDictionary)
         // A probe that finds a new version posts one notification through
-        // the gate of the Teller (R791).
+        // the gate of the Teller, and a probe that finds none removes it,
+        // also a held copy (R791).
         let update = UpdateModel(
             driver: updater,
-            announcer: UpdateAnnouncer(tell: { [teller] in await teller.tell($0) }, defaults: .standard))
+            announcer: UpdateAnnouncer(
+                tell: { [teller] in await teller.tell($0) }, withdraw: { [teller] in teller.withdraw($0) },
+                defaults: .standard))
         self.update = update
         updater?.model = update
         // The probe loop lives as long as the app. A local build has no

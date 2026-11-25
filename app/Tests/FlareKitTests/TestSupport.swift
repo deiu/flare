@@ -306,6 +306,8 @@ final class FakeNotifier: Notifying {
     var postGate: Gate?
     /// The notifications that were posted, in order.
     private(set) var posted: [NotificationContent] = []
+    /// The IDs of the notifications that were removed, in order.
+    private(set) var removed: [String] = []
     /// The number of times the app asked the person.
     private(set) var asked = 0
     var onOpen: (NotificationTarget) -> Void = { _ in }
@@ -337,6 +339,10 @@ final class FakeNotifier: Notifying {
         }
         if failPosts { throw PostFailed() }
         posted.append(content)
+    }
+
+    func remove(id: String) {
+        removed.append(id)
     }
 }
 

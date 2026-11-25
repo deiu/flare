@@ -237,8 +237,8 @@ has the same designated requirement (identifier and team).
   (`checkForUpdateInformation`) 2 minutes after the launch and then each hour
   from the launch, while the About switch is on (R791). A probe that finds an
   update shows the popover line and posts one notification for that version,
-  and opens no window. The line "Update…", the gear item, a click on the
-  notification and "Check for updates" start a check that the person starts,
+  and opens no window. The button "Update" of the line at the top of the main view, the gear
+  item, a click on the notification and "Check for updates" start a check that the person starts,
   which reads the appcast again and opens Sparkle's window, in front of other
   apps. There are no gentle reminders, because no scheduled check runs.
 - Signing list, from the inside out, each with the flags of the build (hardened

@@ -263,6 +263,16 @@ public final class Teller: ObservableObject {
         }
     }
 
+    /// withdraw removes the notification with `id`, because it is no longer
+    /// true: the update that it names is installed (R791). A held copy goes
+    /// too, or it would post at the display wake. It reads no gate: a
+    /// removal shows nothing, so the switch, the permission and the display
+    /// do not matter.
+    public func withdraw(_ id: String) {
+        heldPosts.removeAll { $0.id == id }
+        notifier?.remove(id: id)
+    }
+
     /// onHeldMissed is called when a held post may be missed: macOS refused
     /// it, or the switch or the permission said no before it could post. The
     /// engine recorded it, so the app says so in the footer (R187, R735).

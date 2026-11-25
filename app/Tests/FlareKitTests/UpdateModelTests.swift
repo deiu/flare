@@ -114,8 +114,10 @@ func updatesAreOffWithoutBothKeys(name: String, info: [String: String]?, on: Boo
     #expect(!model.automaticallyChecks)
 }
 
+// The gear item's VoiceOver hint says what the update line and the
+// notification say, so the person hears the same words (R791).
 @Test func theReadyLineSaysTheVersion() {
-    #expect(UpdateWords.ready("0.3.0") == "Flare 0.3.0 is ready.")
+    #expect(UpdateWords.ready("0.3.0") == "Flare 0.3.0 is available.")
 }
 
 // A probe runs each hour, so the same version is found each hour; only the
@@ -126,7 +128,7 @@ func updatesAreOffWithoutBothKeys(name: String, info: [String: String]?, on: Boo
     await withDefaults { defaults in
         let tell = FakeTell()
         let model = UpdateModel(
-            driver: FakeDriver(), announcer: UpdateAnnouncer(tell: tell.tell, defaults: defaults))
+            driver: FakeDriver(), announcer: UpdateAnnouncer(tell: tell.tell, withdraw: { _ in }, defaults: defaults))
         model.found(version: "0.5.0")
         await eventually("the first post") { tell.posts.count == 1 }
         await eventually("the record") { defaults.string(forKey: UpdateAnnouncer.key) == "0.5.0" }
@@ -148,7 +150,7 @@ func updatesAreOffWithoutBothKeys(name: String, info: [String: String]?, on: Boo
     await withDefaults { defaults in
         let tell = FakeTell()
         let model = UpdateModel(
-            driver: FakeDriver(), announcer: UpdateAnnouncer(tell: tell.tell, defaults: defaults))
+            driver: FakeDriver(), announcer: UpdateAnnouncer(tell: tell.tell, withdraw: { _ in }, defaults: defaults))
         model.found(version: "0.5.0")
         await eventually("the record of 0.5.0") { defaults.string(forKey: UpdateAnnouncer.key) == "0.5.0" }
         model.found(version: "0.6.0")
@@ -165,7 +167,7 @@ func updatesAreOffWithoutBothKeys(name: String, info: [String: String]?, on: Boo
     await withDefaults { defaults in
         let tell = FakeTell([.missed])
         let model = UpdateModel(
-            driver: FakeDriver(), announcer: UpdateAnnouncer(tell: tell.tell, defaults: defaults))
+            driver: FakeDriver(), announcer: UpdateAnnouncer(tell: tell.tell, withdraw: { _ in }, defaults: defaults))
         model.found(version: "0.5.0")
         await eventually("the missed post") { tell.posts.count == 1 }
         await settle()
@@ -183,7 +185,7 @@ func updatesAreOffWithoutBothKeys(name: String, info: [String: String]?, on: Boo
     await withDefaults { defaults in
         let tell = FakeTell([.held])
         let model = UpdateModel(
-            driver: FakeDriver(), announcer: UpdateAnnouncer(tell: tell.tell, defaults: defaults))
+            driver: FakeDriver(), announcer: UpdateAnnouncer(tell: tell.tell, withdraw: { _ in }, defaults: defaults))
         model.found(version: "0.5.0")
         await eventually("the record") { defaults.string(forKey: UpdateAnnouncer.key) == "0.5.0" }
         model.found(version: "0.5.0")
@@ -200,7 +202,7 @@ func updatesAreOffWithoutBothKeys(name: String, info: [String: String]?, on: Boo
     await withDefaults { defaults in
         let tell = FakeTell()
         let model = UpdateModel(
-            driver: FakeDriver(), announcer: UpdateAnnouncer(tell: tell.tell, defaults: defaults))
+            driver: FakeDriver(), announcer: UpdateAnnouncer(tell: tell.tell, withdraw: { _ in }, defaults: defaults))
         model.seen(version: "0.5.0")
         model.found(version: "0.5.0")
         await settle()
@@ -209,6 +211,28 @@ func updatesAreOffWithoutBothKeys(name: String, info: [String: String]?, on: Boo
         // A newer version that the person did not see still posts.
         model.found(version: "0.6.0")
         await eventually("the post of 0.6.0") { tell.posts.count == 1 }
+    }
+}
+
+// Flare's notifications stay on screen (R790), so the notification of a
+// version would stay after the person installed it, and a click on it would
+// show "You're up to date". A probe that finds no version removes it, and
+// the first probe after the relaunch into the new version is such a probe.
+// The record stays, so the same version is never announced again.
+@MainActor
+@Test func aProbeThatFindsNoVersionRemovesTheUpdateNotification() async {
+    await withDefaults { defaults in
+        let notifier = FakeNotifier(.allowed)
+        let teller = Teller(notifier: notifier, display: FakeDisplay(awake: true), clock: TestClock())
+        let model = UpdateModel(
+            driver: FakeDriver(),
+            announcer: UpdateAnnouncer(tell: teller.tell, withdraw: teller.withdraw, defaults: defaults))
+        model.found(version: "0.5.0")
+        await eventually("the post") { notifier.posted.count == 1 }
+        #expect(notifier.removed.isEmpty)
+        model.noneFound()
+        #expect(notifier.removed == ["update"])
+        #expect(defaults.string(forKey: UpdateAnnouncer.key) == "0.5.0")
     }
 }
 

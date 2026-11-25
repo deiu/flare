@@ -119,7 +119,9 @@ public enum IconState: Sendable, Equatable {
     /// tab whose last thing the person ignored shows its empty block.
     @Published public private(set) var shownTab: UrgencyTab = .urgent
     /// The tab that the person chose, or nil when they chose none or a
-    /// result cleared the choice (ruling R542).
+    /// result cleared the choice (ruling R542). A choice made before the
+    /// first result holds over that result, and an unreadable output
+    /// (`.needsUpdate`) clears it.
     private var chosenTab: UrgencyTab?
     /// Which thing the card of each tab shows (ruling R543). Each is made
     /// again with each output and keeps the shown thing by the rule of
@@ -248,10 +250,17 @@ public enum IconState: Sendable, Equatable {
     /// showResult puts the screen of a new result in place: the tab choice
     /// holds or clears by the rule of R542, against the tabs of the screen
     /// before, and each tab's card keeps its thing by the rule of R533 (2a).
-    private func showResult(_ next: Screen) {
+    /// `first` is true when the presenter had no output before this result.
+    /// Its tabs before were empty, so every thing would count as new and
+    /// clear a choice; the only choice then is the tab that a click on a
+    /// notification asked for, which can come before `last` answers when the
+    /// click starts Flare (R788), so the choice holds.
+    private func showResult(_ next: Screen, first: Bool) {
         let old = screen.tabs
         screen = next
-        chosenTab = tabAfterResult(chosen: chosenTab, old: old, new: next.tabs)
+        if !first {
+            chosenTab = tabAfterResult(chosen: chosenTab, old: old, new: next.tabs)
+        }
         shownTab = chosenTab ?? UrgencyTab.allCases.first { next.tabs[$0]?.isEmpty == false } ?? .urgent
         for tab in UrgencyTab.allCases {
             steppers[tab] = NextUpStepper(ids: next.tabs[tab] ?? [], keeping: steppers[tab]?.keptThing)
@@ -275,6 +284,7 @@ public enum IconState: Sendable, Equatable {
         screen.scanning = false
         switch result {
         case .output(let new):
+            let first = output == nil
             departed = departedThings(kept: departed, old: output, new: new)
             output = new
             resultTime = now
@@ -287,7 +297,7 @@ public enum IconState: Sendable, Equatable {
                 next.footerErrorDetail = screen.footerErrorDetail
                 next.laterScanGaveNoOutput = screen.laterScanGaveNoOutput
             }
-            showResult(next)
+            showResult(next, first: first)
         case .locked:
             screen.footerError = "A scan is running elsewhere. Flare tries again in 5 minutes."
             screen.footerErrorDetail = nil
@@ -308,6 +318,10 @@ public enum IconState: Sendable, Equatable {
             screen = Screen.initial
             screen.state = .needsUpdate
             steppers = [:]
+            // The next output that the app can read is a first result again,
+            // which keeps a choice; a choice of the screen that is gone must
+            // not hold over it and hide a new Urgent thing (R542).
+            chosenTab = nil
         }
     }
 
@@ -333,7 +347,7 @@ public enum IconState: Sendable, Equatable {
             next.footerError = screen.footerError
             next.footerErrorDetail = screen.footerErrorDetail
             next.laterScanGaveNoOutput = screen.laterScanGaveNoOutput
-            showResult(next)
+            showResult(next, first: true)
         case .noSavedScan:
             screen.noSavedScan = true
         case .failed:

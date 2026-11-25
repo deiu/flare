@@ -108,6 +108,13 @@ public final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenter
         try await center.add(UNNotificationRequest(identifier: content.id, content: body, trigger: nil))
     }
 
+    /// remove takes the notification off the screen and out of the list.
+    /// `post` uses no trigger, so macOS keeps no pending request; a post that
+    /// waits for the display waits in the Teller, which drops it itself.
+    public func remove(id: String) {
+        center.removeDeliveredNotifications(withIdentifiers: [id])
+    }
+
     /// permission maps the settings of macOS to the app's three states. Only
     /// `.authorized` with a banner or alert style is allowed. A provisional
     /// notification, and one whose style is none, goes only to

@@ -445,6 +445,26 @@ func theGateNeedsAnAwakeDisplay(
     #expect(notifier.posted == [alert, newSummary])
 }
 
+// A notification that is no longer true (an update that the person
+// installed, R791) is removed also when it waits for the display: else it
+// would post at the wake. The other held posts stay.
+@MainActor
+@Test func aWithdrawnNotificationDropsItsHeldCopy() async {
+    let notifier = FakeNotifier(.allowed)
+    let display = FakeDisplay(awake: false)
+    let teller = Teller(notifier: notifier, display: display, clock: TestClock())
+    let alert = heldContent("alert.CVE-1", "One flaw")
+    let update = heldContent("update", "Flare 0.5.0 is available", kind: .update)
+    #expect(await teller.tell(alert) == .held)
+    #expect(await teller.tell(update) == .held)
+
+    teller.withdraw("update")
+    #expect(notifier.removed == ["update"])
+    display.isAwake = true
+    await teller.releaseHeld()
+    #expect(notifier.posted == [alert])
+}
+
 // R735: CoreGraphics can still say asleep when the display wake comes. The
 // held posts stay, and the next scan's read of the gate posts them.
 @MainActor

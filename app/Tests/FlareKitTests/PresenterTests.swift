@@ -183,13 +183,50 @@ func theShownTabFollowsTheRuleOfR542(row: TabRow) throws {
 }
 
 // The saved result and the first result of a launch count as new (ruling
-// R542): they show the most urgent tab with things, whatever the presenter
-// showed before.
+// R542): with no choice of the person, they show the most urgent tab with
+// things, whatever the presenter showed before.
 @MainActor
 @Test func theFirstResultOpensTheMostUrgentTabWithThings() throws {
     let presenter = Presenter()
     presenter.applySaved(.output(try tabOutput([[], [], ["l"]])), now: now)
     #expect(presenter.shownTab == .low)
+}
+
+// A click on a summary can start Flare and ask for the High tab before the
+// first result comes (R788). The presenter had no tabs before that result,
+// so every Urgent thing would count as new and clear the choice; the person
+// made it, so the first result keeps it. Both first results count: the saved
+// output, and a scan after `last` found none.
+@MainActor
+@Test(arguments: [true, false])
+func aTabChosenBeforeTheFirstResultHolds(saved: Bool) throws {
+    let presenter = Presenter()
+    presenter.chooseTab(.high)
+    let first = try tabOutput([["a"], ["h"], []])
+    if saved {
+        presenter.applySaved(.output(first), now: now)
+    } else {
+        presenter.applySaved(.noSavedScan, now: now)
+        presenter.apply(.output(first), now: now)
+    }
+    #expect(presenter.shownTab == .high)
+    // The rule of R542 holds again from the next result: a new Urgent thing
+    // clears the choice.
+    presenter.apply(.output(try tabOutput([["a", "b"], ["h"], []])), now: now)
+    #expect(presenter.shownTab == .urgent)
+}
+
+// An engine that the app cannot read drops the screen (`.needsUpdate`). A
+// choice made before it is about a screen that is gone, so it must not hold
+// over the next output that the app can read.
+@MainActor
+@Test func aChoiceBeforeAnUnreadableOutputDoesNotHold() throws {
+    let presenter = Presenter()
+    presenter.applySaved(.output(try tabOutput([[], ["h"], []])), now: now)
+    presenter.chooseTab(.high)
+    presenter.apply(.needsUpdate(schema: 99), now: now)
+    presenter.apply(.output(try tabOutput([["a"], ["h"], []])), now: now)
+    #expect(presenter.shownTab == .urgent)
 }
 
 /// PendingRow is one row of the pending filter: the state of an entry for

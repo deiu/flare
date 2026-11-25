@@ -191,6 +191,10 @@ public protocol Notifying: AnyObject {
     func askPermission() async -> NotifyPermission
     /// Shows one notification. It throws when macOS refuses it.
     func post(_ content: NotificationContent) async throws
+    /// Takes the notification with `id` off the screen and out of
+    /// Notification Center. Flare's notifications stay on screen (R790), so
+    /// one that is no longer true must be removed (R791).
+    func remove(id: String)
     /// Called with the target of a notification that the person clicked.
     var onOpen: (NotificationTarget) -> Void { get set }
 }
@@ -199,6 +203,10 @@ extension Notifying {
     /// A notifier that cannot say its style says unknown, so the fakes of
     /// tests need no change (R790).
     public func style() async -> NotifyStyle { .unknown }
+
+    /// A notifier with nothing on screen has nothing to remove, so a fake
+    /// needs no change.
+    public func remove(id: String) {}
 
     /// The two reads in turn: a fake has no settings to read twice.
     /// SystemNotifier gives both from one read.

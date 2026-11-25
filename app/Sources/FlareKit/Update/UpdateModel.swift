@@ -75,7 +75,7 @@ public enum UpdateProbeSwitch {
 /// UpdateWords are the words of the update line and the About controls
 /// (spec 5).
 public enum UpdateWords {
-    public static func ready(_ version: String) -> String { "Flare \(version) is ready." }
+    public static func ready(_ version: String) -> String { "Flare \(version) is available." }
     public static let update = "Update"
     public static let checkNow = "Check for updates"
     public static let automatic = "Check for updates automatically"
@@ -123,9 +123,11 @@ public final class UpdateModel: ObservableObject {
     }
 
     /// noneFound is called by the updater when a probe finds no version:
-    /// the person installed or skipped it, so the line goes.
+    /// the person installed or skipped it, so the line goes, and so does the
+    /// notification, which stays on screen until it is removed (R790, R791).
     public func noneFound() {
         ready = nil
+        announcer?.clear()
     }
 
     /// sessionEnded is called when the update window closes. The person
