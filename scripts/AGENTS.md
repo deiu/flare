@@ -9,7 +9,7 @@ Each script checks its inputs and says what it refuses; read the script for the 
 - Signing: the first "Apple Development" identity, else ad hoc, always with the hardened runtime. An ad hoc build needs the entitlement `com.apple.security.cs.disable-library-validation` to load Sparkle, and prints `library validation: off`. A build with an identity, or `--notarize`, must never carry it, and the script refuses one that does.
 - Feed URL: `FLARE_FEED_URL`, else the git-ignored `feed-url.local`, embedded with `-ldflags -X` on `internal/feedtrust`. With neither, it only prints and checks `feed_url` of `internal/feedtrust/trust.json`, because the engine reads that file itself. `--notarize` refuses an empty or non-`https://` URL.
 - Version: the newest tag `v<x.y.z>`, else 0.0.0 (`scripts/app-version.sh`); the build number is the commit count. The engine is built with `-s -w` in the one `-ldflags` that holds the `-X` value (owner decision, 2026-11-16).
-- `--release <x.y.z>` implies `--notarize`. Only a release build gets the six Sparkle update keys (`scripts/app-plist.sh`), so a local build never checks for updates. After the signing and before any upload to Apple it refuses when `HEAD` changed or the tree has changes (no test: it needs a fake `swift` and `codesign`).
+- `--release <x.y.z>` implies `--notarize`. Only a release build gets the five Sparkle update keys (`scripts/app-plist.sh`; `SUEnableAutomaticChecks` is false, because the app runs its own probe, R791), so a local build never checks for updates. After the signing and before any upload to Apple it refuses when `HEAD` changed or the tree has changes (no test: it needs a fake `swift` and `codesign`).
 
 ## `release-build.sh <x.y.z>`: the build of a release
 

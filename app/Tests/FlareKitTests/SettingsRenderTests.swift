@@ -520,6 +520,7 @@ func aSettingsTabScrollsWhenItGrowsInAWindowThatDoesNotGrow(tab: String, refused
         var canCheck: Bool
         init(canCheck: Bool) { self.canCheck = canCheck }
         func checkForUpdates() {}
+        func probe() {}
     }
     func tab(_ driver: Driver?) -> some View {
         AboutTab(icon: NSImage(), version: "Version 0.1.0 (412)", update: UpdateModel(driver: driver))

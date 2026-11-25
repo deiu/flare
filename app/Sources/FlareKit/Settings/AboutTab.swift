@@ -8,7 +8,7 @@ import SwiftUI
 // because the owner has not chosen one yet.
 
 /// UpdatesGroup is the group "Updates" of the About form: the button that
-/// checks now and the switch for the scheduled check (R678). It observes the
+/// checks now and the switch of the hourly probe (R678, R791). It observes the
 /// model, so the button follows `canCheck` and the switch its state. Neither
 /// change makes a row taller: the button only dims, and the switch only
 /// moves.

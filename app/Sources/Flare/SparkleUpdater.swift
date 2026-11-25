@@ -22,6 +22,18 @@ final class SparkleUpdater: NSObject, UpdateDriving {
     private var controller: SPUStandardUpdaterController?
     // The observation of `canCheckForUpdates`, kept as long as the driver.
     private var canCheckObservation: NSKeyValueObservation?
+    // True from the start of a probe until its cycle ends. Sparkle calls the
+    // same delegate methods for a check that the person starts, and that
+    // check shows Sparkle's window and must post nothing (spec Part 1,
+    // point 2). A probe starts only when no session is open, and the person
+    // cannot start a check while the probe runs, so the flag names the
+    // session that is open.
+    private var probing = false
+    // A probe asked for while a session was open. The end of a session that
+    // the person started asks for one at once, but Sparkle tells the end of
+    // the window (`standardUserDriverWillFinishUpdateSession`) before it
+    // ends the session, so the probe must wait for the end of the cycle.
+    private var probeAfterSession = false
 
     /// init gives nil unless the bundle has the update keys that only a
     /// release build writes (R677), so a local build makes no updater, sends
@@ -44,12 +56,19 @@ final class SparkleUpdater: NSObject, UpdateDriving {
             [weak self] _, _ in
             Task { @MainActor in self?.model?.canCheckChanged() }
         }
+        // The app's hourly probe replaces Sparkle's own schedule (R791). The
+        // probe switch takes Sparkle's old value before Sparkle's is set to
+        // false, and Sparkle's is set before the start, so the start
+        // schedules no check. It is set at every start, because an older
+        // build may have turned it on again.
+        _ = UpdateProbeSwitch.isOn(in: .standard)
+        controller.updater.automaticallyChecksForUpdates = false
         controller.startUpdater()
     }
 
     var automaticallyChecks: Bool {
-        get { controller?.updater.automaticallyChecksForUpdates ?? false }
-        set { controller?.updater.automaticallyChecksForUpdates = newValue }
+        get { UpdateProbeSwitch.isOn(in: .standard) }
+        set { UpdateProbeSwitch.set(newValue, in: .standard) }
     }
 
     var canCheck: Bool { controller?.updater.canCheckForUpdates ?? false }
@@ -57,11 +76,26 @@ final class SparkleUpdater: NSObject, UpdateDriving {
     /// checkForUpdates opens Sparkle's window. Flare is an accessory app
     /// (LSUIElement) that is not active while the person works elsewhere, so
     /// it activates first; else the window could open behind other apps.
-    /// For an update that a scheduled check held back, the same call brings
-    /// that update's window into focus (gentle reminders).
+    /// The check reads the appcast again, so it offers the newest version.
+    /// Sparkle refuses it while a probe reads the appcast, which takes a
+    /// moment.
     func checkForUpdates() {
         NSApp.activate()
         controller?.checkForUpdates(nil)
+    }
+
+    /// probe reads the appcast and shows no window. It never runs while a
+    /// session is open: `sessionInProgress` and not `canCheckForUpdates`,
+    /// because the second is true again while the update window shows. A
+    /// probe asked for then runs when that session ends.
+    func probe() {
+        guard let updater = controller?.updater else { return }
+        guard !updater.sessionInProgress else {
+            probeAfterSession = true
+            return
+        }
+        probing = true
+        updater.checkForUpdateInformation()
     }
 }
 
@@ -73,34 +107,42 @@ extension SparkleUpdater: @preconcurrency SPUUpdaterDelegate {
     func allowedSystemProfileKeys(for updater: SPUUpdater) -> [String]? {
         []
     }
+
+    /// A probe that finds a version shows the line and posts its
+    /// notification. Sparkle does not find a version that the person
+    /// skipped.
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        guard probing else { return }
+        model?.found(version: item.displayVersionString)
+    }
+
+    /// A probe that finds no version clears the line. A probe that fails,
+    /// for example with no network, calls neither method, so the line stays.
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+        guard probing else { return }
+        model?.noneFound()
+    }
+
+    /// The end of every cycle, a probe or a check that the person started.
+    /// A probe that waited for the session runs now, one main actor turn
+    /// later, so it starts after Sparkle has finished with this cycle. It
+    /// runs only when one was asked for, because this method also ends each
+    /// probe, and a probe from here each time would never stop.
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        probing = false
+        guard probeAfterSession else { return }
+        probeAfterSession = false
+        Task { @MainActor [weak self] in self?.probe() }
+    }
 }
 
+// Sparkle schedules no check (R791), so the gentle reminders of R678 have
+// nothing to hold back, and every window comes from a check that the person
+// started.
 extension SparkleUpdater: @preconcurrency SPUStandardUserDriverDelegate {
-    /// Flare has no Dock icon and no main window, so a scheduled check must
-    /// not open a window on its own (spec 5): it uses gentle reminders.
-    var supportsGentleScheduledUpdateReminders: Bool { true }
-
-    /// Flare shows every scheduled update itself, as the popover line.
-    /// Sparkle does not ask this for a check that the person started; it
-    /// shows its window for those at once.
-    func standardUserDriverShouldHandleShowingScheduledUpdate(
-        _ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool
-    ) -> Bool {
-        false
-    }
-
-    /// When Sparkle does not show the update, the popover line does. When
-    /// Sparkle shows it (a check the person started), its window is already
-    /// up and the line would only repeat it.
-    func standardUserDriverWillHandleShowingUpdate(
-        _ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState
-    ) {
-        guard !handleShowingUpdate else { return }
-        model?.found(version: update.displayVersionString)
-    }
-
     /// The session ends when the person installs, skips or dismisses the
-    /// update, or when an error ends it, so the line goes then.
+    /// update, or when an error ends it. The model then asks for a probe,
+    /// which says whether the line stays.
     func standardUserDriverWillFinishUpdateSession() {
         model?.sessionEnded()
     }

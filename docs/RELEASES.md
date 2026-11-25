@@ -232,9 +232,15 @@ has the same designated requirement (identifier and team).
   `0ef1ee0220239b3776f433314515fd849025673f`). Only the `Flare` target links it;
   FlareKit and its tests do not.
 - `SparkleUpdater` (in the `Flare` target) is made only when the bundle has both
-  update keys. It uses gentle reminders: a scheduled check that finds an update
-  shows the popover line and no window; the line "Update…", the gear item and
-  "Check for updates" open Sparkle's window, in front of other apps.
+  update keys. Sparkle schedules no check of its own: the app sets
+  `automaticallyChecksForUpdates` to false at each start and runs a probe
+  (`checkForUpdateInformation`) 2 minutes after the launch and then each hour
+  from the launch, while the About switch is on (R791). A probe that finds an
+  update shows the popover line and posts one notification for that version,
+  and opens no window. The line "Update…", the gear item, a click on the
+  notification and "Check for updates" start a check that the person starts,
+  which reads the appcast again and opens Sparkle's window, in front of other
+  apps. There are no gentle reminders, because no scheduled check runs.
 - Signing list, from the inside out, each with the flags of the build (hardened
   runtime; a secure timestamp when notarizing), and never `--deep`:
   1. `Sparkle.framework/Versions/B/XPCServices/Installer.xpc`
@@ -255,8 +261,10 @@ has the same designated requirement (identifier and team).
   `--ed-key-file <file>` reads a base64 key (32 or 96 bytes). The output is one
   line, `sparkle:edSignature="<base64 of 64 bytes>" length="<bytes>"`.
 - A release plist has `SUFeedURL`, `SUPublicEDKey`, `SUEnableAutomaticChecks`
-  true, `SUAllowsAutomaticUpdates` false, `SUEnableSystemProfiling` false and
-  `SUScheduledCheckInterval` 86400 (R677). Flare returns no system profile key,
+  false, `SUAllowsAutomaticUpdates` false and `SUEnableSystemProfiling` false
+  (R677). `SUEnableAutomaticChecks` is false and not absent, because with no
+  key Sparkle asks the person for permission to check; there is no
+  `SUScheduledCheckInterval`, because the app's probe sets the interval (R791). Flare returns no system profile key,
   so the appcast address gets no query.
 - Every build embeds `Sparkle.framework` and needs the rpath
   `@executable_path/../Frameworks`; the build stops when the binary lacks it.

@@ -54,6 +54,10 @@ public enum NotificationKind: String, Sendable {
     /// "Flare cannot see": the data or the scans are old. Its click opens the
     /// Health page, where the reason is.
     case health
+    /// A new version of Flare, found by the hourly probe (R791). Its click
+    /// starts a check that the person starts, which offers the newest
+    /// version.
+    case update
 }
 
 /// NotificationTarget is where a click on a notification goes.
@@ -67,6 +71,8 @@ public enum NotificationTarget: Equatable, Sendable {
     case tab(UrgencyTab)
     /// The Health tab of the Settings window.
     case health
+    /// Sparkle's update window, through `UpdateModel.update()`.
+    case update
 }
 
 /// NotificationLook is how one notification shows: whether it comes as a
@@ -81,7 +87,9 @@ public struct NotificationLook: Equatable, Sendable {
 
     /// Every kind comes as a banner, except a summary while the popover is
     /// open, because the popover already shows what the summary says. It
-    /// stays in Notification Center in both cases.
+    /// stays in Notification Center in both cases. An update keeps its
+    /// banner while the popover is open, because the popover does not say
+    /// it in every view.
     public static func of(_ kind: NotificationKind, panelOpen: Bool) -> NotificationLook {
         NotificationLook(banner: !(kind == .summary && panelOpen))
     }
@@ -126,6 +134,7 @@ public struct NotificationContent: Sendable, Equatable {
     /// Where a click goes.
     public var target: NotificationTarget {
         if kind == .health { return .health }
+        if kind == .update { return .update }
         if let thingID { return .thing(thingID) }
         return tab.map(NotificationTarget.tab) ?? .main
     }
@@ -150,8 +159,11 @@ extension NotificationTarget {
     /// the main view, so a notification of another build still opens
     /// something.
     init(userInfo: [AnyHashable: Any]) {
-        if userInfo[Self.kindKey] as? String == NotificationKind.health.rawValue {
+        let kind = userInfo[Self.kindKey] as? String
+        if kind == NotificationKind.health.rawValue {
             self = .health
+        } else if kind == NotificationKind.update.rawValue {
+            self = .update
         } else if let thing = userInfo[Self.thingKey] as? String {
             self = .thing(thing)
         } else if let tab = (userInfo[Self.tabKey] as? String).flatMap(UrgencyTab.init(rawValue:)) {

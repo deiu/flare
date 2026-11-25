@@ -159,23 +159,22 @@ func TestOnlyAReleaseBuildGetsTheUpdateKeys(t *testing.T) {
 		}
 	})
 
-	t.Run("a release build has the six keys", func(t *testing.T) {
+	t.Run("a release build has the update keys", func(t *testing.T) {
 		plist := tempPlist(t)
 		config := writeConfig(t, "PUBLICKEYBASE64=")
 		if out, code := run(t, "", nil, "bash", script, plist, "0.2.0", "57", "abc1234", "--release", config); code != 0 {
 			t.Fatalf("exit %d: %s", code, out)
 		}
+		// The two keys of Sparkle's own schedule have their own test below.
 		want := map[string]string{
 			"SUFeedURL":                "https://downloads.example.test/appcast.xml",
 			"SUPublicEDKey":            "PUBLICKEYBASE64=",
-			"SUEnableAutomaticChecks":  "true",
 			"SUAllowsAutomaticUpdates": "false",
 			"SUEnableSystemProfiling":  "false",
-			"SUScheduledCheckInterval": "86400",
 		}
-		for _, key := range updateKeys {
-			if got, ok := plistValue(t, plist, key); !ok || got != want[key] {
-				t.Errorf("%s = %q (present %v), want %q", key, got, ok, want[key])
+		for key, value := range want {
+			if got, ok := plistValue(t, plist, key); !ok || got != value {
+				t.Errorf("%s = %q (present %v), want %q", key, got, ok, value)
 			}
 		}
 	})
@@ -198,6 +197,30 @@ func TestOnlyAReleaseBuildGetsTheUpdateKeys(t *testing.T) {
 			t.Fatal("the plist changed")
 		}
 	})
+}
+
+// The app runs its own hourly probe (R791), so Sparkle schedules no check
+// of its own: a scheduled check would hold an update open and stop the
+// probe until the person acts. The key stays, set to false, because with no
+// key Sparkle asks the person for permission to check at the second launch.
+// A local build makes no updater and gets neither key (the test above).
+func TestAReleaseBuildLeavesTheScheduleToTheApp(t *testing.T) {
+	needTools(t, "plutil")
+	script, err := filepath.Abs("app-plist.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plist := tempPlist(t)
+	config := writeConfig(t, "PUBLICKEYBASE64=")
+	if out, code := run(t, "", nil, "bash", script, plist, "0.2.0", "57", "abc1234", "--release", config); code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if got, ok := plistValue(t, plist, "SUEnableAutomaticChecks"); !ok || got != "false" {
+		t.Errorf("SUEnableAutomaticChecks = %q (present %v), want false", got, ok)
+	}
+	if got, ok := plistValue(t, plist, "SUScheduledCheckInterval"); ok {
+		t.Errorf("SUScheduledCheckInterval = %q, want no key", got)
+	}
 }
 
 // macOS applies this key to a new app, so every build asks for notifications

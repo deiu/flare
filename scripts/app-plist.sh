@@ -57,10 +57,12 @@ plutil -replace NSUserNotificationAlertStyle -string alert "$plist"
 if [ -n "$config" ]; then
 	plutil -replace SUFeedURL -string "$feed_url" "$plist"
 	plutil -replace SUPublicEDKey -string "$ed_key" "$plist"
-	plutil -replace SUEnableAutomaticChecks -bool true "$plist"
+	# The app runs its own hourly probe (R791), so Sparkle schedules no
+	# check. The key stays, set to false, because with no key Sparkle asks the
+	# person for permission to check.
+	plutil -replace SUEnableAutomaticChecks -bool false "$plist"
 	# Sparkle never installs without the person's "Install Update".
 	plutil -replace SUAllowsAutomaticUpdates -bool false "$plist"
 	# The check sends nothing about the Mac.
 	plutil -replace SUEnableSystemProfiling -bool false "$plist"
-	plutil -replace SUScheduledCheckInterval -integer 86400 "$plist"
 fi

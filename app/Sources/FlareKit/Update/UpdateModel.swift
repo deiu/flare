@@ -27,17 +27,49 @@ public enum UpdateKeys {
 
 /// UpdateDriving is what the model needs from the updater. The model cannot
 /// observe the driver, so the driver must call `UpdateModel.found(version:)`
-/// when a scheduled check finds a version, `sessionEnded()` when the update
-/// window closes, and `canCheckChanged()` whenever `canCheck` changes;
-/// without the last one the About button keeps a stale enabled state.
+/// when a probe finds a version, `noneFound()` when a probe finds none,
+/// `sessionEnded()` when the update window closes, and `canCheckChanged()`
+/// whenever `canCheck` changes; without the last one the About button keeps
+/// a stale enabled state.
 @MainActor
 public protocol UpdateDriving: AnyObject {
-    /// Whether a scheduled check runs by itself.
+    /// Whether the app's hourly probe runs (R791). The updater's own
+    /// schedule is always off.
     var automaticallyChecks: Bool { get set }
     /// False while a check or an update is already in progress.
     var canCheck: Bool { get }
     /// Starts a check that shows the updater's own window.
     func checkForUpdates()
+    /// Reads the appcast and shows nothing. It does nothing while a session
+    /// that the person started is open, so it never holds an update open.
+    func probe()
+}
+
+/// UpdateProbeSwitch keeps the switch "Check for updates automatically",
+/// which turns the app's hourly probe on and off (R791).
+public enum UpdateProbeSwitch {
+    /// The defaults key of the switch.
+    public static let key = "updateProbeOn"
+    /// The defaults key where Sparkle kept its own switch.
+    static let sparkleKey = "SUEnableAutomaticChecks"
+
+    /// isOn reads the switch. The first read of this build copies the value
+    /// that Sparkle held, so the switch keeps what the person chose. It
+    /// reads Sparkle's defaults key, not Sparkle's getter: with no value
+    /// there, the getter reads the bundle, whose key is now false, and a
+    /// person who never touched the switch would lose the checks. No value
+    /// at all is on, as the old bundle said.
+    public static func isOn(in defaults: UserDefaults) -> Bool {
+        if let on = defaults.object(forKey: key) as? Bool { return on }
+        let on = defaults.object(forKey: sparkleKey) as? Bool ?? true
+        defaults.set(on, forKey: key)
+        return on
+    }
+
+    /// set keeps a new value of the switch.
+    public static func set(_ on: Bool, in defaults: UserDefaults) {
+        defaults.set(on, forKey: key)
+    }
 }
 
 /// UpdateWords are the words of the update line and the About controls
@@ -53,12 +85,16 @@ public enum UpdateWords {
 @MainActor
 public final class UpdateModel: ObservableObject {
     private let driver: (any UpdateDriving)?
+    private let announcer: UpdateAnnouncer?
 
-    /// The version that the updater found, or nil.
+    /// The version that the last probe found, or nil.
     @Published public private(set) var ready: String?
 
-    public init(driver: (any UpdateDriving)?) {
+    /// init makes the model. With no announcer a found version shows only
+    /// the line.
+    public init(driver: (any UpdateDriving)?, announcer: UpdateAnnouncer? = nil) {
         self.driver = driver
+        self.announcer = announcer
     }
 
     /// Whether this build checks for updates at all.
@@ -67,21 +103,36 @@ public final class UpdateModel: ObservableObject {
     /// Whether the About button may start a check now.
     public var canCheck: Bool { driver?.canCheck ?? false }
 
-    /// found is called by the updater when a scheduled check finds a
-    /// version. With no driver nothing shows, whatever calls it.
+    /// found is called by the updater when a probe finds a version. It
+    /// shows the line and posts the notification of that version, once
+    /// (spec Part 1, point 2). With no driver nothing shows, whatever calls
+    /// it.
     public func found(version: String) {
         guard driver != nil else { return }
         ready = version
+        Task { [announcer] in await announcer?.announce(version) }
     }
 
-    /// sessionEnded clears the line when the update window closes, whether
-    /// the person installed, skipped or dismissed.
-    public func sessionEnded() {
+    /// noneFound is called by the updater when a probe finds no version:
+    /// the person installed or skipped it, so the line goes.
+    public func noneFound() {
         ready = nil
     }
 
-    /// update opens the updater's window for the ready version.
+    /// sessionEnded is called when the update window closes. The person
+    /// installed, skipped or only closed it, and only a new probe can say
+    /// which, so the line stays until that probe answers.
+    public func sessionEnded() {
+        driver?.probe()
+    }
+
+    /// update starts a check that the person starts. It reads the appcast
+    /// again, so it offers the newest version, also after two releases.
     public func update() { driver?.checkForUpdates() }
+
+    /// probeNow asks the driver for one probe. The loop calls it only while
+    /// the switch is on.
+    public func probeNow() { driver?.probe() }
 
     /// canCheckChanged is called by the driver when `canCheck` changes, so
     /// the About button follows it.
@@ -94,7 +145,8 @@ public final class UpdateModel: ObservableObject {
         driver?.checkForUpdates()
     }
 
-    /// The switch "Check for updates automatically".
+    /// The switch "Check for updates automatically", which turns the hourly
+    /// probe on and off (R791).
     public var automaticallyChecks: Bool {
         get { driver?.automaticallyChecks ?? false }
         set {

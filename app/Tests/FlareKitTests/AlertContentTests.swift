@@ -311,6 +311,8 @@ func onlyAnAuthorizedStatusWithBannersLetsAScanRecord(
     (.summary, true, false),
     (.health, false, true),
     (.health, true, true),
+    (.update, false, true),
+    (.update, true, true),
 ])
 func onlyASummaryHidesItsBannerWhileThePopoverIsOpen(kind: NotificationKind, panelOpen: Bool, banner: Bool) {
     #expect(NotificationLook.of(kind, panelOpen: panelOpen) == NotificationLook(banner: banner))
@@ -354,10 +356,12 @@ func onlyASummaryHidesItsBannerWhileThePopoverIsOpen(kind: NotificationKind, pan
     #expect(content(.summary, "repo|/a").target == .thing("repo|/a"))
     #expect(content(.summary, nil).target == .main)
     #expect(content(.health, nil).target == .health)
+    #expect(content(.update, nil).target == .update)
     // What macOS hands back after a click: the kind and the thing, read from
     // the userInfo that `post` wrote. A missing or unknown kind is the main
     // view, never a crash.
     #expect(NotificationTarget(userInfo: content(.health, nil).userInfo) == .health)
+    #expect(NotificationTarget(userInfo: content(.update, nil).userInfo) == .update)
     #expect(NotificationTarget(userInfo: content(.alert, "repo|/a").userInfo) == .thing("repo|/a"))
     #expect(NotificationTarget(userInfo: content(.summary, nil).userInfo) == .main)
     #expect(NotificationTarget(userInfo: [:]) == .main)

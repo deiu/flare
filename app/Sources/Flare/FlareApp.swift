@@ -502,6 +502,9 @@ final class AppModel: ObservableObject {
     private let blind: BlindWatch
     /// The daily summary at the time that the person chose (ruling R184).
     private let summaries: SummaryLoop?
+    /// The hourly update probe (R791), kept for the life of the app; nil in a
+    /// local build.
+    private var updateProbes: Task<Void, Never>?
     /// The observer of the Mac's wake, kept for the life of the app.
     private var wakeObserver: (any NSObjectProtocol)?
     /// The observer of the display's wake, kept for the life of the app.
@@ -515,8 +518,19 @@ final class AppModel: ObservableObject {
         // so neither keeps the other alive in a cycle. This comes first: the
         // early return for a missing engine below must still give the model.
         let updater = SparkleUpdater(info: Bundle.main.infoDictionary)
-        update = UpdateModel(driver: updater)
+        // A probe that finds a new version posts one notification through
+        // the gate of the Teller (R791).
+        let update = UpdateModel(
+            driver: updater,
+            announcer: UpdateAnnouncer(tell: { [teller] in await teller.tell($0) }, defaults: .standard))
+        self.update = update
         updater?.model = update
+        // The probe loop lives as long as the app. A local build has no
+        // driver, so it has no loop and sends no request (R677).
+        if updater != nil {
+            let probes = UpdateProbeLoop(model: update, clock: ContinuousClock())
+            updateProbes = Task { await probes.run() }
+        }
         blind = BlindWatch(store: DefaultsChoiceStore(), teller: teller)
         // A held post that may be missed has no scan result of its own, so
         // its footer line must not read an older scan error as its cause.
@@ -539,12 +553,16 @@ final class AppModel: ObservableObject {
             // "Flare cannot see" opens the Health tab (ruling R703), and a
             // banner of several Urgent items or a summary with news opens a
             // tab of the main view (ruling R788); the popover acts on both
-            // requests.
+            // requests. An update opens Sparkle's window and not the
+            // popover, which would only cover it (R791).
             switch target {
             case .main: router.show(thing: nil)
             case .thing(let id): router.show(thing: id)
             case .tab(let tab): router.show(tab: tab)
             case .health: router.openHealth()
+            case .update:
+                update.update()
+                return
             }
             Task { @MainActor in
                 if !FlareApp.openPopover() {
