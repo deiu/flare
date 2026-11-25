@@ -205,7 +205,9 @@ struct NotificationsRows: View {
                     ? "Flare tells you about urgent flaws, sends the daily summary and tells you when scans stop."
                     : "Flare sends no notifications. The menu bar icon and the list still show every flaw.")
         }
-        switch MacNotificationsLine(switchOn: teller.switchOn, permission: teller.permission) {
+        switch MacNotificationsLine(
+            switchOn: teller.switchOn, permission: teller.permission, style: teller.style)
+        {
         case .allowed:
             Label {
                 Text(MacNotificationsLine.allowed.sentence)
@@ -215,6 +217,15 @@ struct NotificationsRows: View {
             } icon: {
                 Image(systemName: "bell")
                     .foregroundStyle(Theme.quiet)
+            }
+        case .temporary:
+            // The same button and settings page as "Turn on" (R790), so the
+            // action is the one for `turnOn`.
+            ProblemRow(
+                words: MacNotificationsLine.temporary.sentence, button: MacNotificationsLine.temporaryButton,
+                help: NotificationsOff.turnOn.help
+            ) {
+                action(.turnOn)
             }
         case .needed(let off):
             ProblemRow(words: MacNotificationsLine.needed(off).sentence, button: off.button, help: off.help) {

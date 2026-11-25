@@ -79,17 +79,23 @@ public enum MacNotificationsLine: Sendable, Equatable {
     /// macOS does not show them; the button of the line says how to change
     /// that.
     case needed(NotificationsOff)
+    /// macOS shows them, but as banners that go away after a few seconds
+    /// (R790). The button opens the notification settings of Flare.
+    case temporary
 
     /// Makes the line for Flare's switch and the macOS permission; nil when
-    /// the switch is off.
-    public init?(switchOn: Bool, permission: NotifyPermission) {
+    /// the switch is off. The style only matters when macOS allows.
+    public init?(switchOn: Bool, permission: NotifyPermission, style: NotifyStyle = .unknown) {
         guard switchOn else { return nil }
         if let off = NotificationsOff(permission) {
             self = .needed(off)
         } else {
-            self = .allowed
+            self = style == .temporary ? .temporary : .allowed
         }
     }
+
+    /// The words of the button of the `temporary` line.
+    public static let temporaryButton = "Open Notification Settings"
 
     /// The sentence of the switch row.
     public var sentence: String {
@@ -97,6 +103,8 @@ public enum MacNotificationsLine: Sendable, Equatable {
         case .allowed: "macOS allows Flare's notifications."
         case .needed(.allow): "macOS has not asked you yet. Allow Flare's notifications to get them."
         case .needed(.turnOn): "macOS does not show Flare's notifications. Turn them on in System Settings."
+        case .temporary:
+            "Flare's notifications go away after a few seconds. Set them to Persistent to keep them on screen."
         }
     }
 }

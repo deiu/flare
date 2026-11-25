@@ -19,6 +19,10 @@ public final class Teller: ObservableObject {
     /// said nothing then.
     @Published public private(set) var permission: NotifyPermission
 
+    /// The style of the notifications as macOS said it at the same read as
+    /// `permission` (R790). `unknown` until the first read.
+    @Published public private(set) var style: NotifyStyle = .unknown
+
     /// switchOn is Flare's own switch "Notifications" of the General tab
     /// (R669). Off acts as a macOS "no": the gate gives false, so no scan
     /// records and no summary or alert runs, and the popover line does not
@@ -84,8 +88,9 @@ public final class Teller: ObservableObject {
     /// switch on; the switch is read after the read of the permission, so a
     /// person who turns it off again during that read gets no dialog.
     public func start() async {
-        guard let notifier, let now = await readPermission(notifier) else { return }
-        keep(now)
+        guard let notifier, let reading = await readPermission(notifier) else { return }
+        let now = reading.permission
+        keep(reading)
         if now == .notAsked && switchOn {
             keep(await notifier.askPermission())
         }
@@ -117,8 +122,8 @@ public final class Teller: ObservableObject {
     /// opens. A read with no answer within `limit` keeps the known
     /// permission (ruling R210).
     public func refreshPermission() async {
-        guard let notifier, let now = await readPermission(notifier) else { return }
-        keep(now)
+        guard let notifier, let reading = await readPermission(notifier) else { return }
+        keep(reading)
     }
 
     /// setSwitch saves Flare's own switch and tells the observers, so the
@@ -143,6 +148,19 @@ public final class Teller: ObservableObject {
         if permission != now {
             permission = now
         }
+    }
+
+    private func keep(_ reading: Reading) {
+        keep(reading.permission)
+        if style != reading.style {
+            style = reading.style
+        }
+    }
+
+    /// Reading is what one read of macOS gives: the permission and the style.
+    fileprivate struct Reading: Sendable {
+        let permission: NotifyPermission
+        let style: NotifyStyle
     }
 
     /// mayRecord is the gate of every run that records: true only when
@@ -183,7 +201,7 @@ public final class Teller: ObservableObject {
     /// gate is the one gate behind `mayRecord`, `tell` and `releaseHeld`.
     private func gate() async -> GateAnswer {
         guard switchOn, let notifier else { return .closed }
-        guard let now = await readPermission(notifier) else {
+        guard let reading = await readPermission(notifier) else {
             // macOS said nothing, so the run records nothing (R210). In a
             // maintenance wake the notification center can be slow too, and
             // the run must still count as held, so the display wake catches
@@ -191,7 +209,8 @@ public final class Teller: ObservableObject {
             if !(display?.isAwake ?? true) { heldForDisplay = true }
             return .noAnswer
         }
-        keep(now)
+        keep(reading)
+        let now = reading.permission
         // The read can take up to `limit`, and the person can turn the
         // switch off in that time.
         guard now == .allowed && switchOn else { return .closed }
@@ -360,11 +379,14 @@ public final class Teller: ObservableObject {
     /// within `limit`. The read and the timer race in two tasks. A task group
     /// would wait for both children, and the read of the real center does
     /// not stop when it is cancelled, so the wait would have no limit.
-    private func readPermission(_ notifier: any Notifying) async -> NotifyPermission? {
+    private func readPermission(_ notifier: any Notifying) async -> Reading? {
         let first = FirstAnswer()
         // A read that never ends stays suspended; it holds only the
         // notifier, which lives as long as the app.
-        Task { @MainActor in first.give(await notifier.permission()) }
+        Task { @MainActor in 
+            let permission = await notifier.permission()
+            first.give(Reading(permission: permission, style: await notifier.style()))
+        }
         let timer = Task { @MainActor [sleep, limit] in
             // A cancelled timer ends its sleep early; the answer is then
             // already given, so its nil is dropped.
@@ -382,10 +404,10 @@ public final class Teller: ObservableObject {
 @MainActor
 private final class FirstAnswer {
     private var given = false
-    private var answer: NotifyPermission?
-    private var waiter: CheckedContinuation<NotifyPermission?, Never>?
+    private var answer: Teller.Reading?
+    private var waiter: CheckedContinuation<Teller.Reading?, Never>?
 
-    func give(_ value: NotifyPermission?) {
+    func give(_ value: Teller.Reading?) {
         guard !given else { return }
         given = true
         answer = value
@@ -393,7 +415,7 @@ private final class FirstAnswer {
         waiter = nil
     }
 
-    func wait() async -> NotifyPermission? {
+    func wait() async -> Teller.Reading? {
         if given { return answer }
         return await withCheckedContinuation { waiter = $0 }
     }

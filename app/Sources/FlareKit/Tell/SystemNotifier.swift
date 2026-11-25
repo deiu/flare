@@ -71,6 +71,10 @@ public final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenter
         return Self.permission(status: settings.authorizationStatus, alertStyle: settings.alertStyle)
     }
 
+    public func style() async -> NotifyStyle {
+        Self.style(alertStyle: await center.notificationSettings().alertStyle)
+    }
+
     public func askPermission() async -> NotifyPermission {
         // The answer of the request is not the permission: a provisional
         // permission also says yes. The status read after it is what the
@@ -104,6 +108,15 @@ public final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenter
         case .authorized: alertStyle == .none ? .denied : .allowed
         case .notDetermined: .notAsked
         default: .denied
+        }
+    }
+
+    /// style maps the alert style of macOS: alerts stay, banners go away.
+    nonisolated static func style(alertStyle: UNAlertStyle) -> NotifyStyle {
+        switch alertStyle {
+        case .alert: .persistent
+        case .banner: .temporary
+        default: .unknown
         }
     }
 

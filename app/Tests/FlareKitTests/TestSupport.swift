@@ -291,6 +291,8 @@ final class DictStore: ChoiceStore, @unchecked Sendable {
 final class FakeNotifier: Notifying {
     /// What permission() gives.
     var current: NotifyPermission
+    /// What style() gives.
+    var currentStyle: NotifyStyle = .unknown
     /// What the person answers when askPermission() asks; it becomes the
     /// current permission.
     var answer: NotifyPermission
@@ -319,6 +321,8 @@ final class FakeNotifier: Notifying {
         if let permissionGate { await permissionGate.wait() }
         return current
     }
+
+    func style() async -> NotifyStyle { currentStyle }
 
     func askPermission() async -> NotifyPermission {
         asked += 1

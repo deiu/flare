@@ -64,3 +64,34 @@ func theMacLineFollowsTheSwitchAndThePermission(
 ) {
     #expect(MacNotificationsLine(switchOn: switchOn, permission: permission) == want, "\(name)")
 }
+
+// R790: macOS can show Flare's notifications as banners that go away. The
+// line says so only when they are allowed and the style is temporary.
+@Test func aTemporaryStyleGivesTheLineAndItsButton() {
+    let line = MacNotificationsLine(switchOn: true, permission: .allowed, style: .temporary)
+    #expect(line == .temporary)
+    #expect(
+        line?.sentence
+            == "Flare's notifications go away after a few seconds. Set them to Persistent to keep them on screen.")
+    #expect(MacNotificationsLine.temporaryButton == "Open Notification Settings")
+}
+
+@Test(arguments: [NotifyStyle.persistent, .unknown])
+func aPersistentOrUnknownStyleGivesTheAllowedLine(style: NotifyStyle) {
+    #expect(MacNotificationsLine(switchOn: true, permission: .allowed, style: style) == .allowed)
+}
+
+@Test(arguments: [NotifyStyle.persistent, .temporary, .unknown])
+func theSwitchOffGivesNoLineWhateverTheStyle(style: NotifyStyle) {
+    #expect(MacNotificationsLine(switchOn: false, permission: .allowed, style: style) == nil)
+}
+
+@Test func aStyleChangesNoLineWhenMacOSDoesNotAllow() {
+    #expect(MacNotificationsLine(switchOn: true, permission: .denied, style: .temporary) == .needed(.turnOn))
+}
+
+@Test func theSystemNotifierMapsTheAlertStyles() {
+    #expect(SystemNotifier.style(alertStyle: .alert) == .persistent)
+    #expect(SystemNotifier.style(alertStyle: .banner) == .temporary)
+    #expect(SystemNotifier.style(alertStyle: .none) == .unknown)
+}

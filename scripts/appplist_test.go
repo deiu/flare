@@ -200,6 +200,29 @@ func TestOnlyAReleaseBuildGetsTheUpdateKeys(t *testing.T) {
 	})
 }
 
+// macOS applies this key to a new app, so every build asks for notifications
+// that stay on screen, a local build too (R790).
+func TestThePlistAsksForPersistentNotifications(t *testing.T) {
+	needTools(t, "plutil")
+	script, err := filepath.Abs("app-plist.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := writeConfig(t, "PUBLICKEYBASE64=")
+	for name, extra := range map[string][]string{"local": nil, "release": {"--release", config}} {
+		t.Run(name, func(t *testing.T) {
+			plist := tempPlist(t)
+			args := append([]string{script, plist, "0.2.0", "57", "abc1234"}, extra...)
+			if out, code := run(t, "", nil, "bash", args...); code != 0 {
+				t.Fatalf("exit %d: %s", code, out)
+			}
+			if got, ok := plistValue(t, plist, "NSUserNotificationAlertStyle"); !ok || got != "alert" {
+				t.Errorf("NSUserNotificationAlertStyle = %q (present %v), want alert", got, ok)
+			}
+		})
+	}
+}
+
 // A fake go, swift and security stand in for the real ones, so the build
 // stops after the engine build with no signing, no keychain read and no
 // network. The fake go records its arguments; the fake swift fails, which is

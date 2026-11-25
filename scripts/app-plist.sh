@@ -1,5 +1,5 @@
 #!/bin/bash
-# Writes the version keys, and for a release the update keys, into the bundle
+# Writes the version keys, the notification style key, and for a release the update keys, into the bundle
 # copy of Info.plist (R677).
 #
 #   scripts/app-plist.sh <plist> <version> <build> <commit> [--release <config.json>]
@@ -47,6 +47,12 @@ fi
 plutil -replace CFBundleShortVersionString -string "$version" "$plist"
 plutil -replace CFBundleVersion -string "$build" "$plist"
 plutil -replace FlareCommit -string "$commit" "$plist"
+
+# macOS reads this key when Flare first asks for notifications, and asks for
+# banners that stay on screen. It has no effect for a Mac that already has a
+# notification setting for Flare (R790). Every build gets it, not only a
+# release.
+plutil -replace NSUserNotificationAlertStyle -string alert "$plist"
 
 if [ -n "$config" ]; then
 	plutil -replace SUFeedURL -string "$feed_url" "$plist"

@@ -19,6 +19,14 @@ public enum NotifyPermission: Sendable, Equatable {
     case denied
 }
 
+/// NotifyStyle is how macOS shows Flare's notifications: `persistent` stay
+/// on screen until the person acts (the alert style), `temporary` go away
+/// after a few seconds (the banner style). Every other state is `unknown`,
+/// also a read that has not happened yet (R790).
+public enum NotifyStyle: Sendable, Equatable {
+    case persistent, temporary, unknown
+}
+
 /// NotificationKind is what a notification is, which decides its banner and
 /// its click (ruling R703). No kind plays a sound (owner, 2026-11-25). It is
 /// the kind of the engine's notification, not its level: the app gives every
@@ -150,10 +158,18 @@ public protocol Notifying: AnyObject {
     /// each run that may record, because the person can turn notifications
     /// off at any time (ruling R180).
     func permission() async -> NotifyPermission
+    /// The style as macOS says it now, read with the permission.
+    func style() async -> NotifyStyle
     /// Asks the person, when macOS has not asked yet, and gives the answer.
     func askPermission() async -> NotifyPermission
     /// Shows one notification. It throws when macOS refuses it.
     func post(_ content: NotificationContent) async throws
     /// Called with the target of a notification that the person clicked.
     var onOpen: (NotificationTarget) -> Void { get set }
+}
+
+extension Notifying {
+    /// A notifier that cannot say its style says unknown, so the fakes of
+    /// tests need no change (R790).
+    public func style() async -> NotifyStyle { .unknown }
 }

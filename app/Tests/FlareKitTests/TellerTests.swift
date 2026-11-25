@@ -199,6 +199,21 @@ func aRefreshSeesThePermissionOfSystemSettingsAndNeverAsks(
     watch.cancel()
 }
 
+// R790: the style of the notifications is read with the permission, so the
+// General tab can say when macOS shows them only for a few seconds.
+@MainActor
+@Test func theTellerReadsTheStyleWithThePermission() async {
+    let notifier = FakeNotifier(.allowed)
+    notifier.currentStyle = .temporary
+    let teller = Teller(notifier: notifier, clock: TestClock())
+    #expect(teller.style == .unknown, "nothing is known before the first read")
+    await teller.refreshPermission()
+    #expect(teller.style == .temporary)
+    notifier.currentStyle = .persistent
+    #expect(await teller.mayRecord())
+    #expect(teller.style == .persistent, "the gate reads it too")
+}
+
 // The gate reads the permission before the scan, and the post comes after
 // it. A person who turns banners off while the scan runs would get the alert
 // only in the Notification Center list, so the teller reads the permission
