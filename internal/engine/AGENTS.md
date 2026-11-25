@@ -34,7 +34,7 @@ A recording scan (`--notify`) and a `KeepState` scan save. A scan with neither (
 
 ## Docker images group (`docker.go`)
 
-`applyDockerUse` runs `docker.UseOf` and stores the use of the files in `docker_files`. A stored row gives use, never proof: an image is unused only when the owner has a chosen folder and this scan's walk read each one in full. The output gets the group thing `docker`; `progress` and `out.Actions` count entries. `mark --thing docker` is refused with exit 64. `TestWriteTheAppDockerFixture` writes the app's Docker fixture.
+`applyDockerUse` runs `docker.UseOf` and stores the use of the files in `docker_files`. A stored row gives use, never proof: an image is unused only when the owner has a chosen folder and this scan's walk read each one in full. The output gets the group thing `docker`; `progress` and `out.Actions` count entries. `mark --thing docker` is refused with exit 64. The banner counts the group as one card: `cardsByKey` (`cards.go`) maps each finding key to the top-level thing of the output, so an entry key maps to `docker` (R788). `TestWriteTheAppDockerFixture` writes the app's Docker fixture.
 
 ## Check of one area (`merge.go`)
 

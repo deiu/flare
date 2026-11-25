@@ -1,6 +1,6 @@
 # internal/finding: findings, tiers, alerts and actions
 
-`Build` makes the finding records from the matches: the key (`key.go`), severity from the feed signals, the tier, the fix action, the end-of-life findings (`eol.go`) and the action groups (`actions.go`, `Group`). The package also has the alert rule, notifications, the daily summary, the 3-day reminder, the "Flare cannot see" alert, the banner ("N problems need action now", the owner's words) and the output JSON (`output.go`). It never builds a command from feed text: see the landmine "Commands are never data" in the root `AGENTS.md`.
+`Build` makes the finding records from the matches: the key (`key.go`), severity from the feed signals, the tier, the fix action, the end-of-life findings (`eol.go`) and the action groups (`actions.go`, `Group`). The package also has the alert rule, notifications, the daily summary, the 3-day reminder, the "Flare cannot see" alert, the banner (`banner.go`) and the output JSON (`output.go`). It never builds a command from feed text: see the landmine "Commands are never data" in the root `AGENTS.md`.
 
 ## Tiers (`tier.go`) and alerts (`alert.go`)
 
@@ -13,6 +13,8 @@ Tiers: `notify` (Today), `top`, `list`, `hidden`. These differ from the tier tab
 - The engine of a host browser is due from `top`. No fix and an unknown fix count alike.
 
 Alerts (R788, which changes R69): every new Urgent finding with a known fix alerts at once (`UrgentDue`: `Alerts`, or tier `notify` or `EngineDue` with no `lacksFix`), also when it is not a proven threat. An Urgent finding with no fix or an unknown fix does not alert (the convention `hide-only-on-evidence`); it alerts at the scan that sees its fix. It alerts once for each notify ID (R28), and again only when it is more urgent or its fix came, so a thing that is already in Urgent alerts only for a new flaw ID. The first scan does not alert; it records on channel `first`. `Alerts` is the proven threat (certain and malicious, or certain and exploited with a fix). Only a proven threat has the 3-day reminder, a new alert when its "Tomorrow" mark ends, and the sound.
+
+The banner (`BannerFor`, R788) puts all alerts of a scan into one message. When every alert is new, it counts the cards of the Urgent tab, not the alerts: the engine gives it a map from finding key to card (the thing ID; for an entry of the Docker images group, the group ID `docker`), and an alert with no key in the map is a card of its own. One card gives the title and action of the most urgent alert; more give "<N> new urgent items" and "<top title>, and <N-1> more.". "<N> problems need action now" (the owner's words, R703) stays only for a banner with a 3-day reminder or the alert "Flare cannot see", and N then counts the alerts. `Banner.Threat` is true when an alert is malicious or exploited (a reminder too), because only such a banner plays a sound.
 
 ## Fix actions
 

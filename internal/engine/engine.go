@@ -838,8 +838,14 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	}
 	// One banner groups the alerts. It is made from the final list, after
 	// the reminders and the blind alert are in it. A dry scan shows its
-	// banner as it shows its notifications.
-	out.Banner = finding.BannerFor(out.Notifications)
+	// banner as it shows its notifications. It counts the cards of the
+	// things (R788); when they cannot be read, it counts each alert as a
+	// card, which may say more items than the person sees but hides none.
+	cardOf, err := cardsByKey(out.Things)
+	if err != nil {
+		out.Errors = append(out.Errors, fmt.Sprintf("the cards of the banner were not read: %v", err))
+	}
+	out.Banner = finding.BannerFor(out.Notifications, cardOf)
 	// The MCP server, `last`, `mark --thing` and the app read the saved
 	// output (engine design 12.4), so only two kinds of scan write it
 	// (R671). A scan of the whole Mac (every area, and the folders the owner

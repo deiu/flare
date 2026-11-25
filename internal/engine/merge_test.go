@@ -350,7 +350,7 @@ func TestMergeTakesTheCheckedAreaFromTheCheck(t *testing.T) {
 		check.FeedSeq = 11
 		check.Errors = []string{"an image could not be read"}
 		check.Notifications = []finding.Notification{{VulnID: web.VulnID, Title: "Update openssl", FindingKeys: []string{web.Key}, Key: web.Key}}
-		check.Banner = finding.BannerFor(check.Notifications)
+		check.Banner = finding.BannerFor(check.Notifications, nil)
 		out := merged(t, saved, check, AreaDocker)
 		if !out.Generated.Equal(savedAt) || out.FeedSeq != 10 || !slices.Equal(out.Errors, saved.Errors) ||
 			!slices.Equal(out.FailedAreas, saved.FailedAreas) || !maps.Equal(out.Stale, saved.Stale) || out.Storage != saved.Storage {
