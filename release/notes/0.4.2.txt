@@ -1,0 +1,1 @@
+The card of an extension, an image and the Docker images group now has "Open in Claude" when Claude Desktop is installed. It opens Claude Code in an empty Flare folder with the fix prompt.

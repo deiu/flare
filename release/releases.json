@@ -123,5 +123,22 @@
     "notes": [
       "The small window with Flare's icon now closes after you drag the icon into the Full Disk Access list."
     ]
+  },
+  {
+    "version": "0.4.2",
+    "build": 1013,
+    "commit": "v0.4.1-2-g92f1d87",
+    "date": "2026-11-25T12:49:45.317394Z",
+    "length": 17539455,
+    "sha256": "434316d5c107a7d741041e290d8c37be513e567a2b9693fac7ffc01ff0a40fe7",
+    "ed_signature": "jbDBMQFUTNvDouDL5fHKyVG7Fr1pZ7pNZMn0ieJFGGcOxbCM+zUs0GBmE2HaS3yXbxbqM7NLdQcnHF8SwbDwDA==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "The card of an extension, an image and the Docker images group now has \"Open in Claude\" when Claude Desktop is installed. It opens Claude Code in an empty Flare folder with the fix prompt."
+    ]
   }
 ]
