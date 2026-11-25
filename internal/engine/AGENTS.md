@@ -38,7 +38,7 @@ A recording scan (`--notify`) and a `KeepState` scan save. A scan with neither (
 
 ## Summary (`summary.go`)
 
-`Summary` applies the marks and the "Tomorrow" holds to the saved findings, then calls `finding.BuildSummary`. It sets `OpenUrgent`: the cards (`cardsByKey` of the saved things; a key of no thing is a card of its own) that hold an active finding of tier `notify` or `EngineDue`, with or without a fix. When the things cannot be read, each Urgent key is a card of its own, and the summary does not fail. `SummaryBanner` words the banner (R789): "<N> new high items" ("<N> new items" when `NewUrgent` > 0), the top title, and "<M> urgent items are still open." when `OpenUrgent` > 0.
+`Summary` applies the marks and the "Tomorrow" holds to the saved findings, then calls `finding.BuildSummary`. It sets `OpenUrgent`: the cards (`cardsByKey` of the saved things; a key of no thing is a card of its own) that hold an active finding of tier `notify` or `EngineDue`, with or without a fix. When the things cannot be read, each Urgent key is a card of its own and the summary does not fail; the summary output has no errors field, so the error is not shown. `SummaryBanner` words the banner (R789): "<N> new high items" ("<N> new items" when `NewUrgent` > 0), the top title, and "<M> urgent items are still open." when `OpenUrgent` > 0.
 
 ## Check of one area (`merge.go`)
 

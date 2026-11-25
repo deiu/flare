@@ -181,11 +181,16 @@ const engineReminderAfter = 30 * 24 * time.Hour
 // it alerts at the scan that sees its fix, as a new one. The merge of a group
 // has a fix when any member had one, so the finding's own row is read for
 // this too (ruling R71); its key holds the installed version, which a new
-// fix in the feed does not change. The rows of every channel count here. A
-// summary row told the person already, and a row on channel first stands for
-// a finding that the first summary lists, so neither may make an alert of the
-// same facts. A row from before ruling R69 reads as an alert row (edb), so a
-// finding that the old rule told stays quiet.
+// fix in the feed does not change. The rows that count here are alertRows:
+// the rows of every channel except a summary row below tier notify. A row on
+// channel alert, first or reminder, or a summary row at tier notify, told
+// the person already or stands for a finding that the first summary lists,
+// so it may not make an alert of the same facts. A summary row below tier
+// notify is a High finding that the summary told (ruling R789): it is left
+// out, because the merge keeps KEV whatever the confidence, and a not sure
+// High row must never silence a later proven threat of its group. A row from
+// before ruling R69 reads as an alert row (edb), so a finding that the old
+// rule told stays quiet.
 //
 // The first scan never alerts (first true): the person has just installed
 // Flare, and the first summary lists all it found. Its due findings are
@@ -274,8 +279,10 @@ func UrgentDue(f Finding) bool {
 // alertDue reports whether a finding alerts now: UrgentDue is true (ruling
 // R788), and its notify ID has no sent row, or it is more urgent than the
 // merge of the rows of that ID, or its fix came since the merge or since its
-// own row (ruling R71). told is sentByVuln of all of sent, the rows of every
-// channel. Notifications sends what it says, and BuildSummary leaves it out
+// own row (ruling R71). sent is alertRows of the stored rows, which leaves
+// out a summary row below tier notify (a High finding that the summary told,
+// ruling R789), so that a not sure High row never silences a later proven
+// threat; told is sentByVuln of sent. Notifications sends what it says, and BuildSummary leaves it out
 // (ruling R75), so that a summary never records a row that silences an
 // alert. Only a proven threat (Alerts) has the reminder, the return of a
 // "Tomorrow" mark and the sound; this test is the same for every Urgent

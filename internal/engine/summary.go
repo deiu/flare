@@ -114,9 +114,10 @@ func Summary(o Options, record bool, now time.Time) (finding.Summary, error) {
 // "Tomorrow" holds, so a card that the person put aside does not count. The
 // cards come from the things of the saved scan (cardsByKey); a key of no
 // thing is a card of its own, as in the banner of a scan. Things that cannot
-// be read do not fail the summary: each key is then a card of its own, as
-// BannerFor does, because a count that is too high is better than no
-// summary.
+// be read do not fail the summary: each key is then a card of its own,
+// because a count that is too high is better than no summary. The summary
+// output has no errors field, so the error is not shown. The engine writes
+// the things itself, so only a damaged saved scan gives this case.
 func openUrgentCards(raw json.RawMessage, active []finding.Finding) int {
 	cardOf, err := cardsByKey(raw)
 	if err != nil {
