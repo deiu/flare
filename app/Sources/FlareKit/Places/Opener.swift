@@ -7,10 +7,12 @@ import Foundation
 // an agent (main design 6.1): it opens an app or copies text, and the person
 // presses Return. The text builders are plain functions, so the tests check
 // them without opening anything. With Claude Desktop, the editor button of a
-// repo and "Open in Claude" on its card, or on the card of a Homebrew tool or
-// a runtime, open a link that fills the prompt of "Copy prompt" into Claude
-// Desktop's Code tab (rulings R732, R750 and R760); the person reads it and
-// sends it, so that open also starts no agent.
+// repo and "Open in Claude" on its card, or on the card of a Homebrew tool, a
+// runtime, an extension, an image or a Docker entry (or the Docker group,
+// through its main entry), open a link that fills the prompt of "Copy
+// prompt" into Claude Desktop's Code tab (rulings R732, R750, R760 and
+// R787); the person reads it and sends it, so that open also starts no
+// agent.
 
 /// PromptPlanPackage is what the prompt needs of one package of a plan.
 public protocol PromptPlanPackage {
@@ -337,8 +339,8 @@ public enum Copied {
     /// each command and to run it only when the person agrees: the last
     /// sentence of agentPrompt and fixPrompt, and a sentence in the middle of
     /// claudeCodePrompt and claudeCodeUpdatePrompt. A prompt can reach a
-    /// Claude Code session with one press (rulings R750 and R760), so each
-    /// prompt says it, and one constant keeps the words the same.
+    /// Claude Code session with one press (rulings R750, R760 and R787), so
+    /// each prompt says it, and one constant keeps the words the same.
     static let agreeLine = "Show me each command, and run it only when I agree."
 
     /// claudeCodePrompt gives the short prompt of the Claude link (ruling
@@ -370,16 +372,24 @@ public enum Copied {
     }
 
     /// claudeCodeUpdatePrompt gives the short prompt of the Claude link for
-    /// a Homebrew tool or a runtime (ruling R760), which the link holds only
-    /// when the full prompt of "Copy prompt" is too long for it: a Homebrew
-    /// update with many formulae can come near the limit. It has the shape of
+    /// every kind that opens the agent folder: a Homebrew tool, a runtime
+    /// (ruling R760), an extension, an image and a Docker entry (ruling
+    /// R787). The link holds it only when the full prompt of "Copy prompt"
+    /// is too long for it: a Homebrew update with many formulae can come
+    /// near the limit. flare_update takes the ID of each of these kinds as
+    /// any update, and gives a Docker entry's commands each with its folder,
+    /// so the short prompt works for all of them. It has the shape of
     /// claudeCodePrompt, but names only the update ID (the thing ID, R502),
     /// and no name or other text of the feed, because the Flare tools give
     /// the fix. The link opens in the agent folder of Flare
     /// (claudeAgentFolder), which tells Claude nothing, so the prompt names
     /// no folder. A runtime update changes its ID (the major line is part of
-    /// it), so a not_found asks Claude to find the same tool again in
-    /// flare_updates.
+    /// it), so a not_found asks Claude to find the same item again in
+    /// flare_updates. It says "item" and not "tool", because an image, an
+    /// extension or a Docker entry is not a tool (R787). flare_updates lists
+    /// the Docker images as one update of kind docker, so a Docker entry is
+    /// found again only through flare_update of that group, which lists its
+    /// entries.
     ///
     /// It is nil when canNameInLink is false for the ID and `folder`, the
     /// agent folder that the link opens, so the prompt and the check of the
@@ -391,7 +401,7 @@ public enum Copied {
         return "Fix the update \(thingID) that Flare found on my Mac. "
             + "First call flare_update for this update, and follow its fix. "
             + agreeLine + " "
-            + "If flare_update says not_found, call flare_updates and find the same tool there. "
+            + "If flare_update says not_found, call flare_updates and find the same item there. "
             + "If you do not have the Flare tools, tell me to turn on agent access and to set up the Flare server "
             + "for Claude in Flare Settings, Agent access, and stop."
     }
@@ -504,9 +514,9 @@ public enum Opener {
 
     /// perform does what the editor button or "Open in Claude" decided
     /// (claudeCodeOpen). A link that macOS could not open opens the folder
-    /// instead, as the button did before R732: the repo folder, or, for a
-    /// Homebrew tool or a runtime, the agent folder (ruling R760). An older
-    /// Claude Desktop that takes the link but does not know it gives no
+    /// instead, as the button did before R732: the repo folder, or, for every
+    /// other kind with a link, the agent folder (rulings R760 and R787). An
+    /// older Claude Desktop that takes the link but does not know it gives no
     /// error, so nothing here can see that case (ruling R732); "Copy prompt"
     /// in the menu of "Open in Claude" is the way out (ruling R750).
     @MainActor
@@ -525,8 +535,7 @@ public enum Opener {
 }
 
 /// EditorOpen is what the editor button of a repo, or "Open in Claude" on
-/// the card of a repo, a Homebrew tool or a runtime, opens (rulings R732,
-/// R750 and R760).
+/// a card, opens (rulings R732, R750, R760 and R787).
 enum EditorOpen: Equatable {
     /// The folder, with the editor, as for every editor.
     case folder(String)
@@ -545,11 +554,12 @@ enum EditorOpen: Equatable {
 let claudeOpenWords = "Open the repo in Claude Code with a prompt about the fix plan. "
     + "Claude sends nothing until you press Return."
 
-/// claudeAgentFolderOpenWords is the tooltip of "Open in Claude" on the
-/// card of a Homebrew tool or a runtime (ruling R760). It says that Claude
-/// Code opens in an empty Flare folder, because a person who expects a
-/// project folder must not be surprised. It says "the fix", which is true
-/// for the full prompt and for the short one.
+/// claudeAgentFolderOpenWords is the tooltip of "Open in Claude" on every card
+/// whose link opens the agent folder: a Homebrew tool, a runtime (ruling
+/// R760), an extension, an image, a Docker entry and the Docker group (ruling
+/// R787). It says that Claude Code opens in an empty Flare folder, because a
+/// person who expects a project folder must not be surprised. It says "the
+/// fix", which is true for the full prompt and for the short one.
 let claudeAgentFolderOpenWords = "Open Claude Code in an empty Flare folder with a prompt about the fix. "
     + "Claude sends nothing until you press Return."
 

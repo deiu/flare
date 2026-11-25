@@ -51,9 +51,11 @@ public struct SystemClaudeDesktop: ClaudeDesktopOpening {
 
 extension ClaudeDesktopOpening {
     /// editor gives Claude Desktop as an app to open with, or nil when it is
-    /// not installed, for "Open in Claude" on the card of a repo, a Homebrew
-    /// tool or a runtime (rulings R750 and R760). The id is the bundle ID, which the editor button of a repo
-    /// compares too (editorOpen), so both name Claude Desktop the same way.
+    /// not installed, for "Open in Claude" on a card with a prompt whose link
+    /// can name its ID and folder (rulings R750, R760 and R787); a card whose
+    /// link cannot name them keeps "Copy prompt" (cardEndButton). The id is
+    /// the bundle ID, which the editor button of a repo compares too
+    /// (editorOpen), so both name Claude Desktop the same way.
     public func editor() -> EditorApp? {
         appURL().map { EditorApp(id: SystemClaudeDesktop.bundleID, name: "Claude", url: $0) }
     }

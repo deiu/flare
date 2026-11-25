@@ -1,17 +1,17 @@
 import SwiftUI
 
-// The card of the main view: one thing of the shown tab, above everything
-// else (board D, "one card first; the rest waits"; popover redesign, spec
-// 3.4). Its icon, a small label, its title, its reason words and its
-// effort, the result of a check, its details (the count chips and what the
-// fix changes, R749; the steps and commands are in "Details"), "Details",
-// the "Ignore" and "Check again" icons, "Open in Claude" for a repo, a
-// Homebrew tool or a runtime when Claude Desktop is installed (R750, R760), "Copy prompt", or, for an app, macOS
+// The card of the main view: one thing of the shown tab, above everything else
+// (board D, "one card first; the rest waits"; popover redesign, spec 3.4). Its
+// icon, a small label, its title, its reason words and its effort, the result
+// of a check, its details (the count chips and what the fix changes, R749; the
+// steps and commands are in "Details"), "Details", the "Ignore" and "Check
+// again" icons, "Open in Claude" when Claude Desktop is installed and the card
+// has a prompt (R750, R760, R787), else "Copy prompt", or, for an app, macOS
 // and Safari, the open button (R736), and the steps through the tab (rulings
-// R533 and R674). No button runs a command: the prompt only copies, "Open
-// in Claude" only fills the prompt into Claude Desktop, which sends nothing
-// until the person presses Return, and the open button only opens an app,
-// the App Store (R737) or System Settings.
+// R533 and R674). No button runs a command: the prompt only copies, "Open in
+// Claude" only fills the prompt into Claude Desktop, which sends nothing until
+// the person presses Return, and the open button only opens an app, the App
+// Store (R737) or System Settings.
 
 struct NextUpCard: View {
     let thing: Thing
@@ -45,8 +45,8 @@ struct NextUpCard: View {
     /// it.
     var exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
     /// Claude Desktop, as the popover found it when its panel showed, or nil
-    /// when it is not installed: a repo, Homebrew or runtime card then keeps
-    /// "Copy prompt" (rulings R750 and R760).
+    /// when it is not installed: every card with a prompt then keeps "Copy
+    /// prompt" (rulings R750, R760 and R787).
     var claude: EditorApp?
     /// The time of the "Updated" note; a render test fixes it.
     var now: Date = Date()
@@ -143,17 +143,19 @@ struct NextUpCard: View {
 /// "Check again" follow it (owner, 2026-11-16). Each is as wide as its
 /// content, because a full-width button was louder than the card's title
 /// (owner, 2026-11-06). The button of `end` sits at the right edge (owner,
-/// 2026-11-12), apart from the buttons that act on the list: "Open in
-/// Claude" with "Copy prompt" in its menu (R750, R760), "Copy prompt", whose words
-/// become "Copied" after a press (R691), or the open button of an app, macOS
-/// and Safari (R736). Each is neutral, so "Details" stays the one main button
-/// of the card (mockup 1.4). The Docker group has no Ignore (R571). The row
-/// is its own view, so the copied flag is its own state.
+/// 2026-11-12), apart from the buttons that act on the list: "Open in Claude"
+/// with "Copy prompt" in its menu (R750, R760, R787), "Copy prompt", whose
+/// words become "Copied" after a press (R691), or the open button of an app,
+/// macOS and Safari (R736). Each is neutral, so "Details" stays the one main
+/// button of the card (mockup 1.4). The Docker group has no Ignore (R571). The
+/// row is its own view, so the copied flag is its own state.
 struct CardButtons: View {
     let thing: Thing
     /// The button at the right edge (cardEndButton).
     let end: CardEndButton
-    /// The thing whose prompt "Copy prompt" copies (cardPromptThing).
+    /// The thing whose prompt "Copy prompt" copies (cardPromptThing). The
+    /// press of "Open in Claude" opens the link of this thing too, so the
+    /// Docker group card opens the link of its main entry (R787).
     let prompt: Thing
     let open: () -> Void
     let ignore: (() -> Void)?
@@ -209,9 +211,10 @@ struct CardButtons: View {
                 // a press (claudeCardPress), as the prompt of "Copy prompt".
                 // The fallback of a link that macOS cannot open is the
                 // folder of the link in Claude Desktop (Opener.perform): the
-                // repo, or the agent folder of a Homebrew tool or a runtime,
-                // whose location is no folder (ruling R760). An agent folder
-                // that cannot be made gives the copy of the prompt.
+                // repo, or the agent folder of every other kind, whose
+                // location is no folder to start in (rulings R760 and R787).
+                // An agent folder that cannot be made gives the copy of the
+                // prompt.
                 OpenInClaudeButton(
                     copied: copied.isOn, help: end.help, spokenLabel: end.spokenLabel,
                     open: {
@@ -251,7 +254,8 @@ struct CardButtons: View {
 
 /// OpenInClaudeButton is the split button "Open in Claude ▾" at the right end
 /// of the card of a repo (ruling R750), a Homebrew tool or a runtime (ruling
-/// R760). The main part opens Claude Desktop's Code tab in the repo, or in
+/// R760), an extension, an image, a Docker entry or the Docker group (ruling
+/// R787). The main part opens Claude Desktop's Code tab in the repo, or in
 /// the agent folder of Flare, with the prompt filled in; the arrow opens a
 /// menu with "Copy prompt", because Flare cannot see a link that Claude
 /// Desktop takes but does not fill, and the person then still has the
