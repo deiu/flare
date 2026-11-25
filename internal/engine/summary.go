@@ -85,9 +85,7 @@ func Summary(o Options, record bool, now time.Time) (finding.Summary, error) {
 		}
 		var rows map[string]finding.Sent
 		s, rows = finding.BuildSummary(active, sent, st.LastSummary, now)
-		if s.OpenUrgent, err = openUrgentCards(out.Things, active); err != nil {
-			return err
-		}
+		s.OpenUrgent = openUrgentCards(out.Things, active)
 		if !record || !s.Due {
 			return nil
 		}
@@ -116,11 +114,13 @@ func Summary(o Options, record bool, now time.Time) (finding.Summary, error) {
 // "Tomorrow" holds, so a card that the person put aside does not count. The
 // cards come from the things of the saved scan (cardsByKey); a key of no
 // thing is a card of its own, as in the banner of a scan. Things that cannot
-// be read fail the summary, as a saved scan that cannot be read does.
-func openUrgentCards(raw json.RawMessage, active []finding.Finding) (int, error) {
+// be read do not fail the summary: each key is then a card of its own, as
+// BannerFor does, because a count that is too high is better than no
+// summary.
+func openUrgentCards(raw json.RawMessage, active []finding.Finding) int {
 	cardOf, err := cardsByKey(raw)
 	if err != nil {
-		return 0, fmt.Errorf("engine: the things of the saved scan cannot be read: %w", err)
+		cardOf = nil
 	}
 	cards := map[string]bool{}
 	for _, f := range active {
@@ -135,7 +135,7 @@ func openUrgentCards(raw json.RawMessage, active []finding.Finding) (int, error)
 		}
 		cards[card] = true
 	}
-	return len(cards), nil
+	return len(cards)
 }
 
 // SummaryBanner words the one notification of a daily summary (rulings R185

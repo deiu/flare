@@ -63,7 +63,8 @@ func urgentCard(f Finding) bool {
 func BuildSummary(active []Finding, sent map[string]Sent, lastSummary, now time.Time) (Summary, map[string]Sent) {
 	rows := toldRows(sent)
 	told := sentByVuln(rows)
-	all := sentByVuln(sent)
+	alertSent := alertRows(sent)
+	all := sentByVuln(alertSent)
 	due, alerting := map[string][]Finding{}, map[string][]Finding{}
 	recorded := map[string]Sent{}
 	open := map[string]bool{}
@@ -78,10 +79,12 @@ func BuildSummary(active []Finding, sent map[string]Sent, lastSummary, now time.
 		// Ruling R75: a finding that the next recording scan alerts for is
 		// left to that alert. A summary row for it would read as told, so a
 		// dry scan and a recorded summary would turn it into a summary item
-		// with no alert. The alert test reads the rows of every channel, as
-		// Notifications does. It never holds back a High finding, which does
-		// not alert, but it must stay for the Urgent ones.
-		if alertDue(f, all, sent) {
+		// with no alert. The alert test reads the rows that Notifications
+		// reads (alertRows). Under the tier rules of today every finding
+		// that can alert is Urgent (tier notify, or EngineDue at tier top),
+		// so the test holds back Urgent findings and no High one; it stays
+		// so that a later rule that lets a High finding alert keeps R75.
+		if alertDue(f, all, alertSent) {
 			alerting[id] = append(alerting[id], f)
 			continue
 		}
@@ -152,7 +155,8 @@ func topOpen(open map[string][]Finding, active []Finding, now time.Time) string 
 // place. And a reminder is last here, while alertRank puts it before an alert
 // with no threat flag: the plain items of a summary are new High findings,
 // Urgent findings with no fix or the engine group of a host browser, and a
-// reminder only repeats what the person was told. Any other change to one order must go to the other.
+// reminder only repeats what the person was told. Any other change to one
+// order must go to the other.
 func SummaryRank(n Notification) int {
 	switch {
 	case n.Reminder:

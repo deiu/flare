@@ -54,13 +54,21 @@ func criticalApp(app, vuln string, exposed bool, now time.Time) finding.Finding 
 // scan saves it.
 func seedOutput(t *testing.T, dir string, now time.Time, fs ...finding.Finding) {
 	t.Helper()
+	list, err := json.Marshal(things.Build(fs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedOutputWithThings(t, dir, now, list, fs...)
+}
+
+// seedOutputWithThings saves a scan output of the findings fs with the
+// things JSON list, which a test may give in a form that cannot be read.
+func seedOutputWithThings(t *testing.T, dir string, now time.Time, list json.RawMessage, fs ...finding.Finding) {
+	t.Helper()
 	out := finding.NewOutput()
 	out.Generated = now
 	out.Findings = fs
-	var err error
-	if out.Things, err = json.Marshal(things.Build(out.Findings)); err != nil {
-		t.Fatal(err)
-	}
+	out.Things = list
 	body, err := json.Marshal(out)
 	if err != nil {
 		t.Fatal(err)
@@ -358,16 +366,23 @@ func TestOpenUrgentCountsCardsAfterTheTomorrowHold(t *testing.T) {
 	if high.Tier != finding.Top {
 		t.Fatalf("the High finding has tier %s, want top", high.Tier)
 	}
+	// An Urgent finding with a fix counts as one with no fix does.
+	fixed := criticalApp("fixedapp", "CVE-2026-0005", true, scan)
+	fixed.Fix = match.Fix{Version: "2.0"}
+	fixed.Facts = finding.FactsOf(fixed)
+	if !finding.UrgentDue(fixed) || fixed.Tier != finding.Notify {
+		t.Fatalf("the finding with a fix has tier %s, want an Urgent finding with a fix", fixed.Tier)
+	}
 	seedOutput(t, dir, scan,
-		criticalApp("openapp", "CVE-2026-0001", true, scan), criticalApp("openapp", "CVE-2026-0002", true, scan), held, high)
+		criticalApp("openapp", "CVE-2026-0001", true, scan), criticalApp("openapp", "CVE-2026-0002", true, scan), held, high, fixed)
 	o := Options{DataDir: dir, Now: func() time.Time { return now }}
 
 	s, err := Summary(o, false, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.OpenUrgent != 2 {
-		t.Fatalf("open urgent = %d before the mark, want 2 cards", s.OpenUrgent)
+	if s.OpenUrgent != 3 {
+		t.Fatalf("open urgent = %d before the mark, want 3 cards", s.OpenUrgent)
 	}
 	id, _, _ := things.ID(held.Component)
 	if err := Tomorrow(o, id, now.Add(10*time.Hour)); err != nil {
@@ -376,8 +391,28 @@ func TestOpenUrgentCountsCardsAfterTheTomorrowHold(t *testing.T) {
 	if s, err = Summary(o, false, now); err != nil {
 		t.Fatal(err)
 	}
-	if s.OpenUrgent != 1 {
-		t.Errorf("open urgent = %d while the mark holds, want 1 card", s.OpenUrgent)
+	if s.OpenUrgent != 2 {
+		t.Errorf("open urgent = %d while the mark holds, want 2 cards", s.OpenUrgent)
+	}
+}
+
+// TestOpenUrgentCountsEachFindingWhenTheThingsCannotBeRead checks that a
+// things list that cannot be read does not fail the summary: each Urgent
+// finding is then a card of its own, as in the banner of a scan (ruling
+// R789).
+func TestOpenUrgentCountsEachFindingWhenTheThingsCannotBeRead(t *testing.T) {
+	now := time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	scan := now.Add(-time.Hour)
+	seedOutputWithThings(t, dir, scan, json.RawMessage(`{"not":"a list"}`),
+		criticalApp("openapp", "CVE-2026-0001", true, scan), criticalApp("openapp", "CVE-2026-0002", true, scan),
+		criticalApp("quietapp", "CVE-2026-0004", false, scan))
+	s, err := Summary(Options{DataDir: dir}, false, now)
+	if err != nil {
+		t.Fatalf("summary failed: %v, want the summary with each Urgent finding as a card", err)
+	}
+	if s.OpenUrgent != 2 {
+		t.Errorf("open urgent = %d, want 2, one card for each Urgent finding", s.OpenUrgent)
 	}
 }
 

@@ -228,6 +228,47 @@ func TestAHighMemberOfAGroupThatAlertedIsNotSummaryNews(t *testing.T) {
 	}
 }
 
+// TestAHighRowNeverSilencesALaterProvenThreat checks the alert merge of
+// ruling R789. A not sure High member in KEV of a group that alerted gets a
+// row, from the summary or from the group pass. A later certain KEV flaw
+// with a fix of the same group is a proven threat and must still alert,
+// although the merge of every row already says KEV.
+func TestAHighRowNeverSilencesALaterProvenThreat(t *testing.T) {
+	urgent := appVuln("Chrome", "CVE-2026-3001", "121.0", feed.SeverityCritical, false)
+	member := appVuln("Chrome", "CVE-2026-3002", "121.0", feed.SeverityHigh, true)
+	member.Facts.Confidence = match.NotSure
+	member.Tier = Tier(member.Facts)
+	threat := appVuln("Chrome", "CVE-2026-3003", "121.0", feed.SeverityCritical, true)
+	if member.Tier != Top || !Alerts(threat) || NotifyID(threat) != NotifyID(member) {
+		t.Fatalf("member tier %s, threat alerts %v; want a High member and a proven threat in one group", member.Tier, Alerts(threat))
+	}
+	t0 := day0.Add(-72 * time.Hour)
+	recordedBySummary := func() map[string]Sent {
+		_, sent := Notifications([]Finding{urgent}, nil, t0, false, nil)
+		_, rec := BuildSummary([]Finding{urgent, member}, sent, t0, t0.Add(24*time.Hour))
+		if _, ok := rec[member.Key]; !ok {
+			t.Fatalf("the summary recorded %v, want the High member that became more urgent", rec)
+		}
+		maps.Copy(sent, rec)
+		return sent
+	}
+	recordedByTheGroupPass := func() map[string]Sent {
+		_, sent := Notifications([]Finding{urgent, member}, nil, t0, false, nil)
+		if _, ok := sent[member.Key]; !ok {
+			t.Fatalf("the group alert recorded %v, want the High member too", sent)
+		}
+		return sent
+	}
+	for name, sent := range map[string]func() map[string]Sent{"by the summary": recordedBySummary, "by the group pass": recordedByTheGroupPass} {
+		t.Run(name, func(t *testing.T) {
+			got, _ := Notifications([]Finding{urgent, member, threat}, sent(), day0, false, nil)
+			if len(got) != 1 || !slices.Contains(got[0].FindingKeys, threat.Key) {
+				t.Errorf("alerts = %+v, want one alert for the group with the proven threat", got)
+			}
+		})
+	}
+}
+
 // day0 is a fixed time that the summary tests count from.
 var day0 = time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
 

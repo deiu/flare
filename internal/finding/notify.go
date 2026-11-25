@@ -222,11 +222,12 @@ func Notifications(active []Finding, sent map[string]Sent, now time.Time, first 
 	if first {
 		channel = ChannelFirst
 	}
-	told := sentByVuln(sent)
+	rows := alertRows(sent)
+	told := sentByVuln(rows)
 	due := map[string][]Finding{}
 	recorded := map[string]Sent{}
 	for _, f := range active {
-		if !(returning[f.Key] && Alerts(f)) && !alertDue(f, told, sent) {
+		if !(returning[f.Key] && Alerts(f)) && !alertDue(f, told, rows) {
 			continue
 		}
 		id := NotifyID(f)
@@ -234,13 +235,20 @@ func Notifications(active []Finding, sent map[string]Sent, now time.Time, first 
 		recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now, Channel: channel}
 	}
 	// The other members of a group that alerts: the alert lists them, so the
-	// summary must not show them as new (rulings R59, R31 and R789).
+	// summary must not show them as new (rulings R59, R31 and R789). A High
+	// member goes on channel summary: the summary reads it as told, and the
+	// alert merge (alertRows) leaves it out, so it never silences a later
+	// alert of the group.
 	for _, f := range active {
 		id := NotifyID(f)
 		if _, ok := recorded[f.Key]; ok || due[id] == nil || !isGrouped(f) || !inSummary(f) {
 			continue
 		}
-		recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now, Channel: channel}
+		ch := channel
+		if !urgentCard(f) {
+			ch = ChannelSummary
+		}
+		recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now, Channel: ch}
 	}
 	if first {
 		return []Notification{}, recorded
@@ -637,6 +645,27 @@ func toldRows(sent map[string]Sent) map[string]Sent {
 		if s.Channel != ChannelFirst {
 			out[key] = s
 		}
+	}
+	return out
+}
+
+// alertRows returns the sent rows that the alert test (alertDue) reads: every
+// row except a row on channel summary below tier notify, which is a High
+// finding that the summary told (ruling R789). Such a row says nothing about
+// what an alert told. The merge (sentByVuln) keeps KEV from any row whatever
+// its confidence, so a not sure High finding in KEV would make a later
+// certain KEV flaw of its group (a proven threat) no more urgent than the
+// merge, and that flaw would never alert. Rows of channels alert, first and
+// reminder, and summary rows at tier notify (an Urgent finding with no fix,
+// whose fix can come later, fixCame), still count. The summary's own told
+// test reads every row, so a High finding is not news twice.
+func alertRows(sent map[string]Sent) map[string]Sent {
+	out := make(map[string]Sent, len(sent))
+	for key, s := range sent {
+		if s.Channel == ChannelSummary && tierRank[s.Tier] < tierRank[Notify] {
+			continue
+		}
+		out[key] = s
 	}
 	return out
 }
