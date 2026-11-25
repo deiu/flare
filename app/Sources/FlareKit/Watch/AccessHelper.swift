@@ -2,9 +2,9 @@ import AppKit
 import Foundation
 
 // The drag helper of "Open Settings" on the Chrome note (owner, 2026-11-24;
-// R770 to R774). The press opens Full Disk Access in System Settings, but
-// Flare is not in that list, so the person must add it. Other Mac apps show
-// a small floating window near System Settings with their icon, and the
+// R770 to R774, R786). The press opens Full Disk Access in System Settings,
+// but Flare is not in that list, so the person must add it. Other Mac apps
+// show a small floating window near System Settings with their icon, and the
 // person drags the icon into the list. This controller decides when that
 // window shows, where it goes and when it closes; `AccessHelperPanel.swift`
 // holds the AppKit window and the drag.
@@ -140,8 +140,11 @@ protocol HelperSystem: AnyObject {
     /// screens gives every screen, the main screen first.
     func screens() -> [HelperScreen]
     /// makePanel makes the panel. `onClose` runs when the person presses its
-    /// close button.
-    func makePanel(onClose: @escaping @MainActor () -> Void) -> any HelperPanelShowing
+    /// close button. `onDragEnd` runs when a drag of the icon ends, with
+    /// true when a drop took it and false when the drag ended with no drop.
+    func makePanel(
+        onClose: @escaping @MainActor () -> Void, onDragEnd: @escaping @MainActor (_ accepted: Bool) -> Void
+    ) -> any HelperPanelShowing
     /// watchSettingsQuit calls `onQuit` when System Settings quits, until
     /// the returned stop runs.
     func watchSettingsQuit(_ onQuit: @escaping @MainActor @Sendable () -> Void) -> @MainActor () -> Void
@@ -149,10 +152,11 @@ protocol HelperSystem: AnyObject {
 
 /// AccessHelper shows the drag helper under the System Settings window after
 /// the press of "Open Settings", follows that window, and closes the helper
-/// on its close button, on the quit of System Settings, or when
-/// `ChromeAccessCheck` sees that Flare can read Chrome. It shows at most one
-/// helper. It never activates Flare and never changes its activation policy,
-/// so `SettingsFront`, which owns the Dock icon, never sees it (R774).
+/// on its close button, on the quit of System Settings, on a drop that takes
+/// the drag of the icon (R786), or when `ChromeAccessCheck` sees that Flare
+/// can read Chrome. It shows at most one helper. It never activates Flare
+/// and never changes its activation policy, so `SettingsFront`, which owns
+/// the Dock icon, never sees it (R774).
 @MainActor
 public final class AccessHelper: AccessHelping {
     /// The bundle ID of System Settings. It is fixed text, so no text of the
@@ -226,7 +230,9 @@ public final class AccessHelper: AccessHelping {
             } else {
                 let window = system.settingsWindowBounds()
                 if window != nil || misses >= Self.looksBeforeFallback {
-                    let panel = system.makePanel { [weak self] in self?.close() }
+                    let panel = system.makePanel(
+                        onClose: { [weak self] in self?.close() },
+                        onDragEnd: { [weak self] accepted in self?.dragEnded(accepted: accepted, run: run) })
                     if let origin = helperOrigin(window: window, screens: system.screens(), panel: panel.size) {
                         panel.origin = origin
                     }
@@ -238,6 +244,17 @@ public final class AccessHelper: AccessHelping {
             }
             do { try await sleep(Self.followInterval) } catch { return }
         }
+    }
+
+    /// dragEnded closes the helper when a drop took the drag of the icon:
+    /// the person who dropped Flare into the list has no more use for it,
+    /// and may never open the popover, whose check would close it (R786).
+    /// A drag with no drop keeps it, so the person can try again. `run` is
+    /// the show that made the panel, so the late end of a drag of a helper
+    /// that closed never closes a newer one.
+    private func dragEnded(accepted: Bool, run: Int) {
+        guard accepted, run == self.run else { return }
+        close()
     }
 
     /// place moves the helper under the System Settings window. With no

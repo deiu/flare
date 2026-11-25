@@ -2,12 +2,13 @@ import AppKit
 import Foundation
 import SwiftUI
 
-// The AppKit side of the drag helper (R770 to R774): the floating panel with
-// Flare's icon, its drag, and the macOS calls of `HelperSystem`. The rules
-// of when it shows, where and until when are in `AccessHelper.swift`, where
-// the tests reach them with fakes. The curved arrow between the icon and the
-// line shows that the icon, not the panel, is what to drag (R783). No test makes this panel, because a test
-// process must not put a window on the owner's screen.
+// The AppKit side of the drag helper (R770 to R774, R786): the floating
+// panel with Flare's icon, its drag, and the macOS calls of `HelperSystem`.
+// The rules of when it shows, where and until when (also the close at a
+// drop) are in `AccessHelper.swift`, where the tests reach them with fakes.
+// The curved arrow between the icon and the line shows that the icon, not
+// the panel, is what to drag (R783). No test makes this panel, because a
+// test process must not put a window on the owner's screen.
 
 /// HelperWords are the words of the helper (R770).
 enum HelperWords {
@@ -41,10 +42,13 @@ final class LiveHelperSystem: HelperSystem {
         NSScreen.screens.map { HelperScreen(frame: $0.frame, visible: $0.visibleFrame) }
     }
 
-    func makePanel(onClose: @escaping @MainActor () -> Void) -> any HelperPanelShowing {
+    func makePanel(
+        onClose: @escaping @MainActor () -> Void, onDragEnd: @escaping @MainActor (_ accepted: Bool) -> Void
+    ) -> any HelperPanelShowing {
         // The drag gives the bundle of the running app, so the list gets the
         // Flare that asks for the access, wherever it is installed.
-        HelperPanel(icon: NSApp.applicationIconImage, bundle: Bundle.main.bundleURL, onClose: onClose)
+        HelperPanel(
+            icon: NSApp.applicationIconImage, bundle: Bundle.main.bundleURL, onClose: onClose, onDragEnd: onDragEnd)
     }
 
     func watchSettingsQuit(_ onQuit: @escaping @MainActor @Sendable () -> Void) -> @MainActor () -> Void {
@@ -69,7 +73,10 @@ final class LiveHelperSystem: HelperSystem {
 final class HelperPanel: NSPanel, HelperPanelShowing {
     private let onClose: @MainActor () -> Void
 
-    init(icon: NSImage, bundle: URL, onClose: @escaping @MainActor () -> Void) {
+    init(
+        icon: NSImage, bundle: URL, onClose: @escaping @MainActor () -> Void,
+        onDragEnd: @escaping @MainActor (_ accepted: Bool) -> Void
+    ) {
         self.onClose = onClose
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 340, height: 80),
@@ -92,7 +99,10 @@ final class HelperPanel: NSPanel, HelperPanelShowing {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
-        contentView = HelperContent(icon: icon, bundle: bundle) { [weak self] in self?.onClose() }
+        // The panel passes the end of a drag up as it is; `AccessHelper`
+        // decides whether the helper closes (R786).
+        contentView = HelperContent(
+            icon: icon, bundle: bundle, onClose: { [weak self] in self?.onClose() }, onDragEnd: onDragEnd)
         if let content = contentView {
             content.layoutSubtreeIfNeeded()
             setContentSize(content.fittingSize)
@@ -129,7 +139,10 @@ final class HelperPanel: NSPanel, HelperPanelShowing {
 /// rounded background.
 @MainActor
 private final class HelperContent: NSView {
-    init(icon: NSImage, bundle: URL, onClose: @escaping @MainActor () -> Void) {
+    init(
+        icon: NSImage, bundle: URL, onClose: @escaping @MainActor () -> Void,
+        onDragEnd: @escaping @MainActor (_ accepted: Bool) -> Void
+    ) {
         super.init(frame: .zero)
         // A solid window background, as the content of the System Settings
         // window has, and no blur of what lies behind: the owner saw the
@@ -142,7 +155,7 @@ private final class HelperContent: NSView {
         layer?.masksToBounds = true
         layer?.borderWidth = 1
 
-        let iconView = HelperIconView(icon: icon, bundle: bundle)
+        let iconView = HelperIconView(icon: icon, bundle: bundle, onDragEnd: onDragEnd)
         let arrow = HelperArrowView()
         let label = NSTextField(wrappingLabelWithString: HelperWords.line)
         label.font = .systemFont(ofSize: 13)
@@ -284,10 +297,12 @@ private final class FirstClickButton: NSButton {
 private final class HelperIconView: NSView, NSDraggingSource {
     private let icon: NSImage
     private let bundle: URL
+    private let onDragEnd: @MainActor (_ accepted: Bool) -> Void
 
-    init(icon: NSImage, bundle: URL) {
+    init(icon: NSImage, bundle: URL, onDragEnd: @escaping @MainActor (_ accepted: Bool) -> Void) {
         self.icon = icon
         self.bundle = bundle
+        self.onDragEnd = onDragEnd
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
@@ -339,4 +354,18 @@ private final class HelperIconView: NSView, NSDraggingSource {
     }
 
     nonisolated func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
+
+    nonisolated func draggingSession(
+        _ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation
+    ) {
+        // The mask offers copy only, so an operation that is not empty is a
+        // drop that took the drag; an empty one is a drop that failed or a
+        // release over nothing, and the person may try again (R786). Only
+        // the Bool crosses to the main actor, not the session. The hop is a
+        // task and not `MainActor.assumeIsolated`, so the panel never closes
+        // inside its own drag callback; `AccessHelper` ignores a call that
+        // comes after its helper closed.
+        let accepted = !operation.isEmpty
+        Task { @MainActor [weak self] in self?.onDragEnd(accepted) }
+    }
 }

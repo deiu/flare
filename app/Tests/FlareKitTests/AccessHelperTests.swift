@@ -4,10 +4,10 @@ import Testing
 
 @testable import FlareKit
 
-// The drag helper of "Open Settings" (owner, 2026-11-24; R770 to R774): a
-// small floating panel with Flare's icon under the System Settings window.
-// The system, the panel and the clock are fakes, so no test shows a window,
-// reads the real window list or sleeps.
+// The drag helper of "Open Settings" (owner, 2026-11-24; R770 to R774,
+// R786): a small floating panel with Flare's icon under the System
+// Settings window. The system, the panel and the clock are fakes, so no
+// test shows a window, reads the real window list or sleeps.
 
 /// The size of the fake panel.
 private let panelSize = CGSize(width: 320, height: 80)
@@ -123,8 +123,12 @@ private final class FakePanel: HelperPanelShowing {
     var shown = false
     var closed = false
     let onClose: @MainActor () -> Void
+    let onDragEnd: @MainActor (Bool) -> Void
 
-    init(onClose: @escaping @MainActor () -> Void) { self.onClose = onClose }
+    init(onClose: @escaping @MainActor () -> Void, onDragEnd: @escaping @MainActor (Bool) -> Void) {
+        self.onClose = onClose
+        self.onDragEnd = onDragEnd
+    }
 
     func show() { shown = true }
     func close() { closed = true }
@@ -144,8 +148,10 @@ private final class FakeSystem: HelperSystem {
     func settingsWindowBounds() -> CGRect? { window }
     func screens() -> [HelperScreen] { [mainScreen] }
 
-    func makePanel(onClose: @escaping @MainActor () -> Void) -> any HelperPanelShowing {
-        let panel = FakePanel(onClose: onClose)
+    func makePanel(
+        onClose: @escaping @MainActor () -> Void, onDragEnd: @escaping @MainActor (Bool) -> Void
+    ) -> any HelperPanelShowing {
+        let panel = FakePanel(onClose: onClose, onDragEnd: onDragEnd)
         panels.append(panel)
         return panel
     }
@@ -238,15 +244,15 @@ private func under(_ window: CGRect) -> CGPoint? {
 
 /// HelperClose is one way the helper closes.
 enum HelperClose: Sendable {
-    case button, settingsQuit, flareReadsChrome
+    case button, settingsQuit, flareReadsChrome, acceptedDrop
 }
 
 // The helper closes on its close button, on the quit of System Settings,
-// and on the close of the controller (Flare reads Chrome). Each close stops
-// the following and the quit watch, so a later tick or quit shows nothing
-// (R773).
+// on the close of the controller (Flare reads Chrome), and on a drop that
+// takes the drag of the icon. Each close stops the following and the quit
+// watch, so a later tick or quit shows nothing (R773, R786).
 @MainActor
-@Test(arguments: [HelperClose.button, .settingsQuit, .flareReadsChrome])
+@Test(arguments: [HelperClose.button, .settingsQuit, .flareReadsChrome, .acceptedDrop])
 func eachCloseTakesTheHelperAwayAndStopsTheFollowing(close: HelperClose) async {
     let rig = HelperRig()
     rig.system.window = firstWindow
@@ -258,6 +264,7 @@ func eachCloseTakesTheHelperAwayAndStopsTheFollowing(close: HelperClose) async {
     case .button: panel.onClose()
     case .settingsQuit: rig.system.onQuit?()
     case .flareReadsChrome: rig.helper.close()
+    case .acceptedDrop: panel.onDragEnd(true)
     }
     #expect(panel.closed, "\(close)")
     #expect(rig.system.onQuit == nil, "\(close): the quit watch stayed")
@@ -265,6 +272,50 @@ func eachCloseTakesTheHelperAwayAndStopsTheFollowing(close: HelperClose) async {
     rig.clock.advance(by: .seconds(10))
     await settle()
     #expect(rig.system.panels.count == 1, "\(close): a helper came back")
+}
+
+// A drag that ends with no drop (a drop that failed, or a release over
+// nothing) keeps the helper, so the person can drag again: it still shows,
+// follows the window and watches the quit (R786).
+@MainActor
+@Test func aDragWithNoDropKeepsTheHelper() async {
+    let rig = HelperRig()
+    rig.system.window = firstWindow
+    rig.helper.show()
+    await eventually("the helper") { rig.system.showing != nil }
+    let panel = rig.system.panels[0]
+
+    panel.onDragEnd(false)
+    #expect(!panel.closed)
+    #expect(rig.system.onQuit != nil, "the quit watch stopped")
+    rig.system.window = movedWindow
+    await rig.tick()
+    await eventually("the move") { rig.system.showing?.origin == under(movedWindow) }
+}
+
+// The end of a drag reaches the helper through a task, so it comes after
+// the drag callback returns. A new press during that gap is not likely,
+// because the drag holds the mouse, so the check of the show number is a
+// safety check: a late end of an old panel's drag must never close a newer
+// helper, which stays and follows (R786).
+@MainActor
+@Test func aLateDropOfAnOldHelperLeavesTheNewOneAlone() async {
+    let rig = HelperRig()
+    rig.system.window = firstWindow
+    rig.helper.show()
+    await eventually("the first helper") { rig.system.showing != nil }
+    let old = rig.system.panels[0]
+    rig.helper.close()
+    await eventually("the end of the first following") { rig.clock.sleeperCount == 0 }
+
+    rig.helper.show()
+    await eventually("the second helper") { rig.system.showing != nil && rig.system.panels.count == 2 }
+    old.onDragEnd(true)
+    #expect(!rig.system.panels[1].closed, "a late drop closed the new helper")
+    #expect(rig.system.onQuit != nil, "a late drop stopped the quit watch")
+    rig.system.window = movedWindow
+    await rig.tick()
+    await eventually("the move") { rig.system.showing?.origin == under(movedWindow) }
 }
 
 // A close while the helper still looks for the window ends the look, so no
