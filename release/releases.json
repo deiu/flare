@@ -140,5 +140,26 @@
     "notes": [
       "The card of an extension, an image and the Docker images group now has \"Open in Claude\" when Claude Desktop is installed. It opens Claude Code in an empty Flare folder with the fix prompt."
     ]
+  },
+  {
+    "version": "0.4.3",
+    "build": 1034,
+    "commit": "v0.4.2-21-g311ed2e",
+    "date": "2026-11-25T22:39:14.645168Z",
+    "length": 17578557,
+    "sha256": "9844dcb913126681f72751de39b5ed6a8dc9693f2093f3ab6baf4c66a6a6f98c",
+    "ed_signature": "JZdbT8FqePU4CIAjC0yJiaZbbS6COClXoLHhmBsceZ/gXy4XewJL8swpOH/KaXsRLjO8Ozul3lZjeu4W9A+cAA==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "Flare now tells you at once about each new Urgent item that has a fix, in one notification for each scan.",
+      "The daily summary now tells you about new High items and says how many Urgent items are still open.",
+      "Flare's notifications now stay on screen. If macOS shows them only for a few seconds, Settings, General tells you how to change this.",
+      "No Flare notification plays a sound.",
+      "Flare now checks for a new version every hour. It shows a notification and a line at the top of the main view, and \"Update\" installs the newest version in one step."
+    ]
   }
 ]

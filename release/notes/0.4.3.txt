@@ -1,0 +1,5 @@
+Flare now tells you at once about each new Urgent item that has a fix, in one notification for each scan.
+The daily summary now tells you about new High items and says how many Urgent items are still open.
+Flare's notifications now stay on screen. If macOS shows them only for a few seconds, Settings, General tells you how to change this.
+No Flare notification plays a sound.
+Flare now checks for a new version every hour. It shows a notification and a line at the top of the main view, and "Update" installs the newest version in one step.
