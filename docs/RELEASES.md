@@ -204,6 +204,28 @@ Source: the 2.6.4 headers and checkout (`Sparkle/SUUpdateValidator.m`,
   team, so a renewed certificate of the same team should pass. The release tool
   refuses "both changed" anyway; that is the safe side.
 
+### Full Disk Access after a change of the signature (builder)
+
+macOS keeps the Full Disk Access of Flare with the code requirement of the
+build that got it. A local build signs with "Apple Development" (or ad hoc,
+when the Mac has no such identity), a release with "Developer ID". When a
+release replaces a local build (or the reverse), the row "Flare" in Full Disk
+Access still shows its switch on, but macOS does not apply it to the new
+signature, and the Chrome note stays. A turn of the switch on that row does
+not replace the old requirement. An ad hoc build has a new requirement at
+each build, so it loses the access at every build. The owner's Mac had this
+after 0.4.0 (2026-11-25): `tccd` logged the code requirement of "Apple
+Development" with status -67050 for `/Applications/Flare.app`. To fix it,
+remove Flare from the list with "-", add it again, and turn it on. Or run
+this command, then add Flare again:
+
+```
+tccutil reset SystemPolicyAllFiles dev.deiu.flare
+```
+
+A person who only installs releases does not see this, because every release
+has the same designated requirement (identifier and team).
+
 ## 6. Sparkle 2.6.4 facts for the build (builder)
 
 - The package is pinned with `exact: "2.6.4"` in `app/Package.swift` (revision
