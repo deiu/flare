@@ -10,13 +10,37 @@ import Foundation
 
 /// Banner is the one macOS notification of a scan or of a daily summary, in
 /// the engine's words (internal/finding/banner.go, internal/engine/summary.go).
-/// The decode is the synthesized one: the three JSON names are the property
-/// names, and a banner without one of them is not one that the app can post.
+/// A banner without its title, body or count is not one that the app can
+/// post, so the decode requires them.
 public struct Banner: Decodable, Sendable, Equatable {
     public let title: String
     public let body: String
-    /// The number of alerts or new problems that the banner stands for.
+    /// The number of cards, alerts or new problems that the banner stands
+    /// for. It can be 1 while the banner holds several alerts of one card.
     public let count: Int
+    /// True when an alert of a scan banner is a proven threat (malicious or
+    /// exploited), a reminder of one too. Only then does the banner play a
+    /// sound, and the words cannot say it (ruling R788). A var with a
+    /// default, so the memberwise init can leave it out.
+    public var threat = false
+
+    enum CodingKeys: String, CodingKey {
+        case title, body, count, threat
+    }
+}
+
+// The decode is in an extension, so the struct keeps its memberwise init for
+// the tests that compare a decoded banner with an expected one.
+extension Banner {
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decode(String.self, forKey: .title)
+        body = try c.decode(String.self, forKey: .body)
+        count = try c.decode(Int.self, forKey: .count)
+        // The engine leaves it out when false (omitempty), and an engine
+        // older than R788 never writes it.
+        threat = try c.decodeIfPresent(Bool.self, forKey: .threat) ?? false
+    }
 }
 
 /// EngineNotification is one alert of the engine (finding.Notification in
@@ -37,7 +61,8 @@ public struct EngineNotification: Decodable, Sendable, Equatable {
     public var key = ""
     /// True when no due finding of the alert is certain (ruling R66).
     public let notSure: Bool
-    /// True for the reminder of a host browser engine that looks stuck
+    /// True for a reminder: the 3-day reminder of a told threat (ruling
+    /// R69), or the reminder of a host browser engine that looks stuck
     /// (ruling R67).
     public let reminder: Bool
     public let malicious: Bool
@@ -79,6 +104,10 @@ public struct SummaryOutput: Decodable, Sendable {
     public let weekly: Bool
     /// The items that the person was not told yet.
     public let new: [EngineNotification]
+    /// The number of items of `new` that are Urgent; the others are High
+    /// (ruling R789). A click on a summary with news opens the Urgent tab
+    /// when it is more than 0.
+    public let newUrgent: Int
     /// The number of due items, told or not, that are still open.
     public let open: Int
     /// The words of the notification; nil when the summary is not due, and
@@ -87,6 +116,7 @@ public struct SummaryOutput: Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case due, weekly, new, open, banner
+        case newUrgent = "new_urgent"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -99,6 +129,10 @@ public struct SummaryOutput: Decodable, Sendable {
         // Go writes a nil list as null when nothing is new.
         new = try c.decodeIfPresent([EngineNotification].self, forKey: .new) ?? []
         banner = try c.decodeIfPresent(Banner.self, forKey: .banner)
+        // An engine older than R789 does not write it. The app bundle
+        // carries its own engine, so that happens only in development, and
+        // the click then opens the High tab.
+        newUrgent = try c.decodeIfPresent(Int.self, forKey: .newUrgent) ?? 0
     }
 }
 

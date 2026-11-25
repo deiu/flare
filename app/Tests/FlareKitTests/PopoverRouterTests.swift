@@ -24,6 +24,20 @@ import Testing
     #expect(router.stack.isEmpty)
 }
 
+// A click on a banner of several Urgent items, or on a summary with news,
+// opens the main view on a tab. Only the main view can set its tab, so the
+// router keeps the request until the view takes it; a later click on one
+// thing must not leave the old request behind.
+@MainActor
+@Test func showTabClearsTheStackAndAsksForTheTab() {
+    let router = PopoverRouter(stack: [.list(.low), .detail("repo|/src/app")])
+    router.show(tab: .high)
+    #expect(router.stack.isEmpty)
+    #expect(router.requestedTab == .high)
+    router.show(thing: "app|chrome")
+    #expect(router.requestedTab == nil)
+}
+
 // "Next" of the gone view opens the next item in place of every view of the
 // gone one (R734). A stack that kept the gone detail under the flaw list
 // would send Back to a gone view again.

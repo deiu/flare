@@ -249,6 +249,17 @@ public struct PopoverView: View {
                 showHealth(at: .top)
             }
         }
+        // A click on a notification that names a tab asks the router for it
+        // (ruling R788). The tab is the presenter's, so only this view can
+        // set it; the first check reads a request that came before the view,
+        // as for Health. The change counts as the person's choice, as a
+        // click on the tab bar does, and it ends a held check in the same way.
+        .onChange(of: router.requestedTab, initial: true) { _, requested in
+            guard let requested else { return }
+            router.requestedTab = nil
+            checks?.dismissHeld()
+            presenter.chooseTab(requested)
+        }
     }
 
     private var content: some View {

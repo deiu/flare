@@ -3,9 +3,10 @@ import Foundation
 // The router holds the views that the popover opens on top of its main view
 // (app stages 3 and 4 plan, Task 8). It lives outside the view, in the app
 // model, so that code which is not a view can open a view: a click on a
-// notification opens the detail of its thing (Task 9). The app keeps one
-// router for its whole life, so the stack keeps its routes while the
-// popover is closed, as the view's own state did before.
+// notification opens the detail of its thing (Task 9), or the main view on
+// a tab (ruling R788). The app keeps one router for its whole life, so the
+// stack keeps its routes while the popover is closed, as the view's own
+// state did before.
 
 /// PopoverRouter is the stack of views opened on top of the popover's main
 /// view.
@@ -40,6 +41,25 @@ import Foundation
     /// R125.
     public func show(thing id: Thing.ID?) {
         stack = id.map { [.detail($0)] } ?? []
+        // A tab request that the main view has not taken yet is from an
+        // earlier click; it must not move the main view under this one.
+        requestedTab = nil
+    }
+
+    /// The tab that a click on a notification asks the main view to show,
+    /// until the main view takes it. Only the main view can choose its tab
+    /// (it holds the presenter and the held check), so the router keeps the
+    /// request, also when the click launched Flare before the popover
+    /// existed.
+    @Published public var requestedTab: UrgencyTab?
+
+    /// Opens the main view on `tab`: a banner of several Urgent items, or a
+    /// summary with more news than one item, names a tab and no one thing
+    /// (spec Part 2, point 3, and Part 2b, point 4). The views that were
+    /// open before are dropped, as for a thing.
+    public func show(tab: UrgencyTab) {
+        stack = []
+        requestedTab = tab
     }
 
     /// next opens the detail of `next` in place of every view of `gone`, an
@@ -86,6 +106,7 @@ import Foundation
     /// view in the popover behind it.
     public func openHealth() {
         stack = []
+        requestedTab = nil
         healthRequested = true
     }
 

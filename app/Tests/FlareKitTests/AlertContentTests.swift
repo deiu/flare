@@ -23,20 +23,25 @@ private func thingJSON(_ id: String, keys: [String]) -> String {
         """
 }
 
-/// alertJSON is one engine notification with the given VulnID and keys.
-private func alertJSON(_ vulnID: String, keys: [String]) -> String {
+/// alertJSON is one engine notification with the given VulnID and keys;
+/// `reminder` marks the 3-day reminder of a told alert.
+private func alertJSON(_ vulnID: String, keys: [String], reminder: Bool = false) -> String {
     let list = keys.map { "\"\($0)\"" }.joined(separator: ", ")
     return """
         {"vuln_id": "\(vulnID)", "title": "A flaw used in attacks", "severity": "critical",
-         "kev": true, "action": "Update the package", "exploited": true, "finding_keys": [\(list)]}
+         "kev": true, "action": "Update the package", "exploited": true, "reminder": \(reminder),
+         "finding_keys": [\(list)]}
         """
 }
 
 /// The things of every test, in engine order: two repos that share the key
-/// "shared", so a match must take the first one.
+/// "shared", so a match must take the first one. The second repo has two
+/// flaws of its own, for a banner of two alerts of one thing.
 private let things = [
     thingJSON("repo|/Users/me/code/api", keys: ["vuln|lodash|4.17.20|CVE-2026-0001", "shared"]),
-    thingJSON("repo|/Users/me/code/web", keys: ["vuln|axios|1.6.0|CVE-2026-0002", "shared"]),
+    thingJSON(
+        "repo|/Users/me/code/web",
+        keys: ["vuln|axios|1.6.0|CVE-2026-0002", "vuln|axios|1.6.0|CVE-2026-0004", "shared"]),
 ]
 
 private func scanOutput(generated: String = "2026-11-06T09:00:00Z", alerts: [String], banner: String?) throws -> ScanOutput {
@@ -65,7 +70,7 @@ private func decodedThings() throws -> [Thing] {
     // not the first thing of the list.
     let output = try scanOutput(
         alerts: [alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"])],
-        banner: #"{"title": "web has a flaw used in attacks", "body": "Update axios", "count": 1}"#)
+        banner: #"{"title": "web has a flaw used in attacks", "body": "Update axios", "count": 1, "threat": true}"#)
     #expect(scanNotification(output) == NotificationContent(
         id: "alert.CVE-2026-0002", thread: "alerts",
         title: "web has a flaw used in attacks", body: "Update axios",
@@ -80,28 +85,115 @@ private func decodedThings() throws -> [Thing] {
     #expect(scanNotification(output)?.thingID == "repo|/Users/me/code/api")
 }
 
-@Test func manyAlertsOpenTheMainView() throws {
+@Test func alertsOfTwoThingsOpenTheUrgentTab() throws {
     // Each alert meets a thing of its own, but the banner stands for both,
-    // so no one thing is the place to go.
+    // so no one thing is the place to go: the click shows the cards of the
+    // Urgent tab, where both are (spec Part 2, point 3).
     let output = try scanOutput(
         alerts: [
             alertJSON("CVE-2026-0001", keys: ["vuln|lodash|4.17.20|CVE-2026-0001"]),
             alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"]),
         ],
-        banner: #"{"title": "2 problems need action now", "body": "A flaw used in attacks, and 1 more.", "count": 2}"#)
+        banner: #"{"title": "2 new urgent items", "body": "A flaw used in attacks, and 1 more.", "count": 2}"#)
     let content = try #require(scanNotification(output))
     #expect(content.id == "alerts.2026-11-06T09:00:00Z")
     #expect(content.thread == "alerts")
-    #expect(content.title == "2 problems need action now")
+    #expect(content.title == "2 new urgent items")
     #expect(content.body == "A flaw used in attacks, and 1 more.")
-    #expect(content.thingID == nil)
+    #expect(content.target == .tab(.urgent))
+}
+
+// Only a banner that holds a proven threat plays a sound; the engine says
+// so in `threat`, because the words do not (ruling R788). Every other
+// Urgent banner still shows, with no sound, in the thread of the alerts.
+@Test func aBannerWithNoThreatHasNoSound() throws {
+    let one = try #require(scanNotification(scanOutput(
+        alerts: [alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"])],
+        banner: #"{"title": "web has a critical flaw", "body": "Update axios", "count": 1}"#)))
+    let many = try #require(scanNotification(scanOutput(
+        alerts: [
+            alertJSON("CVE-2026-0001", keys: ["vuln|lodash|4.17.20|CVE-2026-0001"]),
+            alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"]),
+        ],
+        banner: #"{"title": "2 new urgent items", "body": "x", "count": 2}"#)))
+    for content in [one, many] {
+        #expect(content.thread == "alerts")
+        #expect(NotificationLook.of(content.kind, panelOpen: false) == NotificationLook(sound: false, banner: true))
+        #expect(NotificationLook.of(content.kind, panelOpen: true) == NotificationLook(sound: false, banner: true))
+    }
+}
+
+@Test func aBannerWithAThreatPlaysTheAlertSound() throws {
+    let one = try #require(scanNotification(scanOutput(
+        alerts: [alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"])],
+        banner: #"{"title": "web has a flaw used in attacks", "body": "Update axios", "count": 1, "threat": true}"#)))
+    let many = try #require(scanNotification(scanOutput(
+        alerts: [
+            alertJSON("CVE-2026-0001", keys: ["vuln|lodash|4.17.20|CVE-2026-0001"]),
+            alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"]),
+        ],
+        banner: #"{"title": "2 new urgent items", "body": "x", "count": 2, "threat": true}"#)))
+    for content in [one, many] {
+        #expect(NotificationLook.of(content.kind, panelOpen: false).sound)
+    }
+}
+
+// Two new flaws of one thing are one card, so the banner is the one-card
+// form and its click opens that thing. The ID stays the scan's, because
+// the banner is not one alert that a later one of the same VulnID may
+// replace.
+@Test func twoAlertsOfOneThingOpenThatThing() throws {
+    let output = try scanOutput(
+        alerts: [
+            alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"]),
+            alertJSON("CVE-2026-0004", keys: ["vuln|axios|1.6.0|CVE-2026-0004"]),
+        ],
+        banner: #"{"title": "web has a critical flaw", "body": "Update axios", "count": 1}"#)
+    let content = try #require(scanNotification(output))
+    #expect(content.target == .thing("repo|/Users/me/code/web"))
+    #expect(content.id == "alerts.2026-11-06T09:00:00Z")
+}
+
+// New flaws in two entries of the Docker images group: the group is one
+// card, so the engine gives the one-card banner, but the flaws open two
+// different entries, so no one detail is the place to go and the click
+// shows the Urgent tab (Review Focus 2 of the plan).
+@Test func twoEntriesOfTheDockerGroupOpenTheUrgentTab() throws {
+    let url = try #require(
+        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
+    var json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    let web = "vuln|Alpine:v3.20|musl|sha256:dweb|1.2.5-r0|CVE-2024-99302"
+    let worker = "vuln|Alpine:v3.20|musl|sha256:dworker|1.2.5-r0|CVE-2024-99302"
+    json["notifications"] = [
+        ["vuln_id": "CVE-2024-99302", "title": "musl flaw", "action": "Pull web:1", "finding_keys": [web], "key": web],
+        ["vuln_id": "CVE-2024-99303", "title": "musl flaw", "action": "Pull worker:1", "finding_keys": [worker], "key": worker],
+    ]
+    json["banner"] = ["title": "musl flaw", "body": "Pull web:1", "count": 1]
+    let output = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+    // The test means something only when the two keys open two entries.
+    let first = try #require(thing(for: [web], key: web, in: output.allThings))
+    let second = try #require(thing(for: [worker], key: worker, in: output.allThings))
+    #expect(first != second)
+    #expect(scanNotification(output)?.target == .tab(.urgent))
+}
+
+// A banner that holds a 3-day reminder keeps the owner's words of R703 and
+// is not all new Urgent news, so its click opens the main view as before.
+@Test func aBannerWithAReminderOpensTheMainView() throws {
+    let output = try scanOutput(
+        alerts: [
+            alertJSON("CVE-2026-0001", keys: ["vuln|lodash|4.17.20|CVE-2026-0001"], reminder: true),
+            alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"]),
+        ],
+        banner: #"{"title": "2 problems need action now", "body": "x", "count": 2, "threat": true}"#)
+    #expect(scanNotification(output)?.target == .main)
 }
 
 @Test func anAlertOfTheSameUpdateKeepsItsID() throws {
     // A later scan that alerts again about the same update (a reminder)
     // must replace the first notification in Notification Center, and a
     // scan with several alerts must not replace it.
-    let banner = #"{"title": "web has a flaw used in attacks", "body": "Update axios", "count": 1}"#
+    let banner = #"{"title": "web has a flaw used in attacks", "body": "Update axios", "count": 1, "threat": true}"#
     let alert = alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"])
     let first = try #require(scanNotification(scanOutput(generated: "2026-11-06T09:00:00Z", alerts: [alert], banner: banner)))
     let later = try #require(scanNotification(scanOutput(generated: "2026-11-09T09:00:00Z", alerts: [alert], banner: banner)))
@@ -131,17 +223,32 @@ private func decodedThings() throws -> [Thing] {
         thingID: "repo|/Users/me/code/web", kind: .summary))
 }
 
-@Test func aSummaryWithManyNewItemsOpensTheMainView() throws {
+// A summary with more news than one item names no one thing: its click
+// shows the tab of the news, which is High unless an item is Urgent (spec
+// Part 2b, point 4; the engine counts the Urgent items in `new_urgent`).
+@Test func aSummaryWithNewsOpensTheHighTab() throws {
     let summary = try decodeSummary(Data(
         """
-        {"due": true, "weekly": false, "open": 3,
+        {"due": true, "weekly": false, "open": 3, "new_urgent": 0,
          "new": [\(alertJSON("CVE-2026-0001", keys: ["vuln|lodash|4.17.20|CVE-2026-0001"])),
                  \(alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"]))],
-         "banner": {"title": "Daily summary: 2 new problems", "body": "A flaw used in attacks, and 1 more.", "count": 2}}
+         "banner": {"title": "2 new high items", "body": "A flaw used in attacks, and 1 more.", "count": 2}}
         """.utf8))
     let content = try #require(summaryNotification(summary, things: try decodedThings()))
     #expect(content.id == "summary")
-    #expect(content.thingID == nil)
+    #expect(content.target == .tab(.high))
+}
+
+@Test func aSummaryWithUrgentNewsOpensTheUrgentTab() throws {
+    let summary = try decodeSummary(Data(
+        """
+        {"due": true, "weekly": false, "open": 3, "new_urgent": 1,
+         "new": [\(alertJSON("CVE-2026-0001", keys: ["vuln|lodash|4.17.20|CVE-2026-0001"])),
+                 \(alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"]))],
+         "banner": {"title": "2 new items", "body": "A flaw used in attacks, and 1 more.", "count": 2}}
+        """.utf8))
+    let content = try #require(summaryNotification(summary, things: try decodedThings()))
+    #expect(content.target == .tab(.urgent))
 }
 
 @Test func aWeeklySummaryOpensTheMainView() throws {
@@ -157,7 +264,7 @@ private func decodedThings() throws -> [Thing] {
     #expect(content.title == "Weekly reminder: 1 problem is still open")
     #expect(content.body == "The most urgent: Update Foo to 2.0.")
     #expect(content.kind == .summary)
-    #expect(content.thingID == nil)
+    #expect(content.target == .main)
 }
 
 @Test(arguments: [
@@ -217,6 +324,10 @@ func onlyAnAuthorizedStatusWithBannersLetsAScanRecord(
 @Test(arguments: [
     (NotificationKind.alert, false, true, true),
     (.alert, true, true, true),
+    // An Urgent banner with no proven threat shows like an alert, but
+    // quietly (ruling R788).
+    (.urgent, false, false, true),
+    (.urgent, true, false, true),
     (.summary, false, false, true),
     (.summary, true, false, false),
     (.health, false, false, true),
@@ -250,7 +361,7 @@ func onlyAnAlertHasASound(kind: NotificationKind, panelOpen: Bool, sound: Bool, 
 
     let both = try scanOutput(
         alerts: [alertJSON("flare:blind", keys: []), alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"])],
-        banner: #"{"title": "2 problems need action now", "body": "x", "count": 2}"#)
+        banner: #"{"title": "2 problems need action now", "body": "x", "count": 2, "threat": true}"#)
     let several = try #require(scanNotification(both))
     #expect(several.kind == .alert)
     #expect(several.target == .main)
@@ -272,4 +383,17 @@ func onlyAnAlertHasASound(kind: NotificationKind, panelOpen: Bool, sound: Bool, 
     #expect(NotificationTarget(userInfo: content(.summary, nil).userInfo) == .main)
     #expect(NotificationTarget(userInfo: [:]) == .main)
     #expect(NotificationTarget(userInfo: ["kind": "other"]) == .main)
+}
+
+// The tab of a click goes through the userInfo of macOS and comes back as
+// the same tab. A tab name that this build does not know, from a newer
+// build, is the main view, never a crash.
+@Test func aTabTargetSurvivesTheUserInfo() {
+    for tab in UrgencyTab.allCases {
+        let content = NotificationContent(
+            id: "x", thread: "alerts", title: "t", body: "b", thingID: nil, kind: .urgent, tab: tab)
+        #expect(content.target == .tab(tab))
+        #expect(NotificationTarget(userInfo: content.userInfo) == .tab(tab))
+    }
+    #expect(NotificationTarget(userInfo: ["kind": "urgent", "tab": "nope"]) == .main)
 }

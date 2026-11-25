@@ -536,11 +536,14 @@ final class AppModel: ObservableObject {
         // click also opens a bundle without its engine, where the popover
         // says what is wrong.
         AppDelegate.notifier?.onOpen = { [router] target in
-            // "Flare cannot see" opens the Health tab (ruling R703); the
-            // popover acts on the request.
+            // "Flare cannot see" opens the Health tab (ruling R703), and a
+            // banner of several Urgent items or a summary with news opens a
+            // tab of the main view (ruling R788); the popover acts on both
+            // requests.
             switch target {
             case .main: router.show(thing: nil)
             case .thing(let id): router.show(thing: id)
+            case .tab(let tab): router.show(tab: tab)
             case .health: router.openHealth()
             }
             Task { @MainActor in

@@ -25,8 +25,14 @@ public enum NotifyPermission: Sendable, Equatable {
 /// "active", because the "passive" level may show no banner, and the daily
 /// summary is the one channel for everything that is not an alert.
 public enum NotificationKind: String, Sendable {
-    /// A proven threat, or the banner of several of them (ruling R69).
+    /// A scan banner that holds a proven threat (the engine's `threat`,
+    /// ruling R788). Only it plays a sound.
     case alert
+    /// A scan banner of new Urgent findings with no proven threat (ruling
+    /// R788): it shows as an alert does, in the same thread, but with no
+    /// sound, because only a proven threat keeps the sound that ruling R69
+    /// gave it (spec Part 2, point 4).
+    case urgent
     /// The daily summary and the weekly reminder.
     case summary
     /// "Flare cannot see": the data or the scans are old. Its click opens the
@@ -40,6 +46,9 @@ public enum NotificationTarget: Equatable, Sendable {
     case main
     /// The detail view of one thing.
     case thing(Thing.ID)
+    /// The main view on one tab: a banner of several Urgent items, or a
+    /// summary with more news than one item.
+    case tab(UrgencyTab)
     /// The Health tab of the Settings window.
     case health
 }
@@ -55,8 +64,10 @@ public struct NotificationLook: Equatable, Sendable {
         self.banner = banner
     }
 
-    /// Only an alert has a sound: the summary was asked for at a time of the
-    /// person's choosing, and "Flare cannot see" is not an emergency. Every
+    /// Only an alert has a sound: an Urgent banner with no proven threat is
+    /// news but not an emergency (ruling R788), the summary was asked for at
+    /// a time of the person's choosing, and "Flare cannot see" is not an
+    /// emergency either. Every
     /// kind comes as a banner, except a summary while the popover is open,
     /// because the popover already shows what the summary says. It stays in
     /// Notification Center in both cases.
@@ -77,15 +88,20 @@ public struct NotificationContent: Sendable, Equatable {
     public let title: String
     /// The text under the title.
     public let body: String
-    /// The thing that a click opens; nil is the main view, or the Health
-    /// page for the kind `health`.
+    /// The thing that a click opens; nil is the tab below, or the main
+    /// view, or the Health page for the kind `health`.
     public let thingID: Thing.ID?
+    /// The tab of the main view that a click opens when no thing is named;
+    /// nil is the main view as the person left it.
+    public let tab: UrgencyTab?
     /// What the notification is, for its sound, banner and click.
     public let kind: NotificationKind
 
-    /// init makes a notification from its parts.
+    /// init makes a notification from its parts. The tab has a default, so
+    /// a notification that names no tab reads as it did before tabs.
     public init(
-        id: String, thread: String, title: String, body: String, thingID: Thing.ID?, kind: NotificationKind
+        id: String, thread: String, title: String, body: String, thingID: Thing.ID?, kind: NotificationKind,
+        tab: UrgencyTab? = nil
     ) {
         self.id = id
         self.thread = thread
@@ -93,19 +109,22 @@ public struct NotificationContent: Sendable, Equatable {
         self.body = body
         self.thingID = thingID
         self.kind = kind
+        self.tab = tab
     }
 
     /// Where a click goes.
     public var target: NotificationTarget {
         if kind == .health { return .health }
-        return thingID.map(NotificationTarget.thing) ?? .main
+        if let thingID { return .thing(thingID) }
+        return tab.map(NotificationTarget.tab) ?? .main
     }
 
-    /// The userInfo of the macOS notification: the kind and the thing, which
-    /// come back with the click.
+    /// The userInfo of the macOS notification: the kind, the thing and the
+    /// tab, which come back with the click.
     var userInfo: [String: String] {
         var info = [NotificationTarget.kindKey: kind.rawValue]
         if let thingID { info[NotificationTarget.thingKey] = thingID }
+        if let tab { info[NotificationTarget.tabKey] = tab.rawValue }
         return info
     }
 }
@@ -113,15 +132,19 @@ public struct NotificationContent: Sendable, Equatable {
 extension NotificationTarget {
     static let kindKey = "kind"
     static let thingKey = "thing"
+    static let tabKey = "tab"
 
     /// Reads the target from the userInfo of a clicked notification. A
-    /// missing or unknown kind is the main view, so a notification of an
-    /// older build still opens something.
+    /// missing or unknown kind, and a tab that this build does not know, is
+    /// the main view, so a notification of another build still opens
+    /// something.
     init(userInfo: [AnyHashable: Any]) {
         if userInfo[Self.kindKey] as? String == NotificationKind.health.rawValue {
             self = .health
         } else if let thing = userInfo[Self.thingKey] as? String {
             self = .thing(thing)
+        } else if let tab = (userInfo[Self.tabKey] as? String).flatMap(UrgencyTab.init(rawValue:)) {
+            self = .tab(tab)
         } else {
             self = .main
         }
