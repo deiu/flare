@@ -42,6 +42,13 @@ public final class UpdateAnnouncer {
         }
     }
 
+    /// seen records a version that the person saw in Sparkle's window,
+    /// after a check that the person started, so no notification comes for
+    /// it (spec Part 1, point 2, R791).
+    public func seen(_ version: String) {
+        defaults.set(version, forKey: Self.key)
+    }
+
     /// content is the notification of one version. The ID is fixed, so a
     /// newer version replaces an older one in Notification Center.
     static func content(_ version: String) -> NotificationContent {

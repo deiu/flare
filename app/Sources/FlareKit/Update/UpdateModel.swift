@@ -113,6 +113,15 @@ public final class UpdateModel: ObservableObject {
         Task { [announcer] in await announcer?.announce(version) }
     }
 
+    /// seen is called by the updater when a check that the person started
+    /// finds a version. Sparkle's window shows it, so it counts as
+    /// announced, and the probe at the end of that session posts nothing.
+    /// The line does not change here: only a probe sets it.
+    public func seen(version: String) {
+        guard driver != nil else { return }
+        announcer?.seen(version)
+    }
+
     /// noneFound is called by the updater when a probe finds no version:
     /// the person installed or skipped it, so the line goes.
     public func noneFound() {

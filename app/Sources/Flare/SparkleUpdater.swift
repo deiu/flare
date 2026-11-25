@@ -109,11 +109,16 @@ extension SparkleUpdater: @preconcurrency SPUUpdaterDelegate {
     }
 
     /// A probe that finds a version shows the line and posts its
-    /// notification. Sparkle does not find a version that the person
-    /// skipped.
+    /// notification. A check that the person started shows the version in
+    /// Sparkle's window, so it only records it as announced, and the probe
+    /// at the end of that session posts nothing. Sparkle does not find a
+    /// version that the person skipped.
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
-        guard probing else { return }
-        model?.found(version: item.displayVersionString)
+        if probing {
+            model?.found(version: item.displayVersionString)
+        } else {
+            model?.seen(version: item.displayVersionString)
+        }
     }
 
     /// A probe that finds no version clears the line. A probe that fails,

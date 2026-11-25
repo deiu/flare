@@ -69,7 +69,7 @@ func updatesAreOffWithoutBothKeys(name: String, info: [String: String]?, on: Boo
 
 // The end of a session that the person started asks for a probe at once,
 // and only that probe moves the line: a dismissed window leaves the update
-// as it was (Review Focus 4).
+// as it was (spec Part 1, point 1, R791).
 @MainActor
 @Test func theEndOfASessionProbesAtOnceAndKeepsTheLine() {
     let driver = FakeDriver()
@@ -159,7 +159,7 @@ func updatesAreOffWithoutBothKeys(name: String, info: [String: String]?, on: Boo
 
 // The gate dropped the post (the switch "Notifications" was off, or macOS
 // said no), so the version is not recorded and the next probe posts it
-// (Review Focus 3).
+// (spec Part 1, point 2, R791).
 @MainActor
 @Test func aMissedPostIsTriedAtTheNextFind() async {
     await withDefaults { defaults in
@@ -189,6 +189,26 @@ func updatesAreOffWithoutBothKeys(name: String, info: [String: String]?, on: Boo
         model.found(version: "0.5.0")
         await settle()
         #expect(tell.posts.count == 1)
+    }
+}
+
+// A check that the person starts shows the version in Sparkle's window, so
+// the probe at the end of that session must not post it; the line still
+// shows it (spec Part 1, point 2, R791).
+@MainActor
+@Test func aVersionThatThePersonSawIsNotAnnounced() async {
+    await withDefaults { defaults in
+        let tell = FakeTell()
+        let model = UpdateModel(
+            driver: FakeDriver(), announcer: UpdateAnnouncer(tell: tell.tell, defaults: defaults))
+        model.seen(version: "0.5.0")
+        model.found(version: "0.5.0")
+        await settle()
+        #expect(tell.posts.isEmpty)
+        #expect(model.ready == "0.5.0")
+        // A newer version that the person did not see still posts.
+        model.found(version: "0.6.0")
+        await eventually("the post of 0.6.0") { tell.posts.count == 1 }
     }
 }
 
