@@ -106,5 +106,22 @@
       "A thin turning ring shows while Flare scans.",
       "Bug fixes"
     ]
+  },
+  {
+    "version": "0.4.1",
+    "build": 1011,
+    "commit": "v0.4.0-4-gae4e810",
+    "date": "2026-11-25T09:44:21.618704Z",
+    "length": 17539592,
+    "sha256": "bec6153176693340e1a0dfe06dbd968d878e1dab107bc04227b7ea28d6e8ba70",
+    "ed_signature": "lj2Kfz6amD7EIyGJppXogMonYPcQKxZD0BMLTiTTXx/x5eyEnlK4an949vdXoA2F0MEjSPpJcyhQK+uVMDxCBw==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "The small window with Flare's icon now closes after you drag the icon into the Full Disk Access list."
+    ]
   }
 ]
