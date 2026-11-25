@@ -2,6 +2,7 @@ package finding
 
 import (
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/match"
@@ -125,8 +126,10 @@ func TestAnOSReleaseWithNoFixStaysInTheOSGroup(t *testing.T) {
 		}
 	}
 
-	// A KEV release with no fix alerts too (ruling R788).
-	only, _ := Notifications([]Finding{noFixRelease("SOFA-macOS-15.7", true)}, nil, now, false, nil)
+	// A KEV release with no fix waits for the summary (ruling R69), which
+	// builds its item the same way as an alert.
+	s, _ := BuildSummary([]Finding{noFixRelease("SOFA-macOS-15.7", true)}, nil, time.Time{}, now)
+	only := s.New
 	if len(only) != 1 || only[0].VulnID != macGroupID || only[0].Action != "No fix exists: remove macOS or limit its use" {
 		t.Errorf("a group with no fix must keep the finding's own action and no update title: %+v", only)
 	}

@@ -158,8 +158,9 @@ const engineReminderAfter = 30 * 24 * time.Hour
 // by key, with the tier, facts and channel to record as sent.
 //
 // Ruling R788 (owner decision 2026-11-25) changes ruling R69 (owner decision
-// 2026-11-05): every new Urgent finding alerts at once (UrgentDue), not only
-// a proven threat (Alerts). A proven threat keeps what is its own: the 3-day
+// 2026-11-05): every new Urgent finding with a known fix alerts at once
+// (UrgentDue), not only a proven threat (Alerts). One with no fix waits until
+// its fix comes. A proven threat keeps what is its own: the 3-day
 // reminder (Reminders), a new alert when its "Tomorrow" mark ends, and the
 // sound. A finding below the Urgent tier never alerts; it waits for the
 // daily summary (BuildSummary).
@@ -176,14 +177,15 @@ const engineReminderAfter = 30 * 24 * time.Hour
 // or it is more urgent than the merge of the rows of that ID (MoreUrgent), or
 // its fix came since then (fixCame): a finding with no fix that the person
 // was told about alerts again when its fix comes, because the fix is the
-// news. The merge of a group has a fix when any member had one, so the
-// finding's own row is read for this too (ruling R71); its key holds the
-// installed version, which a new fix in the feed does not change. The rows of
-// every channel count here. A summary row told the person already, and a row
-// on channel first stands for a finding that the first summary lists, so
-// neither may make an alert of the same facts. A row from before ruling R69
-// reads as an alert row (edb), so a finding that the old rule told stays
-// quiet.
+// news. An Urgent finding that stayed quiet for lack of a fix has no row, so
+// it alerts at the scan that sees its fix, as a new one. The merge of a group
+// has a fix when any member had one, so the finding's own row is read for
+// this too (ruling R71); its key holds the installed version, which a new
+// fix in the feed does not change. The rows of every channel count here. A
+// summary row told the person already, and a row on channel first stands for
+// a finding that the first summary lists, so neither may make an alert of the
+// same facts. A row from before ruling R69 reads as an alert row (edb), so a
+// finding that the old rule told stays quiet.
 //
 // The first scan never alerts (first true): the person has just installed
 // Flare, and the first summary lists all it found. Its due findings are
@@ -246,12 +248,18 @@ func Notifications(active []Finding, sent map[string]Sent, now time.Time, first 
 }
 
 // UrgentDue reports whether a finding is of the kind that alerts at once
-// when it is new (ruling R788): it would put its thing in the Urgent tab
-// (tier notify, or EngineDue, as the things read it), or it is a proven
-// threat (Alerts). A hidden finding never alerts, because the person cannot
-// see it.
+// when it is new (ruling R788): it is a proven threat (Alerts), or it would
+// put its thing in the Urgent tab (tier notify, or EngineDue, as the things
+// read it) and has a known fix. An Urgent finding with no fix or an unknown
+// fix (lacksFix) does not alert, because the owner-approved convention
+// hide-only-on-evidence says that a real flaw with no fix never interrupts
+// the person; it alerts when its fix comes. A hidden finding never alerts,
+// because the person cannot see it.
 func UrgentDue(f Finding) bool {
-	return f.Tier != Hidden && (f.Tier == Notify || EngineDue(f) || Alerts(f))
+	if f.Tier == Hidden {
+		return false
+	}
+	return Alerts(f) || (f.Tier == Notify || EngineDue(f)) && !lacksFix(f.Facts)
 }
 
 // alertDue reports whether a finding alerts now: UrgentDue is true (ruling

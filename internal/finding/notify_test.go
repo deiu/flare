@@ -470,13 +470,14 @@ func TestFindingsOfOneAppUpdateGiveOneNotification(t *testing.T) {
 }
 
 func TestAMemberWithNoFixNeverGivesTheActionOfAnAppGroup(t *testing.T) {
-	// The KEV member with no fix is the most urgent, and the group alerts
-	// at once (ruling R788).
+	// The KEV member with no fix is the most urgent, and a KEV finding with
+	// no fix waits for the summary (ruling R69), so the summary shows it.
 	fs := []Finding{
 		appVuln("Chrome", "CVE-2026-0001", "", feed.SeverityCritical, true),
 		appVuln("Chrome", "CVE-2026-0002", "121.0", feed.SeverityCritical, false),
 	}
-	got, _ := Notifications(fs, nil, now, false, nil)
+	s, _ := BuildSummary(fs, nil, time.Time{}, now)
+	got := s.New
 	if len(got) != 1 || got[0].Action != "Update Chrome to 121.0" {
 		t.Errorf("a member with a fix must give the action: %+v", got)
 	}
@@ -1118,5 +1119,59 @@ func TestAnUrgentFindingThatIsNotAThreatGetsNoReminder(t *testing.T) {
 	sent := rowsOf([]Finding{f}, ChannelAlert, now.Add(-4*24*time.Hour))
 	if got, rec := Reminders([]Finding{f}, sent, now); len(got) != 0 || len(rec) != 0 {
 		t.Errorf("reminders %+v and recorded %v, want none", got, rec)
+	}
+}
+
+// TestAnUrgentFindingWithNoFixDoesNotAlert checks that ruling R788 keeps the
+// convention hide-only-on-evidence true: a real flaw with no fix, or with an
+// unknown fix, never interrupts the person, also when it is Urgent and
+// attackers use it.
+func TestAnUrgentFindingWithNoFixDoesNotAlert(t *testing.T) {
+	tests := []struct {
+		name  string
+		facts Facts
+	}{
+		{"no fix", Facts{NoFix: true}},
+		{"an unknown fix", Facts{FixUnknown: true}},
+		{"no fix and KEV", Facts{NoFix: true, KEV: true}},
+		{"an unknown fix and KEV", Facts{FixUnknown: true, KEV: true}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			facts := tc.facts
+			facts.Severity, facts.Confidence, facts.Class = feed.SeverityCritical, "certain", ClassCode
+			f := repoFinding("/code/app", "CVE-2026-2003", facts)
+			if f.Tier != Notify {
+				t.Fatalf("fixture tier = %q, want %q", f.Tier, Notify)
+			}
+			got, rec := Notifications([]Finding{f}, map[string]Sent{}, now, false, nil)
+			if len(got) != 0 || len(rec) != 0 {
+				t.Errorf("alerts %+v and recorded %v, want none", got, rec)
+			}
+		})
+	}
+}
+
+// TestAnUrgentFindingAlertsWhenItsFixComes checks that an Urgent finding that
+// stayed quiet for lack of a fix alerts at the scan that sees its fix,
+// although no row was ever recorded for it (ruling R788).
+func TestAnUrgentFindingAlertsWhenItsFixComes(t *testing.T) {
+	for _, kev := range []bool{false, true} {
+		t.Run(fmt.Sprintf("KEV %v", kev), func(t *testing.T) {
+			facts := Facts{Severity: feed.SeverityCritical, Confidence: "certain", Class: ClassCode, KEV: kev}
+			waiting := facts
+			waiting.NoFix = true
+			sent := map[string]Sent{}
+			got, rec := Notifications([]Finding{repoFinding("/code/app", "CVE-2026-2004", waiting)}, sent, now, false, nil)
+			if len(got) != 0 {
+				t.Fatalf("alerts = %+v with no fix, want none", got)
+			}
+			maps.Copy(sent, rec)
+			fixed := repoFinding("/code/app", "CVE-2026-2004", facts)
+			got, rec = Notifications([]Finding{fixed}, sent, now.Add(time.Hour), false, nil)
+			if len(got) != 1 || got[0].VulnID != fixed.VulnID || rec[fixed.Key].Channel != ChannelAlert {
+				t.Errorf("alerts %+v and recorded %v when the fix came, want one alert on channel %q", got, rec, ChannelAlert)
+			}
+		})
 	}
 }

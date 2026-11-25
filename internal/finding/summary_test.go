@@ -63,6 +63,18 @@ func TestAToldFindingIsNotNewAgain(t *testing.T) {
 	}
 }
 
+func TestAFindingThatBecameMoreUrgentIsNewAgain(t *testing.T) {
+	facts := Facts{Severity: feed.SeverityCritical, Confidence: "certain", Class: ClassCode}
+	told := repoFinding("/code/app", "CVE-2026-1002", facts)
+	facts.KEV, facts.NoFix = true, true
+	cur := repoFinding("/code/app", "CVE-2026-1002", facts)
+	cur.Fix = match.Fix{NoFix: true}
+	s, _ := BuildSummary([]Finding{cur}, rowsOf([]Finding{told}, ChannelSummary, day0), day0, day0.Add(time.Hour))
+	if !slices.Equal(vulnIDs(s.New), []string{"CVE-2026-1002"}) {
+		t.Errorf("new = %+v, want the finding that is KEV now", s.New)
+	}
+}
+
 // day0 is a fixed time that the summary tests count from.
 var day0 = time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
 
@@ -130,9 +142,9 @@ func TestTheFirstSummaryListsWhatTheFirstScanSaw(t *testing.T) {
 // scan followed by a recorded summary would record a summary row for it and
 // so silence its alert. That holds for a finding never told, one that became
 // more urgent since a summary told it, and one whose fix came. It still counts
-// as open. With a row on channel first it is in the first summary. Since
-// ruling R788 every Urgent finding alerts, so a finding used by attackers
-// with no fix is left to its alert too.
+// as open. With a row on channel first it is in the first summary, and a
+// finding used by attackers with no fix does not alert, so it waits in the
+// summary.
 func TestTheSummaryLeavesWhatAlertsToTheAlert(t *testing.T) {
 	code := func(facts Facts) Finding {
 		facts.Severity, facts.Confidence, facts.Class = feed.SeverityCritical, "certain", ClassCode
@@ -150,8 +162,7 @@ func TestTheSummaryLeavesWhatAlertsToTheAlert(t *testing.T) {
 		{"a critical flaw told in a summary that is now in KEV with a fix", kev, told(critical, ChannelSummary), false},
 		{"a KEV flaw told in a summary with no fix whose fix came", kev, told(kevNoFix, ChannelSummary), false},
 		{"a KEV flaw with a fix that the first scan saw", kev, told(kev, ChannelFirst), true},
-		{"a critical flaw told in a summary that is now in KEV with no fix", kevNoFix, told(critical, ChannelSummary), false},
-		{"an untold KEV flaw with no fix", kevNoFix, nil, false},
+		{"an untold KEV flaw with no fix", kevNoFix, nil, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -235,21 +246,25 @@ func TestTheStuckEngineReminderIsInTheSummary(t *testing.T) {
 	}
 	critical := engine("CVE-2026-0001", "155.0.7800.10", feed.SeverityCritical, false, 0)
 	high := engine("CVE-2026-0002", "155.0.7700.1", feed.SeverityHigh, false, 0)
-	// The due engine finding alerts at once, not sure (ruling R788), and
-	// that alert is the last notification of the group.
+	// The due engine finding has a fix, so it alerts at once, not sure
+	// (ruling R788), and that alert is the last notification of the group.
 	_, first := Notifications([]Finding{critical, high}, nil, t0, false, nil)
 	if len(first) != 1 || !first[critical.Key].Date.Equal(t0) {
 		t.Fatalf("first scan recorded %v, want the critical finding at t0", first)
 	}
 	new31 := engine("CVE-2026-0003", "157.0.8103.38", feed.SeverityCritical, false, 31)
 
-	// A member first seen on day 10 was in a KEV notification of day 20
-	// that recorded only the KEV finding, as a summary item of the rule
-	// before R788 did, so the member has no row of its own.
+	// A member first seen on day 10 is in the KEV item of day 20, which
+	// records only the KEV finding. The KEV flaw has no fix yet, so it does
+	// not alert and the summary lists it (ruling R75).
 	member := engine("CVE-2026-0004", "155.0.7800.10", feed.SeverityCritical, false, 10)
 	kev20 := engine("CVE-2026-0005", "", feed.SeverityHigh, true, 20)
 	afterKEV := maps.Clone(first)
-	maps.Copy(afterKEV, rowsOf([]Finding{kev20}, ChannelSummary, day(20)))
+	notes, rec := summary([]Finding{critical, high, member, kev20}, first, day(20))
+	if len(notes) != 1 || !slices.Contains(notes[0].FindingKeys, member.Key) || len(rec) != 1 {
+		t.Fatalf("day 20 gave %+v and recorded %v, want a KEV item with the member and one row", notes, rec)
+	}
+	maps.Copy(afterKEV, rec)
 
 	formula := func(vuln string) Finding {
 		f := folderTool(inventory.KindFormula, "openssl", "3.6.4", "/opt/homebrew/Cellar/openssl@3/3.6.4_1")
@@ -348,15 +363,23 @@ func TestTheStuckEngineReminderIsInTheSummary(t *testing.T) {
 		}
 	})
 
-	t.Run("a new KEV engine finding is left to its alert", func(t *testing.T) {
-		// It alerts, with a fix or with none (ruling R788), so it is no
-		// item, and its group gets no reminder whose row would silence the
-		// alert (ruling R75). At day 31 a reminder would be due too.
-		for _, fix := range []string{"", "157.0.8103.38"} {
-			kev := engine("CVE-2026-0007", fix, feed.SeverityHigh, true, 31)
-			if got, rec := summary([]Finding{critical, high, kev}, first, day(31)); len(got) != 0 || len(rec) != 0 {
-				t.Errorf("fix %q: day 31 gave %+v and recorded %v, want nothing", fix, got, rec)
+	t.Run("a new KEV engine finding with no fix is new on the normal path", func(t *testing.T) {
+		// At day 31 a reminder would be due too; the normal path wins.
+		for _, d := range []int{10, 31} {
+			kev := engine("CVE-2026-0007", "", feed.SeverityHigh, true, d)
+			got, _ := summary([]Finding{critical, high, kev}, first, day(d))
+			if len(got) != 1 || got[0].Reminder || !got[0].KEV {
+				t.Errorf("day %d gave %+v, want one KEV item that is not a reminder", d, got)
 			}
+		}
+	})
+
+	t.Run("a new KEV engine finding with a fix is left to its alert", func(t *testing.T) {
+		// It alerts (ruling R69), so it is no item, and its group gets no
+		// reminder whose row would silence the alert (ruling R75).
+		kev := engine("CVE-2026-0007", "157.0.8103.38", feed.SeverityHigh, true, 31)
+		if got, rec := summary([]Finding{critical, high, kev}, first, day(31)); len(got) != 0 || len(rec) != 0 {
+			t.Errorf("day 31 gave %+v and recorded %v, want nothing", got, rec)
 		}
 	})
 }
@@ -367,9 +390,7 @@ func TestTheStuckEngineReminderIsInTheSummary(t *testing.T) {
 func TestASummaryItemOfAnEngineWithNoFixNamesNoFix(t *testing.T) {
 	f := arcEngine("CVE-2026-0001", "", feed.SeverityCritical, false, match.ReasonBrowserEngine)
 	f.Action = Action{Type: ActionRemoveOrMitigate, Title: "No fix exists: remove arc or limit its use"}
-	// With no row it would alert (ruling R788); the first scan's row makes
-	// it an item of the first summary.
-	s, _ := BuildSummary([]Finding{f}, rowsOf([]Finding{f}, ChannelFirst, now.Add(-time.Hour)), time.Time{}, now)
+	s, _ := BuildSummary([]Finding{f}, nil, time.Time{}, now)
 	if len(s.New) != 1 || s.New[0].Title != "arc: Chromium 154.0.8037.98, 1 vulnerability, 1 critical, not sure" || !s.New[0].NotSure {
 		t.Errorf("summary items = %+v, want the engine title with no fix, not sure", s.New)
 	}

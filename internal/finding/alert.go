@@ -14,8 +14,8 @@ import (
 // path (ruling R66): it is a proven threat on the same proof, and its text
 // says "not sure".
 //
-// Since ruling R788 every new Urgent finding alerts at once (UrgentDue), and
-// Alerts no longer decides that alone. A proven threat keeps what is its
+// Since ruling R788 every new Urgent finding with a known fix alerts at once
+// (UrgentDue), and Alerts no longer decides that alone. A proven threat keeps what is its
 // own: the 3-day reminder (Reminders), a new alert when its "Tomorrow" mark
 // ends (Notifications), the sound and the order of the banner (alertRank).
 func Alerts(f Finding) bool {
@@ -43,8 +43,8 @@ func Alerts(f Finding) bool {
 }
 
 // fixCame reports whether a fix came for a finding that had none. The fix is
-// news, so the finding alerts again, although the person was told about it
-// without a fix. A change between no fix and an unknown fix is not a fix that
+// news, so the finding alerts, although the person was told about it without
+// a fix. A change between no fix and an unknown fix is not a fix that
 // came.
 func fixCame(old, cur Facts) bool {
 	return lacksFix(old) && !lacksFix(cur)
@@ -66,8 +66,9 @@ func fixCame(old, cur Facts) bool {
 // stays below the merge does not end it either, as it would not notify.
 //
 // When the mark never saw the notify ID, f ends it when it is a proven
-// threat (Alerts), or when its tier is above every tier the mark kept: a new flaw that is less urgent
-// than what the person put aside is no reason to show the thing early.
+// threat (Alerts), or when its tier is above every tier the mark kept: a new
+// flaw that is less urgent than what the person put aside is no reason to
+// show the thing early.
 func EndsTomorrow(stored map[string]Sent, f Finding) bool {
 	if s, ok := sentByVuln(stored)[NotifyID(f)]; ok {
 		own, hasOwn := stored[f.Key]
