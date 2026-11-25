@@ -1,0 +1,9 @@
+After you update an app or a tool, its card and the result of "Check again" say "Updated to <version>" and list the flaws that may still be open.
+The card of a Homebrew tool and of a runtime has "Open in Claude" when Claude Desktop is installed. It opens Claude Code in an empty Flare folder with the full fix prompt.
+When Docker was not running, the bottom line has a "Launch Docker" button. Flare checks your Docker images when Docker answers.
+When Flare cannot read Chrome's data, the Chrome note has an "Open Settings" button. A small window then shows Flare's icon, which you drag into the Full Disk Access list.
+The welcome window has a Back button on each page after the first. Its last page shows how Flare keeps your data private, and a switch that turns on agent access.
+The agent access warning is shorter and clearer.
+Settings and the welcome window now open in front of other apps. Flare shows its Dock icon while they are open.
+A thin turning ring shows while Flare scans.
+Bug fixes

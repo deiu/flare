@@ -81,5 +81,30 @@
       "The rebuild command of a Docker image that you built on your Mac now has --no-cache, so the build installs the new packages.",
       "Bug fixes"
     ]
+  },
+  {
+    "version": "0.4.0",
+    "build": 1007,
+    "commit": "v0.3.0-39-g51d20d7",
+    "date": "2026-11-25T08:13:20.374857Z",
+    "length": 17534556,
+    "sha256": "e822f493632ef2cbab54f7a7b7dcfbf33ad15803244b01ff74d9e9ff100f6c16",
+    "ed_signature": "4MpSKE3C+AAgQIhl+z2WVm+oyx52gBvhHs6GPAUHdoiC1XrXrX4FCFQAlOiAQjIHaj2esnb/Sar5FzjGMTutAg==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "After you update an app or a tool, its card and the result of \"Check again\" say \"Updated to \u003cversion\u003e\" and list the flaws that may still be open.",
+      "The card of a Homebrew tool and of a runtime has \"Open in Claude\" when Claude Desktop is installed. It opens Claude Code in an empty Flare folder with the full fix prompt.",
+      "When Docker was not running, the bottom line has a \"Launch Docker\" button. Flare checks your Docker images when Docker answers.",
+      "When Flare cannot read Chrome's data, the Chrome note has an \"Open Settings\" button. A small window then shows Flare's icon, which you drag into the Full Disk Access list.",
+      "The welcome window has a Back button on each page after the first. Its last page shows how Flare keeps your data private, and a switch that turns on agent access.",
+      "The agent access warning is shorter and clearer.",
+      "Settings and the welcome window now open in front of other apps. Flare shows its Dock icon while they are open.",
+      "A thin turning ring shows while Flare scans.",
+      "Bug fixes"
+    ]
   }
 ]
