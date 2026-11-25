@@ -20,13 +20,11 @@ public enum BottomMessage: Equatable, Sendable {
     /// A warning that changes the results: old or outdated data, or a part
     /// of the scan that failed.
     case data(words: String, part: HealthPart)
-    /// A ready update of Flare (`UpdateModel.ready`).
-    case update(version: String)
     /// Flare may not show its notifications, with the button that changes it
     /// (R198, R669).
     case notificationsOff(NotificationsOff)
     /// Docker did not run, so Flare did not check its images. It comes after
-    /// the update and "Notifications are off", because Docker can be off for
+    /// "Notifications are off", because Docker can be off for
     /// weeks and the line would then never show a more serious message
     /// (controller ruling of 2026-11-16 on R693). Health and the Docker
     /// group still say it. `start` says what the line offers: "Launch
@@ -54,7 +52,7 @@ public enum BottomMessage: Equatable, Sendable {
         case .error(_, let part), .data(_, let part), .notChecked(_, let part, .learnMore): part
         case .dockerOff(.learnMore): .notChecked(reason: Presenter.dockerNotRunning)
         case .dockerOff(.launch), .dockerOff(.starting), .notChecked(_, _, .openSettings),
-            .notChecked(_, _, .checking), .ignored, .update, .notificationsOff:
+            .notChecked(_, _, .checking), .ignored, .notificationsOff:
             nil
         }
     }
@@ -113,19 +111,18 @@ public enum ChromeAccess: Equatable, Sendable {
 
 /// bottomMessage gives the message of the bottom line, or nil when there is
 /// nothing to say, in the order of R693: the Ignore note, an error, old data
-/// or a failed part, a ready update, "Notifications are off", then "Docker
-/// was not running", and last the note of the Chrome folder that Flare
-/// cannot read (R712). A message that can last for months (an update,
-/// notifications off, Docker off, the Chrome note) comes late, so it never
-/// takes the line from a scan error or old data. The update, "Notifications
-/// are off" and the Chrome note come only in the main view (`mainView`),
-/// because a list or a detail view is about one part of the results. The
-/// update comes before notifications off, because the line is the only sign
-/// of an update that waits, and macOS can deny notifications for months
-/// (builder).
+/// or a failed part, "Notifications are off", then "Docker was not
+/// running", and last the note of the Chrome folder that Flare cannot read
+/// (R712). A message that can last for months (notifications off, Docker
+/// off, the Chrome note) comes late, so it never takes the line from a scan
+/// error or old data. "Notifications are off" and the Chrome note come only
+/// in the main view (`mainView`), because a list or a detail view is about
+/// one part of the results. A ready update is not here: it has its own line
+/// at the top of the main view (`UpdateLine`, R791), so no message of this
+/// order can hide it.
 ///
 /// Docker off shows in every view, as it did when it was a warning. It comes
-/// after the update and "Notifications are off", because Docker is off on
+/// after "Notifications are off", because Docker is off on
 /// many Macs for weeks and a person must still see that notifications are
 /// off (controller ruling of 2026-11-16, which changes the owner-approved
 /// order of R693). It comes before the Chrome note, because the images are
@@ -133,7 +130,7 @@ public enum ChromeAccess: Equatable, Sendable {
 ///
 /// The Chrome note is the lowest of all, because the person can keep Full
 /// Disk Access off for good, and a note that held the line for that long
-/// would hide the update and "Notifications are off" (R709). It is not a
+/// would hide "Notifications are off" (R709). It is not a
 /// warning of old data: the scan is complete, and only the Chrome
 /// extensions are not checked.
 ///
@@ -145,7 +142,7 @@ public enum ChromeAccess: Equatable, Sendable {
 /// With a `notice` no scan can run, so nothing but the note shows: the
 /// notice is the one thing to say, and an Undo must stay in reach.
 func bottomMessage(
-    note: IgnoreNote?, screen: Screen, mainView: Bool, update: String?, notifications: MacNotificationsLine?,
+    note: IgnoreNote?, screen: Screen, mainView: Bool, notifications: MacNotificationsLine?,
     notice: Bool, docker: DockerStart = .learnMore, chrome: ChromeAccess = .learnMore
 ) -> BottomMessage? {
     if let note {
@@ -160,13 +157,8 @@ func bottomMessage(
     if let warning = screen.footerWarning {
         return .data(words: warning, part: footerPart(screen))
     }
-    if mainView {
-        if let update {
-            return .update(version: update)
-        }
-        if case .needed(let off)? = notifications {
-            return .notificationsOff(off)
-        }
+    if mainView, case .needed(let off)? = notifications {
+        return .notificationsOff(off)
     }
     if screen.notCheckedReasons.contains(Presenter.dockerNotRunning) {
         return .dockerOff(docker)
@@ -190,7 +182,7 @@ func bottomMessage(
 let browserDataNotReadable = "browser_data_not_readable"
 
 /// BottomLineWords holds the words of the Docker message and of the Chrome
-/// note (R712); the update words are `UpdateWords`.
+/// note (R712).
 enum BottomLineWords {
     static let dockerOff = "Docker was not running: images not checked"
     /// The line while Flare waits for the Docker that it opened (R761). It

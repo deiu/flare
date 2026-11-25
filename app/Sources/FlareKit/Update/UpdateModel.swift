@@ -76,7 +76,7 @@ public enum UpdateProbeSwitch {
 /// (spec 5).
 public enum UpdateWords {
     public static func ready(_ version: String) -> String { "Flare \(version) is ready." }
-    public static let update = "Update…"
+    public static let update = "Update"
     public static let checkNow = "Check for updates"
     public static let automatic = "Check for updates automatically"
 }

@@ -327,7 +327,7 @@ func dockerOffComesLastOnTheBottomLine(
     let presenter = shown(try output(
         feedGenerated: now - feedDays * day, failedAreas: failed, notChecked: ["docker_not_running"]))
     let message = bottomMessage(
-        note: nil, screen: presenter.screen, mainView: true, update: nil, notifications: notifications, notice: false)
+        note: nil, screen: presenter.screen, mainView: true, notifications: notifications, notice: false)
     #expect(message == want, "\(name)")
 }
 
@@ -339,7 +339,7 @@ func dockerOffComesLastOnTheBottomLine(
     let presenter = shown(try output(notChecked: ["browser_data_not_readable"]))
     #expect(presenter.screen.footerWarning == nil)
     let message = bottomMessage(
-        note: nil, screen: presenter.screen, mainView: true, update: nil, notifications: .allowed, notice: false)
+        note: nil, screen: presenter.screen, mainView: true, notifications: .allowed, notice: false)
     #expect(
         message == .notChecked(
             words: BottomLineWords.chromeNotChecked, part: .notChecked(reason: "browser_data_not_readable"),

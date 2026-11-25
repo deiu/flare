@@ -15,9 +15,10 @@ struct BottomLineView: View {
     let message: BottomMessage
     /// Takes back the ignore of the note.
     let undo: (Thing.ID) -> Void
-    /// The button of an update, of "Notifications are off", "Launch
-    /// Docker" or "Open Settings". It gets the message that the person saw, so a state that changes between the
-    /// drawing and the click cannot change what the button does.
+    /// The button of "Notifications are off", "Launch Docker" or "Open
+    /// Settings". It gets the message that the person saw, so a state that
+    /// changes between the drawing and the click cannot change what the
+    /// button does.
     let action: (BottomMessage) -> Void
     /// Opens the Health tab at a part; nil gives no "Learn more" link, for a
     /// popover with no Settings window.
@@ -67,7 +68,6 @@ struct BottomLineView: View {
         switch message {
         case .ignored(let note): note.text
         case .error(let words, _), .data(let words, _), .notChecked(let words, _, _): words
-        case .update(let version): UpdateWords.ready(version)
         case .notificationsOff: NotificationsOff.sentence
         case .dockerOff(.starting): BottomLineWords.dockerStarting
         case .dockerOff: BottomLineWords.dockerOff
@@ -88,7 +88,6 @@ struct BottomLineView: View {
             note.undo == nil ? ("exclamationmark.circle", Theme.urgent) : ("eye.slash", Theme.quiet)
         case .error: ("exclamationmark.circle", Theme.urgent)
         case .data, .dockerOff, .notChecked: ("exclamationmark.triangle", Theme.apricot)
-        case .update: ("arrow.down.circle", Theme.quiet)
         case .notificationsOff: ("bell.slash", Theme.quiet)
         }
     }
@@ -120,8 +119,6 @@ struct BottomLineView: View {
             if let learnMore, let part = message.learnMorePart {
                 LearnMoreLink { learnMore(part) }
             }
-        case .update:
-            lineButton(UpdateWords.update, help: "Install the new version of Flare") { action(message) }
         case .notificationsOff(let off):
             lineButton(off.button, help: off.help) { action(message) }
         }
@@ -142,7 +139,6 @@ struct BottomLineView: View {
 struct BottomLineInputs: Equatable {
     let screen: Screen
     let mainView: Bool
-    let update: String?
     let notice: Bool
     /// What the Docker line offers (R761); "Learn more" unless the popover
     /// can launch Docker.app.
@@ -155,7 +151,7 @@ struct BottomLineInputs: Equatable {
     /// (bottomMessage).
     func message(note: IgnoreNote?, line: MacNotificationsLine?) -> BottomMessage? {
         bottomMessage(
-            note: note, screen: screen, mainView: mainView, update: update, notifications: line, notice: notice,
+            note: note, screen: screen, mainView: mainView, notifications: line, notice: notice,
             docker: docker, chrome: chrome)
     }
 }

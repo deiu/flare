@@ -164,8 +164,8 @@ public struct PopoverView: View {
     /// for "Open Settings" on the Chrome note and checks the Mac area the
     /// next time the panel shows; with none, that note keeps "Learn more"
     /// (R766). `update` is
-    /// the version of a ready update, which the bottom line and the gear menu
-    /// offer, and `installUpdate` installs it. `panelOpen` is told when the
+    /// the version of a ready update, which the update line of the main view
+    /// and the gear menu offer, and `installUpdate` installs it. `panelOpen` is told when the
     /// popover opens and when it leaves. With `noCodeFolders`, the main view
     /// ends with the quiet row that opens the Folders tab, and the all clear
     /// block speaks of the Mac only.
@@ -291,7 +291,7 @@ public struct PopoverView: View {
                     BottomLineSlot(
                         ignore: ignore, teller: teller,
                         inputs: BottomLineInputs(
-                            screen: presenter.screen, mainView: router.stack.isEmpty, update: update,
+                            screen: presenter.screen, mainView: router.stack.isEmpty,
                             notice: notice != nil,
                             docker: DockerStart.of(
                                 canLaunch: dockerLaunch != nil && dockerApp != nil, starting: starting),
@@ -327,13 +327,12 @@ public struct PopoverView: View {
     }
 
     /// bottomLineAction does what the button of the bottom line says: it
-    /// installs the update, asks for notifications, launches Docker.app
+    /// asks for notifications, launches Docker.app
     /// that the panel found when it showed (R761), or opens Full Disk Access
     /// (R766). The app to open is that look-up of a fixed bundle ID, and the
     /// settings URL is a constant, never text of the feed or of a scan.
     private func bottomLineAction(_ message: BottomMessage) {
         switch message {
-        case .update: installUpdate()
         case .notificationsOff(let line): notificationsButton(line)
         case .dockerOff(.launch):
             if let dockerApp { dockerLaunch?.launch(app: dockerApp) }
@@ -566,6 +565,11 @@ public struct PopoverView: View {
 
     @ViewBuilder private var main: some View {
         header(back: false, title: "Flare")
+        // A ready update shows in every state of the main view, so no
+        // message hides it (R791).
+        if let update {
+            UpdateLine(version: update, update: installUpdate)
+        }
         if let notice {
             MessageBlock(symbol: "exclamationmark.triangle", title: notice, line: nil, tint: Theme.urgent)
         } else {

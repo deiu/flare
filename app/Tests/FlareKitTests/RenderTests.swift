@@ -154,26 +154,27 @@ func theMainViewDrawsTheNoCodeRow(scheme: ColorScheme) throws {
     }
 }
 
-// A ready update takes the bottom line of the main view with its button
-// "Update…" (R693, R678), and the gear menu offers the same.
+// A ready update shows as one line under the header of the main view, with
+// its button "Update" (R791). It takes `UpdateLine.height` points, and the
+// bottom line no longer takes the 40 points that it took before, so the
+// popover grows by the height of the line and no more. The gear menu offers
+// the same update.
 @MainActor
-@Test func thePopoverDrawsTheUpdateLine() throws {
+@Test(arguments: [ColorScheme.dark, .light])
+func theMainViewShowsTheUpdateLineUnderTheHeader(scheme: ColorScheme) throws {
+    let suffix = scheme == .light ? "-light" : ""
     let presenter = Presenter()
     let output = try smallOutput()
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
-    func popover() -> some View {
-        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, update: "0.3.0")
-    }
-    let image = try render(popover(), name: "update-line")
-    _ = try render(popover(), name: "update-line-light", scheme: .light)
-    expectPopoverSized(image, minHeight: 120)
-    // The line takes its own 40 points, so the popover with no update is
-    // shorter.
+    let with = try render(
+        PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, update: "0.5.0"),
+        name: "update-line\(suffix)", scheme: scheme)
     let none = try render(
         PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, update: nil),
-        name: "update-line-none")
-    #expect(image.height > none.height)
+        name: "update-line-none\(suffix)", scheme: scheme)
+    expectPopoverSized(with, minHeight: 120)
+    #expect(with.height - none.height == Int(UpdateLine.height) * 2)
 }
 
 // While a scan runs, the ring takes the place of the "Scan now" arrow of the
@@ -1175,7 +1176,7 @@ private func hasPlaceholderYellow(_ image: CGImage, rows: Int) -> Bool {
     return false
 }
 
-// The one line at the bottom draws each of its seven messages, the three
+// The one line at the bottom draws each of its six messages, the three
 // offers of the Docker line and the three of the Chrome note (R693, R712,
 // R761, R766). A
 // failed scan says "The last scan failed." whatever its raw text, so a long
@@ -1187,7 +1188,6 @@ private func hasPlaceholderYellow(_ image: CGImage, rows: Int) -> Bool {
         ("ignored", .ignored(note)),
         ("error", .error(words: Presenter.scanFailedLine, part: .top)),
         ("data", .data(words: "The vulnerability data is 11 days old", part: .top)),
-        ("update", .update(version: "1.4.0")),
         ("notifications-off", .notificationsOff(.turnOn)),
         ("docker-off", .dockerOff(.learnMore)),
         ("docker-launch", .dockerOff(.launch)),

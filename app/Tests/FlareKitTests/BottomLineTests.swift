@@ -6,7 +6,7 @@ import Testing
 @testable import FlareKit
 
 // The one line at the bottom of the popover (redesign proposal 5.2). A
-// message that lasts for months ("Notifications are off", a ready update)
+// message that lasts for months ("Notifications are off")
 // must never take the line from a scan error or old data, and the note of
 // an Ignore takes it only while the note lasts: when the note goes, the
 // function runs again with no note and the status comes back. "Docker was
@@ -34,7 +34,7 @@ private func screen(error: Bool, oldData: Bool, notChecked: Set<String> = []) ->
 
 /// The kind of a message, so a row names what wins and not its words.
 enum BottomLineKind: Equatable {
-    case ignored, error, data, update, notificationsOff, dockerOff, notChecked
+    case ignored, error, data, notificationsOff, dockerOff, notChecked
 }
 
 private func kind(_ message: BottomMessage?) -> BottomLineKind? {
@@ -42,12 +42,24 @@ private func kind(_ message: BottomMessage?) -> BottomLineKind? {
     case .ignored?: .ignored
     case .error?: .error
     case .data?: .data
-    case .update?: .update
     case .notificationsOff?: .notificationsOff
     case .dockerOff?: .dockerOff
     case .notChecked?: .notChecked
     case nil: nil
     }
+}
+
+// The ready update has its own line at the top of the main view (R791), so
+// the bottom line shows the next message of the order, or none.
+@Test func theBottomLineHasNoUpdateMessage() {
+    let alone = bottomMessage(
+        note: nil, screen: screen(error: false, oldData: false), mainView: true,
+        notifications: .allowed, notice: false)
+    #expect(alone == nil)
+    let withOff = bottomMessage(
+        note: nil, screen: screen(error: false, oldData: false), mainView: true,
+        notifications: off, notice: false)
+    #expect(kind(withOff) == .notificationsOff)
 }
 
 private let note = IgnoreNote(text: "Example ignored", undo: "app|/Applications/Example.app")
@@ -58,7 +70,7 @@ private let chrome: Set<String> = ["browser_data_not_readable"]
 /// cannot read.
 private let dockerAndChrome: Set<String> = ["docker_not_running", "browser_data_not_readable"]
 
-// The columns: the note, an error, old data, an update, the main view, a
+// The columns: the note, an error, old data, the main view, a
 // notice, notifications off, the reasons of the not checked inputs, and the
 // message that wins. The Chrome folder that Flare cannot read is in every
 // row but the last two, so each row proves that its note does not win
@@ -66,32 +78,30 @@ private let dockerAndChrome: Set<String> = ["docker_not_running", "browser_data_
 // it, so each proves where it ranks (controller ruling of 2026-11-16 on
 // R693).
 @Test(arguments: [
-    ("the note wins over an error", true, true, true, true, true, false, true, dockerAndChrome, BottomLineKind?.some(.ignored)),
-    ("an error wins over old data", false, true, true, true, true, false, true, dockerAndChrome, .error),
-    ("old data wins over an update", false, false, true, true, true, false, true, dockerAndChrome, .data),
-    ("an update wins over notifications off", false, false, false, true, true, false, true, dockerAndChrome, .update),
-    ("notifications off wins over Docker off", false, false, false, false, true, false, true, dockerAndChrome, .notificationsOff),
-    ("notifications off wins over the Chrome note", false, false, false, false, true, false, true, chrome, .notificationsOff),
-    ("Docker off wins over the Chrome note", false, false, false, false, true, false, false, dockerAndChrome, .dockerOff),
-    ("Docker off shows outside the main view", false, false, false, true, false, false, true, dockerAndChrome, .dockerOff),
-    ("an error wins over Docker off outside the main view", false, true, false, false, false, false, false, dockerAndChrome, .error),
-    ("a notice hides Docker off", false, false, false, false, true, true, false, dockerAndChrome, nil),
-    ("the Chrome note when nothing else shows", false, false, false, false, true, false, false, chrome, .notChecked),
-    ("notifications off only in the main view", false, false, false, false, false, false, true, chrome, nil),
-    ("an update only in the main view", false, false, false, true, false, false, true, chrome, nil),
-    ("the Chrome note only in the main view", false, false, false, false, false, false, false, chrome, nil),
-    ("a notice shows only the note", false, true, true, true, true, true, true, chrome, nil),
-    ("another not checked reason gives no note", false, false, false, false, true, false, false, ["folder_not_readable"], nil),
-    ("nothing to say gives nil", false, false, false, false, true, false, false, [], nil),
-] as [(String, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Set<String>, BottomLineKind?)])
+    ("the note wins over an error", true, true, true, true, false, true, dockerAndChrome, BottomLineKind?.some(.ignored)),
+    ("an error wins over old data", false, true, true, true, false, true, dockerAndChrome, .error),
+    ("old data wins over notifications off", false, false, true, true, false, true, dockerAndChrome, .data),
+    ("notifications off wins over Docker off", false, false, false, true, false, true, dockerAndChrome, .notificationsOff),
+    ("notifications off wins over the Chrome note", false, false, false, true, false, true, chrome, .notificationsOff),
+    ("Docker off wins over the Chrome note", false, false, false, true, false, false, dockerAndChrome, .dockerOff),
+    ("Docker off shows outside the main view", false, false, false, false, false, true, dockerAndChrome, .dockerOff),
+    ("an error wins over Docker off outside the main view", false, true, false, false, false, false, dockerAndChrome, .error),
+    ("a notice hides Docker off", false, false, false, true, true, false, dockerAndChrome, nil),
+    ("the Chrome note when nothing else shows", false, false, false, true, false, false, chrome, .notChecked),
+    ("notifications off only in the main view", false, false, false, false, false, true, chrome, nil),
+    ("the Chrome note only in the main view", false, false, false, false, false, false, chrome, nil),
+    ("a notice shows only the note", false, true, true, true, true, true, chrome, nil),
+    ("another not checked reason gives no note", false, false, false, true, false, false, ["folder_not_readable"], nil),
+    ("nothing to say gives nil", false, false, false, true, false, false, [], nil),
+] as [(String, Bool, Bool, Bool, Bool, Bool, Bool, Set<String>, BottomLineKind?)])
 func bottomLineShowsTheMostSeriousMessage(
-    row: String, hasNote: Bool, error: Bool, oldData: Bool, update: Bool, mainView: Bool, notice: Bool,
+    row: String, hasNote: Bool, error: Bool, oldData: Bool, mainView: Bool, notice: Bool,
     notificationsOff: Bool, notChecked: Set<String>, want: BottomLineKind?
 ) {
     let message = bottomMessage(
         note: hasNote ? note : nil, screen: screen(error: error, oldData: oldData, notChecked: notChecked),
         mainView: mainView,
-        update: update ? "1.4.0" : nil, notifications: notificationsOff ? off : .allowed, notice: notice)
+        notifications: notificationsOff ? off : .allowed, notice: notice)
     #expect(kind(message) == want, "\(row)")
 }
 
@@ -101,26 +111,26 @@ func bottomLineShowsTheMostSeriousMessage(
 // the Chrome note its own group (R712).
 @Test func eachMessageCarriesWhatItsButtonNeeds() {
     let withNotice = bottomMessage(
-        note: note, screen: screen(error: true, oldData: false), mainView: true, update: nil, notifications: off,
+        note: note, screen: screen(error: true, oldData: false), mainView: true, notifications: off,
         notice: true)
     #expect(withNotice == .ignored(note))
     #expect(withNotice?.learnMorePart == nil)
     let docker = bottomMessage(
         note: nil, screen: screen(error: false, oldData: false, notChecked: ["docker_not_running"]), mainView: false,
-        update: nil, notifications: nil, notice: false)
+        notifications: nil, notice: false)
     #expect(docker == .dockerOff(.learnMore))
     #expect(docker?.learnMorePart == .notChecked(reason: "docker_not_running"))
     let chromeNote = bottomMessage(
-        note: nil, screen: screen(error: false, oldData: false, notChecked: chrome), mainView: true, update: nil,
+        note: nil, screen: screen(error: false, oldData: false, notChecked: chrome), mainView: true,
         notifications: nil, notice: false)
     #expect(chromeNote?.learnMorePart == .notChecked(reason: "browser_data_not_readable"))
     let error = bottomMessage(
-        note: nil, screen: screen(error: true, oldData: true), mainView: false, update: nil, notifications: nil,
+        note: nil, screen: screen(error: true, oldData: true), mainView: false, notifications: nil,
         notice: false)
     #expect(error == .error(words: Presenter.scanFailedLine, part: .top))
     #expect(error?.learnMorePart == .top)
     let line = bottomMessage(
-        note: nil, screen: screen(error: false, oldData: false), mainView: true, update: nil,
+        note: nil, screen: screen(error: false, oldData: false), mainView: true,
         notifications: .needed(.allow), notice: false)
     #expect(line == .notificationsOff(.allow))
 }
@@ -151,12 +161,12 @@ func theDockerLineOffersALaunchOnlyWhenItCanStartDocker(
 func eachDockerOfferKeepsItsPlaceAndOnlyLearnMoreLinks(offer: DockerStart, link: HealthPart?) {
     let docker = bottomMessage(
         note: nil, screen: screen(error: false, oldData: false, notChecked: dockerAndChrome), mainView: true,
-        update: nil, notifications: .allowed, notice: false, docker: offer)
+        notifications: .allowed, notice: false, docker: offer)
     #expect(docker == .dockerOff(offer))
     #expect(docker?.learnMorePart == link)
     let notificationsOff = bottomMessage(
         note: nil, screen: screen(error: false, oldData: false, notChecked: dockerAndChrome), mainView: true,
-        update: nil, notifications: off, notice: false, docker: offer)
+        notifications: off, notice: false, docker: offer)
     #expect(notificationsOff == .notificationsOff(.turnOn))
 }
 
@@ -185,21 +195,21 @@ func theChromeNoteOffersOpenSettingsOnlyWithAController(
 ] as [(ChromeAccess, String, HealthPart?)])
 func eachChromeOfferKeepsItsPlaceAndOnlyLearnMoreLinks(offer: ChromeAccess, words: String, link: HealthPart?) {
     let message = bottomMessage(
-        note: nil, screen: screen(error: false, oldData: false, notChecked: chrome), mainView: true, update: nil,
+        note: nil, screen: screen(error: false, oldData: false, notChecked: chrome), mainView: true,
         notifications: .allowed, notice: false, chrome: offer)
     #expect(message == .notChecked(words: words, part: .notChecked(reason: "browser_data_not_readable"), access: offer))
     #expect(message?.learnMorePart == link)
     let notificationsOff = bottomMessage(
-        note: nil, screen: screen(error: false, oldData: false, notChecked: chrome), mainView: true, update: nil,
+        note: nil, screen: screen(error: false, oldData: false, notChecked: chrome), mainView: true,
         notifications: off, notice: false, chrome: offer)
     #expect(notificationsOff == .notificationsOff(.turnOn))
     let docker = bottomMessage(
         note: nil, screen: screen(error: false, oldData: false, notChecked: dockerAndChrome), mainView: true,
-        update: nil, notifications: .allowed, notice: false, chrome: offer)
+        notifications: .allowed, notice: false, chrome: offer)
     #expect(docker == .dockerOff(.learnMore))
     let otherReason = bottomMessage(
         note: nil, screen: screen(error: false, oldData: false, notChecked: ["folder_not_readable"]), mainView: true,
-        update: nil, notifications: .allowed, notice: false, chrome: offer)
+        notifications: .allowed, notice: false, chrome: offer)
     #expect(otherReason == nil)
 }
 
