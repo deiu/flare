@@ -10,37 +10,15 @@ import Foundation
 
 /// Banner is the one macOS notification of a scan or of a daily summary, in
 /// the engine's words (internal/finding/banner.go, internal/engine/summary.go).
-/// A banner without its title, body or count is not one that the app can
-/// post, so the decode requires them.
+/// The decode is the synthesized one: the three JSON names are the property
+/// names, and a banner without one of them is not one that the app can post.
 public struct Banner: Decodable, Sendable, Equatable {
     public let title: String
     public let body: String
     /// The number of cards, alerts or new problems that the banner stands
-    /// for. It can be 1 while the banner holds several alerts of one card.
+    /// for. It can be 1 while the banner holds several alerts of one card,
+    /// and 2 for one alert whose keys are in two things.
     public let count: Int
-    /// True when an alert of a scan banner is a proven threat (malicious or
-    /// exploited), a reminder of one too. Only then does the banner play a
-    /// sound, and the words cannot say it (ruling R788). A var with a
-    /// default, so the memberwise init can leave it out.
-    public var threat = false
-
-    enum CodingKeys: String, CodingKey {
-        case title, body, count, threat
-    }
-}
-
-// The decode is in an extension, so the struct keeps its memberwise init for
-// the tests that compare a decoded banner with an expected one.
-extension Banner {
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        title = try c.decode(String.self, forKey: .title)
-        body = try c.decode(String.self, forKey: .body)
-        count = try c.decode(Int.self, forKey: .count)
-        // The engine leaves it out when false (omitempty), and an engine
-        // older than R788 never writes it.
-        threat = try c.decodeIfPresent(Bool.self, forKey: .threat) ?? false
-    }
 }
 
 /// EngineNotification is one alert of the engine (finding.Notification in

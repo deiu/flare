@@ -161,9 +161,9 @@ const engineReminderAfter = 30 * 24 * time.Hour
 // 2026-11-05): every new Urgent finding with a known fix alerts at once
 // (UrgentDue), not only a proven threat (Alerts). One with no fix waits until
 // its fix comes. A proven threat keeps what is its own: the 3-day
-// reminder (Reminders), a new alert when its "Tomorrow" mark ends, and the
-// sound. A finding below the Urgent tier never alerts; it waits for the
-// daily summary (BuildSummary).
+// reminder (Reminders) and a new alert when its "Tomorrow" mark ends. A
+// finding below the Urgent tier never alerts; it waits for the daily summary
+// (BuildSummary).
 //
 // Main design 7.2: one CVE in many repos or components is one alert, and it
 // alerts again only when it becomes more urgent. Ruling R28: the state is per
@@ -284,9 +284,8 @@ func UrgentDue(f Finding) bool {
 // ruling R789), so that a not sure High row never silences a later proven
 // threat; told is sentByVuln of sent. Notifications sends what it says, and BuildSummary leaves it out
 // (ruling R75), so that a summary never records a row that silences an
-// alert. Only a proven threat (Alerts) has the reminder, the return of a
-// "Tomorrow" mark and the sound; this test is the same for every Urgent
-// finding.
+// alert. Only a proven threat (Alerts) has the reminder and the return of a
+// "Tomorrow" mark; this test is the same for every Urgent finding.
 func alertDue(f Finding, told, sent map[string]Sent) bool {
 	if !UrgentDue(f) {
 		return false

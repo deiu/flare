@@ -1,7 +1,7 @@
 import Foundation
 
-// What each notification holds, its sound and where its click goes
-// (rulings R181, R182 and R788). These are pure functions of the engine
+// What each notification holds and where its click goes (rulings R181,
+// R182 and R788). These are pure functions of the engine
 // output, so the tests can pin every branch without a notification center.
 // The words are the engine's banner (app stages design, section 2); the app
 // adds only the fixed words of its own blind alert.
@@ -11,39 +11,40 @@ import Foundation
 /// gives one item per app update (ruling R59) and one banner per scan
 /// (ruling R69), so the app adds no grouping of its own.
 ///
-/// Only a banner that holds a proven threat plays the alert sound; every
-/// other Urgent banner comes with no sound (ruling R788). A click opens the
-/// one thing that every alert names, else the Urgent tab, where the cards of
-/// the new items are, else the main view when the banner holds a reminder
-/// or "Flare cannot see", which are not new Urgent items (spec Part 2,
-/// point 3).
+/// A click opens the one thing of a banner of one card, else the Urgent
+/// tab, where the cards of the new items are, else the main view when the
+/// banner holds a reminder or "Flare cannot see", which are not new Urgent
+/// items (spec Part 2, point 3).
 public func scanNotification(_ output: ScanOutput) -> NotificationContent? {
     guard let banner = output.banner else { return nil }
-    let kind: NotificationKind = banner.threat ? .alert : .urgent
     let things = output.notifications.map { thing(for: $0.findingKeys, key: $0.key, in: output.allThings) }
-    // One thing for every alert opens its detail. Two new flaws of one
-    // thing are one card, and so is the Docker group, but the flaws of two
-    // of its entries open two entries, so no one detail is the place.
-    let one: Thing.ID? = things.first.flatMap { first in things.allSatisfy { $0 == first } ? first : nil }
+    // A banner of one card whose alerts all name one thing opens its
+    // detail. Two new flaws of one thing are one card. The Docker group is
+    // one card too, but the flaws of two of its entries open two entries,
+    // so no one detail is the place. A count of 2 or more says "<N> new
+    // urgent items", also for one alert whose keys are in two things, and
+    // one detail would show only one of them.
+    let one: Thing.ID? =
+        banner.count == 1 ? things.first.flatMap { first in things.allSatisfy { $0 == first } ? first : nil } : nil
     let allNew = !output.notifications.contains { $0.reminder || $0.vulnID == blindVulnID }
     let tab: UrgencyTab? = one == nil && allNew ? .urgent : nil
     // A banner of one alert takes the alert's VulnID as its ID, so a later
     // alert or reminder about the same update replaces it in Notification
-    // Center. The count alone is not enough: without the alert itself
-    // there is no VulnID to name and no keys to find a thing by.
-    if banner.count == 1, output.notifications.count == 1, let alert = output.notifications.first {
-        // The engine's "Flare cannot see" alert is a health notice: no sound,
-        // and its click opens the Health page (ruling R703).
+    // Center. The banner count is not the test: it counts cards, and one
+    // alert whose keys are in two things has a count of 2.
+    if output.notifications.count == 1, let alert = output.notifications.first {
+        // The engine's "Flare cannot see" alert is a health notice: its
+        // click opens the Health page (ruling R703).
         return NotificationContent(
             id: "alert." + alert.vulnID, thread: "alerts",
             title: banner.title, body: banner.body, thingID: one,
-            kind: alert.vulnID == blindVulnID ? .health : kind, tab: tab)
+            kind: alert.vulnID == blindVulnID ? .health : .alert, tab: tab)
     }
     // A banner of several alerts is new news each time; the scan time keeps
     // it from replacing an earlier one that the person has not read.
     return NotificationContent(
         id: "alerts." + output.generated.ISO8601Format(), thread: "alerts",
-        title: banner.title, body: banner.body, thingID: one, kind: kind, tab: tab)
+        title: banner.title, body: banner.body, thingID: one, kind: .alert, tab: tab)
 }
 
 /// The VulnID of the engine's "Flare cannot see" alert (finding.BlindVulnID).

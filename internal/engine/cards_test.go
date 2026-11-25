@@ -64,8 +64,8 @@ func TestTwoNewAlertsOfOneRepoGiveTheBannerOfOneCard(t *testing.T) {
 		t.Fatalf("notifications = %+v, want the lodash flaw and the malicious package", out.Notifications)
 	}
 	b := out.Banner
-	if b == nil || b.Count != 1 || b.Title == "" || !b.Threat {
-		t.Fatalf("banner = %+v, want the one card of the repo, with a threat", b)
+	if b == nil || b.Count != 1 || b.Title == "" {
+		t.Fatalf("banner = %+v, want the one card of the repo", b)
 	}
 	for _, n := range out.Notifications {
 		if n.Malicious && (b.Title != n.Title || b.Body != n.Action) {

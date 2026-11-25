@@ -70,7 +70,7 @@ private func decodedThings() throws -> [Thing] {
     // not the first thing of the list.
     let output = try scanOutput(
         alerts: [alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"])],
-        banner: #"{"title": "web has a flaw used in attacks", "body": "Update axios", "count": 1, "threat": true}"#)
+        banner: #"{"title": "web has a flaw used in attacks", "body": "Update axios", "count": 1}"#)
     #expect(scanNotification(output) == NotificationContent(
         id: "alert.CVE-2026-0002", thread: "alerts",
         title: "web has a flaw used in attacks", body: "Update axios",
@@ -103,39 +103,24 @@ private func decodedThings() throws -> [Thing] {
     #expect(content.target == .tab(.urgent))
 }
 
-// Only a banner that holds a proven threat plays a sound; the engine says
-// so in `threat`, because the words do not (ruling R788). Every other
-// Urgent banner still shows, with no sound, in the thread of the alerts.
-@Test func aBannerWithNoThreatHasNoSound() throws {
-    let one = try #require(scanNotification(scanOutput(
-        alerts: [alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"])],
-        banner: #"{"title": "web has a critical flaw", "body": "Update axios", "count": 1}"#)))
-    let many = try #require(scanNotification(scanOutput(
-        alerts: [
-            alertJSON("CVE-2026-0001", keys: ["vuln|lodash|4.17.20|CVE-2026-0001"]),
-            alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"]),
-        ],
-        banner: #"{"title": "2 new urgent items", "body": "x", "count": 2}"#)))
-    for content in [one, many] {
-        #expect(content.thread == "alerts")
-        #expect(NotificationLook.of(content.kind, panelOpen: false) == NotificationLook(sound: false, banner: true))
-        #expect(NotificationLook.of(content.kind, panelOpen: true) == NotificationLook(sound: false, banner: true))
-    }
+// The engine counts cards, so one alert whose keys are in two things gives
+// a banner with a count of 2 ("2 new urgent items"). It is still one alert,
+// so it keeps the ID of its VulnID, and a later alert or reminder of the same
+// VulnID replaces it in Notification Center. Its click shows the Urgent tab,
+// where both cards are, and not the detail of one of them (spec Part 2,
+// point 3).
+@Test func oneAlertOfTwoCardsKeepsTheIDOfItsVulnID() throws {
+    let content = try #require(scanNotification(scanOutput(
+        alerts: [alertJSON("CVE-2026-0005", keys: ["vuln|lodash|4.17.20|CVE-2026-0001", "vuln|axios|1.6.0|CVE-2026-0002"])],
+        banner: #"{"title": "2 new urgent items", "body": "A flaw used in attacks, and 1 more.", "count": 2}"#)))
+    #expect(content.id == "alert.CVE-2026-0005")
 }
 
-@Test func aBannerWithAThreatPlaysTheAlertSound() throws {
-    let one = try #require(scanNotification(scanOutput(
-        alerts: [alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"])],
-        banner: #"{"title": "web has a flaw used in attacks", "body": "Update axios", "count": 1, "threat": true}"#)))
-    let many = try #require(scanNotification(scanOutput(
-        alerts: [
-            alertJSON("CVE-2026-0001", keys: ["vuln|lodash|4.17.20|CVE-2026-0001"]),
-            alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"]),
-        ],
-        banner: #"{"title": "2 new urgent items", "body": "x", "count": 2, "threat": true}"#)))
-    for content in [one, many] {
-        #expect(NotificationLook.of(content.kind, panelOpen: false).sound)
-    }
+@Test func oneAlertOfTwoCardsOpensTheUrgentTab() throws {
+    let content = try #require(scanNotification(scanOutput(
+        alerts: [alertJSON("CVE-2026-0005", keys: ["vuln|lodash|4.17.20|CVE-2026-0001", "vuln|axios|1.6.0|CVE-2026-0002"])],
+        banner: #"{"title": "2 new urgent items", "body": "A flaw used in attacks, and 1 more.", "count": 2}"#)))
+    #expect(content.target == .tab(.urgent))
 }
 
 // Two new flaws of one thing are one card, so the banner is the one-card
@@ -185,7 +170,7 @@ private func decodedThings() throws -> [Thing] {
             alertJSON("CVE-2026-0001", keys: ["vuln|lodash|4.17.20|CVE-2026-0001"], reminder: true),
             alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"]),
         ],
-        banner: #"{"title": "2 problems need action now", "body": "x", "count": 2, "threat": true}"#)
+        banner: #"{"title": "2 problems need action now", "body": "x", "count": 2}"#)
     #expect(scanNotification(output)?.target == .main)
 }
 
@@ -193,7 +178,7 @@ private func decodedThings() throws -> [Thing] {
     // A later scan that alerts again about the same update (a reminder)
     // must replace the first notification in Notification Center, and a
     // scan with several alerts must not replace it.
-    let banner = #"{"title": "web has a flaw used in attacks", "body": "Update axios", "count": 1, "threat": true}"#
+    let banner = #"{"title": "web has a flaw used in attacks", "body": "Update axios", "count": 1}"#
     let alert = alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"])
     let first = try #require(scanNotification(scanOutput(generated: "2026-11-06T09:00:00Z", alerts: [alert], banner: banner)))
     let later = try #require(scanNotification(scanOutput(generated: "2026-11-09T09:00:00Z", alerts: [alert], banner: banner)))
@@ -315,26 +300,20 @@ func onlyAnAuthorizedStatusWithBannersLetsAScanRecord(
     #expect(summaryNotification(summary, things: output.allThings)?.thingID == "docker|containers|web:1")
 }
 
-// Only a proven threat is worth a sound: the daily summary is news that the
-// person asked for at a time of their own, and "Flare cannot see" is not an
-// emergency. A summary also loses its banner while the popover is open,
-// because the popover shows the result (ruling R703, proposal 5.9). Every
-// kind keeps the default level "active", so none is hidden by a Focus that
-// lets it through.
+// A summary loses its banner while the popover is open, because the popover
+// shows the result (ruling R703, proposal 5.9); every other kind keeps it.
+// No kind has a sound (owner, 2026-11-25), and every kind keeps the default
+// level "active", so none is hidden by a Focus that lets it through.
 @Test(arguments: [
-    (NotificationKind.alert, false, true, true),
-    (.alert, true, true, true),
-    // An Urgent banner with no proven threat shows like an alert, but
-    // quietly (ruling R788).
-    (.urgent, false, false, true),
-    (.urgent, true, false, true),
-    (.summary, false, false, true),
-    (.summary, true, false, false),
-    (.health, false, false, true),
-    (.health, true, false, true),
+    (NotificationKind.alert, false, true),
+    (.alert, true, true),
+    (.summary, false, true),
+    (.summary, true, false),
+    (.health, false, true),
+    (.health, true, true),
 ])
-func onlyAnAlertHasASound(kind: NotificationKind, panelOpen: Bool, sound: Bool, banner: Bool) {
-    #expect(NotificationLook.of(kind, panelOpen: panelOpen) == NotificationLook(sound: sound, banner: banner))
+func onlyASummaryHidesItsBannerWhileThePopoverIsOpen(kind: NotificationKind, panelOpen: Bool, banner: Bool) {
+    #expect(NotificationLook.of(kind, panelOpen: panelOpen) == NotificationLook(banner: banner))
 }
 
 // "Flare cannot see" opens the Health page and not the main view, from the
@@ -361,7 +340,7 @@ func onlyAnAlertHasASound(kind: NotificationKind, panelOpen: Bool, sound: Bool, 
 
     let both = try scanOutput(
         alerts: [alertJSON("flare:blind", keys: []), alertJSON("CVE-2026-0002", keys: ["vuln|axios|1.6.0|CVE-2026-0002"])],
-        banner: #"{"title": "2 problems need action now", "body": "x", "count": 2, "threat": true}"#)
+        banner: #"{"title": "2 problems need action now", "body": "x", "count": 2}"#)
     let several = try #require(scanNotification(both))
     #expect(several.kind == .alert)
     #expect(several.target == .main)
@@ -391,9 +370,9 @@ func onlyAnAlertHasASound(kind: NotificationKind, panelOpen: Bool, sound: Bool, 
 @Test func aTabTargetSurvivesTheUserInfo() {
     for tab in UrgencyTab.allCases {
         let content = NotificationContent(
-            id: "x", thread: "alerts", title: "t", body: "b", thingID: nil, kind: .urgent, tab: tab)
+            id: "x", thread: "alerts", title: "t", body: "b", thingID: nil, kind: .alert, tab: tab)
         #expect(content.target == .tab(tab))
         #expect(NotificationTarget(userInfo: content.userInfo) == .tab(tab))
     }
-    #expect(NotificationTarget(userInfo: ["kind": "urgent", "tab": "nope"]) == .main)
+    #expect(NotificationTarget(userInfo: ["kind": "alert", "tab": "nope"]) == .main)
 }

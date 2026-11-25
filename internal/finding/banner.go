@@ -2,7 +2,6 @@ package finding
 
 import (
 	"fmt"
-	"slices"
 	"sort"
 )
 
@@ -12,11 +11,6 @@ type Banner struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	Count int    `json:"count"`
-	// Threat is true when an alert of the banner is of a proven threat
-	// (malicious or exploited), a reminder of one too. Only such a banner
-	// plays a sound, and the app cannot tell it from the words (ruling
-	// R788). It is left out of the JSON when false.
-	Threat bool `json:"threat,omitempty"`
 }
 
 // BannerFor groups the alerts of one scan. It returns nil when there is no
@@ -40,27 +34,24 @@ func BannerFor(alerts []Notification, cardOf map[string]string) *Banner {
 		return ordered[i].VulnID < ordered[j].VulnID
 	})
 	top := ordered[0]
-	threat := slices.ContainsFunc(ordered, func(n Notification) bool { return n.Malicious || n.Exploited })
 	if allNew(ordered) {
 		n := countCards(ordered, cardOf)
 		if n == 1 {
-			return &Banner{Title: top.Title, Body: top.Action, Count: 1, Threat: threat}
+			return &Banner{Title: top.Title, Body: top.Action, Count: 1}
 		}
 		return &Banner{
-			Title:  fmt.Sprintf("%d new urgent items", n),
-			Body:   fmt.Sprintf("%s, and %d more.", top.Title, n-1),
-			Count:  n,
-			Threat: threat,
+			Title: fmt.Sprintf("%d new urgent items", n),
+			Body:  fmt.Sprintf("%s, and %d more.", top.Title, n-1),
+			Count: n,
 		}
 	}
 	if len(ordered) == 1 {
-		return &Banner{Title: top.Title, Body: top.Action, Count: 1, Threat: threat}
+		return &Banner{Title: top.Title, Body: top.Action, Count: 1}
 	}
 	return &Banner{
-		Title:  fmt.Sprintf("%d problems need action now", len(ordered)),
-		Body:   fmt.Sprintf("%s, and %d more.", top.Title, len(ordered)-1),
-		Count:  len(ordered),
-		Threat: threat,
+		Title: fmt.Sprintf("%d problems need action now", len(ordered)),
+		Body:  fmt.Sprintf("%s, and %d more.", top.Title, len(ordered)-1),
+		Count: len(ordered),
 	}
 }
 

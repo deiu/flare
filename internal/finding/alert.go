@@ -17,7 +17,8 @@ import (
 // Since ruling R788 every new Urgent finding with a known fix alerts at once
 // (UrgentDue), and Alerts no longer decides that alone. A proven threat keeps what is its
 // own: the 3-day reminder (Reminders), a new alert when its "Tomorrow" mark
-// ends (Notifications), the sound and the order of the banner (alertRank).
+// ends (Notifications) and the order of the banner (alertRank). No
+// notification plays a sound (owner, 2026-11-25).
 func Alerts(f Finding) bool {
 	if f.Tier == Hidden {
 		return false

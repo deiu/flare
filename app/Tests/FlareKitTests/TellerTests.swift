@@ -387,8 +387,8 @@ func theGateNeedsAnAwakeDisplay(
 
 // R735: a notification that is held twice, as the same alert of two scans,
 // posts once at the display wake, with the newest content. A held post keeps
-// its kind, so a summary that waited for the display still has no sound and
-// no banner over an open popover when it posts (R703).
+// its kind, so a summary that waited for the display still has no banner
+// over an open popover when it posts (R703).
 @MainActor
 @Test func twoHoldsOfOneNotificationPostOnce() async {
     let notifier = FakeNotifier(.allowed)

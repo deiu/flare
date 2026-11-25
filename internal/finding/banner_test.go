@@ -27,7 +27,7 @@ func TestOneBannerPerScan(t *testing.T) {
 		want := Banner{
 			Title: "3 problems need action now",
 			Body:  malicious.Title + ", and 2 more.",
-			Count: 3, Threat: true,
+			Count: 3,
 		}
 		if b == nil || *b != want {
 			t.Fatalf("banner = %+v, want %+v", b, want)
@@ -110,7 +110,7 @@ func TestNewUrgentAlertsOfOneCardUseTheWordsOfOneAlert(t *testing.T) {
 func TestTwoEntriesOfTheDockerGroupAreOneCard(t *testing.T) {
 	a := Notification{VulnID: "CVE-2026-1", Title: "Pull web:1.", Action: "Run docker pull.", FindingKeys: []string{"k-img-a"}}
 	b := Notification{VulnID: "CVE-2026-2", Title: "Pull redis:7.", Action: "Run docker pull.", FindingKeys: []string{"k-img-a", "k-img-b"}, Exploited: true}
-	want := Banner{Title: b.Title, Body: b.Action, Count: 1, Threat: true}
+	want := Banner{Title: b.Title, Body: b.Action, Count: 1}
 	if got := BannerFor([]Notification{a, b}, testCards); got == nil || *got != want {
 		t.Fatalf("banner = %+v, want %+v", got, want)
 	}
@@ -128,38 +128,14 @@ func TestABannerWithAReminderKeepsTheOldWords(t *testing.T) {
 		in   []Notification
 		want Banner
 	}{
-		{"a reminder and a new alert of one card", []Notification{reminder, news}, Banner{Title: "2 problems need action now", Body: news.Title + ", and 1 more.", Count: 2, Threat: true}},
-		{"the blind alert and a new alert", []Notification{blind, news}, Banner{Title: "2 problems need action now", Body: news.Title + ", and 1 more.", Count: 2, Threat: true}},
-		{"a reminder alone", []Notification{reminder}, Banner{Title: reminder.Title, Body: reminder.Action, Count: 1, Threat: true}},
+		{"a reminder and a new alert of one card", []Notification{reminder, news}, Banner{Title: "2 problems need action now", Body: news.Title + ", and 1 more.", Count: 2}},
+		{"the blind alert and a new alert", []Notification{blind, news}, Banner{Title: "2 problems need action now", Body: news.Title + ", and 1 more.", Count: 2}},
+		{"a reminder alone", []Notification{reminder}, Banner{Title: reminder.Title, Body: reminder.Action, Count: 1}},
 		{"the blind alert alone", []Notification{blind}, Banner{Title: blind.Title, Body: blind.Action, Count: 1}},
 	}
 	for _, tc := range cases {
 		if got := BannerFor(tc.in, testCards); got == nil || *got != tc.want {
 			t.Errorf("%s: banner = %+v, want %+v", tc.name, got, tc.want)
-		}
-	}
-}
-
-// Only a banner with a proven threat plays a sound, and the app cannot tell
-// that from the words, so the banner says it (spec Part 2, point 4).
-func TestABannerWithAThreatSaysSo(t *testing.T) {
-	plain := Notification{VulnID: "CVE-2026-1", Title: "Update api deps.", Action: "Update.", FindingKeys: []string{"k-api-1"}}
-	exploited := Notification{VulnID: "CVE-2026-2", Title: "Attackers use a flaw in web.", Action: "Update.", FindingKeys: []string{"k-web-1"}, Exploited: true}
-	malicious := Notification{VulnID: "MAL-1", Title: "A malicious package is installed.", Action: "Remove it.", FindingKeys: []string{"k-web-1"}, Malicious: true}
-	reminder := Notification{VulnID: "CVE-2026-0", Title: "Attackers still use a flaw in api.", Action: "Update.", FindingKeys: []string{"k-api-2"}, Reminder: true, Exploited: true}
-	cases := []struct {
-		name string
-		in   []Notification
-		want bool
-	}{
-		{"no threat", []Notification{plain}, false},
-		{"one exploited alert", []Notification{plain, exploited}, true},
-		{"one malicious alert", []Notification{malicious}, true},
-		{"a reminder of a threat", []Notification{reminder}, true},
-	}
-	for _, tc := range cases {
-		if got := BannerFor(tc.in, testCards); got == nil || got.Threat != tc.want {
-			t.Errorf("%s: banner = %+v, want threat %v", tc.name, got, tc.want)
 		}
 	}
 }

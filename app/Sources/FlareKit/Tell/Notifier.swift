@@ -19,20 +19,16 @@ public enum NotifyPermission: Sendable, Equatable {
     case denied
 }
 
-/// NotificationKind is what a notification is, which decides its sound, its
-/// banner and its click (ruling R703). It is the kind of the engine's
-/// notification, not its level: the app gives every kind the default level
-/// "active", because the "passive" level may show no banner, and the daily
-/// summary is the one channel for everything that is not an alert.
+/// NotificationKind is what a notification is, which decides its banner and
+/// its click (ruling R703). No kind plays a sound (owner, 2026-11-25). It is
+/// the kind of the engine's notification, not its level: the app gives every
+/// kind the default level "active", because the "passive" level may show no
+/// banner, and the daily summary is the one channel for everything that is
+/// not an alert.
 public enum NotificationKind: String, Sendable {
-    /// A scan banner that holds a proven threat (the engine's `threat`,
-    /// ruling R788). Only it plays a sound.
+    /// The banner of a scan: new Urgent findings with a fix, a 3-day
+    /// reminder of a proven threat, or several of them (ruling R788).
     case alert
-    /// A scan banner of new Urgent findings with no proven threat (ruling
-    /// R788): it shows as an alert does, in the same thread, but with no
-    /// sound, because only a proven threat keeps the sound that ruling R69
-    /// gave it (spec Part 2, point 4).
-    case urgent
     /// The daily summary and the weekly reminder.
     case summary
     /// "Flare cannot see": the data or the scans are old. Its click opens the
@@ -53,26 +49,21 @@ public enum NotificationTarget: Equatable, Sendable {
     case health
 }
 
-/// NotificationLook is how one notification shows: whether it plays a sound
-/// and whether it comes as a banner (ruling R703).
+/// NotificationLook is how one notification shows: whether it comes as a
+/// banner (ruling R703). It has no sound part, because no Flare
+/// notification plays a sound (owner, 2026-11-25, ruling R788).
 public struct NotificationLook: Equatable, Sendable {
-    public let sound: Bool
     public let banner: Bool
 
-    public init(sound: Bool, banner: Bool) {
-        self.sound = sound
+    public init(banner: Bool) {
         self.banner = banner
     }
 
-    /// Only an alert has a sound: an Urgent banner with no proven threat is
-    /// news but not an emergency (ruling R788), the summary was asked for at
-    /// a time of the person's choosing, and "Flare cannot see" is not an
-    /// emergency either. Every
-    /// kind comes as a banner, except a summary while the popover is open,
-    /// because the popover already shows what the summary says. It stays in
-    /// Notification Center in both cases.
+    /// Every kind comes as a banner, except a summary while the popover is
+    /// open, because the popover already shows what the summary says. It
+    /// stays in Notification Center in both cases.
     public static func of(_ kind: NotificationKind, panelOpen: Bool) -> NotificationLook {
-        NotificationLook(sound: kind == .alert, banner: !(kind == .summary && panelOpen))
+        NotificationLook(banner: !(kind == .summary && panelOpen))
     }
 }
 
@@ -94,7 +85,7 @@ public struct NotificationContent: Sendable, Equatable {
     /// The tab of the main view that a click opens when no thing is named;
     /// nil is the main view as the person left it.
     public let tab: UrgencyTab?
-    /// What the notification is, for its sound, banner and click.
+    /// What the notification is, for its banner and click.
     public let kind: NotificationKind
 
     /// init makes a notification from its parts. The tab has a default, so

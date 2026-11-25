@@ -75,7 +75,9 @@ public final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenter
         // The answer of the request is not the permission: a provisional
         // permission also says yes. The status read after it is what the
         // app goes by. An error of the request leaves the status as it was.
-        _ = try? await center.requestAuthorization(options: [.alert, .sound])
+        // No sound is asked for, because no Flare notification plays one
+        // (owner, 2026-11-25, ruling R788).
+        _ = try? await center.requestAuthorization(options: [.alert])
         return await permission()
     }
 
@@ -84,10 +86,10 @@ public final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenter
         body.title = content.title
         body.body = content.body
         body.threadIdentifier = content.thread
-        // Only an alert has a sound (ruling R703). The level stays the
-        // default "active" for every kind: "passive" may show no banner, and
-        // the summary must stay in view.
-        body.sound = NotificationLook.of(content.kind, panelOpen: panelOpen).sound ? .default : nil
+        // No notification has a sound (owner, 2026-11-25, ruling R788), so
+        // `sound` stays nil. The level stays the default "active" for every
+        // kind: "passive" may show no banner, and the summary must stay in
+        // view.
         body.userInfo = content.userInfo
         try await center.add(UNNotificationRequest(identifier: content.id, content: body, trigger: nil))
     }
@@ -117,8 +119,7 @@ public final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenter
         let kind = (notification.request.content.userInfo[NotificationTarget.kindKey] as? String)
             .flatMap(NotificationKind.init(rawValue:)) ?? .alert
         let look = NotificationLook.of(kind, panelOpen: await panelOpen)
-        guard look.banner else { return [.list] }
-        return look.sound ? [.banner, .list, .sound] : [.banner, .list]
+        return look.banner ? [.banner, .list] : [.list]
     }
 
     public nonisolated func userNotificationCenter(
