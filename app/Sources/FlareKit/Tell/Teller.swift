@@ -150,17 +150,11 @@ public final class Teller: ObservableObject {
         }
     }
 
-    private func keep(_ reading: Reading) {
+    private func keep(_ reading: NotifyReading) {
         keep(reading.permission)
         if style != reading.style {
             style = reading.style
         }
-    }
-
-    /// Reading is what one read of macOS gives: the permission and the style.
-    fileprivate struct Reading: Sendable {
-        let permission: NotifyPermission
-        let style: NotifyStyle
     }
 
     /// mayRecord is the gate of every run that records: true only when
@@ -379,14 +373,11 @@ public final class Teller: ObservableObject {
     /// within `limit`. The read and the timer race in two tasks. A task group
     /// would wait for both children, and the read of the real center does
     /// not stop when it is cancelled, so the wait would have no limit.
-    private func readPermission(_ notifier: any Notifying) async -> Reading? {
+    private func readPermission(_ notifier: any Notifying) async -> NotifyReading? {
         let first = FirstAnswer()
         // A read that never ends stays suspended; it holds only the
         // notifier, which lives as long as the app.
-        Task { @MainActor in 
-            let permission = await notifier.permission()
-            first.give(Reading(permission: permission, style: await notifier.style()))
-        }
+        Task { @MainActor in first.give(await notifier.reading()) }
         let timer = Task { @MainActor [sleep, limit] in
             // A cancelled timer ends its sleep early; the answer is then
             // already given, so its nil is dropped.
@@ -404,10 +395,10 @@ public final class Teller: ObservableObject {
 @MainActor
 private final class FirstAnswer {
     private var given = false
-    private var answer: Teller.Reading?
-    private var waiter: CheckedContinuation<Teller.Reading?, Never>?
+    private var answer: NotifyReading?
+    private var waiter: CheckedContinuation<NotifyReading?, Never>?
 
-    func give(_ value: Teller.Reading?) {
+    func give(_ value: NotifyReading?) {
         guard !given else { return }
         given = true
         answer = value
@@ -415,7 +406,7 @@ private final class FirstAnswer {
         waiter = nil
     }
 
-    func wait() async -> Teller.Reading? {
+    func wait() async -> NotifyReading? {
         if given { return answer }
         return await withCheckedContinuation { waiter = $0 }
     }

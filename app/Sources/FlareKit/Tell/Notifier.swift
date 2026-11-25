@@ -27,6 +27,18 @@ public enum NotifyStyle: Sendable, Equatable {
     case persistent, temporary, unknown
 }
 
+/// NotifyReading is what one read of the settings of macOS gives: the
+/// permission and the style from the same moment (R790).
+public struct NotifyReading: Sendable, Equatable {
+    public let permission: NotifyPermission
+    public let style: NotifyStyle
+
+    public init(permission: NotifyPermission, style: NotifyStyle) {
+        self.permission = permission
+        self.style = style
+    }
+}
+
 /// NotificationKind is what a notification is, which decides its banner and
 /// its click (ruling R703). No kind plays a sound (owner, 2026-11-25). It is
 /// the kind of the engine's notification, not its level: the app gives every
@@ -160,6 +172,9 @@ public protocol Notifying: AnyObject {
     func permission() async -> NotifyPermission
     /// The style as macOS says it now, read with the permission.
     func style() async -> NotifyStyle
+    /// The permission and the style from one read of the settings. The
+    /// Teller reads this, so the two never come from two moments.
+    func reading() async -> NotifyReading
     /// Asks the person, when macOS has not asked yet, and gives the answer.
     func askPermission() async -> NotifyPermission
     /// Shows one notification. It throws when macOS refuses it.
@@ -172,4 +187,10 @@ extension Notifying {
     /// A notifier that cannot say its style says unknown, so the fakes of
     /// tests need no change (R790).
     public func style() async -> NotifyStyle { .unknown }
+
+    /// The two reads in turn: a fake has no settings to read twice.
+    /// SystemNotifier gives both from one read.
+    public func reading() async -> NotifyReading {
+        NotifyReading(permission: await permission(), style: await style())
+    }
 }

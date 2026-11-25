@@ -212,6 +212,9 @@ func aRefreshSeesThePermissionOfSystemSettingsAndNeverAsks(
     notifier.currentStyle = .persistent
     #expect(await teller.mayRecord())
     #expect(teller.style == .persistent, "the gate reads it too")
+    notifier.currentStyle = .temporary
+    await teller.start()
+    #expect(teller.style == .temporary, "so does start")
 }
 
 // The gate reads the permission before the scan, and the post comes after

@@ -70,7 +70,7 @@ public enum NotificationSetting {
 /// MacNotificationsLine is what Flare says about the macOS permission, for
 /// the switch row of the General tab and for the popover (R669). The
 /// popover shows only `needed`, with the words of R198; the switch row shows
-/// both. There is no line while the person has turned Flare's own switch
+/// all three: `allowed`, `needed` and `temporary` (R790). There is no line while the person has turned Flare's own switch
 /// off: then Flare is quiet by choice, and a reminder to allow macOS
 /// notifications would nag.
 public enum MacNotificationsLine: Sendable, Equatable {

@@ -71,6 +71,16 @@ public final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenter
         return Self.permission(status: settings.authorizationStatus, alertStyle: settings.alertStyle)
     }
 
+    /// reading maps one `notificationSettings()` read to both values, so a
+    /// gate or a refresh makes one call and the permission and the style
+    /// are from the same moment (R790).
+    public func reading() async -> NotifyReading {
+        let settings = await center.notificationSettings()
+        return NotifyReading(
+            permission: Self.permission(status: settings.authorizationStatus, alertStyle: settings.alertStyle),
+            style: Self.style(alertStyle: settings.alertStyle))
+    }
+
     public func style() async -> NotifyStyle {
         Self.style(alertStyle: await center.notificationSettings().alertStyle)
     }
