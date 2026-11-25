@@ -23,24 +23,40 @@ import (
 // summary item; seedFirstRow makes it an item of the first summary.
 func seedCriticalApp(t *testing.T, dir string, now time.Time) finding.Finding {
 	t.Helper()
+	f := criticalApp("exposedapp", "CVE-2026-0001", true, now)
+	if f.Tier != finding.Notify {
+		t.Fatalf("seed tier = %q, want notify", f.Tier)
+	}
+	seedOutput(t, dir, now, f)
+	return f
+}
+
+// criticalApp is a certain critical finding of a Mac app with no fix in the
+// data: tier notify when the app is exposed, else top.
+func criticalApp(app, vuln string, exposed bool, now time.Time) finding.Finding {
 	f := finding.Finding{
-		Key:        "app|exposedapp|1.0|CVE-2026-0001",
-		Component:  inventory.Component{Kind: inventory.KindApp, Ecosystem: "Flare:macapp", Name: "exposedapp", Version: "1.0"},
-		VulnID:     "CVE-2026-0001",
+		Key: "app|" + app + "|1.0|" + vuln,
+		Component: inventory.Component{Kind: inventory.KindApp, Ecosystem: "Flare:macapp", Name: app, Version: "1.0",
+			Location: inventory.Location{Path: "/Applications/" + app + ".app"}},
+		VulnID:     vuln,
 		Kind:       finding.KindVuln,
 		Severity:   feed.Severity{Level: feed.SeverityCritical},
-		Exposed:    true,
+		Exposed:    exposed,
 		Confidence: match.Certain,
 		FirstSeen:  now,
 	}
 	f.Facts = finding.FactsOf(f)
 	f.Tier = finding.Tier(f.Facts)
-	if f.Tier != finding.Notify {
-		t.Fatalf("seed tier = %q, want notify", f.Tier)
-	}
+	return f
+}
+
+// seedOutput saves a scan output of the findings fs with their things, as a
+// scan saves it.
+func seedOutput(t *testing.T, dir string, now time.Time, fs ...finding.Finding) {
+	t.Helper()
 	out := finding.NewOutput()
 	out.Generated = now
-	out.Findings = []finding.Finding{f}
+	out.Findings = fs
 	var err error
 	if out.Things, err = json.Marshal(things.Build(out.Findings)); err != nil {
 		t.Fatal(err)
@@ -57,7 +73,6 @@ func seedCriticalApp(t *testing.T, dir string, now time.Time) finding.Finding {
 	if err := db.SaveOutput(body, now); err != nil {
 		t.Fatal(err)
 	}
-	return f
 }
 
 // seedFirstRow saves the row that the first scan records for f on
@@ -305,15 +320,12 @@ func TestTheSummaryBanner(t *testing.T) {
 		{"a weekly summary with one open problem names it",
 			finding.Summary{Due: true, Weekly: true, Open: 1, Top: "Update Foo to 2.0"},
 			&finding.Banner{Title: "Weekly reminder: 1 problem is still open", Body: "The most urgent: Update Foo to 2.0.", Count: 1}},
-		{"one new item gives its title and action",
-			finding.Summary{Due: true, New: []finding.Notification{critical}, Open: 2},
-			&finding.Banner{Title: "Daily summary: 1 new problem", Body: critical.Title + "\n" + critical.Action, Count: 1}},
 		{"three new items group under the malicious one",
 			finding.Summary{Due: true, New: []finding.Notification{critical, exploited, malicious}, Open: 3},
-			&finding.Banner{Title: "Daily summary: 3 new problems", Body: malicious.Title + ", and 2 more.", Count: 3}},
+			&finding.Banner{Title: "3 new high items", Body: malicious.Title + ", and 2 more.", Count: 3}},
 		{"a reminder comes after a critical item",
 			finding.Summary{Due: true, New: []finding.Notification{reminder, plain}, Open: 2},
-			&finding.Banner{Title: "Daily summary: 2 new problems", Body: plain.Title + ", and 1 more.", Count: 2}},
+			&finding.Banner{Title: "2 new high items", Body: plain.Title + ", and 1 more.", Count: 2}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -330,5 +342,99 @@ func TestTheSummaryBanner(t *testing.T) {
 	SummaryBanner(finding.Summary{Due: true, New: in, Open: 3})
 	if in[0].VulnID != critical.VulnID || in[2].VulnID != malicious.VulnID {
 		t.Fatal("SummaryBanner sorted the new items of the summary")
+	}
+}
+
+// TestOpenUrgentCountsCardsAfterTheTomorrowHold checks Summary.OpenUrgent
+// (ruling R789): it counts the cards of the Urgent tab, so the two flaws of
+// one app are one, a High card does not count, and a thing put aside with
+// "Tomorrow" does not count while its mark holds.
+func TestOpenUrgentCountsCardsAfterTheTomorrowHold(t *testing.T) {
+	now := time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	scan := now.Add(-time.Hour)
+	held := criticalApp("heldapp", "CVE-2026-0003", true, scan)
+	high := criticalApp("quietapp", "CVE-2026-0004", false, scan)
+	if high.Tier != finding.Top {
+		t.Fatalf("the High finding has tier %s, want top", high.Tier)
+	}
+	seedOutput(t, dir, scan,
+		criticalApp("openapp", "CVE-2026-0001", true, scan), criticalApp("openapp", "CVE-2026-0002", true, scan), held, high)
+	o := Options{DataDir: dir, Now: func() time.Time { return now }}
+
+	s, err := Summary(o, false, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.OpenUrgent != 2 {
+		t.Fatalf("open urgent = %d before the mark, want 2 cards", s.OpenUrgent)
+	}
+	id, _, _ := things.ID(held.Component)
+	if err := Tomorrow(o, id, now.Add(10*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = Summary(o, false, now); err != nil {
+		t.Fatal(err)
+	}
+	if s.OpenUrgent != 1 {
+		t.Errorf("open urgent = %d while the mark holds, want 1 card", s.OpenUrgent)
+	}
+}
+
+// TestTheSummaryBannerNamesNewHighItemsAndOpenUrgentItems checks the words of
+// a summary with news (ruling R789): the title counts the new High items, or
+// the new items when one of them is Urgent, and the body ends with the
+// Urgent items that are still open.
+func TestTheSummaryBannerNamesNewHighItemsAndOpenUrgentItems(t *testing.T) {
+	foo := finding.Notification{VulnID: "CVE-2026-0001", Title: "A critical flaw in Foo", Action: "Update Foo.", Severity: feed.SeverityCritical}
+	bar := finding.Notification{VulnID: "CVE-2026-0002", Title: "A high flaw in Bar", Action: "Update Bar.", Severity: feed.SeverityHigh}
+	cases := []struct {
+		name string
+		in   finding.Summary
+		want finding.Banner
+	}{
+		{"two High items and three open Urgent items",
+			finding.Summary{Due: true, New: []finding.Notification{bar, foo}, Open: 5, OpenUrgent: 3},
+			finding.Banner{Title: "2 new high items", Body: "A critical flaw in Foo, and 1 more. 3 urgent items are still open.", Count: 2}},
+		{"one High item and one open Urgent item",
+			finding.Summary{Due: true, New: []finding.Notification{bar}, Open: 2, OpenUrgent: 1},
+			finding.Banner{Title: "1 new high item", Body: "A high flaw in Bar\nUpdate Bar.\n1 urgent item is still open.", Count: 1}},
+		{"news with an Urgent item",
+			finding.Summary{Due: true, New: []finding.Notification{bar, foo}, NewUrgent: 1, Open: 2, OpenUrgent: 2},
+			finding.Banner{Title: "2 new items", Body: "A critical flaw in Foo, and 1 more. 2 urgent items are still open.", Count: 2}},
+		{"one Urgent item",
+			finding.Summary{Due: true, New: []finding.Notification{foo}, NewUrgent: 1, Open: 1, OpenUrgent: 1},
+			finding.Banner{Title: "1 new item", Body: "A critical flaw in Foo\nUpdate Foo.\n1 urgent item is still open.", Count: 1}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := SummaryBanner(c.in); got == nil || *got != c.want {
+				t.Errorf("banner = %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+// TestTheSummaryBannerLeavesOutTheOpenSentenceWithNoUrgentItem checks that
+// the last sentence of ruling R789 is left out when no Urgent item is open.
+func TestTheSummaryBannerLeavesOutTheOpenSentenceWithNoUrgentItem(t *testing.T) {
+	foo := finding.Notification{VulnID: "CVE-2026-0001", Title: "A critical flaw in Foo", Action: "Update Foo.", Severity: feed.SeverityCritical}
+	bar := finding.Notification{VulnID: "CVE-2026-0002", Title: "A high flaw in Bar", Action: "Update Bar.", Severity: feed.SeverityHigh}
+	cases := []struct {
+		name string
+		in   finding.Summary
+		want finding.Banner
+	}{
+		{"two items", finding.Summary{Due: true, New: []finding.Notification{foo, bar}, Open: 2},
+			finding.Banner{Title: "2 new high items", Body: "A critical flaw in Foo, and 1 more.", Count: 2}},
+		{"one item", finding.Summary{Due: true, New: []finding.Notification{foo}, Open: 1},
+			finding.Banner{Title: "1 new high item", Body: "A critical flaw in Foo\nUpdate Foo.", Count: 1}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := SummaryBanner(c.in); got == nil || *got != c.want {
+				t.Errorf("banner = %+v, want %+v", got, c.want)
+			}
+		})
 	}
 }

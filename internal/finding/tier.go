@@ -234,8 +234,8 @@ func tierByRules(f Facts) string {
 			// list tier, and now it is near the top (the High tab). A
 			// build or test tool runs on this Mac, so a flaw such as an
 			// arbitrary file write can do harm during a build. It is not
-			// in the shipped app, so it does not notify, and it is in no
-			// daily summary, which takes only notify (R69). The Go branch
+			// in the shipped app, so it does not notify; since ruling R789
+			// the daily summary announces it as a new High item. The Go branch
 			// above comes first, because a flaw that is not called cannot
 			// run in a build either; Go modules have no dev flag, so a
 			// real scan does not give both.

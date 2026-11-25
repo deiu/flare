@@ -1,11 +1,12 @@
 package finding
 
-// This file builds the daily summary of ruling R69: the due findings that do
-// not interrupt the person wait for one summary a day, at a time that the
-// person chooses.
+// This file builds the daily summary of ruling R69, as ruling R789 changes
+// it: the new findings of the High tab, and the Urgent findings that do not
+// alert, wait for one summary a day, at a time that the person chooses.
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,25 +14,44 @@ import (
 )
 
 // weeklySummaryAfter is how long the summary stays away while it has nothing
-// new and "Today" findings stay open (ruling R69): once a week, so that the
-// person does not forget them, and not every day, so that a summary still
-// means news.
+// new and findings of the Urgent or High tab stay open (rulings R69 and
+// R789): once a week, so that the person does not forget them, and not every
+// day, so that a summary still means news.
 const weeklySummaryAfter = 7 * 24 * time.Hour
+
+// inSummary reports whether the summary reads a finding: its tier is notify
+// or top, or it is the due engine finding of a host browser (EngineDue,
+// ruling R66). These are the findings of the Urgent and High tabs.
+func inSummary(f Finding) bool {
+	return f.Tier == Notify || f.Tier == Top || EngineDue(f)
+}
+
+// urgentCard reports whether a finding puts its thing in the Urgent tab, as
+// the things read it (tier notify, or EngineDue).
+func urgentCard(f Finding) bool {
+	return f.Tier == Notify || EngineDue(f)
+}
 
 // BuildSummary returns the summary of the active findings at now, and the
 // findings that its new items cover, by key, with the tier and facts to
 // record as sent on the summary channel.
 //
-// A finding is a candidate when its tier is notify or when it is the due
-// engine finding of a host browser (EngineDue, ruling R66): these are the
-// "Today" findings. A candidate is new when its notify ID was never told, or
-// when it is more urgent than the merge of what was told (ruling R28). A row
-// of any channel tells the person, except a row on channel first: the first
-// scan never alerts, so what it saw goes into the first summary. Open counts
-// the notify IDs of all candidates, told or not.
+// Ruling R789 (owner choice B of 2026-11-25) changes ruling R69 (owner
+// decision of 2026-11-05): since ruling R788 every new Urgent finding with a
+// fix alerts at once, so the summary announces the new findings of the High
+// tab (tier top) and counts the Urgent items that are still open.
 //
-// A candidate that alerts now (alertDue) is not an item: the alert of the
-// next recording scan tells it (ruling R75). It still counts as open.
+// A finding is a candidate when inSummary says so. A candidate that alerts
+// now (alertDue) is not an item: the alert of the next recording scan tells
+// it (ruling R75). Every Urgent finding with a fix does so when it is new, so
+// the items are the High findings and the Urgent findings that cannot alert:
+// one with no fix (the convention hide-only-on-evidence keeps it quiet) and
+// one that only the first scan saw. A candidate is new when its notify ID was
+// never told, or when it is more urgent than the merge of what was told
+// (ruling R28). A row of any channel tells the person, except a row on
+// channel first: the first scan never alerts, so what it saw goes into the
+// first summary. NewUrgent counts the items with an Urgent finding (urgentCard).
+// Open counts the notify IDs of all candidates, told or not.
 //
 // The summary is due when it has a new item, or, with something still open,
 // when the last summary is 7 days old or more or there was none. A zero
@@ -39,7 +59,7 @@ const weeklySummaryAfter = 7 * 24 * time.Hour
 //
 // The reminder of ruling R67, for the engine of a host browser that looks
 // stuck, is a summary item: it is a "not sure" finding without a known
-// attack, so ruling R69 keeps it out of the alerts.
+// attack, and its findings are Urgent (EngineDue).
 func BuildSummary(active []Finding, sent map[string]Sent, lastSummary, now time.Time) (Summary, map[string]Sent) {
 	rows := toldRows(sent)
 	told := sentByVuln(rows)
@@ -49,7 +69,7 @@ func BuildSummary(active []Finding, sent map[string]Sent, lastSummary, now time.
 	open := map[string]bool{}
 	openFindings := map[string][]Finding{}
 	for _, f := range active {
-		if f.Tier != Notify && !EngineDue(f) {
+		if !inSummary(f) {
 			continue
 		}
 		id := NotifyID(f)
@@ -57,9 +77,10 @@ func BuildSummary(active []Finding, sent map[string]Sent, lastSummary, now time.
 		openFindings[id] = append(openFindings[id], f)
 		// Ruling R75: a finding that the next recording scan alerts for is
 		// left to that alert. A summary row for it would read as told, so a
-		// dry scan and a recorded summary would turn a proven threat into a
-		// summary item with no alert. The alert test reads the rows of every
-		// channel, as Notifications does.
+		// dry scan and a recorded summary would turn it into a summary item
+		// with no alert. The alert test reads the rows of every channel, as
+		// Notifications does. It never holds back a High finding, which does
+		// not alert, but it must stay for the Urgent ones.
 		if alertDue(f, all, sent) {
 			alerting[id] = append(alerting[id], f)
 			continue
@@ -88,6 +109,11 @@ func BuildSummary(active []Finding, sent map[string]Sent, lastSummary, now time.
 	}
 
 	s := Summary{New: buildNotifications(due, active, reminder, engineSince, now), Open: len(open), Top: topOpen(openFindings, active, now)}
+	for _, fs := range due {
+		if slices.ContainsFunc(fs, urgentCard) {
+			s.NewUrgent++
+		}
+	}
 	weekly := len(open) > 0 && (lastSummary.IsZero() || now.Sub(lastSummary) >= weeklySummaryAfter)
 	s.Due = len(s.New) > 0 || weekly
 	s.Weekly = s.Due && len(s.New) == 0
@@ -124,9 +150,9 @@ func topOpen(open map[string][]Finding, active []Finding, now time.Time) string 
 // of the engine package and Summary.Top both order by it. A
 // summary has no "Flare cannot see" item, so it ranks a critical flaw in its
 // place. And a reminder is last here, while alertRank puts it before an alert
-// with no threat flag: the plain items of a summary are new critical flaws or
-// the engine group of a host browser, and a reminder only repeats what the
-// person was told. Any other change to one order must go to the other.
+// with no threat flag: the plain items of a summary are new High findings,
+// Urgent findings with no fix or the engine group of a host browser, and a
+// reminder only repeats what the person was told. Any other change to one order must go to the other.
 func SummaryRank(n Notification) int {
 	switch {
 	case n.Reminder:

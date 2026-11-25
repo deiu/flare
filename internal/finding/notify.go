@@ -197,9 +197,10 @@ const engineReminderAfter = 30 * 24 * time.Hour
 // `update_os:<ecosystem>:<name>:<location>`, without the installed version,
 // so that an update that is still behind keeps the state. Ruling R59 does the
 // same for the vulnerabilities of one Mac tool. A group alert lists every
-// member, so it records every member that the summary would list too (tier
-// notify, or EngineDue), with its own facts: else a member that did not
-// alert would be news to the next summary, right after the alert.
+// member, so it records every member that the summary would list too
+// (inSummary: tier notify or top, or EngineDue; ruling R789 added top), with
+// its own facts: else a member that did not alert would be news to the next
+// summary, right after the alert.
 //
 // Ruling R66: an engine finding of a host browser alerts, marked not sure,
 // when EngineDue says so, although its tier stays top. The row records that
@@ -233,10 +234,10 @@ func Notifications(active []Finding, sent map[string]Sent, now time.Time, first 
 		recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now, Channel: channel}
 	}
 	// The other members of a group that alerts: the alert lists them, so the
-	// summary must not show them as new (rulings R59 and R31).
+	// summary must not show them as new (rulings R59, R31 and R789).
 	for _, f := range active {
 		id := NotifyID(f)
-		if _, ok := recorded[f.Key]; ok || due[id] == nil || !isGrouped(f) || f.Tier != Notify && !EngineDue(f) {
+		if _, ok := recorded[f.Key]; ok || due[id] == nil || !isGrouped(f) || !inSummary(f) {
 			continue
 		}
 		recorded[f.Key] = Sent{VulnID: id, Tier: f.Tier, Facts: f.Facts, Date: now, Channel: channel}

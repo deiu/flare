@@ -1,7 +1,7 @@
 package engine
 
-// This file gives the app the daily summary of ruling R69, records it and
-// words its one notification.
+// This file gives the app the daily summary of ruling R69, as ruling R789
+// changes it, records it and words its one notification.
 
 import (
 	"encoding/json"
@@ -85,6 +85,9 @@ func Summary(o Options, record bool, now time.Time) (finding.Summary, error) {
 		}
 		var rows map[string]finding.Sent
 		s, rows = finding.BuildSummary(active, sent, st.LastSummary, now)
+		if s.OpenUrgent, err = openUrgentCards(out.Things, active); err != nil {
+			return err
+		}
 		if !record || !s.Due {
 			return nil
 		}
@@ -107,13 +110,43 @@ func Summary(o Options, record bool, now time.Time) (finding.Summary, error) {
 	return s, err
 }
 
-// SummaryBanner words the one notification of a daily summary (ruling R185).
-// It returns nil when the summary is not due. The engine words it, as it
-// words the banner of a scan, because the app shows what the engine says
-// (app stages design, section 2). A weekly summary has no new item, so it
-// gives the open count. A summary with new items names the most urgent one;
-// with one item the body also gives its action, as the banner of one alert
-// does.
+// openUrgentCards counts the cards of the Urgent tab that hold an active
+// Urgent finding (tier notify, or EngineDue, as the things read it), with or
+// without a fix (ruling R789). active is the list after the marks and the
+// "Tomorrow" holds, so a card that the person put aside does not count. The
+// cards come from the things of the saved scan (cardsByKey); a key of no
+// thing is a card of its own, as in the banner of a scan. Things that cannot
+// be read fail the summary, as a saved scan that cannot be read does.
+func openUrgentCards(raw json.RawMessage, active []finding.Finding) (int, error) {
+	cardOf, err := cardsByKey(raw)
+	if err != nil {
+		return 0, fmt.Errorf("engine: the things of the saved scan cannot be read: %w", err)
+	}
+	cards := map[string]bool{}
+	for _, f := range active {
+		if f.Tier != finding.Notify && !finding.EngineDue(f) {
+			continue
+		}
+		card, ok := cardOf[f.Key]
+		if !ok {
+			// The prefix keeps a finding key apart from every thing ID, so a
+			// finding with no thing never joins a card by chance.
+			card = "key:" + f.Key
+		}
+		cards[card] = true
+	}
+	return len(cards), nil
+}
+
+// SummaryBanner words the one notification of a daily summary (rulings R185
+// and R789). It returns nil when the summary is not due. The engine words
+// it, as it words the banner of a scan, because the app shows what the
+// engine says (app stages design, section 2). A weekly summary has no new
+// item, so it gives the open count. A summary with new items counts them as
+// "high" items when none is Urgent (NewUrgent), names the most urgent one,
+// and with one item also gives its action, as the banner of one alert does.
+// It then says how many Urgent cards are still open, and leaves that out
+// when none is.
 func SummaryBanner(s finding.Summary) *finding.Banner {
 	if !s.Due {
 		return nil
@@ -139,13 +172,30 @@ func SummaryBanner(s finding.Summary) *finding.Banner {
 		}
 		return ordered[i].VulnID < ordered[j].VulnID
 	})
+	// "high" is true only when every item is of the High tab; an Urgent item
+	// with no fix, or one that the first scan saw, is not.
+	kind := "high "
+	if s.NewUrgent > 0 {
+		kind = ""
+	}
+	open := ""
+	switch {
+	case s.OpenUrgent == 1:
+		open = "1 urgent item is still open."
+	case s.OpenUrgent > 1:
+		open = fmt.Sprintf("%d urgent items are still open.", s.OpenUrgent)
+	}
 	top := ordered[0]
 	if len(ordered) == 1 {
-		return &finding.Banner{Title: "Daily summary: 1 new problem", Body: top.Title + "\n" + top.Action, Count: 1}
+		body := top.Title + "\n" + top.Action
+		if open != "" {
+			body += "\n" + open
+		}
+		return &finding.Banner{Title: "1 new " + kind + "item", Body: body, Count: 1}
 	}
-	return &finding.Banner{
-		Title: fmt.Sprintf("Daily summary: %d new problems", len(ordered)),
-		Body:  fmt.Sprintf("%s, and %d more.", top.Title, len(ordered)-1),
-		Count: len(ordered),
+	body := fmt.Sprintf("%s, and %d more.", top.Title, len(ordered)-1)
+	if open != "" {
+		body += " " + open
 	}
+	return &finding.Banner{Title: fmt.Sprintf("%d new %sitems", len(ordered), kind), Body: body, Count: len(ordered)}
 }

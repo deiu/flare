@@ -63,15 +63,168 @@ func TestAToldFindingIsNotNewAgain(t *testing.T) {
 	}
 }
 
+// TestAFindingThatBecameMoreUrgentIsNewAgain checks the rule of R28 in the
+// summary: an Urgent finding with no fix that attackers now use, and a High
+// finding that is still High but more severe, are news again.
 func TestAFindingThatBecameMoreUrgentIsNewAgain(t *testing.T) {
-	facts := Facts{Severity: feed.SeverityCritical, Confidence: "certain", Class: ClassCode}
-	told := repoFinding("/code/app", "CVE-2026-1002", facts)
-	facts.KEV, facts.NoFix = true, true
-	cur := repoFinding("/code/app", "CVE-2026-1002", facts)
-	cur.Fix = match.Fix{NoFix: true}
-	s, _ := BuildSummary([]Finding{cur}, rowsOf([]Finding{told}, ChannelSummary, day0), day0, day0.Add(time.Hour))
-	if !slices.Equal(vulnIDs(s.New), []string{"CVE-2026-1002"}) {
-		t.Errorf("new = %+v, want the finding that is KEV now", s.New)
+	urgent := Facts{Severity: feed.SeverityCritical, Confidence: "certain", Class: ClassCode}
+	kevNoFix := urgent
+	kevNoFix.KEV, kevNoFix.NoFix = true, true
+	notSure := Facts{Severity: feed.SeverityHigh, Confidence: match.NotSure, Class: ClassCode}
+	notSureCritical := notSure
+	notSureCritical.Severity = feed.SeverityCritical
+	tests := []struct {
+		name        string
+		told, cur   Facts
+		wantTier    string
+		curHasNoFix bool
+	}{
+		{"an Urgent finding with no fix that is KEV now", urgent, kevNoFix, Notify, true},
+		{"a High finding that is critical now and still High", notSure, notSureCritical, Top, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			told := repoFinding("/code/app", "CVE-2026-1002", tc.told)
+			cur := repoFinding("/code/app", "CVE-2026-1002", tc.cur)
+			if tc.curHasNoFix {
+				cur.Fix = match.Fix{NoFix: true}
+			}
+			if cur.Tier != tc.wantTier {
+				t.Fatalf("the current finding has tier %s, want %s", cur.Tier, tc.wantTier)
+			}
+			s, _ := BuildSummary([]Finding{cur}, rowsOf([]Finding{told}, ChannelSummary, day0), day0, day0.Add(time.Hour))
+			if !slices.Equal(vulnIDs(s.New), []string{"CVE-2026-1002"}) {
+				t.Errorf("new = %+v, want the finding that became more urgent", s.New)
+			}
+		})
+	}
+}
+
+// highFinding is a finding of the High tab (tier top) that is not Urgent: a
+// critical flaw of a dev dependency (ruling R668). It has a fix.
+func highFinding(vuln string) Finding {
+	return repoFinding("/code/tool", vuln, Facts{Severity: feed.SeverityCritical, Confidence: "certain", Class: ClassCode, Dev: true})
+}
+
+// TestANewHighFindingIsSummaryNews checks ruling R789: the summary announces
+// a new finding of the High tab, records it on the summary channel and
+// counts it as open.
+func TestANewHighFindingIsSummaryNews(t *testing.T) {
+	f := highFinding("CVE-2026-2001")
+	if f.Tier != Top {
+		t.Fatalf("the High finding has tier %s, want top", f.Tier)
+	}
+	s, rec := BuildSummary([]Finding{f}, nil, day0.Add(-24*time.Hour), day0)
+	if !slices.Equal(vulnIDs(s.New), []string{"CVE-2026-2001"}) || !s.Due || s.Weekly || s.Open != 1 || s.NewUrgent != 0 {
+		t.Errorf("summary = %+v, want the High finding as news, due, 1 open, no Urgent news", s)
+	}
+	if r := rec[f.Key]; len(rec) != 1 || r.Channel != ChannelSummary || r.Tier != Top {
+		t.Errorf("recorded %v, want the High finding on the summary channel", rec)
+	}
+}
+
+// TestAnUrgentFindingIsNotSummaryNews checks ruling R789: an Urgent finding
+// with a fix is told by its alert, so the summary only counts it as open,
+// whether it alerted already or the next scan alerts for it (ruling R75).
+func TestAnUrgentFindingIsNotSummaryNews(t *testing.T) {
+	high := highFinding("CVE-2026-2001")
+	urgent := summaryFindings()[1]
+	fs := []Finding{high, urgent}
+	tests := []struct {
+		name string
+		sent map[string]Sent
+	}{
+		{"it alerted", rowsOf([]Finding{urgent}, ChannelAlert, day0.Add(-48*time.Hour))},
+		{"the next scan alerts for it", nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s, rec := BuildSummary(fs, tc.sent, day0.Add(-24*time.Hour), day0)
+			if !slices.Equal(vulnIDs(s.New), []string{"CVE-2026-2001"}) || s.Open != 2 || s.NewUrgent != 0 {
+				t.Errorf("summary = %+v, want only the High finding as news and 2 open", s)
+			}
+			if _, ok := rec[urgent.Key]; ok {
+				t.Errorf("recorded %v, want no row for the Urgent finding", rec)
+			}
+		})
+	}
+}
+
+// TestATopFindingToldBeforeIsNotNewAgain checks that a High finding that a
+// summary or an alert told is no news while it does not become more urgent
+// (ruling R28), and still counts as open.
+func TestATopFindingToldBeforeIsNotNewAgain(t *testing.T) {
+	f := highFinding("CVE-2026-2001")
+	for _, ch := range []string{ChannelSummary, ChannelAlert} {
+		t.Run(ch, func(t *testing.T) {
+			s, rec := BuildSummary([]Finding{f}, rowsOf([]Finding{f}, ch, day0.Add(-48*time.Hour)), day0.Add(-24*time.Hour), day0)
+			if len(s.New) != 0 || len(rec) != 0 || s.Due || s.Open != 1 {
+				t.Errorf("summary = %+v, recorded %v, want no news, not due and 1 open", s, rec)
+			}
+		})
+	}
+}
+
+// TestTheWeeklySummaryCountsHighFindingsAsOpen checks the weekly rule of
+// ruling R789: a told High finding that stays open gives the weekly summary,
+// which names it.
+func TestTheWeeklySummaryCountsHighFindingsAsOpen(t *testing.T) {
+	f := highFinding("CVE-2026-2001")
+	sent := rowsOf([]Finding{f}, ChannelSummary, day0.Add(-30*24*time.Hour))
+	s, _ := BuildSummary([]Finding{f}, sent, day0.Add(-8*24*time.Hour), day0)
+	if !s.Due || !s.Weekly || s.Open != 1 || s.Top != "Update lodash to 4.17.21" {
+		t.Errorf("summary = %+v, want a weekly summary with 1 open that names the High finding", s)
+	}
+}
+
+// TestTheSummaryCountsItsUrgentNews checks NewUrgent, which keeps the word
+// "high" out of the title when the news holds an Urgent item: an Urgent
+// finding with no fix, which does not alert, or an Urgent finding that the
+// first scan saw (ruling R789).
+func TestTheSummaryCountsItsUrgentNews(t *testing.T) {
+	high := highFinding("CVE-2026-2001")
+	noFix := repoFinding("/code/app", "CVE-2026-1004", Facts{Severity: feed.SeverityCritical, Confidence: "certain", Class: ClassCode, KEV: true, NoFix: true})
+	seen := summaryFindings()[1]
+	tests := []struct {
+		name          string
+		fs            []Finding
+		sent          map[string]Sent
+		wantNew       int
+		wantNewUrgent int
+	}{
+		{"only High news", []Finding{high}, nil, 1, 0},
+		{"an Urgent finding with no fix", []Finding{high, noFix}, nil, 2, 1},
+		{"an Urgent finding with a fix that the first scan saw", []Finding{high, seen}, rowsOf([]Finding{seen}, ChannelFirst, day0.Add(-time.Hour)), 2, 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := BuildSummary(tc.fs, tc.sent, time.Time{}, day0)
+			if len(s.New) != tc.wantNew || s.NewUrgent != tc.wantNewUrgent {
+				t.Errorf("summary = %+v, want %d news with %d Urgent", s, tc.wantNew, tc.wantNewUrgent)
+			}
+		})
+	}
+}
+
+// TestAHighMemberOfAGroupThatAlertedIsNotSummaryNews checks the group rule
+// of ruling R71 with the High tab in the summary (ruling R789): the alert of
+// a group lists its High members too, so a High member that is more urgent
+// than the alerting members is no news in the next summary.
+func TestAHighMemberOfAGroupThatAlertedIsNotSummaryNews(t *testing.T) {
+	urgent := appVuln("Chrome", "CVE-2026-3001", "121.0", feed.SeverityCritical, false)
+	member := appVuln("Chrome", "CVE-2026-3002", "121.0", feed.SeverityHigh, true)
+	member.Facts.Confidence = match.NotSure
+	member.Tier = Tier(member.Facts)
+	if urgent.Tier != Notify || member.Tier != Top || NotifyID(urgent) != NotifyID(member) {
+		t.Fatalf("tiers %s and %s, IDs %s and %s; want notify and top in one group", urgent.Tier, member.Tier, NotifyID(urgent), NotifyID(member))
+	}
+	fs := []Finding{urgent, member}
+	alerts, sent := Notifications(fs, nil, day0.Add(-time.Hour), false, nil)
+	if len(alerts) != 1 {
+		t.Fatalf("alerts = %+v, want one group alert", alerts)
+	}
+	if s, rec := BuildSummary(fs, sent, day0.Add(-24*time.Hour), day0); len(s.New) != 0 || len(rec) != 0 {
+		t.Errorf("summary = %+v, recorded %v; want no news after the group alert", s, rec)
 	}
 }
 
@@ -248,9 +401,11 @@ func TestTheStuckEngineReminderIsInTheSummary(t *testing.T) {
 	high := engine("CVE-2026-0002", "155.0.7700.1", feed.SeverityHigh, false, 0)
 	// The due engine finding has a fix, so it alerts at once, not sure
 	// (ruling R788), and that alert is the last notification of the group.
+	// The alert lists the high member, which is in the High tab, so it
+	// records it too (ruling R789).
 	_, first := Notifications([]Finding{critical, high}, nil, t0, false, nil)
-	if len(first) != 1 || !first[critical.Key].Date.Equal(t0) {
-		t.Fatalf("first scan recorded %v, want the critical finding at t0", first)
+	if len(first) != 2 || !first[critical.Key].Date.Equal(t0) || !first[high.Key].Date.Equal(t0) {
+		t.Fatalf("first scan recorded %v, want both members at t0", first)
 	}
 	new31 := engine("CVE-2026-0003", "157.0.8103.38", feed.SeverityCritical, false, 31)
 

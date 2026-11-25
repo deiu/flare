@@ -162,9 +162,10 @@ type Notification struct {
 	Exploited bool `json:"exploited,omitempty"`
 }
 
-// Summary is the daily summary of ruling R69: the due findings that do not
-// interrupt the person wait for it. It comes when it has a new item, and once
-// a week while "Today" findings stay open, so that the person does not forget
+// Summary is the daily summary of ruling R69, as ruling R789 changes it: it
+// announces the new findings of the High tab, and the Urgent findings that do
+// not alert. It comes when it has a new item, and once a week while findings
+// of the Urgent or High tab stay open, so that the person does not forget
 // them.
 type Summary struct {
 	// Due is true when the summary must be shown now.
@@ -175,9 +176,20 @@ type Summary struct {
 	// New lists the items that the person was not told yet, or that became
 	// more urgent since.
 	New []Notification `json:"new"`
-	// Open is the number of due items, told or not, that are still open.
+	// NewUrgent is the number of the items of New that are Urgent (tier
+	// notify, or EngineDue): an Urgent finding with no fix, which does not
+	// alert, or one that the first scan saw (ruling R789). The other items
+	// are High. The banner says "high" only when it is 0.
+	NewUrgent int `json:"new_urgent"`
+	// Open is the number of items of the Urgent and High tabs, by notify ID,
+	// told or not, that are still open.
 	Open int `json:"open"`
-	// Top is the action title of the most urgent open due item, told or not,
+	// OpenUrgent is the number of cards of the Urgent tab that hold an open
+	// Urgent finding, after the marks and the "Tomorrow" holds (ruling R789).
+	// The engine sets it from the things of the saved scan; BuildSummary
+	// leaves it 0.
+	OpenUrgent int `json:"open_urgent"`
+	// Top is the action title of the most urgent open item, told or not,
 	// in the order of SummaryRank. The weekly reminder shows it, because it
 	// has no new item to name (ruling R703). Left out when nothing is open.
 	Top string `json:"top,omitempty"`

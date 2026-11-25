@@ -816,8 +816,10 @@ func TestEngineNotificationFollowsTheNotifyOnceRule(t *testing.T) {
 		arcEngine("CVE-2026-0002", "155.0.7700.1", feed.SeverityHigh, false, be),
 	}
 	alert, sent := Notifications(first, nil, now, false, nil)
-	if len(alert) != 1 || !alert[0].NotSure || len(sent) != 1 {
-		t.Fatalf("the first alert is %+v and recorded %v, want one alert, not sure, for the critical finding", alert, sent)
+	// The alert records the high member too: it is in the High tab, which
+	// the summary now lists (ruling R789), and the group alert lists it.
+	if len(alert) != 1 || !alert[0].NotSure || len(sent) != 2 || sent[first[1].Key].Tier != Top {
+		t.Fatalf("the first alert is %+v and recorded %v, want one alert, not sure, for the critical finding, that records both members", alert, sent)
 	}
 
 	if got, _ := Notifications(first, sent, now, false, nil); len(got) != 0 {

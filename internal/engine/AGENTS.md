@@ -36,6 +36,10 @@ A recording scan (`--notify`) and a `KeepState` scan save. A scan with neither (
 
 `applyDockerUse` runs `docker.UseOf` and stores the use of the files in `docker_files`. A stored row gives use, never proof: an image is unused only when the owner has a chosen folder and this scan's walk read each one in full. The output gets the group thing `docker`; `progress` and `out.Actions` count entries. `mark --thing docker` is refused with exit 64. The banner counts the group as one card: `cardsByKey` (`cards.go`) maps each finding key to the top-level thing of the output, so an entry key maps to `docker` (R788). `TestWriteTheAppDockerFixture` writes the app's Docker fixture.
 
+## Summary (`summary.go`)
+
+`Summary` applies the marks and the "Tomorrow" holds to the saved findings, then calls `finding.BuildSummary`. It sets `OpenUrgent`: the cards (`cardsByKey` of the saved things; a key of no thing is a card of its own) that hold an active finding of tier `notify` or `EngineDue`, with or without a fix. Things that cannot be read fail the summary. `SummaryBanner` words the banner (R789): "<N> new high items" ("<N> new items" when `NewUrgent` > 0), the top title, and "<M> urgent items are still open." when `OpenUrgent` > 0.
+
 ## Check of one area (`merge.go`)
 
 A whole-Mac scan and a merge (`Options.Merge`) write the saved output; a one-area scan with `--folders` or no `--merge` does not. The merge takes the checked area from the check and the rest from the saved output, then rebuilds order, Docker group, progress, `ignored`, actions and texts. A failed area keeps its saved not checked entries and `area_scans` time, and the things of a place that the check could not read stay. `checkBlind` never counts a merge as complete, and a merge never ends the first scan.
