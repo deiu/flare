@@ -307,6 +307,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Self.openPending = false
             _ = FlareApp.openPopover()
         }
+        postTestNotificationIfAsked()
+    }
+
+    /// postTestNotificationIfAsked posts the hidden test notification once
+    /// when the owner asked for it (R793). It runs here because the menu bar
+    /// icon exists from here on, so a click on the notification can open the
+    /// popover. The request is taken before the post, in this turn, so a quit
+    /// during the post cannot post it again at the next launch. The post goes
+    /// straight to the notifier and not through the Teller, so nothing is
+    /// recorded and no engine state changes; macOS's own permission still
+    /// decides whether it shows. A post that macOS refuses is ignored, and
+    /// nothing is logged, because the owner sees the result on the screen.
+    private func postTestNotificationIfAsked() {
+        // The notifier is checked first, so a build with no app bundle keeps
+        // the request for a build that can post it.
+        guard let notifier = Self.notifier, TestNotification.take(from: DefaultsChoiceStore()) else { return }
+        Task { @MainActor in
+            try? await notifier.post(TestNotification.content)
+        }
     }
 
     /// applicationShouldHandleReopen keeps a reopen from showing a window.
