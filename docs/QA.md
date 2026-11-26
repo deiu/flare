@@ -1534,6 +1534,8 @@ If the popover does not open, run `/usr/bin/log show --last 5m --info --predicat
 
 ## 4br. Flare's own menu bar item, please verify
 
+Result: on 2026-11-26 you did the steps of this section and said "QA done", with no problem reported.
+
 Flare now makes its own menu bar icon and its own panel for the popover, in place of SwiftUI's `MenuBarExtra`, so a notification click opens the popover with public calls only (R794, which replaces R792). No test can reach the menu bar. Before the steps, install the new build (the owner runs `make app`, then `make install`). Do the steps on macOS 27 first.
 
 1. **The icon.** At a launch with no welcome, the icon shows in the menu bar and no window opens: no Settings window and no empty window (R193). When a summary comes after a launch and before the first open of the panel, it shows its banner (R703). The icon shows its three states: no scan result yet (the first scan), idle (no urgent item) and urgent items. VoiceOver reads "Flare, no scan result yet", "Flare" and "Flare, N urgent items". The icon may move once in the menu bar; after that it keeps its place, also after a relaunch. Quit Flare while Settings is open, then launch it again: no window opens (if one opens, tell the agent).
