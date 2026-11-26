@@ -44,6 +44,12 @@ struct FlareApp: App {
             // as the popover's, so one scan runs at a time.
             .environment(\.scanNow, ScanNowAction { [model] in model.scanNow() })
         }
+        // With no MenuBarExtra scene (R794), SwiftUI shows the first scene at
+        // launch when no other scene is presented, and that is Settings: a
+        // probe on macOS 27.2.1 saw the Settings window at every launch. The
+        // suppressed launch behavior keeps R193 true: Settings never opens
+        // by itself at launch.
+        .defaultLaunchBehavior(.suppressed)
         // The welcome window opens by itself only at a launch that the
         // decision of AppModel allows (welcome design, section 4); every other
         // launch keeps it closed. macOS never reopens it from a saved window
@@ -433,10 +439,12 @@ final class AppModel: ObservableObject {
         // a click that launched Flare as soon as this handler is set (R207).
         // So the popover opens in a task after this turn of the main actor.
         // A show before the item exists waits, and the install at the end of
-        // the launch runs it, with retries for about 2 seconds while the icon
-        // has no place yet. A show that finds no place for the panel opens
-        // nothing; the route stays and the next click on the icon shows the
-        // thing. This comes before the engine check, so a click also opens a
+        // the launch runs it. A show that finds no place for the panel in the
+        // first 2 seconds after the install tries again for about 2 seconds,
+        // because the new icon gets its place a short time after it is made,
+        // and the click that launched Flare can come after the launch ends.
+        // A show that still finds no place opens nothing; the route stays and
+        // the next click on the icon shows the thing. This comes before the engine check, so a click also opens a
         // bundle without its engine, where the popover says what is wrong.
         AppDelegate.notifier?.onOpen = { [router] target in
             // "Flare cannot see" opens the Health tab (ruling R703), and a

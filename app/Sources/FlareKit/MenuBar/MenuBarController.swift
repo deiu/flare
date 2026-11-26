@@ -25,6 +25,11 @@ public final class MenuBarController: NSObject, PopoverControl {
     private var menuState = MenuBarState()
     private var statusItem: NSStatusItem?
     private var panel: MenuPanel?
+    /// The hosting view of the content, made at the first show. A hosting
+    /// view in a panel that never showed could run the popover's first
+    /// appear at launch, and the popover takes that appear as an open (it
+    /// tells the notifier that the panel is open, R703). So the first appear
+    /// waits for the first open, as it did in the MenuBarExtra window.
     private var host: NSHostingView<AnyView>?
     /// True when macOS 27 sends the clicks on the icon as sessions to this
     /// controller. Then the button has no action, and macOS highlights the
@@ -38,6 +43,15 @@ public final class MenuBarController: NSObject, PopoverControl {
     /// True when `show()` came before `install()`: the click on a
     /// notification that launched Flare (R207, R221). `install()` runs it.
     private var pendingShow = false
+    /// When `install()` made the status item. A show from code that finds no
+    /// place in the first `launchTime` after it tries again (`retryShow`).
+    private var installedAt: ContinuousClock.Instant?
+    /// True while `retryShow` runs, so one loop runs at a time.
+    private var retrying = false
+    /// How long after `install()` a show from code that finds no place
+    /// tries again. The item gets its place a short time after it is made,
+    /// and the click that launched Flare can come after the launch ends.
+    private static let launchTime: Duration = .seconds(2)
 
     /// init makes no AppKit object, so the app can make the controller
     /// before the app finishes launching.
@@ -45,8 +59,8 @@ public final class MenuBarController: NSObject, PopoverControl {
         super.init()
     }
 
-    /// setContent gives the view of the panel. Before `install()` it is kept;
-    /// after it, the root of the panel's hosting view changes.
+    /// setContent gives the view of the panel. Before the first show it is
+    /// kept; after it, the root of the panel's hosting view changes.
     public func setContent<Content: View>(_ content: Content) {
         // The clip rounds the corners and changes no size, so the fit of the
         // panel to its content (fitsPanelToContent) still sees the whole
@@ -108,23 +122,12 @@ public final class MenuBarController: NSObject, PopoverControl {
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.delegate = self
         panel.onEscape = { [weak self] in self?.feed(.closeFromCode) }
-        let host = NSHostingView(rootView: content)
-        panel.contentView = host
         self.panel = panel
-        self.host = host
+        installedAt = .now
 
         if pendingShow {
             pendingShow = false
-            // The status item gets its place in the menu bar a short time
-            // after it is made, so the first shows can find no icon
-            // rectangle. The show tries again for about 2 seconds (8 pauses
-            // of 250 ms), then gives up as a show with no place does (spec,
-            // "Open").
-            Task { @MainActor in
-                _ = await waitForPanel(
-                    shows: { self.show() }, pause: { try? await Task.sleep(for: .milliseconds(250)) },
-                    maxPauses: 8)
-            }
+            retryShow()
         }
     }
 
@@ -132,14 +135,43 @@ public final class MenuBarController: NSObject, PopoverControl {
     /// Flare" and the click that launched Flare. It says whether the panel
     /// shows after the call, so it is true also when the panel showed
     /// already. Before `install()` it keeps one pending show and gives false.
+    /// A show that finds no place in the first 2 seconds after `install()`
+    /// gives false and tries again (`retryShow`).
     @discardableResult
     public func show() -> Bool {
         guard statusItem != nil else {
             pendingShow = true
             return false
         }
+        if showOnce() { return true }
+        if let installedAt, installedAt.duration(to: .now) < Self.launchTime {
+            retryShow()
+        }
+        return false
+    }
+
+    /// showOnce asks the state for one show from code and says whether the
+    /// panel shows after it.
+    private func showOnce() -> Bool {
         feed(.showFromCode)
         return isShown
+    }
+
+    /// retryShow tries the show again for about 2 seconds (8 pauses of
+    /// 250 ms), then gives up as a show with no place does (spec, "Open").
+    /// The status item gets its place in the menu bar a short time after it
+    /// is made, so the shows near the launch can find no icon rectangle.
+    /// One loop runs at a time; a show while it runs adds nothing, because
+    /// the loop shows the panel when it can.
+    private func retryShow() {
+        guard !retrying else { return }
+        retrying = true
+        Task { @MainActor in
+            _ = await waitForPanel(
+                shows: { self.showOnce() }, pause: { try? await Task.sleep(for: .milliseconds(250)) },
+                maxPauses: 8)
+            self.retrying = false
+        }
     }
 
     /// close closes the panel. The open of Settings calls it (R765).
@@ -211,13 +243,20 @@ public final class MenuBarController: NSObject, PopoverControl {
     /// item is hidden, or the menu bar of a full screen Space is hidden.
     /// Flare never shows the panel at a guessed place (spec, "Open").
     private func present() -> Bool {
-        guard let panel, let host, let button = statusItem?.button, let window = button.window else {
+        guard let panel, let button = statusItem?.button, let window = button.window else {
             return false
         }
         // The place comes from the icon rectangle of this moment, so a moved
         // icon or a new screen size gets the right place.
         let icon = window.convertToScreen(button.convert(button.bounds, to: nil))
         let screens = NSScreen.screens.map { PanelScreen(frame: $0.frame, visibleFrame: $0.visibleFrame) }
+        // Which screen holds the icon does not depend on the panel's size.
+        // This check comes before the first hosting view is made, so a show
+        // with no place does not run the popover's first appear.
+        guard panelOrigin(icon: icon, panelSize: .zero, screens: screens) != nil else {
+            return false
+        }
+        let host = self.host ?? makeHost(in: panel)
         // The content may have changed while the panel was closed. The
         // panel takes the content's size now, and fitsPanelToContent keeps
         // the height with the content while the panel shows.
@@ -241,6 +280,15 @@ public final class MenuBarController: NSObject, PopoverControl {
             statusItem?.button?.highlight(true)
         }
         return true
+    }
+
+    /// makeHost makes the hosting view of the content at the first show and
+    /// puts it in the panel (see `host`).
+    private func makeHost(in panel: MenuPanel) -> NSHostingView<AnyView> {
+        let host = NSHostingView(rootView: content)
+        panel.contentView = host
+        self.host = host
+        return host
     }
 
     /// dismiss hides the panel, puts the icon back to normal and ends a
