@@ -34,7 +34,7 @@ import Foundation
     }
 
     /// Opens the view that a click on a notification names (rulings R182
-    /// and R183): the detail of the thing, or the main view for nil. The
+    /// and R794): the detail of the thing, or the main view for nil. The
     /// views that were open before are dropped, so back from the detail goes
     /// to the main view and not to a list that the person opened at another
     /// time. A thing that is gone when the person looks shows the view of
@@ -122,8 +122,9 @@ import Foundation
 /// and then opens the popover a turn later, so the popover can see the
 /// request before its panel shows. Settings must open after the panel shows:
 /// the open closes the popover first (R765), and a popover that opens after
-/// that would cover the Settings window. When the panel never shows (no menu
-/// bar icon was found), the caller still opens Settings after the bound.
+/// that would cover the Settings window. When the panel never shows (the
+/// menu bar icon had no place on a screen, R794), the caller still opens
+/// Settings after the bound.
 @MainActor
 public func waitForPanel(shows: () -> Bool, pause: () async -> Void, maxPauses: Int = 20) async -> Bool {
     for _ in 0..<maxPauses {

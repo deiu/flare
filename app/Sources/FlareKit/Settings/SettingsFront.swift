@@ -50,8 +50,8 @@ public protocol SettingsFrontSystem {
 
 /// PopoverControl is the popover of the menu bar icon, as `SettingsFront`
 /// sees it: whether its panel shows, a close of the panel itself, and a
-/// line of its state for the log. The app gives `MenuBarPopover`; a test
-/// gives a fake.
+/// line of its state for the log. The app gives its `MenuBarController`
+/// (R794); a test gives a fake.
 @MainActor
 public protocol PopoverControl {
     /// Whether the popover's panel shows now.
@@ -59,11 +59,11 @@ public protocol PopoverControl {
     /// Hides the popover's panel and puts the menu bar button back to its
     /// normal state.
     func close()
-    /// Tells the app that the popover was asked to close, so that the guard
-    /// of a later open click does not take the next click for a second one.
+    /// Tells the app that an open of Settings closes the popover. The app's
+    /// controller closes the panel at once (R794).
     func closed()
-    /// The panel's window number, visibility and level, and the button's
-    /// state, with no user data, for the log.
+    /// The panel's window number, visibility and level, and whether the app
+    /// takes the popover as open, with no user data, for the log.
     func state() -> String
 }
 
@@ -180,13 +180,14 @@ public final class SettingsFront {
     /// that a test can wait for it.
     ///
     /// An open from the popover gives `popover` and `dismiss` (SwiftUI's
-    /// dismiss of the MenuBarExtra content). The popover must close before
-    /// the bring: Flare stays active while Settings is open, so nothing
-    /// else closes it, and its panel at the level of a pop-up menu would
-    /// cover Settings. A click on the menu bar button did not close it (the
-    /// owner's live test of 2026-11-24, 11:13 and 11:25); the dismiss did
-    /// (11:44). So the open calls `dismiss` and `PopoverControl.closed`;
-    /// one turn later, before the first bring, a panel that still shows is
+    /// dismiss of the popover's view). The popover must close before the
+    /// bring: Flare stays active while Settings is open, so nothing else
+    /// closes it, and its panel at the level of a pop-up menu would cover
+    /// Settings. So the open calls `dismiss` and `PopoverControl.closed`,
+    /// which closes Flare's own panel at once (R794); the dismiss closed the
+    /// MenuBarExtra window that held the popover before (the owner's live
+    /// test of 2026-11-24, 11:44), and may do nothing for Flare's own panel.
+    /// One turn later, before the first bring, a panel that still shows is
     /// closed by `PopoverControl.close`. Each step is logged.
     @discardableResult
     public func open(

@@ -95,6 +95,12 @@ public final class MenuBarController: NSObject, PopoverControl {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
+        // MenuBarState alone decides when the panel shows. With the default
+        // of a panel (true), AppKit hides it when Flare deactivates and can
+        // show it again when Flare activates, while the state says closed;
+        // a click outside would then not close it. The drag helper's panel
+        // does the same (AccessHelperPanel).
+        panel.hidesOnDeactivate = false
         // The panel shows on the Space where the person clicks the icon,
         // also over an app in full screen, as the menu bar does. Without
         // this, a show could take the person to the Space of an earlier

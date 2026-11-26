@@ -12,7 +12,7 @@ import SwiftUI
 // a detail opens the list of all the flaws of its thing. The keys of
 // proposal 4.4 are hidden buttons (PopoverCommand, R692).
 // Navigation is a plain stack of routes and not a NavigationStack, because
-// a MenuBarExtra window has no navigation bar, and ImageRenderer draws a
+// the popover's panel has no navigation bar, and ImageRenderer draws a
 // NavigationStack blank in the render tests. The stack lives in a
 // PopoverRouter that the app owns, so code outside the view can open a view.
 
@@ -107,7 +107,7 @@ public struct PopoverView: View {
     /// code yet." (showsNoCodeRow, welcome design section 8). The app gives
     /// it from the folders that the engine stores.
     let noCodeFolders: Bool
-    /// The popover's panel as the app sees it (`MenuBarPopover`), or nil
+    /// The popover's panel as the app sees it (`MenuBarController`), or nil
     /// in tests. An open of Settings closes it before the bring (R765), and
     /// a click on "Flare cannot see" waits until it shows before it opens
     /// Settings.
@@ -118,16 +118,16 @@ public struct PopoverView: View {
     var exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
     /// Opens the window of the app's Settings scene (ruling R193).
     @Environment(\.openSettings) private var openSettings
-    /// Closes the MenuBarExtra window that holds this view, as SwiftUI's own
-    /// close does, so that the menu bar button and the extra's state stay
-    /// as after a close by the person (R765).
+    /// SwiftUI's dismiss. It closed the MenuBarExtra window that held this
+    /// view before R794 (R765). Flare's own panel is outside every scene, so
+    /// it may do nothing there; `popover` closes that panel.
     @Environment(\.dismiss) private var dismiss
     /// With Reduce motion on, a view that opens fades and does not slide
     /// (proposal 4.5).
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Claude Desktop as the last look-up found it. The look-up runs each
     /// time the panel shows (onEnter of onPanelLeave, which also runs at the
-    /// first appear), because a MenuBarExtra keeps its views between opens
+    /// first appear), because the panel keeps its views between opens
     /// and the person can install or remove Claude Desktop meanwhile. Launch
     /// Services answers it, and can still find a copy that the person moved
     /// out of the Applications folder (to the Desktop or the Trash); the card
@@ -207,8 +207,8 @@ public struct PopoverView: View {
         // The controller is optional and a property wrapper cannot be, so a
         // small view observes it and draws the popover again when a result
         // or the held card changes. The panel leaving clears the results
-        // (R674); onDisappear would not say it, because a MenuBarExtra
-        // window can keep its views between opens.
+        // (R674); onDisappear would not say it, because the popover's panel
+        // keeps its views between opens.
         Group {
             if let checks {
                 CheckObserver(checks: checks) { content }
@@ -907,13 +907,12 @@ public struct PopoverView: View {
     /// so the window opened behind the window that the person used last.
     /// `SettingsFront` makes Flare a regular app while Settings is open and
     /// brings the window to the front on every open. The popover closes
-    /// before the bring, first through SwiftUI's `dismiss`, then by a close
-    /// of its panel when it still shows, so that it does not cover the
-    /// window; the router keeps its views, as after any close. A click on
-    /// the menu bar button did not close it (the owner's live test of
-    /// 2026-11-24, 11:25). With no navigation (some tests) the window only
-    /// opens: a front made here would not live to see the close, and the
-    /// Dock icon would stay.
+    /// before the bring, through `PopoverControl.closed` (and SwiftUI's
+    /// `dismiss`, which closed the MenuBarExtra window before R794), then by
+    /// a close of its panel when it still shows, so that it does not cover
+    /// the window; the router keeps its views, as after any close. With no
+    /// navigation (some tests) the window only opens: a front made here
+    /// would not live to see the close, and the Dock icon would stay.
     private func openSettingsInFront() {
         if let front = settings?.front {
             front.open(popover: popover, dismiss: { dismiss() }) { openSettings() }
@@ -1130,8 +1129,9 @@ struct GearMenu: View {
 }
 
 /// CappedScroll is as tall as its content up to its cap, and scrolls
-/// beyond it. A plain ScrollView in a MenuBarExtra window does not size to
-/// its content, so the height is set here.
+/// beyond it. A plain ScrollView in the MenuBarExtra window that held the
+/// popover before R794 did not size to its content, so the height is set
+/// here.
 ///
 /// The height and the cap come from ideal heights in the same layout pass
 /// (CappedHeight), not from a measure that a later pass stores. A stored

@@ -1517,6 +1517,8 @@ Tell the agent what looks wrong, with a screenshot. If a notification goes away 
 
 ## 4bq. A notification click on macOS 27, please verify
 
+R794 replaces R792 on 2026-11-26: the private call is gone, and section 4br holds the new steps, steps 5 and 6 below included. The steps of this section need not be done.
+
 You reported on 2026-11-26 that a click on a Flare notification does not open the popover. On macOS 27 a click on the menu bar button from code does nothing, so Flare now asks macOS for the popover through a private AppKit call (R792). No test can reach the menu bar. Before the steps, install the new build (the owner runs `make app`, then `make install`).
 
 Result: on 2026-11-26 you clicked a test notification and said "works". That test notification (R793) is now removed at your request. Steps 1 to 6 are still open; steps 1, 2, 5 and 6 need a real Flare notification.
@@ -1529,6 +1531,28 @@ Result: on 2026-11-26 you clicked a test notification and said "works". That tes
 6. **Two quick clicks.** When two Flare notifications show, click one, then the other within one second. The popover opens once and stays open.
 
 If the popover does not open, run `/usr/bin/log show --last 5m --info --predicate 'process == "Flare"' | grep -i "performClick\|expanded interface"` and send the output to the agent.
+
+## 4br. Flare's own menu bar item, please verify
+
+Flare now makes its own menu bar icon and its own panel for the popover, in place of SwiftUI's `MenuBarExtra`, so a notification click opens the popover with public calls only (R794, which replaces R792). No test can reach the menu bar. Before the steps, install the new build (the owner runs `make app`, then `make install`). Do the steps on macOS 27 first.
+
+1. **The icon.** At a launch with no welcome, the icon shows in the menu bar and no window opens. The icon shows its three states: no scan result yet (the first scan), idle (no urgent item) and urgent items. VoiceOver reads "Flare, no scan result yet", "Flare" and "Flare, N urgent items". The icon may move once in the menu bar; after that it keeps its place, also after a relaunch.
+2. **Open and close with the icon.** A click on the icon opens the panel directly under the icon, centered on it. The next click closes it. Do this ten times: each click gives one open or one close, never a close and a new open. On macOS 15 and 26 the icon stays highlighted while the panel shows (a mouse-up must not clear it).
+3. **Close by other ways.** With the panel open, click outside it: it closes. Open it again and press Command-Tab to another app: it closes. Open Settings (Flare is then in the Command-Tab list), open the panel, press Command-Tab to another app and back to Flare: the panel stays closed, and Settings comes back.
+4. **A notification click, Flare running.** When a Flare notification comes, close the panel and click the notification. The panel opens at its target: the thing, the tab or the main view that it names. Then one click on the icon closes the panel (it must not close and open again).
+5. **A notification click, Flare not running.** When a Flare notification is in Notification Center, quit Flare, then click it. Flare starts and the panel opens at its target within about 2 seconds.
+6. **The welcome.** On the Done page of the welcome window, press "Open Flare". The welcome closes, Flare keeps running, and the panel opens. A close of the welcome or of Settings never quits Flare.
+7. **Settings.** The gear's "Settings…", ⌘, and "Learn more" of the bottom line each close the panel and open the Settings window in front of other windows, with the Dock icon (R765).
+8. **Keys.** With the panel open, ⌘R starts a scan, and the card keys work (proposal 4.4).
+9. **Height and look.** Change between the Urgent, High and Low tabs, and open a detail and go back: the panel follows the height of its content while it shows, with its top edge fixed, and the content is never cut off (`PanelFit`). When the content is shorter than the panel for a moment, the bottom corners stay round. Change "Appearance" in Settings: the panel follows it.
+10. **Escape.** On the main view, Escape closes the panel. In an open view (a detail or a list), Escape goes back one view and the panel stays.
+11. **The look.** Compare the panel with the old popover: corners of 12 points, the shadow (also on the first show after the launch), the gap under the icon, and the background. Say what you want to change.
+12. **Spaces.** Open the panel on another Space and over an app in full screen: it shows on that Space, under the icon. Then, with the menu bar of a full screen app hidden, click a Flare notification and say what happens. The rule: the panel opens under the icon or not at all, never at another place; when it does not open, the next click on the icon shows the target.
+13. **Flare cannot see.** Only when Notification Center holds a Flare notification "No scan has finished" or "No new security data": click it. The panel may show for a moment, then the Settings window opens on the Health tab, in front, and the panel is closed (R765).
+14. **Two quick clicks.** When two Flare notifications show, click one, then the other within one second. The panel opens once and stays open.
+15. **macOS 15 or 26.** On the macOS 15 or the macOS 26 Mac, do steps 2, 3, 4 and 7. Step 7 matters there: the open of Settings from Flare's own panel was seen only on macOS 27 (spec, test 6).
+
+If a step fails, run `/usr/bin/log show --last 5m --info --predicate 'process == "Flare"'` right after it and send the output to the agent.
 
 ## 5. Decisions that wait for the owner
 

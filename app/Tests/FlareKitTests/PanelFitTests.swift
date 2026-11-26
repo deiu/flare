@@ -7,10 +7,11 @@ import Testing
 
 // The popover's panel takes the height of its content (rulings R663 and
 // R665). The owner saw the panel stay tall after its content got shorter,
-// with the content in its middle. The real MenuBarExtra panel cannot be made
-// in a unit test, so these tests use a panel whose hosting view does not
+// with the content in its middle. That was the MenuBarExtra panel of the
+// popover before R794, which a unit test could not make, and no test makes
+// Flare's own panel; so these tests use a panel whose hosting view does not
 // size it, as the panel that kept its old height, and OwnHeight imitates
-// the way the MenuBarExtra host proposes and places the content.
+// the way the MenuBarExtra host proposed and placed the content.
 
 /// Rows is the content of the test panel: a number of rows that the test
 /// changes, as a scan changes the things of the popover.
@@ -81,7 +82,7 @@ private func turns(_ hosting: NSView) async {
 // The popover's panel gives its content the content's height, with its top
 // edge in place under the menu bar: when the content gets shorter while it
 // shows, and when something gives the panel its old height again, as an
-// open of the MenuBarExtra panel can. The style of the real panel is not
+// open of the MenuBarExtra panel could. The style of that panel was not
 // known, so a panel whose content runs under its title bar must give the
 // content its whole height inside the safe area. A plain titled panel has
 // no safe area in its content view, so it would test nothing that the
@@ -110,7 +111,7 @@ func thePopoverPanelTakesTheHeightOfItsContentAndKeepsItsTop(style: NSWindow.Sty
 }
 
 /// OwnHeight proposes to its content the content's own height and puts it
-/// in the middle of the room, as the MenuBarExtra host does: the probe on
+/// in the middle of the room, as the MenuBarExtra host did: the probe on
 /// the real panel saw the content get a proposal of its own height in a
 /// taller panel (2026-11-11).
 private struct OwnHeight: Layout {
@@ -152,7 +153,8 @@ private struct OwnHeight: Layout {
 }
 
 // An open gives one more fit after the allowance for resizes from outside
-// is used up: MenuBarExtra can give the panel its old height when it opens.
+// is used up: MenuBarExtra could give the panel its old height when it
+// opened.
 @MainActor
 @Test func anOpenOfThePanelFitsItAgain() async throws {
     let (panel, hosting) = hostedPanel(RowsView(rows: Rows(4)).fitsPanelToContent(), kind: NSPanel.self, height: 900)
@@ -172,7 +174,7 @@ private struct OwnHeight: Layout {
 }
 
 // Another writer of the frame that wants another height (MenuBarExtra
-// itself, or a container with insets) does not start an endless fight: the
+// before R794, or a container with insets) does not start an endless fight: the
 // panel gets one more fit after a resize from outside, and then the other
 // writer keeps its height.
 @MainActor
@@ -234,10 +236,10 @@ private final class ContentFrame {
 }
 
 // The popover lets go of a held check card when its panel stops being key or
-// closes. onDisappear is not used, because a MenuBarExtra window can keep its
-// views between opens (FlareApp). The panel of the real popover cannot be
-// made in a unit test, so the window notifications are posted on a panel
-// that hosts the view.
+// closes. onDisappear is not used, because the popover's panel keeps its
+// views between opens (FlareApp). No unit test makes the panel of the real
+// popover, so the window notifications are posted on a panel that hosts the
+// view.
 @MainActor
 @Test(arguments: [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification])
 func thePopoverLetsGoWhenItsPanelLeaves(name: Notification.Name) async throws {

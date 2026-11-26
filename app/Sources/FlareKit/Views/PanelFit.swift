@@ -4,14 +4,16 @@ import Synchronization
 
 // The panel of the popover follows the height of its content (rulings R663
 // and R665).
-// The MenuBarExtra panel (style .window) grows when its content grows, but
-// it can keep its height when the content gets shorter: the owner saw the
-// popover's content in the middle of a panel twice its height after fixes
-// left fewer things (2026-11-11). SwiftUI has no public call that sizes
-// that panel, so the popover finds its panel and changes the panel's height
-// by what the content lacks or has too much, with the top edge in place
-// under the menu bar. The fit compares the content's height with the whole
-// content area of the panel, so the modifier must wrap all of it.
+// The MenuBarExtra panel (style .window) that held the popover before R794
+// grew when its content grew, but it could keep its height when the content
+// got shorter: the owner saw the popover's content in the middle of a panel
+// twice its height after fixes left fewer things (2026-11-11). SwiftUI had
+// no public call that sized that panel, so the popover finds its panel and
+// changes the panel's height by what the content lacks or has too much,
+// with the top edge in place under the menu bar. Flare's own panel (R794)
+// takes the content's size at each show, and the fit keeps it with the
+// content while it shows. The fit compares the content's height with the
+// whole content area of the panel, so the modifier must wrap all of it.
 
 extension View {
     /// fitsPanelToContent keeps the panel that holds this view as tall as
@@ -46,9 +48,10 @@ private struct PanelFit: ViewModifier {
 /// room in the middle of it. Until a fit, or when a fit cannot happen
 /// (another writer of the frame wins, or AppKit limits the frame), the
 /// content is placed at the top of such a room instead, so any gap is at
-/// the bottom of the panel. The MenuBarExtra host proposes only the
-/// content's height and centers the content in AppKit, out of reach of this
-/// layout, so there only the fit closes the gap.
+/// the bottom of the panel. The MenuBarExtra host of the popover before
+/// R794 proposed only the content's height and centered the content in
+/// AppKit, out of reach of this layout, so there only the fit closed the
+/// gap.
 private struct PanelSpace: Layout {
     let measure: PanelMeasure
     let fitter: PanelFitter
@@ -123,10 +126,10 @@ final class PanelFitter: NSObject, ObservableObject {
     /// for a resize from outside.
     private var fitting = false
     /// How many resizes from outside may still start a fit. Another writer
-    /// of the frame (MenuBarExtra itself, or a container with insets that
-    /// this code does not know) could want another height, and a fit after
-    /// each of its resizes would never end. A change of the content and an
-    /// open give one more.
+    /// of the frame (the MenuBarExtra of the popover before R794, or a
+    /// container with insets that this code does not know) could want
+    /// another height, and a fit after each of its resizes would never end.
+    /// A change of the content and an open give one more.
     private var outsideFits = 1
 
     /// contentChanged starts a fit after a change of the content's ideal
@@ -211,9 +214,10 @@ final class PanelFitter: NSObject, ObservableObject {
         }
         let ideal = measure.ideal
         // The room comes from the panel, not from the proposal that
-        // PanelSpace saw: the MenuBarExtra host proposes the content's own
-        // height and centers it in a taller panel, so the proposal never
-        // shows the gap (seen on the real panel, 2026-11-11). The content
+        // PanelSpace saw: the MenuBarExtra host of the popover before R794
+        // proposed the content's own height and centered it in a taller
+        // panel, so the proposal never showed the gap (seen on the real
+        // panel, 2026-11-11). The content
         // layout rect leaves out a title bar, as the safe area does.
         let room = panel.contentLayoutRect.height
         guard ideal > 0, room > 0, abs(ideal - room) > 0.5 else { return }
@@ -263,7 +267,7 @@ private final class FinderView: NSView {
 }
 
 // The popover lets go of a held check card when its panel stops being key or
-// closes. The panel of a MenuBarExtra can keep its views between opens, so
+// closes. The popover's panel keeps its views between opens (R794), so
 // onDisappear does not say that the popover closed (FlareApp, the
 // notification permission read). The window notifications that PanelFit
 // uses for the same panel do.

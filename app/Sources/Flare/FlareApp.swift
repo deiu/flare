@@ -11,56 +11,16 @@ struct FlareApp: App {
     // The delegate makes the notifier before the app finishes launching, so
     // a click on a notification that launches Flare finds its delegate.
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    // The model is made when the app starts, not when the popover first
-    // opens: a MenuBarExtra makes its content view only on the first click,
-    // and the first scan must run at launch.
+    // The model is made when the app starts, because the body reads it for
+    // the launch behavior of the welcome below. Its init gives the popover's
+    // content and icon to the menu bar controller (R794), so the first scan
+    // runs at launch and not at the first open.
     @StateObject private var model = AppModel()
 
+    // The popover is not a scene: Flare's own menu bar item and panel
+    // (`AppDelegate.menuBar`) hold it, because no macOS has a public call
+    // that opens a MenuBarExtra window from code (R794).
     var body: some Scene {
-        MenuBarExtra {
-            // The header says "Checked 2 min ago", and turns it warm when a
-            // safety scan was missed; the timeline redraws it each minute
-            // while the popover is open.
-            TimelineView(.periodic(from: .now, by: 60)) { context in
-                UpdateObserver(model: model.update) { ready in
-                    NoCodeObserver(folders: model.folders, presenter: model.presenter) { noCode in
-                        PopoverView(
-                            presenter: model.presenter, router: model.router, now: context.date,
-                            scanNow: model.scanNow,
-                            notice: model.notice, chooser: model.chooser,
-                            findClaude: { SystemClaudeDesktop().editor() },
-                            teller: model.teller,
-                            notificationsButton: model.notificationsButton, settings: model.settings,
-                            ignore: model.ignore,
-                            checks: model.check,
-                            // Docker.app is found by its fixed bundle ID,
-                            // each time the panel shows (R761).
-                            findDocker: {
-                                NSWorkspace.shared.urlForApplication(withBundleIdentifier: DockerLaunch.bundleID)
-                            },
-                            dockerLaunch: model.dockerLaunch,
-                            chromeAccess: model.chromeAccess,
-                            update: ready, installUpdate: model.update.update,
-                            panelOpen: { AppDelegate.notifier?.panelOpen = $0 }, noCodeFolders: noCode,
-                            popover: MenuBarPopover())
-                    }
-                }
-                // The icons of the rows come from this Mac only
-                // (NSWorkspace); the render tests give a fixed source.
-                .environment(\.iconSource, WorkspaceIcons())
-            }
-            // The panel can keep its old height when the content gets
-            // shorter, with the content in its middle (R663, R665). The fit
-            // wraps all the content of the panel, because it compares the
-            // height that the whole content asks for with the whole content
-            // area of the panel.
-            .fitsPanelToContent()
-        } label: {
-            // The image has no count, so the label says it (ruling R423).
-            Image(nsImage: MenuIcon.image(for: model.presenter.screen.icon))
-                .accessibilityLabel(MenuIcon.accessibilityLabel(for: model.presenter.screen.icon))
-        }
-        .menuBarExtraStyle(.window)
         // The Settings window opens only from a press of the person in Flare
         // (the gear or ⌘,, "Learn more", a click on the notification "Flare
         // cannot see", "Add folders…" and the welcome window), always
@@ -108,173 +68,54 @@ struct FlareApp: App {
         // window then appears only programmatically (R775).
         .commandsRemoved()
     }
-
-    /// openPopover opens the popover as a click on the menu bar icon does
-    /// (ruling R183), and says whether it found a way to open it. It does
-    /// nothing when the popover is already open. MenuBarExtra has no public
-    /// call that opens its window, so this finds the status item button
-    /// (NSStatusBarButton) in the app's windows. Before macOS 27, SwiftUI
-    /// gives the button an action, and a click on it opens the popover. On
-    /// macOS 27 the menu bar opens the popover through an "expanded interface
-    /// session" whose delegate is SwiftUI, and the button has no action, so a
-    /// click does nothing (the owner's live bug of 2026-11-26). There is no
-    /// public call that starts a session, so Flare then asks for one through
-    /// the private AppKit call `_requestExpandedInterfaceSession` of the
-    /// status item (R792). `PopoverOpenWay` chooses by the button's action,
-    /// not by the macOS version. The risk: a macOS update can change this
-    /// window tree, the class and level of the popover's panel, or remove or
-    /// rename the private calls; then no button or no way is found, or a
-    /// click closes an open popover. With no button or no way, this returns
-    /// false, the route stays in the router, and the next click on the icon
-    /// shows it.
-    ///
-    /// `regardless` activates Flare with `activate(ignoringOtherApps:)` in
-    /// place of the plain call, for "Open Flare" of the welcome window, which
-    /// opens the popover right after Flare became an accessory app (R775).
-    /// The other callers keep the plain call, whose activation no live test
-    /// showed to fail.
-    @MainActor static func openPopover(regardless: Bool = false) -> Bool {
-        guard let button = statusButton() else {
-            return false
-        }
-        let item = statusItem(of: button)
-        let way = PopoverOpenWay.choose(
-            buttonHasAction: button.action != nil,
-            itemCanRequestSession: item?.responds(to: requestSessionSelector) == true)
-        // An open shows the panel only after this turn, so a second
-        // notification click right after the first still sees it hidden;
-        // a second click would then close it.
-        let now = ContinuousClock.now
-        if popoverShows() || lastOpenClick.map({ now - $0 < .seconds(1) }) == true {
-            return true
-        }
-        // With no way to open, the guard time and the activation are left
-        // as they are, so nothing changes and the route stays (R183).
-        if way == .none {
-            return false
-        }
-        lastOpenClick = now
-        // The open shows the popover; the app must be active, or the
-        // popover does not take the keyboard focus. The older call
-        // activates "regardless" (its SDK words); the SDK marks it as
-        // deprecated only in a future release, so it gives no warning yet.
-        if regardless {
-            NSApp.activate(ignoringOtherApps: true)
-        } else {
-            NSApp.activate()
-        }
-        switch way {
-        case .click:
-            button.performClick(nil)
-        case .requestSession:
-            // A second request while the panel shows does not close it (the
-            // test app of R792), but the guards above still keep it to one.
-            _ = item?.perform(requestSessionSelector)
-        case .none:
-            // Returned above; a switch must name every case.
-            break
-        }
-        return true
-    }
-
-    /// The private AppKit calls of R792, in one place. `_statusItem` gives
-    /// the status item of an NSStatusBarButton; `_requestExpandedInterfaceSession`
-    /// asks the menu bar to open the item's window as a click on it does
-    /// (macOS 27). Both are checked with `responds(to:)` before each use, so
-    /// a macOS without them gets no way and no crash.
-    private static let statusItemSelector = NSSelectorFromString("_statusItem")
-    private static let requestSessionSelector = NSSelectorFromString("_requestExpandedInterfaceSession")
-
-    /// statusItem gives the NSStatusItem of `button` through the private
-    /// `_statusItem`, or nil when the button does not answer it or the
-    /// answer is not a status item.
-    @MainActor private static func statusItem(of button: NSStatusBarButton) -> NSStatusItem? {
-        guard button.responds(to: statusItemSelector) else {
-            return nil
-        }
-        return button.perform(statusItemSelector)?.takeUnretainedValue() as? NSStatusItem
-    }
-
-    /// The time of the last open of openPopover, kept only in memory.
-    @MainActor private static var lastOpenClick: ContinuousClock.Instant?
-
-    /// hidePopover hides the popover's panel itself and puts the menu bar
-    /// button back to its normal state, for an open of Settings when
-    /// SwiftUI's dismiss did not close the popover (R765). A click on the
-    /// button did not close it in the owner's live test of 2026-11-24, so
-    /// no click is used. The button loses its highlight and its "on" state,
-    /// so that it looks closed; whether the next click opens the popover at
-    /// once depends on MenuBarExtra's own state, which only a live test
-    /// shows (`docs/QA.md` section 4bj). It also forgets the last open
-    /// click, so that the guard of openPopover takes a notification click
-    /// in the next second as a new open.
-    @MainActor static func hidePopover() {
-        for panel in NSApp.windows where isPopoverPanel(panel) && panel.isVisible {
-            panel.orderOut(nil)
-        }
-        if let button = statusButton() {
-            button.highlight(false)
-            if button.state == .on {
-                button.state = .off
-            }
-        }
-        forgetOpenClick()
-    }
-
-    /// forgetOpenClick clears the time of the last open click, after any
-    /// close of the popover for Settings (the dismiss or `hidePopover`), so
-    /// that the guard of openPopover takes a notification click in the next
-    /// second as a new open, not as a second click on an open popover.
-    @MainActor static func forgetOpenClick() {
-        lastOpenClick = nil
-    }
-
-    /// popoverState is one line of the popover's panel and the button, for
-    /// the log of `SettingsFront`: numbers and flags only.
-    @MainActor static func popoverState() -> String {
-        let panels = NSApp.windows.filter(isPopoverPanel).map {
-            "panel \($0.windowNumber) visible \($0.isVisible) level \($0.level.rawValue)"
-        }
-        let button = statusButton().map {
-            "button state \($0.state.rawValue) highlighted \($0.isHighlighted)"
-        }
-        return ((panels.isEmpty ? ["no panel"] : panels) + [button ?? "no button"]).joined(separator: ", ")
-    }
-
-    /// isPopoverPanel says whether `window` is the popover's panel: a panel
-    /// at the level of a pop-up menu (seen on macOS 26.6). An open or save
-    /// panel is left out, and the Settings window is not a panel.
-    @MainActor private static func isPopoverPanel(_ window: NSWindow) -> Bool {
-        window is NSPanel && !(window is NSSavePanel) && window.level == .popUpMenu
-    }
-
-    /// statusButton finds the status item button (NSStatusBarButton) of the
-    /// menu bar icon in the app's windows, or nil.
-    @MainActor private static func statusButton() -> NSStatusBarButton? {
-        func button(in view: NSView?) -> NSStatusBarButton? {
-            guard let view else { return nil }
-            if let button = view as? NSStatusBarButton { return button }
-            return view.subviews.lazy.compactMap { button(in: $0) }.first
-        }
-        return NSApp.windows.lazy.compactMap({ button(in: $0.contentView) }).first
-    }
-
-    /// popoverShows says whether the popover is open: its own panel
-    /// (`isPopoverPanel`) shows. The state of the button is not used: it
-    /// stays on when the panel hides as Flare loses the focus, and a click
-    /// that saw it would open nothing.
-    @MainActor static func popoverShows() -> Bool {
-        NSApp.windows.contains { isPopoverPanel($0) && $0.isVisible }
-    }
 }
 
-/// MenuBarPopover is the popover of the menu bar icon for `SettingsFront`
-/// (R765): it finds the panel as `FlareApp.openPopover` does.
-struct MenuBarPopover: PopoverControl {
-    func shows() -> Bool { FlareApp.popoverShows() }
-    func close() { FlareApp.hidePopover() }
-    func closed() { FlareApp.forgetOpenClick() }
-    func state() -> String { FlareApp.popoverState() }
+/// PopoverContent is the content of the popover's panel, which the model
+/// gives to `AppDelegate.menuBar`. It observes the model, as the scene that
+/// held the popover before R794 did, so a change that the model tells
+/// draws the popover again.
+struct PopoverContent: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        // The header says "Checked 2 min ago", and turns it warm when a
+        // safety scan was missed; the timeline redraws it each minute
+        // while the popover is open.
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            UpdateObserver(model: model.update) { ready in
+                NoCodeObserver(folders: model.folders, presenter: model.presenter) { noCode in
+                    PopoverView(
+                        presenter: model.presenter, router: model.router, now: context.date,
+                        scanNow: model.scanNow,
+                        notice: model.notice, chooser: model.chooser,
+                        findClaude: { SystemClaudeDesktop().editor() },
+                        teller: model.teller,
+                        notificationsButton: model.notificationsButton, settings: model.settings,
+                        ignore: model.ignore,
+                        checks: model.check,
+                        // Docker.app is found by its fixed bundle ID,
+                        // each time the panel shows (R761).
+                        findDocker: {
+                            NSWorkspace.shared.urlForApplication(withBundleIdentifier: DockerLaunch.bundleID)
+                        },
+                        dockerLaunch: model.dockerLaunch,
+                        chromeAccess: model.chromeAccess,
+                        update: ready, installUpdate: model.update.update,
+                        panelOpen: { AppDelegate.notifier?.panelOpen = $0 }, noCodeFolders: noCode,
+                        popover: AppDelegate.menuBar)
+                }
+            }
+            // The icons of the rows come from this Mac only
+            // (NSWorkspace); the render tests give a fixed source.
+            .environment(\.iconSource, WorkspaceIcons())
+        }
+        // The panel can keep its old height when the content gets
+        // shorter, with the content in its middle (R663, R665). The fit
+        // wraps all the content of the panel, because it compares the
+        // height that the whole content asks for with the whole content
+        // area of the panel.
+        .fitsPanelToContent()
+    }
 }
 
 /// AppDelegate makes the notifier before the app finishes launching (plan
@@ -287,6 +128,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// first. The first reader makes it, and the static keeps it for the
     /// life of the app: the notification center keeps its delegate weak.
     static let notifier: SystemNotifier? = SystemNotifier.makeIfBundled()
+    /// Flare's own menu bar item and the popover's panel (R794), for the life
+    /// of the app. It is static for the reason of `notifier`: the model gives
+    /// it the content and the icon, and the notifier's click handler opens
+    /// it. Its init makes no AppKit object, so either may come first.
+    static let menuBar = MenuBarController()
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // macOS gives the click that launched Flare right after launch; the
@@ -300,13 +146,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        Self.launched = true
-        // The menu bar icon exists from here on (seen on macOS 26.6), so a
-        // click whose open found no icon earlier gets one more try.
-        if Self.openPending {
-            Self.openPending = false
-            _ = FlareApp.openPopover()
-        }
+        // AppKit can make a status item from here on. The install also runs
+        // a show that came before it: the click on a notification that
+        // launched Flare (R207, R794).
+        Self.menuBar.install()
+    }
+
+    /// applicationShouldTerminateAfterLastWindowClosed keeps Flare running
+    /// when its last window closes. With no MenuBarExtra scene (R794), only
+    /// the Settings and welcome scenes are left, and Apple's documentation
+    /// of Window says that an app whose primary scene is a Window quits when
+    /// that window closes. A menu bar app must keep running after the
+    /// welcome or Settings closes.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 
     /// applicationShouldHandleReopen keeps a reopen from showing a window.
@@ -336,21 +189,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateNow
     }
 
-    private static var launched = false
-    private static var openPending = false
     /// True from the start of the quit; see applicationShouldTerminate.
     static private(set) var terminating = false
-
-    /// openAfterLaunch asks for one more open of the popover when the app
-    /// has finished launching. A click on a notification can come before
-    /// the menu bar icon exists, and then the open finds no icon. After the
-    /// launch it does nothing: the route stays, and the next click on the
-    /// icon shows it (ruling R183).
-    static func openAfterLaunch() {
-        if !launched {
-            openPending = true
-        }
-    }
 }
 
 /// WelcomeWindow is the content of the welcome window. It reads the window
@@ -373,9 +213,9 @@ struct WelcomeWindow: View {
                 // later, so that a deactivation that the change to an
                 // accessory app causes comes before the open, not after it:
                 // the popover closes when Flare is not active (R775). The
-                // open activates "regardless", because macOS can refuse the
-                // plain call for an accessory app (R748, R765).
-                app.settings.front.endWelcome(thenOpen: { _ = FlareApp.openPopover(regardless: true) })
+                // show activates "regardless", because macOS can refuse the
+                // plain call for an accessory app (R748, R765, R794).
+                app.settings.front.endWelcome(thenOpen: { _ = AppDelegate.menuBar.show() })
                 dismissWindow(id: "welcome")
             },
             openFolders: {
@@ -588,16 +428,16 @@ final class AppModel: ObservableObject {
         // (R735).
         teller.onHeldMissed = { [presenter] in presenter.summaryNotShown(cause: nil) }
         // A click on a notification opens the popover at its thing (rulings
-        // R182 and R183). The model is made before the app finishes
-        // launching, before the menu bar icon exists, and the notifier gives
+        // R182 and R794). The model is made before the app finishes
+        // launching, before the menu bar item exists, and the notifier gives
         // a click that launched Flare as soon as this handler is set (R207).
-        // So the popover opens in a task after this turn of the main actor;
-        // the icon usually exists then, but not always. When the open finds
-        // no icon before the launch ends, the delegate tries once more when
-        // the launch ends. After that, the route stays and the next click on
-        // the icon shows the thing. This comes before the engine check, so a
-        // click also opens a bundle without its engine, where the popover
-        // says what is wrong.
+        // So the popover opens in a task after this turn of the main actor.
+        // A show before the item exists waits, and the install at the end of
+        // the launch runs it, with retries for about 2 seconds while the icon
+        // has no place yet. A show that finds no place for the panel opens
+        // nothing; the route stays and the next click on the icon shows the
+        // thing. This comes before the engine check, so a click also opens a
+        // bundle without its engine, where the popover says what is wrong.
         AppDelegate.notifier?.onOpen = { [router] target in
             // "Flare cannot see" opens the Health tab (ruling R703), and a
             // banner of several Urgent items or a summary with news opens a
@@ -614,9 +454,7 @@ final class AppModel: ObservableObject {
                 return
             }
             Task { @MainActor in
-                if !FlareApp.openPopover() {
-                    AppDelegate.openAfterLaunch()
-                }
+                _ = AppDelegate.menuBar.show()
             }
         }
         // scripts/build-app.sh puts the engine next to the app binary in
@@ -637,6 +475,7 @@ final class AppModel: ObservableObject {
             // bundle that has its engine.
             showWelcome = false
             welcome = nil
+            connectMenuBar()
             return
         }
         notice = nil
@@ -919,8 +758,9 @@ final class AppModel: ObservableObject {
         Task { [teller] in
             await teller.refreshPermission()
         }
-        // The label reads the presenter through the model, so a change of
-        // the presenter must also tell the model's observers.
+        // The popover's content observes the model (PopoverContent), so a
+        // change of the presenter also tells the model's observers, as it did
+        // for the menu bar label before R794.
         presenterChanges = presenter.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
@@ -931,7 +771,7 @@ final class AppModel: ObservableObject {
         // becomes key, which the popover's panel does when it opens. Both
         // are watched, because a click on the menu bar icon is not sure to
         // make the app active; onAppear of the popover is not used, because
-        // a MenuBarExtra window can keep its views between opens. The read
+        // the popover's panel keeps its views between opens (R794). The read
         // never asks, and it has the 10 second limit of ruling R210.
         for name in [NSApplication.didBecomeActiveNotification, NSWindow.didBecomeKeyNotification] {
             permissionObservers.append(
@@ -949,10 +789,28 @@ final class AppModel: ObservableObject {
             ) { [login] _ in
                 Task { @MainActor in login.refresh() }
             })
+        connectMenuBar()
     }
 
     private var presenterChanges: AnyCancellable?
     private var ignoreChanges: AnyCancellable?
+    /// The subscription that keeps the menu bar icon with the presenter's
+    /// icon state, kept for the life of the app.
+    private var iconChanges: AnyCancellable?
+
+    /// connectMenuBar gives the popover's content to Flare's own menu bar
+    /// item and keeps its icon with the presenter (R794). The init calls it
+    /// last on both of its ends, so a bundle without its engine still has
+    /// the icon and the popover that says what is wrong.
+    private func connectMenuBar() {
+        AppDelegate.menuBar.setContent(PopoverContent(model: self))
+        // @Published gives the current state at once and each new state
+        // before it is set, so the sink uses the value that it gets. The
+        // image has no count, so the label says it (ruling R423).
+        iconChanges = presenter.$screen.map(\.icon).removeDuplicates().sink { icon in
+            AppDelegate.menuBar.setIcon(MenuIcon.image(for: icon), label: MenuIcon.accessibilityLabel(for: icon))
+        }
+    }
 
     /// notificationsButton is the button of the line "Notifications are
     /// off" (ruling R198). "Allow" asks the person; macOS shows its dialog
@@ -1018,7 +876,7 @@ struct SheetFolderPicker: FolderPicking {
         // The person pressed "Add folder…" in the Settings window, or
         // "Choose a folder…" in the welcome window, so that window is the key
         // window now. The check for NSPanel keeps the sheet off the
-        // popover's panel of MenuBarExtra, should that panel be key: the
+        // popover's panel (an NSPanel, R794), should that panel be key: the
         // popover closes when the sheet takes the focus, and the sheet would
         // go with it.
         if let window = NSApp.keyWindow, !(window is NSPanel) {
