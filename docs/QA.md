@@ -1519,6 +1519,8 @@ Tell the agent what looks wrong, with a screenshot. If a notification goes away 
 
 You reported on 2026-11-26 that a click on a Flare notification does not open the popover. On macOS 27 a click on the menu bar button from code does nothing, so Flare now asks macOS for the popover through a private AppKit call (R792). No test can reach the menu bar. Before the steps, install the new build (the owner runs `make app`, then `make install`).
 
+Result: on 2026-11-26 you clicked the test notification and said "works". The other steps are still open.
+
 **Get a notification on demand (R793).** Quit Flare. Run `defaults write dev.deiu.flare postTestNotification -bool true`. Open Flare. Within a few seconds the notification "Flare test notification" shows. macOS must allow Flare's notifications, else nothing shows. Flare removes the key after one post, so each test needs the command again. A click on this notification opens the main view.
 
 1. **Flare running.** Post a test notification as above. With the popover closed, click it. The popover opens on the main view.
