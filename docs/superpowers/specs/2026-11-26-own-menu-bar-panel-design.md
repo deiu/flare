@@ -113,7 +113,8 @@ Throwaway apps in the session scratchpad, not in the repo:
    clicks (2026-11-26). Button action mode: the guard stopped the second
    open two times (19 ms and 24 ms after the close), and every other click
    opened or closed the panel one time; the owner: "Second run is better".
-   Delegate mode: 7 opens and 7 closes, one for each click. The guard did
+   Delegate mode: 7 opens and 7 closes, one for each click; the owner:
+   "Works too". The guard did
    not act in that run, because the owner's first click came before the
    open from code; the case "open from code, then a click on the icon" in
    delegate mode is a step of the live check of the real build.
