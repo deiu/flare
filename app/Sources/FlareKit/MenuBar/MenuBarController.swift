@@ -41,7 +41,8 @@ public final class MenuBarController: NSObject, PopoverControl {
     private var content = AnyView(EmptyView())
     private var icon: (image: NSImage, label: String)?
     /// True when `show()` came before `install()`: the click on a
-    /// notification that launched Flare (R207, R221). `install()` runs it.
+    /// notification that launched Flare (R207; R794 replaces the retry of
+    /// R221). `install()` runs it.
     private var pendingShow = false
     /// When `install()` made the status item. A show from code that finds no
     /// place in the first `launchTime` after it tries again (`retryShow`).
@@ -52,6 +53,9 @@ public final class MenuBarController: NSObject, PopoverControl {
     /// tries again. The item gets its place a short time after it is made,
     /// and the click that launched Flare can come after the launch ends.
     private static let launchTime: Duration = .seconds(2)
+    /// The global mouse-down monitor while the panel shows (`watchClicks`),
+    /// at most one.
+    private var clickMonitor: Any?
 
     /// init makes no AppKit object, so the app can make the controller
     /// before the app finishes launching.
@@ -95,6 +99,13 @@ public final class MenuBarController: NSObject, PopoverControl {
             // too (spec, test 4).
             item.button?.target = self
             item.button?.action = #selector(buttonClicked(_:))
+            // The action runs at mouse-down, as a menu opens. A click on the
+            // icon takes the key state from the panel at mouse-down, so the
+            // close by lost key and the action then come together whatever
+            // the length of the press, and the guard of 0.3 s holds. At
+            // mouse-up, a press longer than the guard would open the panel
+            // again.
+            item.button?.sendAction(on: [.leftMouseDown])
         }
         applyIcon()
 
@@ -274,12 +285,43 @@ public final class MenuBarController: NSObject, PopoverControl {
         // The window is clear and its content rounded, so the shadow is made
         // again from what is drawn now, as the drag helper's panel does.
         panel.invalidateShadow()
+        watchClicks()
         if !usesSessions {
             // A menu bar item looks pressed while its window is open. On
-            // macOS 27 the session does this.
-            statusItem?.button?.highlight(true)
+            // macOS 27 the session does this. The button clears its
+            // highlight when its tracking of the click ends, so the highlight
+            // is set one turn later, and not when the panel closed between.
+            Task { @MainActor [weak self] in
+                guard let self, self.isShown else { return }
+                self.statusItem?.button?.highlight(true)
+            }
         }
         return true
+    }
+
+    /// watchClicks starts the global mouse-down monitor while the panel
+    /// shows. A click on another app's window takes the key state from the
+    /// panel, but a click on another menu bar item or on Control Center can
+    /// leave it key, and the panel would stay open. A global monitor sees
+    /// only the events of other apps, never those of Flare's own windows.
+    /// It feeds `.lostKey`, not `.closeFromCode`, so the guard of "Two
+    /// clicks" also covers a click on Flare's own icon that the monitor may
+    /// see on macOS 27, where the menu bar draws the icon.
+    private func watchClicks() {
+        guard clickMonitor == nil else { return }
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] _ in
+            self?.feed(.lostKey)
+        }
+    }
+
+    /// stopWatchingClicks removes the monitor of `watchClicks`. Every close
+    /// goes through `dismiss`, which calls it, so no monitor stays.
+    private func stopWatchingClicks() {
+        guard let clickMonitor else { return }
+        NSEvent.removeMonitor(clickMonitor)
+        self.clickMonitor = nil
     }
 
     /// makeHost makes the hosting view of the content at the first show and
@@ -296,6 +338,7 @@ public final class MenuBarController: NSObject, PopoverControl {
     /// NSStatusItemExpandedInterfaceDelegate asks for that cancel when the
     /// window closes by another action of the person.
     private func dismiss() {
+        stopWatchingClicks()
         panel?.orderOut(nil)
         if !usesSessions {
             statusItem?.button?.highlight(false)
@@ -349,7 +392,9 @@ extension MenuBarController: @preconcurrency NSStatusItemExpandedInterfaceDelega
     /// macOS 27 starts a session for a click on the icon. A session that
     /// the state refuses, or that finds no place for the panel, is
     /// cancelled at once.
-    public func statusItem(_ statusItem: NSStatusItem, didBegin session: NSStatusItemExpandedInterfaceSession) {
+    public func statusItem(
+        _ statusItem: NSStatusItem, didBegin session: NSStatusItemExpandedInterfaceSession
+    ) {
         feed(.sessionBegan, cancel: { session.cancel() })
     }
 

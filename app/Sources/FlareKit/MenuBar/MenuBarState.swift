@@ -1,5 +1,3 @@
-import Foundation
-
 /// MenuBarEvent is one thing that happens to Flare's own menu bar item and
 /// panel. The AppKit code reports each event and does what the answer of
 /// `MenuBarState.handle` says (ruling R794).
@@ -10,9 +8,10 @@ public enum MenuBarEvent: Sendable, Equatable {
     case closeFromCode
     /// The action of the status item button ran (a click on the icon).
     case buttonAction
-    /// A mouse tracking session of the status item began.
+    /// An expanded interface session of the status item began (macOS 27,
+    /// a click on the icon).
     case sessionBegan
-    /// The mouse tracking session of the status item ended.
+    /// The expanded interface session of the status item ended.
     case sessionEnded
     /// The panel lost the key state (a click elsewhere, or another app).
     case lostKey
@@ -20,11 +19,16 @@ public enum MenuBarEvent: Sendable, Equatable {
 
 /// MenuBarAction is what the AppKit code does after an event.
 public enum MenuBarAction: Sendable, Equatable {
+    /// Place the panel under the icon and show it.
     case open
+    /// Hide the panel and end what shows it as open (the highlight, a
+    /// session).
     case close
-    /// Cancel the mouse tracking session, so the click does not open the
-    /// panel again.
+    /// Cancel the expanded interface session, so the click does not open
+    /// the panel again.
     case cancelSession
+    /// Change nothing: the panel is already as the event asks, or the guard
+    /// took the event for the click that closed the panel.
     case nothing
 }
 

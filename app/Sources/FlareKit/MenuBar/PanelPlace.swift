@@ -16,12 +16,13 @@ public struct PanelScreen: Sendable, Equatable {
 }
 
 /// panelOrigin gives the bottom left corner of the panel: centered under the
-/// icon, with its top edge 4 points under the icon, and kept 4 points inside
-/// the visible frame of the screen of the icon. The screen is the first one
-/// whose frame holds the center of the icon, because the icon of a second
-/// screen lies in the coordinates of that screen. It gives nil when no screen
-/// holds the icon, so the caller does not put the panel at a place that no
-/// one can see.
+/// icon, with its top edge 4 points under the icon. Only x is kept 4 points
+/// inside the visible frame of the screen of the icon; y is not clamped,
+/// because the panel hangs from the menu bar. The icon rectangle is in
+/// global screen coordinates, so only the frame of its own screen holds its
+/// center, and that screen is used. It gives nil when no screen holds the
+/// icon, so the caller does not put the panel at a place that no one can
+/// see.
 public func panelOrigin(icon: CGRect, panelSize: CGSize, screens: [PanelScreen]) -> CGPoint? {
     let center = CGPoint(x: icon.midX, y: icon.midY)
     guard let screen = screens.first(where: { $0.frame.contains(center) }) else {

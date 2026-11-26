@@ -124,7 +124,9 @@ import Foundation
 /// the open closes the popover first (R765), and a popover that opens after
 /// that would cover the Settings window. When the panel never shows (the
 /// menu bar icon had no place on a screen, R794), the caller still opens
-/// Settings after the bound.
+/// Settings after the bound, but only when the popover's view exists.
+/// Before the first show no view exists, so the request waits for the next
+/// open.
 @MainActor
 public func waitForPanel(shows: () -> Bool, pause: () async -> Void, maxPauses: Int = 20) async -> Bool {
     for _ in 0..<maxPauses {

@@ -444,8 +444,9 @@ final class AppModel: ObservableObject {
         // because the new icon gets its place a short time after it is made,
         // and the click that launched Flare can come after the launch ends.
         // A show that still finds no place opens nothing; the route stays and
-        // the next click on the icon shows the thing. This comes before the engine check, so a click also opens a
-        // bundle without its engine, where the popover says what is wrong.
+        // the next click on the icon shows the thing. This comes before the
+        // engine check, so a click also opens a bundle without its engine,
+        // where the popover says what is wrong.
         AppDelegate.notifier?.onOpen = { [router] target in
             // "Flare cannot see" opens the Health tab (ruling R703), and a
             // banner of several Urgent items or a summary with news opens a

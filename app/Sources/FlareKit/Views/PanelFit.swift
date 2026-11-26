@@ -217,8 +217,8 @@ final class PanelFitter: NSObject, ObservableObject {
         // PanelSpace saw: the MenuBarExtra host of the popover before R794
         // proposed the content's own height and centered it in a taller
         // panel, so the proposal never showed the gap (seen on the real
-        // panel, 2026-11-11). The content
-        // layout rect leaves out a title bar, as the safe area does.
+        // panel, 2026-11-11). The content layout rect leaves out a title
+        // bar, as the safe area does.
         let room = panel.contentLayoutRect.height
         guard ideal > 0, room > 0, abs(ideal - room) > 0.5 else { return }
         var frame = panel.frame
