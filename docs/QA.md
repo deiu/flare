@@ -1515,6 +1515,19 @@ At your request of 2026-11-25 ("We need to add persistent notifications for the 
 
 Tell the agent what looks wrong, with a screenshot. If a notification goes away by itself, plays a sound, or comes twice, or the line stays after the update, tell the agent the words that it shows.
 
+## 4bq. A notification click on macOS 27, please verify
+
+You reported on 2026-11-26 that a click on a Flare notification does not open the popover. On macOS 27 a click on the menu bar button from code does nothing, so Flare now asks macOS for the popover through a private AppKit call (R792). No test can reach the menu bar. Before the steps, install the new build (the owner runs `make app`, then `make install`).
+
+1. **Flare running.** With the popover closed, click a Flare notification (a summary or an alert). The popover opens at its target: the thing, the tab or the main view that the notification names.
+2. **Flare not running.** Quit Flare, then click a Flare notification in Notification Center. Flare starts and the popover opens at its target.
+3. **The welcome.** On the Done page of the welcome window, press "Open Flare". The popover opens.
+4. **Close and open again.** After an open of steps 1 to 3, click outside the popover: it closes. The next click on the menu bar icon opens it again with one click.
+5. **Flare cannot see.** Only when Notification Center holds a Flare notification "No scan has finished" or "No new security data": click it. The popover may show for a moment, then the Settings window opens on the Health tab (R765).
+6. **Two quick clicks.** When two Flare notifications show, click one, then the other within one second. The popover opens once and stays open.
+
+If the popover does not open, run `/usr/bin/log show --last 5m --info --predicate 'process == "Flare"' | grep -i "performClick\|expanded interface"` and send the output to the agent.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

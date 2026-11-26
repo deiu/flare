@@ -110,14 +110,23 @@ struct FlareApp: App {
     }
 
     /// openPopover opens the popover as a click on the menu bar icon does
-    /// (ruling R183), and says whether it found the icon. It does nothing
-    /// when the popover is already open. MenuBarExtra has no public call that
-    /// opens its window, so this finds the status item button
-    /// (NSStatusBarButton) in the app's windows and clicks it. The risk: a
-    /// macOS update can change this window tree, or the class and level of
-    /// the popover's panel; then no button is found, or a click closes an
-    /// open popover. With no button, the route stays in the router, and the
-    /// next click on the icon shows it.
+    /// (ruling R183), and says whether it found a way to open it. It does
+    /// nothing when the popover is already open. MenuBarExtra has no public
+    /// call that opens its window, so this finds the status item button
+    /// (NSStatusBarButton) in the app's windows. Before macOS 27, SwiftUI
+    /// gives the button an action, and a click on it opens the popover. On
+    /// macOS 27 the menu bar opens the popover through an "expanded interface
+    /// session" whose delegate is SwiftUI, and the button has no action, so a
+    /// click does nothing (the owner's live bug of 2026-11-26). There is no
+    /// public call that starts a session, so Flare then asks for one through
+    /// the private AppKit call `_requestExpandedInterfaceSession` of the
+    /// status item (R792). `PopoverOpenWay` chooses by the button's action,
+    /// not by the macOS version. The risk: a macOS update can change this
+    /// window tree, the class and level of the popover's panel, or remove or
+    /// rename the private calls; then no button or no way is found, or a
+    /// click closes an open popover. With no button or no way, this returns
+    /// false, the route stays in the router, and the next click on the icon
+    /// shows it.
     ///
     /// `regardless` activates Flare with `activate(ignoringOtherApps:)` in
     /// place of the plain call, for "Open Flare" of the welcome window, which
@@ -128,15 +137,24 @@ struct FlareApp: App {
         guard let button = statusButton() else {
             return false
         }
-        // A click opens the panel only after this turn, so a second
+        let item = statusItem(of: button)
+        let way = PopoverOpenWay.choose(
+            buttonHasAction: button.action != nil,
+            itemCanRequestSession: item?.responds(to: requestSessionSelector) == true)
+        // An open shows the panel only after this turn, so a second
         // notification click right after the first still sees it hidden;
         // a second click would then close it.
         let now = ContinuousClock.now
         if popoverShows() || lastOpenClick.map({ now - $0 < .seconds(1) }) == true {
             return true
         }
+        // With no way to open, the guard time and the activation are left
+        // as they are, so nothing changes and the route stays (R183).
+        if way == .none {
+            return false
+        }
         lastOpenClick = now
-        // The click opens the popover; the app must be active, or the
+        // The open shows the popover; the app must be active, or the
         // popover does not take the keyboard focus. The older call
         // activates "regardless" (its SDK words); the SDK marks it as
         // deprecated only in a future release, so it gives no warning yet.
@@ -145,11 +163,39 @@ struct FlareApp: App {
         } else {
             NSApp.activate()
         }
-        button.performClick(nil)
+        switch way {
+        case .click:
+            button.performClick(nil)
+        case .requestSession:
+            // A second request while the panel shows does not close it (the
+            // test app of R792), but the guards above still keep it to one.
+            _ = item?.perform(requestSessionSelector)
+        case .none:
+            // Returned above; a switch must name every case.
+            break
+        }
         return true
     }
 
-    /// The time of the last click of openPopover, kept only in memory.
+    /// The private AppKit calls of R792, in one place. `_statusItem` gives
+    /// the status item of an NSStatusBarButton; `_requestExpandedInterfaceSession`
+    /// asks the menu bar to open the item's window as a click on it does
+    /// (macOS 27). Both are checked with `responds(to:)` before each use, so
+    /// a macOS without them gets no way and no crash.
+    private static let statusItemSelector = NSSelectorFromString("_statusItem")
+    private static let requestSessionSelector = NSSelectorFromString("_requestExpandedInterfaceSession")
+
+    /// statusItem gives the NSStatusItem of `button` through the private
+    /// `_statusItem`, or nil when the button does not answer it or the
+    /// answer is not a status item.
+    @MainActor private static func statusItem(of button: NSStatusBarButton) -> NSStatusItem? {
+        guard button.responds(to: statusItemSelector) else {
+            return nil
+        }
+        return button.perform(statusItemSelector)?.takeUnretainedValue() as? NSStatusItem
+    }
+
+    /// The time of the last open of openPopover, kept only in memory.
     @MainActor private static var lastOpenClick: ContinuousClock.Instant?
 
     /// hidePopover hides the popover's panel itself and puts the menu bar
@@ -325,7 +371,7 @@ struct WelcomeWindow: View {
             openFlare: {
                 // The welcome ends first and the popover opens one pause
                 // later, so that a deactivation that the change to an
-                // accessory app causes comes before the click, not after it:
+                // accessory app causes comes before the open, not after it:
                 // the popover closes when Flare is not active (R775). The
                 // open activates "regardless", because macOS can refuse the
                 // plain call for an accessory app (R748, R765).
