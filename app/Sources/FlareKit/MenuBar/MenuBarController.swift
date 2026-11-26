@@ -1,0 +1,324 @@
+import AppKit
+import SwiftUI
+
+// Flare owns its menu bar item and its panel (ruling R794, spec
+// "Flare's own menu bar item and panel"). No macOS version has a public call
+// that opens a MenuBarExtra window from code, so a notification click could
+// open the popover only through a click on SwiftUI's status button (R183)
+// or a private call (R792). With its own NSStatusItem and NSPanel, Flare
+// shows its own window from code with public calls only, on macOS 15, 26
+// and 27. The calls copy the panel test app that the owner checked live on
+// macOS 27.2.1 (spec, appendix). The decisions of when to open and close
+// are in MenuBarState and panelOrigin, where table tests reach them; this
+// file only applies them, and no test makes its status item or panel.
+
+/// MenuBarController owns Flare's menu bar item, its panel and the open
+/// state, for the life of the app. Every event goes through one
+/// `MenuBarState`, and the controller does what the state answers.
+@MainActor
+public final class MenuBarController: NSObject, PopoverControl {
+    /// The corner radius of the panel. The builder chose it to look like the
+    /// MenuBarExtra window that the panel replaces; the owner compares the
+    /// two live (spec, "Left to the builder").
+    private static let cornerRadius: CGFloat = 12
+
+    private var menuState = MenuBarState()
+    private var statusItem: NSStatusItem?
+    private var panel: MenuPanel?
+    private var host: NSHostingView<AnyView>?
+    /// True when macOS 27 sends the clicks on the icon as sessions to this
+    /// controller. Then the button has no action, and macOS highlights the
+    /// icon during a session itself.
+    private var usesSessions = false
+    /// The content and the icon that come before `install()`. The app makes
+    /// the controller before AppKit can make a status item, so it keeps
+    /// them until then.
+    private var content = AnyView(EmptyView())
+    private var icon: (image: NSImage, label: String)?
+    /// True when `show()` came before `install()`: the click on a
+    /// notification that launched Flare (R207, R221). `install()` runs it.
+    private var pendingShow = false
+
+    /// init makes no AppKit object, so the app can make the controller
+    /// before the app finishes launching.
+    public override init() {
+        super.init()
+    }
+
+    /// setContent gives the view of the panel. Before `install()` it is kept;
+    /// after it, the root of the panel's hosting view changes.
+    public func setContent<Content: View>(_ content: Content) {
+        // The clip rounds the corners and changes no size, so the fit of the
+        // panel to its content (fitsPanelToContent) still sees the whole
+        // content area of the panel.
+        let rounded = AnyView(
+            content.clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)))
+        self.content = rounded
+        host?.rootView = rounded
+    }
+
+    /// setIcon gives the image of the menu bar icon and its VoiceOver label.
+    /// The image has no count, so the label says it (R423).
+    public func setIcon(_ image: NSImage, label: String) {
+        icon = (image, label)
+        applyIcon()
+    }
+
+    /// install makes the status item and the panel. A second call does
+    /// nothing. It runs a show that came before it.
+    public func install() {
+        guard statusItem == nil else { return }
+        // The item keeps the default autosave name that AppKit gives it, so
+        // the person can still move it in the menu bar. The place that the
+        // MenuBarExtra item had may not carry over; the owner checks it live
+        // (spec, "The icon").
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem = item
+        usesSessions = adoptSessions(item)
+        if !usesSessions {
+            // Before macOS 27, or in a build with an older SDK, the button
+            // action is the only way to see a click; it works on macOS 27
+            // too (spec, test 4).
+            item.button?.target = self
+            item.button?.action = #selector(buttonClicked(_:))
+        }
+        applyIcon()
+
+        let panel = MenuPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        // The level of a pop-up menu, as the MenuBarExtra panel had: it shows
+        // over every normal window, and SettingsFront and onPanelLeave
+        // find or leave out the panel by it as before.
+        panel.level = .popUpMenu
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.isReleasedWhenClosed = false
+        // The panel shows on the Space where the person clicks the icon,
+        // also over an app in full screen, as the menu bar does. Without
+        // this, a show could take the person to the Space of an earlier
+        // show.
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        panel.delegate = self
+        panel.onEscape = { [weak self] in self?.feed(.closeFromCode) }
+        let host = NSHostingView(rootView: content)
+        panel.contentView = host
+        self.panel = panel
+        self.host = host
+
+        if pendingShow {
+            pendingShow = false
+            // The status item gets its place in the menu bar a short time
+            // after it is made, so the first shows can find no icon
+            // rectangle. The show tries again for about 2 seconds (8 pauses
+            // of 250 ms), then gives up as a show with no place does (spec,
+            // "Open").
+            Task { @MainActor in
+                _ = await waitForPanel(
+                    shows: { self.show() }, pause: { try? await Task.sleep(for: .milliseconds(250)) },
+                    maxPauses: 8)
+            }
+        }
+    }
+
+    /// show opens the panel under the icon, for a notification click, "Open
+    /// Flare" and the click that launched Flare. It says whether the panel
+    /// shows after the call, so it is true also when the panel showed
+    /// already. Before `install()` it keeps one pending show and gives false.
+    @discardableResult
+    public func show() -> Bool {
+        guard statusItem != nil else {
+            pendingShow = true
+            return false
+        }
+        feed(.showFromCode)
+        return isShown
+    }
+
+    /// close closes the panel. The open of Settings calls it (R765).
+    public func close() {
+        feed(.closeFromCode)
+    }
+
+    /// isShown says whether the panel shows now.
+    public var isShown: Bool {
+        panel?.isVisible ?? false
+    }
+
+    // MARK: PopoverControl
+
+    /// shows says whether the panel shows now.
+    public func shows() -> Bool { isShown }
+
+    /// closed closes the panel at once. SettingsFront calls it when it opens
+    /// Settings (R765); the guard of "Two clicks" lives in MenuBarState, so
+    /// there is no open click to forget any more.
+    public func closed() {
+        feed(.closeFromCode)
+    }
+
+    /// state gives one line for the log: the panel's window number,
+    /// visibility and level, and whether the state takes the panel as open.
+    /// It has no user data.
+    public func state() -> String {
+        let open = "open \(menuState.isOpen)"
+        guard let panel else { return "no panel, \(open)" }
+        return "panel \(panel.windowNumber) visible \(panel.isVisible) level \(panel.level.rawValue), \(open)"
+    }
+
+    // MARK: Events
+
+    @objc private func buttonClicked(_ sender: Any?) {
+        feed(.buttonAction)
+    }
+
+    /// feed hands one event to the state and applies the answer. The state
+    /// changes before the panel does, because `orderOut` of the key panel
+    /// calls `windowDidResignKey` at once, and a cancel of the session can
+    /// call the end of the session at once: those events then find the
+    /// state closed already and do nothing. `cancel` cancels the session of
+    /// a session begin, when the state refuses it or the panel finds no
+    /// place, so the menu bar does not stay open with no panel (spec, "Two
+    /// clicks").
+    private func feed(_ event: MenuBarEvent, cancel: (() -> Void)? = nil) {
+        switch menuState.handle(event, at: .now) {
+        case .open:
+            if !present() {
+                // A show with no place opens nothing, and the state must
+                // match the panel, or the next click would be taken for a
+                // close (spec, "Open").
+                _ = menuState.handle(.closeFromCode, at: .now)
+                cancel?()
+            }
+        case .close:
+            dismiss()
+        case .cancelSession:
+            cancel?()
+        case .nothing:
+            break
+        }
+    }
+
+    /// present places the panel under the icon and shows it. It gives false
+    /// and shows nothing when the icon has no rectangle on a screen: the
+    /// item is hidden, or the menu bar of a full screen Space is hidden.
+    /// Flare never shows the panel at a guessed place (spec, "Open").
+    private func present() -> Bool {
+        guard let panel, let host, let button = statusItem?.button, let window = button.window else {
+            return false
+        }
+        // The place comes from the icon rectangle of this moment, so a moved
+        // icon or a new screen size gets the right place.
+        let icon = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let screens = NSScreen.screens.map { PanelScreen(frame: $0.frame, visibleFrame: $0.visibleFrame) }
+        // The content may have changed while the panel was closed. The
+        // panel takes the content's size now, and fitsPanelToContent keeps
+        // the height with the content while the panel shows.
+        host.layoutSubtreeIfNeeded()
+        let size = host.fittingSize
+        guard let origin = panelOrigin(icon: icon, panelSize: size, screens: screens) else {
+            return false
+        }
+        panel.setFrame(panel.frameRect(forContentRect: NSRect(origin: origin, size: size)), display: false)
+        // The panel does not activate Flare by itself, and keys such as ⌘R
+        // need Flare active and the panel key. This activation worked in
+        // the test app and in "Open Flare" (R775).
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        // The window is clear and its content rounded, so the shadow is made
+        // again from what is drawn now, as the drag helper's panel does.
+        panel.invalidateShadow()
+        if !usesSessions {
+            // A menu bar item looks pressed while its window is open. On
+            // macOS 27 the session does this.
+            statusItem?.button?.highlight(true)
+        }
+        return true
+    }
+
+    /// dismiss hides the panel, puts the icon back to normal and ends a
+    /// session that is in effect. The header of
+    /// NSStatusItemExpandedInterfaceDelegate asks for that cancel when the
+    /// window closes by another action of the person.
+    private func dismiss() {
+        panel?.orderOut(nil)
+        if !usesSessions {
+            statusItem?.button?.highlight(false)
+        }
+        cancelCurrentSession()
+    }
+
+    private func applyIcon() {
+        guard let icon, let button = statusItem?.button else { return }
+        button.image = icon.image
+        button.setAccessibilityLabel(icon.label)
+    }
+
+    /// adoptSessions makes the controller the session delegate of `item`
+    /// on macOS 27, and says whether it did. The gate leaves the macOS 27
+    /// calls out of a build with an older SDK (Swift 6.1 and 6.2, which the
+    /// package must still build with), and `#available` keeps them from
+    /// running before macOS 27.
+    private func adoptSessions(_ item: NSStatusItem) -> Bool {
+        #if compiler(>=6.4)
+        if #available(macOS 27, *) {
+            item.expandedInterfaceDelegate = self
+            return true
+        }
+        #endif
+        return false
+    }
+
+    private func cancelCurrentSession() {
+        #if compiler(>=6.4)
+        if #available(macOS 27, *) {
+            statusItem?.expandedInterfaceSession?.cancel()
+        }
+        #endif
+    }
+}
+
+extension MenuBarController: NSWindowDelegate {
+    /// A click outside the panel, Command-Tab and another key window of
+    /// Flare (Settings) take the key state from the panel, and it closes. A
+    /// click on the icon does this too, before the click reaches Flare,
+    /// which is why MenuBarState has the guard of "Two clicks".
+    public func windowDidResignKey(_ notification: Notification) {
+        feed(.lostKey)
+    }
+}
+
+#if compiler(>=6.4)
+@available(macOS 27, *)
+extension MenuBarController: @preconcurrency NSStatusItemExpandedInterfaceDelegate {
+    /// macOS 27 starts a session for a click on the icon. A session that
+    /// the state refuses, or that finds no place for the panel, is
+    /// cancelled at once.
+    public func statusItem(_ statusItem: NSStatusItem, didBegin session: NSStatusItemExpandedInterfaceSession) {
+        feed(.sessionBegan, cancel: { session.cancel() })
+    }
+
+    /// macOS 27 ends the session for a second click on the icon, or when the
+    /// menu bar closes it.
+    public func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
+        feed(.sessionEnded)
+    }
+}
+#endif
+
+/// MenuPanel is the window of the popover. A borderless panel cannot become
+/// key by default, and the popover needs the key state for its keys.
+private final class MenuPanel: NSPanel {
+    /// Called for Escape that no view of the popover took. The popover's
+    /// own Esc key goes back from an open view (PopoverCommand.back), and
+    /// is off on the main view, so there Escape closes the panel, as it may
+    /// in a MenuBarExtra window. The owner checks it live.
+    var onEscape: (@MainActor () -> Void)?
+
+    override var canBecomeKey: Bool { true }
+
+    override func cancelOperation(_ sender: Any?) {
+        onEscape?()
+    }
+}
