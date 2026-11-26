@@ -1,0 +1,2 @@
+A click on a Flare notification opens Flare again on macOS 27.
+A click on another item in the menu bar now closes the Flare window.

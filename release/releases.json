@@ -161,5 +161,23 @@
       "No Flare notification plays a sound.",
       "Flare now checks for a new version every hour. It shows a notification and a line at the top of the main view, and \"Update\" installs the newest version in one step."
     ]
+  },
+  {
+    "version": "0.4.4",
+    "build": 1050,
+    "commit": "v0.4.3-16-g297a632",
+    "date": "2026-11-26T15:35:30.644057Z",
+    "length": 17613106,
+    "sha256": "2c89e138119b4e87584c7b754783fc792431b292661a70bee6487a225d6aa2ea",
+    "ed_signature": "Q5gXMucyfnrgPECXWqpKBsDTubE8SujLqlrsoQO4F3FAkdYJJaodNkoT0cUpVGpkwZ0jZHzGGctpepYf/bJpCA==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "A click on a Flare notification opens Flare again on macOS 27.",
+      "A click on another item in the menu bar now closes the Flare window."
+    ]
   }
 ]
