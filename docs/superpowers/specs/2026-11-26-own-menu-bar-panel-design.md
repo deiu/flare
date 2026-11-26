@@ -109,7 +109,15 @@ Throwaway apps in the session scratchpad, not in the repo:
      ms later the action saw a closed panel and opened it again; other
      clicks gave the action first and closed it. So both modes need the
      guard of "Two clicks".
-5. A probe app (2026-11-26): `openSettings` from the SwiftUI environment of
+5. The panel app with the guard of "Two clicks" (0.3 s), with the owner's
+   clicks (2026-11-26). Button action mode: the guard stopped the second
+   open two times (19 ms and 24 ms after the close), and every other click
+   opened or closed the panel one time; the owner: "Second run is better".
+   Delegate mode: 7 opens and 7 closes, one for each click. The guard did
+   not act in that run, because the owner's first click came before the
+   open from code; the case "open from code, then a click on the icon" in
+   delegate mode is a step of the live check of the real build.
+6. A probe app (2026-11-26): `openSettings` from the SwiftUI environment of
    a view in Flare's own `NSHostingView`, outside every scene, opened the
    `Settings` scene window. So the gear, ⌘, and "Learn more" keep working
    with no change to `PopoverView`. This was macOS 27; the owner checks
@@ -215,7 +223,7 @@ appendix, and the plan copies them.
 A click on the menu bar icon takes the key state from the panel before the
 click reaches Flare. So a click on the icon of an open panel can give a
 close by "lost key", and 15 to 30 ms later a button action or a session
-begin for the same click (test 4). Without a guard, the panel opens again
+begin for the same click (tests 4 and 5). Without a guard, the panel opens again
 (the anti-goal). The rule: an open that comes from the icon (a button
 action, or `statusItem(_:didBegin:)`) less than about 0.3 s after a close by
 "lost key" does not open. A session begin that the guard refuses is
@@ -314,4 +322,4 @@ From `panel.swift` of the test, which the owner checked ("works"):
   `item.expandedInterfaceSession?.cancel()`.
 - `statusItem(_:didBegin:)` shows the panel when it is not visible;
   `statusItemDidEndExpandedInterfaceSession(_:animated:)` closes it.
-- The test app had no guard; test 4 shows why Flare needs one.
+- The guard of test 5: `windowDidResignKey` records the time of a close by "lost key" when the panel was visible; a button action or a session begin less than 0.3 s after it does not open, and a refused session begin calls `session.cancel()`.
