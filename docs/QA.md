@@ -1519,17 +1519,14 @@ Tell the agent what looks wrong, with a screenshot. If a notification goes away 
 
 You reported on 2026-11-26 that a click on a Flare notification does not open the popover. On macOS 27 a click on the menu bar button from code does nothing, so Flare now asks macOS for the popover through a private AppKit call (R792). No test can reach the menu bar. Before the steps, install the new build (the owner runs `make app`, then `make install`).
 
-Result: on 2026-11-26 you clicked the test notification and said "works". The other steps are still open.
+Result: on 2026-11-26 you clicked a test notification and said "works". That test notification (R793) is now removed at your request. Steps 1 to 6 are still open; steps 1, 2, 5 and 6 need a real Flare notification.
 
-**Get a notification on demand (R793).** Quit Flare. Run `defaults write dev.deiu.flare postTestNotification -bool true`. Open Flare. Within a few seconds the notification "Flare test notification" shows. macOS must allow Flare's notifications, else nothing shows. Flare removes the key after one post, so each test needs the command again. A click on this notification opens the main view.
-
-1. **Flare running.** Post a test notification as above. With the popover closed, click it. The popover opens on the main view.
-2. **Flare not running.** Post a test notification as above, then quit Flare. Click the notification in Notification Center. Flare starts and the popover opens on the main view.
+1. **Flare running.** When a summary or an alert comes, close the popover and click the notification. The popover opens at its target: the thing, the tab or the main view that it names.
+2. **Flare not running.** When a Flare notification is in Notification Center, quit Flare, then click it. Flare starts and the popover opens at its target.
 3. **The welcome.** On the Done page of the welcome window, press "Open Flare". The popover opens.
 4. **Close and open again.** After an open of steps 1 to 3, click outside the popover: it closes. The next click on the menu bar icon opens it again with one click.
 5. **Flare cannot see.** Only when Notification Center holds a Flare notification "No scan has finished" or "No new security data": click it. The popover may show for a moment, then the Settings window opens on the Health tab (R765).
 6. **Two quick clicks.** When two Flare notifications show, click one, then the other within one second. The popover opens once and stays open.
-7. **A real notification.** When a summary or an alert comes, click it. The popover opens at its target: the thing, the tab or the main view that it names.
 
 If the popover does not open, run `/usr/bin/log show --last 5m --info --predicate 'process == "Flare"' | grep -i "performClick\|expanded interface"` and send the output to the agent.
 
