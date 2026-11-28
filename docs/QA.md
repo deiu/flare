@@ -1557,6 +1557,24 @@ Flare now makes its own menu bar icon and its own panel for the popover, in plac
 
 If a step fails, run `/usr/bin/log show --last 5m --info --predicate 'process == "Flare"'` right after it and send the output to the agent.
 
+## 4bs. Settings under the icon, please verify
+
+The Settings window opens under the menu bar icon at every open, as the popover does (R795). No test can reach the menu bar or a real window place. Before the steps, install the new build (the owner runs `make app`, then `make install`). Do the steps on macOS 27 first.
+
+1. **The first open.** After a launch, open the popover and choose "Settings…" in the gear menu. The Settings window opens with its top edge just under the icon, centered on the icon, in front, with the Dock icon (R765). Say if you see it show at another place first and then move (a jump).
+2. **The next open after a drag.** Drag the Settings window to another place and close it. Open Settings again: it opens under the icon again. On a Mac with a notch, check that the title bar of the window is fully under the menu bar.
+3. **An open while Settings shows.** With Settings open, drag it away, then open the popover and choose "Settings…" again: the window moves back under the icon and comes to the front.
+4. **A drag stays.** Open Settings and drag it at once: it stays where you put it while it is open.
+5. **Every way in.** Open Settings with ⌘, from the popover, with "Learn more" of the bottom line, and with "Open Settings" on the Done page of the welcome window: each opens it under the icon.
+6. **Tabs.** Change between the tabs: the top edge stays under the icon while the height changes.
+7. **A small screen.** On the smallest screen you have, open the tallest tab (Health): say whether the bottom of the window goes below the screen.
+8. **The icon near an edge.** When the Flare icon is near the right end of the menu bar, the window stays 4 points inside the screen edge and does not reach off the screen.
+9. **A hidden menu bar.** Turn on "Automatically hide and show the menu bar" (System Settings, Control Center). Open the popover, move into it so that the bar hides, and choose "Settings…": the window opens under the place of the icon. Turn the setting back off after.
+10. **The welcome's app menu.** While the welcome window is in front, press ⌘, (the app menu's "Settings…"). The first time after a launch, Settings opens under the icon. Close it, bring the welcome to the front, and press ⌘, again: say where it opens (it may keep its old place, R795).
+11. **macOS 15 or 26.** On the macOS 15 or the macOS 26 Mac, do steps 1, 2 and 5.
+
+If a step fails, run `/usr/bin/log show --last 5m --info --predicate 'process == "Flare"'` right after it and send the output to the agent.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

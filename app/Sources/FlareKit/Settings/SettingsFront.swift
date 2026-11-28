@@ -147,6 +147,13 @@ public final class SettingsFront {
     /// The popover of the current open, when it opened from the popover.
     private var popover: (any PopoverControl)?
     private let system: any SettingsFrontSystem
+    /// Gives the top-left corner, in screen coordinates, for a window of the
+    /// given width under the menu bar icon, or nil when the icon has no place
+    /// (R795). The app sets it; nil (the default) never moves a window. It
+    /// gives the top corner and not the origin, because the height of the
+    /// Settings window may not be final at the join and changes with each
+    /// tab (R738), while the top edge does not depend on it.
+    public var place: (@MainActor (CGFloat) -> CGPoint?)?
     /// The lines of each step, for the owner's live check (`docs/QA.md`
     /// section 4bj): the open, the policy, how the window was found, each
     /// bring and the state after it, the popover's state (window number,
@@ -225,6 +232,9 @@ public final class SettingsFront {
                 }
                 self.watch(window)
                 brings += 1
+                // Once per open, before the first bring only, so that a
+                // later bring never fights a drag of the person.
+                if brings == 1 { self.placeUnderIcon(window) }
                 self.log.notice(
                     "bring \(brings, privacy: .public) of window \(window.windowNumber, privacy: .public)")
                 self.lastBringAt = self.system.clock()
@@ -321,12 +331,17 @@ public final class SettingsFront {
     }
 
     /// joined records the window that the anchor joined, or logs that the
-    /// anchor left its window (nil). While an open is in effect, SwiftUI may
+    /// anchor left its window (nil). A window that joins is put under the
+    /// menu bar icon, also with no open (R795): that covers the first show,
+    /// also from the "Settings…" item of the app menu, which never calls
+    /// `open`. SwiftUI keeps the window after a close, so a later show from
+    /// that item, with no join and no open, keeps the window's old place.
+    /// While an open is in effect, SwiftUI may
     /// move the Settings content to a new window after the open found the
     /// old one; the close of the new window then ends the open, so the
     /// watch follows the anchor. A join with no open changes neither the
     /// activation, nor the window order, nor the watch, so it never shows
-    /// Settings (R193).
+    /// Settings (R193); the placement shows nothing.
     func joined(_ window: NSWindow?) {
         guard let window else {
             log.notice("anchor left its window")
@@ -334,9 +349,21 @@ public final class SettingsFront {
         }
         log.notice("anchor joined window \(window.windowNumber, privacy: .public)")
         anchored = window
+        placeUnderIcon(window)
         if inEffect {
             watch(window)
         }
+    }
+
+    /// placeUnderIcon moves `window` so that its top-left corner is under the
+    /// menu bar icon, when `place` gives a point. The log holds no user data.
+    private func placeUnderIcon(_ window: NSWindow) {
+        guard let point = place?(window.frame.width) else {
+            log.notice("no place under the icon")
+            return
+        }
+        window.setFrameTopLeftPoint(point)
+        log.notice("placed under the icon")
     }
 
     /// holdWelcome makes Flare a regular app while the welcome window shows,

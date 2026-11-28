@@ -31,6 +31,11 @@ public final class MenuBarController: NSObject, PopoverControl {
     /// tells the notifier that the panel is open, R703). So the first appear
     /// waits for the first open, as it did in the MenuBarExtra window.
     private var host: NSHostingView<AnyView>?
+    /// The icon rectangle of the last show of the panel. `topLeft` uses it
+    /// when the icon has no place now: with "Automatically hide and show
+    /// the menu bar", the bar may hide while the person moves from the icon
+    /// into the popover and presses "Settings…" (R795).
+    private var lastIcon: CGRect?
     /// True when macOS 27 sends the clicks on the icon as sessions to this
     /// controller. Then the button has no action, and macOS highlights the
     /// icon during a session itself.
@@ -249,18 +254,40 @@ public final class MenuBarController: NSObject, PopoverControl {
         }
     }
 
+    /// iconAndScreens gives the icon rectangle and the screens of this
+    /// moment, so a moved icon or a new screen size gets the right place. It
+    /// gives nil when there is no status item or no button window.
+    private func iconAndScreens() -> (icon: CGRect, screens: [PanelScreen])? {
+        guard let button = statusItem?.button, let window = button.window else { return nil }
+        let icon = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let screens = NSScreen.screens.map { PanelScreen(frame: $0.frame, visibleFrame: $0.visibleFrame) }
+        return (icon, screens)
+    }
+
+    /// topLeft gives the top-left corner, in screen coordinates, for a window
+    /// of `width` under the icon (R795): the x of the panel's place, and the
+    /// top edge, which with a height of 0 is the origin's y. When the icon
+    /// has no place now, it uses the icon rectangle of the last show of the
+    /// panel, which is where the person last saw the icon. It gives nil when
+    /// neither has a place.
+    public func topLeft(forWidth width: CGFloat) -> CGPoint? {
+        let size = CGSize(width: width, height: 0)
+        if let (icon, screens) = iconAndScreens(), let origin = panelOrigin(icon: icon, panelSize: size, screens: screens) {
+            return origin
+        }
+        guard let lastIcon else { return nil }
+        let screens = NSScreen.screens.map { PanelScreen(frame: $0.frame, visibleFrame: $0.visibleFrame) }
+        return panelOrigin(icon: lastIcon, panelSize: size, screens: screens)
+    }
+
     /// present places the panel under the icon and shows it. It gives false
     /// and shows nothing when the icon has no rectangle on a screen: the
     /// item is hidden, or the menu bar of a full screen Space is hidden.
     /// Flare never shows the panel at a guessed place (spec, "Open").
     private func present() -> Bool {
-        guard let panel, let button = statusItem?.button, let window = button.window else {
+        guard let panel, let (icon, screens) = iconAndScreens() else {
             return false
         }
-        // The place comes from the icon rectangle of this moment, so a moved
-        // icon or a new screen size gets the right place.
-        let icon = window.convertToScreen(button.convert(button.bounds, to: nil))
-        let screens = NSScreen.screens.map { PanelScreen(frame: $0.frame, visibleFrame: $0.visibleFrame) }
         // Which screen holds the icon does not depend on the panel's size.
         // This check comes before the first hosting view is made, so a show
         // with no place does not run the popover's first appear.
@@ -277,6 +304,7 @@ public final class MenuBarController: NSObject, PopoverControl {
             return false
         }
         panel.setFrame(panel.frameRect(forContentRect: NSRect(origin: origin, size: size)), display: false)
+        lastIcon = icon
         // The panel does not activate Flare by itself, and keys such as ⌘R
         // need Flare active and the panel key. This activation worked in
         // the test app and in "Open Flare" (R775).

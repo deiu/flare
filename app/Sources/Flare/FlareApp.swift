@@ -813,6 +813,10 @@ final class AppModel: ObservableObject {
     /// the icon and the popover that says what is wrong.
     private func connectMenuBar() {
         AppDelegate.menuBar.setContent(PopoverContent(model: self))
+        // Settings opens under the icon at every open (R795). It is set here
+        // and not passed by the popover, because the welcome window opens
+        // Settings with no popover.
+        settings.front.place = { AppDelegate.menuBar.topLeft(forWidth: $0) }
         // @Published gives the current state at once and each new state
         // before it is set, so the sink uses the value that it gets. The
         // image has no count, so the label says it (ruling R423).

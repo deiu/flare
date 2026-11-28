@@ -413,3 +413,96 @@ func thePopoverClosesBeforeTheBring(name: String, dismissWorks: Bool, events: [S
     await second.value
     #expect(!system.focusObserved)
 }
+
+// The window opens under the menu bar icon at every open (R795). `place`
+// gives the top-left corner; each test checks one place where it is used,
+// or the guard that keeps a later bring from moving the window again.
+@MainActor
+private func placedWindow() -> ShownWindow {
+    ShownWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled], backing: .buffered, defer: true)
+}
+
+@MainActor
+@Test func anOpenPutsTheWindowUnderTheIconBeforeTheBring() async {
+    let window = placedWindow()
+    let system = FakeSettingsSystem()
+    system.shown = [window]
+    let front = SettingsFront(system: system, log: Logger(OSLog.disabled))
+    let point = CGPoint(x: 300, y: 700)
+    front.place = { _ in
+        system.events.append("place")
+        return point
+    }
+    await front.open {
+        window.shows = true
+    }.value
+    #expect(system.events.first == "place")
+    #expect(system.events.contains("bring"))
+    #expect(window.frame.minX == point.x)
+    #expect(window.frame.maxY == point.y)
+}
+
+@MainActor
+@Test func aSecondOpenPutsAMovedWindowBackUnderTheIcon() async {
+    let window = placedWindow()
+    let system = FakeSettingsSystem()
+    system.shown = [window]
+    let front = SettingsFront(system: system, log: Logger(OSLog.disabled))
+    let point = CGPoint(x: 300, y: 700)
+    front.place = { _ in point }
+    await front.open { window.shows = true }.value
+    window.setFrameTopLeftPoint(CGPoint(x: 5, y: 50))
+    await front.open {}.value
+    #expect(window.frame.minX == point.x)
+    #expect(window.frame.maxY == point.y)
+}
+
+@MainActor
+@Test func aPlaceWithNoPointLeavesTheWindowWhereItIs() async {
+    let window = placedWindow()
+    window.setFrameTopLeftPoint(CGPoint(x: 5, y: 50))
+    let before = window.frame
+    let system = FakeSettingsSystem()
+    system.shown = [window]
+    let front = SettingsFront(system: system, log: Logger(OSLog.disabled))
+    front.place = { _ in nil }
+    await front.open {
+        window.shows = true
+        front.joined(window)
+    }.value
+    #expect(window.frame == before)
+}
+
+@MainActor
+@Test func aJoinWithNoOpenPutsTheWindowUnderTheIconAndBringsNothing() {
+    let window = placedWindow()
+    let system = FakeSettingsSystem()
+    let front = SettingsFront(system: system, log: Logger(OSLog.disabled))
+    let point = CGPoint(x: 300, y: 700)
+    front.place = { _ in point }
+    front.joined(window)
+    #expect(window.frame.minX == point.x)
+    #expect(window.frame.maxY == point.y)
+    #expect(system.brought.isEmpty)
+    #expect(system.regular.isEmpty)
+}
+
+// A slow activation gives up to 4 brings, 50 ms apart. Only the first one
+// places the window, so a later bring never fights a drag of the person.
+@MainActor
+@Test func onlyTheFirstBringOfAnOpenPutsTheWindowUnderTheIcon() async {
+    let window = placedWindow()
+    let system = FakeSettingsSystem()
+    system.shown = [window]
+    system.keyAfterBrings = 3
+    let front = SettingsFront(system: system, log: Logger(OSLog.disabled))
+    var places = 0
+    front.place = { _ in
+        places += 1
+        return CGPoint(x: 300, y: 700)
+    }
+    await front.open { window.shows = true }.value
+    #expect(system.brought.count == 3)
+    #expect(places == 1)
+}
