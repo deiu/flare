@@ -247,7 +247,11 @@ struct CheckAgainLook: Equatable {
     let turns: Bool
     let words: String?
 
-    static func of(checking: Bool, reduceMotion: Bool, words: String = "Checking…") -> CheckAgainLook {
+    /// The words of a check that runs. The action bar of the panel shows
+    /// them beside the ring, so both places say the same.
+    static let checkingWords = "Checking…"
+
+    static func of(checking: Bool, reduceMotion: Bool, words: String = checkingWords) -> CheckAgainLook {
         guard checking else { return CheckAgainLook(turns: false, words: nil) }
         return reduceMotion
             ? CheckAgainLook(turns: false, words: words) : CheckAgainLook(turns: true, words: nil)

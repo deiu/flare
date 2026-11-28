@@ -80,15 +80,56 @@ enum PanelRegion {
     case pane
     /// The action bar at the bottom of the pane.
     case actionBar
+    /// The band of the pane just above the action bar, where the small note
+    /// of an Ignore shows (O6): as high as the bar.
+    case aboveActionBar
+    /// The top band of the pane, 200 points high: the header and the reason
+    /// box of an update, which the note of an Ignore must not move.
+    case paneTop
 
     func rect(in size: CGSize) -> CGRect {
         let list = PanelTheme.listWidth
+        let bar = ActionBar.height
         switch self {
         case .list: return CGRect(x: 0, y: 0, width: list, height: size.height)
         case .pane: return CGRect(x: list, y: 0, width: size.width - list, height: size.height)
-        case .actionBar: return CGRect(x: list, y: size.height - 54, width: size.width - list, height: 54)
+        case .actionBar: return CGRect(x: list, y: size.height - bar, width: size.width - list, height: bar)
+        case .aboveActionBar:
+            return CGRect(x: list, y: size.height - 2 * bar, width: size.width - list, height: bar)
+        case .paneTop: return CGRect(x: list, y: 0, width: size.width - list, height: 200)
         }
     }
+}
+
+/// PanelResultChecker answers every check with one result, as the app's
+/// scheduler answers a check with the run that covers it. It runs `applied`
+/// first, because the scheduler gives the result to the presenter before the
+/// check ends (`Scheduler.onResult`). With a gate, the check waits until the
+/// test opens it, so a test can draw a check that runs.
+@MainActor
+final class PanelResultChecker: CheckRequesting {
+    let result: ScanResult
+    let gate: Gate?
+    let applied: () async -> Void
+
+    init(_ result: ScanResult, gate: Gate? = nil, applied: @escaping () async -> Void = {}) {
+        self.result = result
+        self.gate = gate
+        self.applied = applied
+    }
+
+    func check(_ area: ScanArea) async -> ScanResult {
+        await gate?.wait()
+        await applied()
+        return result
+    }
+}
+
+/// HostBox holds the hosted panel of a test for a fake that is made before
+/// it.
+@MainActor
+final class HostBox {
+    var panel: HostedPanel?
 }
 
 /// renderPanel draws `view` at `size`, once dark (`.darkAqua`) and once

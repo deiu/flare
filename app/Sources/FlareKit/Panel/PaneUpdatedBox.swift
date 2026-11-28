@@ -1,15 +1,17 @@
 import SwiftUI
 
-// The box of an update that was updated and still has flaws (Part B row 22;
-// `paneUpdated`, which reads `updateNote` with no check): "Updated to
-// <version> <time>" in the green of a done act, then what stays open, then
-// the flaws that stay, at most 5, and "and N more". A flaw row shows its
+// The box of the flaws that stay open (`paneUpdated`): of an update that was
+// updated and still has flaws, with no check (Part B row 22), and of a
+// "partly" or "not fixed" result of "Check again" (Part B row 21, drawn by
+// `CheckBanner`). "Updated to <version> <time>" in the green of a done act
+// when the update has one, then what stays open, then the flaws that stay,
+// at most 5, and "and N more". A flaw row shows its
 // level in plain words and every tag of `flawTags`, as the flaw rows of the
 // pane (`PaneFlawLine`, R807). It is in the attack tone
 // only when every flaw is sure; with a flaw in doubt it has the calm look and
 // quieter words, because Flare is not sure that the flaws apply
 // (doubt-means-not-sure). It sits above the reason box, so the person reads
-// first that the update did not fix everything.
+// first that the update or the check did not fix everything.
 
 /// PaneUpdatedBox draws `paneUpdated` of one update.
 struct PaneUpdatedBox: View {

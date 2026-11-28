@@ -225,9 +225,8 @@ func flawCountWords(_ count: Int) -> String {
 
 /// flawsHeading gives the heading of the flaws of the pane of the two-part
 /// panel, or nil when the thing has no flaw, so the section never says
-/// "Fixes 0 flaws". After a check that found the thing fixed, the heading
-/// says what the update did (`fixed`, Task 4 of the plan of the two-part
-/// panel).
+/// "Fixes 0 flaws". Over the snapshot of a fixed result, the heading says
+/// what the update did, "Fixed N flaws" (`fixed`; `paneParts` decides).
 func flawsHeading(_ count: Int, fixed: Bool = false) -> String? {
     guard count > 0 else { return nil }
     return "\(fixed ? "Fixed" : "Fixes") \(flawCountWords(count))"

@@ -149,7 +149,7 @@ public struct PanelView: View {
             .frame(width: PanelTheme.listWidth)
             Pane(
                 presenter: presenter, model: model, tab: tab, rows: rows, selection: selection, held: held,
-                now: now, exists: exists, claude: claudeApp,
+                now: now, exists: exists, claude: claudeApp, checks: checks, ignore: ignore,
                 choose: { choice in
                     // A way out of an empty tab shows the updates of that
                     // tab, also when the list showed the Ignored list.
@@ -188,9 +188,9 @@ public struct PanelView: View {
 
 /// PanelCheckObserver draws its content again when the check controller
 /// changes, because the panel's controller is optional and a property
-/// wrapper cannot be. PopoverView has its own private copy, which goes with
-/// it in the delete task.
-private struct PanelCheckObserver<Content: View>: View {
+/// wrapper cannot be. The root and the pane use it. PopoverView has its own
+/// private copy, which goes with it in the delete task.
+struct PanelCheckObserver<Content: View>: View {
     @ObservedObject var checks: CheckController
     @ViewBuilder let content: () -> Content
 

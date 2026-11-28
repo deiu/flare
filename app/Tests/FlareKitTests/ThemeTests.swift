@@ -189,6 +189,12 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
         ("hovered more link", [P.ink1, P.accentTint], [P.accent]),
         ("action bar", [P.actionBarFill], all),
         ("hovered button in the action bar", [P.actionBarFill, P.hover], all),
+        // The small note of an Ignore above the action bar (O6): its words
+        // and "Undo", with the hover of "Undo"; a failed note has its words
+        // on the attack tint.
+        ("small note", [P.ink1, P.ink3], [P.t1, P.accent]),
+        ("hovered Undo", [P.ink1, P.ink3, P.accentTint], [P.accent]),
+        ("failed small note", [P.ink1, P.attackTint], [P.t1]),
     ]
     let names: [(Color, String)] = [(P.t1, "t1"), (P.t2, "t2"), (P.t3, "t3"), (P.accent, "accent")]
     let tones: [(String, Color, Color)] = [

@@ -270,30 +270,3 @@ private func shown(_ output: ScanOutput) -> (Presenter, Date) {
         ]))
     try await renderPanel(panel(presenter, now: now), name: "row-long")
 }
-
-/// PanelResultChecker answers every check with one result, as the app's
-/// scheduler answers a check with the run that covers it. It runs `applied`
-/// first, because the scheduler gives the result to the presenter before the
-/// check ends (`Scheduler.onResult`).
-@MainActor
-private final class PanelResultChecker: CheckRequesting {
-    let result: ScanResult
-    let applied: () async -> Void
-
-    init(_ result: ScanResult, applied: @escaping () async -> Void = {}) {
-        self.result = result
-        self.applied = applied
-    }
-
-    func check(_ area: ScanArea) async -> ScanResult {
-        await applied()
-        return result
-    }
-}
-
-/// HostBox holds the hosted panel of a test for a fake that is made before
-/// it.
-@MainActor
-private final class HostBox {
-    var panel: HostedPanel?
-}

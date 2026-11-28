@@ -49,9 +49,11 @@ func panelTone(of group: ReasonGroup) -> PanelTone {
 /// (O2), because only that update is the most urgent of all; the card of
 /// another tab named its tab, which the tab bar of the panel already shows.
 /// A selected thing that the tab does not list (`index` nil) is no first
-/// row, so it has none.
-func paneEyebrow(tab: UrgencyTab, index: Int?) -> String? {
-    guard let index, tab == .urgent, index == 0 else { return nil }
+/// row, so it has none, and neither has a result that ends the update
+/// (`CheckState.endsTheCard`): a fixed update is not the thing to do first.
+/// `check` is the check that the pane shows (`panelShownCheck`).
+func paneEyebrow(tab: UrgencyTab, index: Int?, check: CheckState?) -> String? {
+    guard check?.endsTheCard != true, let index, tab == .urgent, index == 0 else { return nil }
     return cardLabel(tab: tab, index: index)
 }
 
@@ -437,11 +439,14 @@ func paneCommandIsLong(_ command: String) -> Bool {
     return lines > paneCommandLines || command.count > paneCommandLines * paneCommandLineChars
 }
 
-/// PaneUpdated is the box of a thing that was updated and still has flaws,
-/// which the pane shows with no check (Part B row 22), as the card did: the
-/// note of `updateNote`, and the flaws that stay open, at most
-/// `stillThereShown` of them, then "and N more" (R674).
-struct PaneUpdated {
+/// PaneUpdated is the box of the flaws that stay open: the box of a thing
+/// that was updated and still has flaws, which the pane shows with no check
+/// too (Part B row 22), as the card did, and the box of a "partly" or "not
+/// fixed" result of "Check again" (Part B row 21). It holds the note (the
+/// note of `updateNote`, or for a sure result with no update, the headline of
+/// the red box), and the flaws that stay open, at most `stillThereShown` of
+/// them, then "and N more" (R674).
+struct PaneUpdated: Equatable {
     let note: UpdateNote
     /// The flaws that the box lists, each with its tags.
     let rows: [PaneFlawLine]
@@ -454,23 +459,55 @@ struct PaneUpdated {
 /// as the flaw rows of the pane do, so one flaw reads the same in both
 /// places; the old box showed only "Exploited", with the level word in
 /// apricot (R807).
-struct PaneFlawLine {
+struct PaneFlawLine: Equatable {
     let flaw: Flaw
     let tags: [FlawTag]
+
+    /// Two lines are the same when they name the same flaw with the same
+    /// tags. `Flaw` is the decoded engine record and is not Equatable; its ID
+    /// names it in the output.
+    static func == (a: PaneFlawLine, b: PaneFlawLine) -> Bool {
+        a.flaw.id == b.flaw.id && a.tags == b.tags
+    }
 }
 
-/// paneUpdated gives the updated box of `thing` with no check, or nil when
-/// it has none. With no check, `updateNote` gives nil only when the thing
-/// was not updated (it has no `updated_at` or no version); an updated thing
-/// always has the box, whatever its flaws, because it is on the list. The
-/// flaws that stay open are those that a "not fixed" check would list
-/// (`flawsStillThere`), with the count of the card: the length of the flaw
-/// list, else the count of flaws. A thing with no flaw list shows the
-/// headline only, with no "more".
-func paneUpdated(_ thing: Thing, now: Date) -> PaneUpdated? {
-    guard let note = updateNote(thing, outcome: nil, now: now) else { return nil }
-    let count = thing.flawList.isEmpty ? thing.flaws : thing.flawList.count
-    let left = flawsStillThere(.notFixed(count: count), thing: thing)
+/// paneUpdated gives the box of the flaws that stay open of `thing`, or nil
+/// when it has none. With no check (`outcome` nil), `updateNote` gives nil
+/// only when the thing was not updated (it has no `updated_at` or no
+/// version); an updated thing always has the box, whatever its flaws,
+/// because it is on the list. Its flaws are those that a "not fixed" check
+/// would list (`flawsStillThere`), with the count of the card: the length of
+/// the flaw list, else the count of flaws.
+///
+/// For a "partly" or a "not fixed" result, `thing` is the thing as the output
+/// after the check has it, and the box is the one that the old card drew
+/// (`CheckResultView`): the updated box of `updateNote` when it gives one (an
+/// update, or flaws in doubt, which give the calm look), else the red box
+/// with the headline of the result, `CheckWords.partly` or
+/// `CheckWords.notFixed`. Every other outcome has no box. A thing with no flaw
+/// list shows the headline only, with no "more".
+func paneUpdated(_ thing: Thing, outcome: CheckOutcome? = nil, now: Date) -> PaneUpdated? {
+    let note: UpdateNote
+    let left: (flaws: [Flaw], remaining: Int)
+    switch outcome {
+    case nil:
+        guard let updated = updateNote(thing, outcome: nil, now: now) else { return nil }
+        let count = thing.flawList.isEmpty ? thing.flaws : thing.flawList.count
+        note = updated
+        left = flawsStillThere(.notFixed(count: count), thing: thing)
+    case .partly(let fixed, let of, let still)?:
+        note =
+            updateNote(thing, outcome: outcome, now: now)
+            ?? UpdateNote(title: nil, headline: CheckWords.partly(fixed: fixed, of: of, still: still.count), sure: true)
+        left = flawsStillThere(.partly(fixed: fixed, of: of, still: still), thing: thing)
+    case .notFixed(let count)?:
+        note =
+            updateNote(thing, outcome: outcome, now: now)
+            ?? UpdateNote(title: nil, headline: CheckWords.notFixed(count: count), sure: true)
+        left = flawsStillThere(.notFixed(count: count), thing: thing)
+    case .fixed?, .couldNotCheck?, .leftList?:
+        return nil
+    }
     let listed = left.flaws.prefix(stillThereShown).map { PaneFlawLine(flaw: $0, tags: flawTags($0)) }
     let more = !listed.isEmpty && left.remaining > listed.count ? left.remaining - listed.count : nil
     return PaneUpdated(note: note, rows: listed, more: more)
@@ -592,4 +629,331 @@ func flawTooltip(_ flaw: Flaw) -> String {
     var lines = [flaw.title, flawFixWords(flaw)]
     if let link = webLink(flaw.url) { lines.append(link.absoluteString) }
     return lines.joined(separator: "\n")
+}
+
+// MARK: The actions and the results of the pane (Task 4)
+
+/// PanelLeftButton is a button at the left of the action bar.
+enum PanelLeftButton: Equatable {
+    /// "Ignore" (R538, R547).
+    case ignore
+    /// "Check again" (R674).
+    case checkAgain
+    /// The check runs: `CheckAgainLook.checkingWords` beside the ring, which
+    /// turns only when `turns` (it stands still with Reduce motion on). It
+    /// takes no press, as the controller refuses a second check.
+    case checking(turns: Bool)
+    /// "Show again" of a gone update that is ignored (R734).
+    case showAgain
+}
+
+/// PanelMainButton is the main button at the right of the action bar, with
+/// the sign of Return (M7, R798).
+enum PanelMainButton: Equatable {
+    /// The end button of the card (`cardEndButton`, B4, B5): open, "Open in
+    /// Claude" or "Copy prompt". Never `.none`, which gives no main button.
+    case end(CardEndButton)
+    /// "Next" (`CheckWords.next`): after a result that ends the update, or
+    /// on a gone result.
+    case next
+}
+
+/// PanelActions is what the action bar of the pane shows.
+struct PanelActions: Equatable {
+    let left: [PanelLeftButton]
+    let main: PanelMainButton?
+
+    /// True when the bar has no button; the pane then draws no bar (Part B
+    /// row 38), and the note of an Ignore sits at its bottom (B14).
+    var isEmpty: Bool { left.isEmpty && main == nil }
+}
+
+/// checkButton gives the check button of the bar for the state of its check.
+private func checkButton(_ state: CheckState?, reduceMotion: Bool) -> PanelLeftButton {
+    guard state?.isChecking == true else { return .checkAgain }
+    return .checking(turns: CheckAgainLook.of(checking: true, reduceMotion: reduceMotion).turns)
+}
+
+/// panelActions gives the action bar of the pane of `thing`, whose shown
+/// check is `check` (`panelShownCheck`). The left buttons follow the card
+/// of today: "Ignore" only with an ignore controller (`canIgnore`) and for a
+/// thing that has one (`showsIgnore`: not the Docker group, M2), "Check
+/// again" only with a check controller (`canCheck`), and neither after a
+/// fixed or a left-list result, which are only snapshots (`offersCardActions`,
+/// R538). The main button is "Next" after such a result (R674), else the end
+/// button `end` of the card, and none for `.none` (Part B row 38).
+func panelActions(
+    thing: Thing, check: CheckState?, canIgnore: Bool, canCheck: Bool, end: CardEndButton, reduceMotion: Bool
+) -> PanelActions {
+    var left: [PanelLeftButton] = []
+    if offersCardActions(check) {
+        if canIgnore && showsIgnore(thing) { left.append(.ignore) }
+        if canCheck { left.append(checkButton(check, reduceMotion: reduceMotion)) }
+    }
+    let main: PanelMainButton?
+    if check?.endsTheCard == true {
+        main = .next
+    } else {
+        main = end == .none ? nil : .end(end)
+    }
+    return PanelActions(left: left, main: main)
+}
+
+/// goneActions gives the action bar of a gone result (R734, M13). An ignored
+/// update offers "Show again" until the person pressed it (`askedBack`),
+/// with an ignore controller; an update with no proof offers "Check again"
+/// when the app kept it as it was shown (`checkable`), with a check
+/// controller. "Next" (`PanelModel.moveOn`) shows for every result, also
+/// when the tab has no row left, because no row is selected while the result
+/// shows and "Next" is its only way out: with no row it clears the result,
+/// and the pane shows the tab as it is (R808). The old gone view had "Next"
+/// only for "Fixed", and none when no next item was left (R734); R808
+/// changes that for the panel.
+func goneActions(_ result: GoneResult, canShowAgain: Bool, canCheck: Bool, reduceMotion: Bool) -> PanelActions {
+    var left: [PanelLeftButton] = []
+    switch result {
+    case .ignored(_, _, let askedBack):
+        if canShowAgain && !askedBack { left.append(.showAgain) }
+    case .noProof(_, let checkable, let check):
+        if checkable && canCheck { left.append(checkButton(check, reduceMotion: reduceMotion)) }
+    case .checkFixed, .checkLeftList, .fixed:
+        break
+    }
+    return PanelActions(left: left, main: .next)
+}
+
+/// panelShowsGone says whether the pane may show the gone result of a tab
+/// in `state`: only while the screen shows the results of a scan (a list,
+/// or all clear after the last fix), as the held result does
+/// (`drawsHeldCard`). An engine that needs an update empties every tab for a
+/// time, so the person's selection is gone there too, but the update did not
+/// leave, and "not on the list" with "no proof" would be wrong words; the
+/// first scan has no list yet. `PanelModel` keeps the gone result, so it
+/// shows again when the results come back and the update is still gone.
+func panelShowsGone(_ state: Screen.State) -> Bool {
+    state == .things || state == .allClear
+}
+
+/// panelShownCheck gives the check result that the pane of `thing` shows.
+/// `state` is `CheckController.state(for:)`.
+///
+/// - A held result shows by the ID of its snapshot, as on the card.
+/// - The Docker group shows the state of its main entry (a check of the
+///   group runs on it, R674) only while it runs, through the gate of the
+///   card (`shownCheck`): its state is the state of one entry, and the
+///   entries of the group are Task 6.
+/// - Any other thing shows its own state while its check runs, and a done
+///   state that does not end the update ("partly", "not fixed", "could not
+///   check"), as the old detail view did, which the pane replaces
+///   (`PopoverView`, `DetailView(check:)`). So a result that the person
+///   left during the check, or after it ("Next" of a held result, a click on
+///   another row), shows again when the update is selected. A done state
+///   that ends the update shows only when held, because its bar would be
+///   only "Next" with nothing to dismiss.
+///
+/// The card's rule (`cardContext` in the old `PopoverView`) keeps its copy
+/// until the delete task.
+func panelShownCheck(
+    thing: Thing, groupMain: Thing?, held: HeldCard?, state: (Thing.ID) -> CheckState?
+) -> CheckState? {
+    if let held { return shownCheck(state(held.snapshot.id), held: true) }
+    if let groupMain { return shownCheck(state(groupMain.id), held: false) }
+    guard let check = state(thing.id), !check.endsTheCard else { return nil }
+    return check
+}
+
+/// PaneParts says which parts of the pane of one update show under its
+/// header and its result block.
+struct PaneParts: Equatable {
+    /// True when the reason box and the fix show: the update still needs
+    /// its fix.
+    let fix: Bool
+    /// The heading of the flaws section (`flawsHeading`), or nil for no
+    /// flaws section.
+    let flawsHeading: String?
+}
+
+/// paneParts gives the parts of the pane of a thing with `flaws` flaws whose
+/// shown check is `check` (`panelShownCheck`). A fixed result is a snapshot
+/// with nothing left to fix, so it has no reason box and no fix, as the old
+/// card hid its details (`CheckState.endsTheCard`); it shows the flaws of the
+/// snapshot under "Fixed N flaws", the approved picture of the fixed pane
+/// (`shots/dark-fixed.png` of the prototype). A result that left the list
+/// has no proof of a fix, so it shows no flaws either. Every other state
+/// shows the whole pane, with "Fixes N flaws".
+func paneParts(check: CheckState?, flaws: Int) -> PaneParts {
+    switch check {
+    case .done(.fixed, _, _)?:
+        PaneParts(fix: false, flawsHeading: flawsHeading(flaws, fixed: true))
+    case .done(.leftList, _, _)?:
+        PaneParts(fix: false, flawsHeading: nil)
+    default:
+        PaneParts(fix: true, flawsHeading: flawsHeading(flaws))
+    }
+}
+
+/// PaneResultLine is a result of the pane that has no flaws to list: its
+/// kind, which gives its glyph and its tone, its headline and the lines
+/// under it.
+struct PaneResultLine: Equatable {
+    enum Kind: Equatable {
+        /// "Fixed. <name> has no known flaws now.", in the green of a done
+        /// act (`#fixed`).
+        case fixed
+        /// "<name> is no longer on the list.", with no proof of a fix.
+        case leftList
+        /// "Flare could not check this: <reason>".
+        case couldNotCheck
+        /// "<name> is ignored." (R734).
+        case ignored
+        /// "<name> is not on the list after the last scan." (R734).
+        case noProof
+    }
+
+    let kind: Kind
+    let headline: String
+    /// The quiet lines under the headline: the count of Docker images that
+    /// still need action, what the fix removed and when, "Flare has no proof
+    /// that it is fixed.", or "Flare shows it again after the next scan.".
+    let lines: [String]
+}
+
+/// PaneResult is one result block at the top of the pane.
+enum PaneResult: Equatable {
+    /// The box of the flaws that stay open (`paneUpdated`).
+    case box(PaneUpdated)
+    /// A result with no flaws to list.
+    case line(PaneResultLine)
+}
+
+/// paneResult gives the result block at the top of the pane of `thing`, or
+/// nil for none, the switch of today's `CheckResultView` for a done check:
+/// "Fixed", "no longer on the list" and "could not check" with the count of
+/// Docker images that still need action (`CheckWords.imagesLeft`), and the
+/// box of the flaws that stay open for "partly" and "not fixed"
+/// (`paneUpdated`). With no result, and while the check runs, it is the
+/// updated box of a thing that was updated, as the card showed it with no
+/// press; a running check shows in the action bar ("Checking…",
+/// `CheckAgainLook.checkingWords`). This changes the old rule of
+/// `CheckResultView`, whose card showed "Checking <name>…"
+/// (`CheckWords.checking`) in place of the box while the check ran (R808):
+/// the bar says it now, so the box keeps its place. The result
+/// replaces the updated box, so a fixed snapshot of an updated app never
+/// also says that its flaws are still open. `thing` is the thing that the
+/// pane shows (`mainCard`): the snapshot of a fixed or left result, else the
+/// thing after the check.
+func paneResult(check: CheckState?, thing: Thing, now: Date) -> PaneResult? {
+    guard case .done(let outcome, let name, let imagesLeft)? = check else {
+        return paneUpdated(thing, now: now).map(PaneResult.box)
+    }
+    let left = imagesLeft.flatMap(CheckWords.imagesLeft).map { [$0] } ?? []
+    switch outcome {
+    case .fixed:
+        return .line(PaneResultLine(kind: .fixed, headline: CheckWords.fixed(name), lines: left))
+    case .leftList:
+        return .line(PaneResultLine(kind: .leftList, headline: CheckWords.leftList(name), lines: left))
+    case .couldNotCheck(let why):
+        return .line(PaneResultLine(kind: .couldNotCheck, headline: CheckWords.couldNotCheck(why), lines: left))
+    case .partly, .notFixed:
+        return paneUpdated(thing, outcome: outcome, now: now).map(PaneResult.box)
+    }
+}
+
+/// paneGone gives the result blocks of a gone result (R734, Part B row 18),
+/// with the words of today's gone view: "Fixed" with what the fix removed
+/// and when (`CheckWords.fixedCount`, with `checkedAgo` of the done time,
+/// none for a row of a dry scan), the ignored line and, after "Show again",
+/// "Flare shows it again after the next scan.", and the no proof lines. A
+/// check of an update with no proof that ended with no done row adds its own
+/// result under them (`paneResult` of `shown`, the update as it was shown),
+/// as the old gone view did; a running check shows in the action bar.
+func paneGone(_ result: GoneResult, shown: Thing?, now: Date) -> [PaneResult] {
+    switch result {
+    case .checkFixed(let name):
+        return [.line(PaneResultLine(kind: .fixed, headline: CheckWords.fixed(name), lines: []))]
+    case .checkLeftList(let name):
+        return [.line(PaneResultLine(kind: .leftList, headline: CheckWords.leftList(name), lines: []))]
+    case .fixed(let name, let count, let doneAt, _):
+        let line = CheckWords.fixedCount(count, ago: doneAt.map { checkedAgo($0, now: now) })
+        return [.line(PaneResultLine(kind: .fixed, headline: CheckWords.fixed(name), lines: line.map { [$0] } ?? []))]
+    case .ignored(let name, _, let askedBack):
+        return [
+            .line(
+                PaneResultLine(
+                    kind: .ignored, headline: CheckWords.ignored(name),
+                    lines: askedBack ? [CheckWords.showsAgainAfterScan] : []))
+        ]
+    case .noProof(let name, _, let check):
+        var results: [PaneResult] = [
+            .line(PaneResultLine(kind: .noProof, headline: CheckWords.notOnList(name), lines: [CheckWords.noProof]))
+        ]
+        if case .done? = check, let shown, let result = paneResult(check: check, thing: shown, now: now) {
+            results.append(result)
+        }
+        return results
+    }
+}
+
+/// SmallNoteLook is what the small note of an Ignore says and how (O6, Part B
+/// row 12).
+struct SmallNoteLook: Equatable {
+    let text: String
+    /// The thing that "Undo" shows again, or nil for a note with no Undo.
+    let undo: Thing.ID?
+    /// True for a note that says that an Ignore or a Show again did not
+    /// happen: it has the attack tone, so it never reads as a done ignore
+    /// (R550).
+    let failed: Bool
+    /// The most lines of the words, or nil for no limit: a failed Ignore
+    /// gives the engine's reason in full (`messageLineLimit`, R550).
+    let lineLimit: Int?
+}
+
+/// smallNote gives the small note of `note`, the note of the bottom line of
+/// today (R550): a note with Undo is a done ignore, and a note with no Undo
+/// says that Flare did not do what the person asked. The old
+/// `BottomLineView` keeps its own copy of this look until the delete task.
+func smallNote(_ note: IgnoreNote) -> SmallNoteLook {
+    SmallNoteLook(
+        text: note.text, undo: note.undo, failed: note.undo == nil, lineLimit: messageLineLimit(.ignored(note)))
+}
+
+// MARK: What the pane shows
+
+/// PaneShown is what the pane of a tab shows.
+enum PaneShown {
+    /// The selected update, as `mainCard` gives it.
+    case update(Thing)
+    /// The gone result of a selection of the person that left (M13).
+    case gone(Thing.ID)
+    /// The calm block of an empty tab.
+    case empty(UrgencyTab)
+    /// Nothing: a state that has its own block (Task 7).
+    case nothing
+}
+
+/// paneShown gives what the pane of `tab` shows, in this order: the update
+/// of the selected row (`selection`, with `thing` from `mainCard`, nil when
+/// no thing backs it), else the gone result of the tab (`gone`) when no row
+/// is selected and the screen shows the results of a scan
+/// (`panelShowsGone`), else the calm block of an empty tab
+/// (`panelEmptyTab`), else nothing.
+func paneShown(
+    tab: UrgencyTab, selection: Thing.ID?, thing: Thing?, gone: Thing.ID?, state: Screen.State, rows: [Thing.ID]
+) -> PaneShown {
+    if selection != nil, let thing { return .update(thing) }
+    if selection == nil, let gone, panelShowsGone(state) { return .gone(gone) }
+    if let empty = panelEmptyTab(tab, state: state, rows: rows) { return .empty(empty) }
+    return .nothing
+}
+
+extension Presenter {
+    /// askedBack gives the IDs of the things that the person asked back with
+    /// Undo or "Show again" while their marks are not yet removed
+    /// (`PendingIgnore.State.asksBack`): a gone result of such a thing says
+    /// "Flare shows it again after the next scan." (`goneResult`). The old
+    /// `PopoverView` keeps its own copy until the delete task.
+    var askedBack: Set<Thing.ID> {
+        Set(pendingIgnores.filter(\.state.asksBack).map(\.thingID))
+    }
 }

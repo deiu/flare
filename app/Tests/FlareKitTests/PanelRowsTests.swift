@@ -47,14 +47,24 @@ func onlyAThreatGivesTheReasonAColor(name: String, code: String, notSure: Bool, 
     #expect(panelTone(of: try reasonThing(code, notSure: notSure)) == want, "\(name)")
 }
 
+// A result that ends the update has no eyebrow: a fixed update is not the
+// thing to do first (R808).
 @Test(arguments: [
-    ("the first row of the Urgent tab", UrgencyTab.urgent, 0 as Int?, cardLabel(tab: .urgent, index: 0) as String?),
-    ("the second row of the Urgent tab", .urgent, 1, nil),
-    ("the first row of the High tab", .high, 0, nil),
-    ("a thing that the Urgent tab does not list", .urgent, nil, nil),
+    ("the first row of the Urgent tab", UrgencyTab.urgent, 0 as Int?, nil as CheckState?,
+     cardLabel(tab: .urgent, index: 0) as String?),
+    ("the second row of the Urgent tab", .urgent, 1, nil, nil),
+    ("the first row of the High tab", .high, 0, nil, nil),
+    ("a thing that the Urgent tab does not list", .urgent, nil, nil, nil),
+    ("the first Urgent row with a fixed result", .urgent, 0, .done(.fixed, name: "Example", imagesLeft: nil), nil),
+    ("the first Urgent row with a result that left the list", .urgent, 0,
+     .done(.leftList, name: "Example", imagesLeft: nil), nil),
+    ("the first Urgent row with a not fixed result", .urgent, 0,
+     .done(.notFixed(count: 1), name: "Example", imagesLeft: nil), cardLabel(tab: .urgent, index: 0)),
 ])
-func onlyTheFirstUrgentRowHasTheEyebrow(name: String, tab: UrgencyTab, index: Int?, want: String?) {
-    #expect(paneEyebrow(tab: tab, index: index) == want, "\(name)")
+func onlyTheFirstUrgentRowHasTheEyebrow(
+    name: String, tab: UrgencyTab, index: Int?, check: CheckState?, want: String?
+) {
+    #expect(paneEyebrow(tab: tab, index: index, check: check) == want, "\(name)")
 }
 
 // The heading of a group takes the tone of the group's sign code (O7, B6),
@@ -682,4 +692,354 @@ func eachFlawHasTheSquareOfItsLevel(name: String, level: String, exploited: Bool
 func theTooltipOfAFlawHoldsItsTitleFixAndAddress(name: String, url: String, fixedIn: String, want: [String]) throws {
     let thing = try paneThing(["flaw_list": [paneFlaw("F", url: url, fixedIn: fixedIn)]])
     #expect(flawTooltip(thing.flawList[0]).split(separator: "\n").map(String.init) == want, "\(name)")
+}
+
+// MARK: The actions and the results of the pane (Task 4)
+
+/// The time of the pane in the rows below: 2027-01-15T09:00:00Z, the time
+/// of the output of `paneThing`.
+private let paneNow = ISO8601DateFormatter().date(from: "2027-01-15T09:00:00Z")!
+
+/// boxThing is an app with `count` flaws in its list, the last `doubtful` of
+/// them not sure; `updated` gives it an update two hours before `paneNow`.
+private func boxThing(count: Int, doubtful: Int = 0, updated: Bool = false) throws -> Thing {
+    var fields: [String: Any] = [
+        "name": "Example Notes", "flaws": count,
+        "flaw_list": (0..<count).map { paneFlaw("CVE-\($0)", notSure: $0 >= count - doubtful) },
+    ]
+    if updated {
+        fields["version"] = "2.0"
+        fields["updated_from"] = "1.9"
+        fields["updated_at"] = "2027-01-15T07:00:00Z"
+    }
+    return try paneThing(fields)
+}
+
+// The action bar follows the card of today (Part B row 38, R538, R674): Ignore
+// and Check again only with their controllers, no Ignore for the Docker group
+// (M2), a ring while the check runs that stands still with Reduce motion on,
+// only "Next" after a fixed or left result, and no main button for `.none`.
+@MainActor
+@Test func theActionBarShowsTheButtonsOfTheCardOfToday() throws {
+    let app = try paneThing([:])
+    let group = try paneThing(["id": "docker", "kind": "docker", "name": "Docker images"])
+    let settings = CardEndButton.open(.openSettings, .softwareUpdate)
+    let rows: [(String, Thing, CheckState?, Bool, Bool, CardEndButton, Bool, PanelActions)] = [
+        ("an update with both controllers", app, nil, true, true, .copyPrompt, false,
+         PanelActions(left: [.ignore, .checkAgain], main: .end(.copyPrompt))),
+        ("no ignore controller gives no Ignore", app, nil, false, true, .copyPrompt, false,
+         PanelActions(left: [.checkAgain], main: .end(.copyPrompt))),
+        ("no check controller gives no Check again", app, nil, true, false, .copyPrompt, false,
+         PanelActions(left: [.ignore], main: .end(.copyPrompt))),
+        ("the Docker group has no Ignore", group, nil, true, true, .copyPrompt, false,
+         PanelActions(left: [.checkAgain], main: .end(.copyPrompt))),
+        ("the open button is the main button", app, nil, true, true, settings, false,
+         PanelActions(left: [.ignore, .checkAgain], main: .end(settings))),
+        ("an update with no end button has no main button", app, nil, true, true, .none, false,
+         PanelActions(left: [.ignore, .checkAgain], main: nil)),
+        ("a running check turns its ring", app, .checking(name: "Example"), true, true, .copyPrompt, false,
+         PanelActions(left: [.ignore, .checking(turns: true)], main: .end(.copyPrompt))),
+        ("a running check stands still with Reduce motion on", app, .checking(name: "Example"), true, true,
+         .copyPrompt, true, PanelActions(left: [.ignore, .checking(turns: false)], main: .end(.copyPrompt))),
+        ("a fixed result has only Next", app, .done(.fixed, name: "Example", imagesLeft: nil), true, true,
+         .copyPrompt, false, PanelActions(left: [], main: .next)),
+        ("a result that left the list has only Next", app, .done(.leftList, name: "Example", imagesLeft: nil),
+         true, true, .copyPrompt, false, PanelActions(left: [], main: .next)),
+        ("a not fixed result keeps the buttons", app, .done(.notFixed(count: 3), name: "Example", imagesLeft: nil),
+         true, true, .copyPrompt, false, PanelActions(left: [.ignore, .checkAgain], main: .end(.copyPrompt))),
+        ("a check that could not run keeps the buttons", app,
+         .done(.couldNotCheck(.busy), name: "Example", imagesLeft: nil), true, true, .none, false,
+         PanelActions(left: [.ignore, .checkAgain], main: nil)),
+        ("no controller and no end button give an empty bar", app, nil, false, false, .none, false,
+         PanelActions(left: [], main: nil)),
+    ]
+    for (name, thing, check, canIgnore, canCheck, end, reduceMotion, want) in rows {
+        let got = panelActions(
+            thing: thing, check: check, canIgnore: canIgnore, canCheck: canCheck, end: end, reduceMotion: reduceMotion)
+        #expect(got == want, "\(name)")
+    }
+}
+
+// The bar of a gone result (R734, M13): "Show again" for an ignored update
+// until the person pressed it, "Check again" for an update with no proof
+// that the app kept, and "Next" for every result, also with no row left in
+// the tab, because it is the only way out (R808; the model's row "Next on a
+// gone result with no row left shows the empty tab").
+@MainActor
+@Test func theBarOfAGoneResultOffersItsWayOn() throws {
+    let output = try decodeScanOutput(
+        JSONSerialization.data(withJSONObject: [
+            "schema": 4, "generated": "2027-01-15T09:00:00Z", "things": [[String: Any]](),
+            "ignored": [
+                ["id": "x", "place": "mac", "kind": "app", "name": "Example", "location": "/Applications/Example.app",
+                 "when": "today", "ignored_at": "2027-01-15T08:00:00Z", "by_agent": false]
+            ],
+        ] as [String: Any]))
+    let item = try #require(output.ignored.first)
+    let fixed = GoneResult.fixed(name: "Example", count: nil, doneAt: nil, tab: .urgent)
+    let rows: [(String, GoneResult, Bool, Bool, PanelActions)] = [
+        ("a fixed update has Next", fixed, true, true, PanelActions(left: [], main: .next)),
+        ("the fix of a check has Next", .checkFixed(name: "Example"), true, true,
+         PanelActions(left: [], main: .next)),
+        ("a check that found it gone has Next", .checkLeftList(name: "Example"), true, true,
+         PanelActions(left: [], main: .next)),
+        ("an ignored update offers Show again", .ignored(name: "Example", item: item, askedBack: false), true, true,
+         PanelActions(left: [.showAgain], main: .next)),
+        ("after Show again it offers it no more", .ignored(name: "Example", item: item, askedBack: true), true, true,
+         PanelActions(left: [], main: .next)),
+        ("no ignore controller gives no Show again", .ignored(name: "Example", item: item, askedBack: false), false,
+         true, PanelActions(left: [], main: .next)),
+        ("a kept update with no proof offers Check again", .noProof(name: "Example", checkable: true, check: nil),
+         true, true, PanelActions(left: [.checkAgain], main: .next)),
+        ("its running check turns the ring",
+         .noProof(name: "Example", checkable: true, check: .checking(name: "Example")), true, true,
+         PanelActions(left: [.checking(turns: true)], main: .next)),
+        ("no check controller gives no Check again", .noProof(name: "Example", checkable: true, check: nil), true,
+         false, PanelActions(left: [], main: .next)),
+        ("an update that the app never saw offers no check", .noProof(name: "This item", checkable: false, check: nil),
+         true, true, PanelActions(left: [], main: .next)),
+    ]
+    for (name, result, canShowAgain, canCheck, want) in rows {
+        let got = goneActions(result, canShowAgain: canShowAgain, canCheck: canCheck, reduceMotion: false)
+        #expect(got == want, "\(name)")
+    }
+}
+
+// A gone result shows only while the screen shows the results of a scan: an
+// engine that needs an update empties the tabs, but no update left, and the
+// first scan has no list yet (R734, M13).
+@Test(arguments: [
+    ("a list", Screen.State.things, true),
+    ("all clear after the last fix", .allClear, true),
+    ("an engine that needs an update", .needsUpdate, false),
+    ("the first scan", .firstScan, false),
+])
+func aGoneResultShowsOnlyOverTheResultsOfAScan(name: String, state: Screen.State, want: Bool) {
+    #expect(panelShowsGone(state) == want, "\(name)")
+}
+
+// The pane shows the check of its update (R674, R808): the held result by
+// the ID of its snapshot; else, as the old detail view, the state of the
+// thing while its check runs or when it is done and does not end the update;
+// a done state that ends the update only when held; and the Docker group
+// only the running check of its main entry, as the card.
+@MainActor
+@Test func thePaneShowsTheCheckOfItsUpdate() throws {
+    let thing = try paneThing(["id": "new"])
+    let group = try paneThing(["id": "docker", "kind": "docker", "name": "Docker images"])
+    let entry = try paneThing(["id": "entry", "kind": "docker_entry"])
+    let held = HeldCard(id: "new", snapshot: try paneThing(["id": "old"]), outcome: .notFixed(count: 1), tab: .urgent)
+    let heldFixed = HeldCard(id: "new", snapshot: try paneThing(["id": "old"]), outcome: .fixed, tab: .urgent)
+    let done = CheckState.done(.notFixed(count: 1), name: "Example", imagesLeft: nil)
+    let couldNot = CheckState.done(.couldNotCheck(.busy), name: "Example", imagesLeft: nil)
+    let fixed = CheckState.done(.fixed, name: "Example", imagesLeft: nil)
+    let left = CheckState.done(.leftList, name: "Example", imagesLeft: nil)
+    let checking = CheckState.checking(name: "Example")
+    let rows: [(String, Thing, Thing?, HeldCard?, [Thing.ID: CheckState], CheckState?)] = [
+        ("no check shows nothing", thing, nil, nil, [:], nil),
+        ("a running check shows", thing, nil, nil, ["new": checking], checking),
+        ("not held and not fixed shows", thing, nil, nil, ["new": done], done),
+        ("not held and could not check shows", thing, nil, nil, ["new": couldNot], couldNot),
+        ("not held and fixed shows nothing", thing, nil, nil, ["new": fixed], nil),
+        ("not held and left the list shows nothing", thing, nil, nil, ["new": left], nil),
+        ("a held result shows by the ID of its snapshot", thing, nil, held, ["old": done, "new": checking], done),
+        ("a held fixed result shows", thing, nil, heldFixed, ["old": fixed], fixed),
+        ("a check of the Docker group shows by its main entry", group, entry, nil,
+         ["entry": checking, "docker": done], checking),
+        ("the Docker group not held shows nothing", group, entry, nil, ["entry": done, "docker": done], nil),
+    ]
+    for (name, shown, main, held, states, want) in rows {
+        let got = panelShownCheck(thing: shown, groupMain: main, held: held) { states[$0] }
+        #expect(got == want, "\(name)")
+    }
+}
+
+// The result block at the top of the pane (Part B rows 19 to 22): the words
+// of `CheckWords` for each result, the count of Docker images left, and the
+// box of the flaws that stay open for "partly" and "not fixed": the updated
+// box when `updateNote` gives one (an update, or flaws in doubt, calm), else
+// the red box with the headline of the result. With no result, and while the
+// check runs, it is the updated box of an updated thing.
+@MainActor
+@Test func eachCheckResultGivesItsBlock() throws {
+    let plain = try boxThing(count: 7)
+    let updated = try boxThing(count: 7, updated: true)
+    let doubt = try boxThing(count: 3, doubtful: 1)
+    let ids = (2..<7).map { "CVE-\($0)" }
+    func line(_ kind: PaneResultLine.Kind, _ headline: String, _ lines: [String] = []) -> PaneResult {
+        .line(PaneResultLine(kind: kind, headline: headline, lines: lines))
+    }
+    func done(_ outcome: CheckOutcome, left: Int? = nil) -> CheckState {
+        .done(outcome, name: "Example Notes", imagesLeft: left)
+    }
+    let rows: [(String, CheckState?, Thing, PaneResult?)] = [
+        ("no check and no update gives nothing", nil, plain, nil),
+        ("fixed", done(.fixed), plain, line(.fixed, CheckWords.fixed("Example Notes"))),
+        ("fixed with Docker images left", done(.fixed, left: 4), plain,
+         line(.fixed, CheckWords.fixed("Example Notes"), [try #require(CheckWords.imagesLeft(4))])),
+        ("fixed with no Docker image left", done(.fixed, left: 0), plain, line(.fixed, CheckWords.fixed("Example Notes"))),
+        ("left the list", done(.leftList), plain, line(.leftList, CheckWords.leftList("Example Notes"))),
+        ("could not check", done(.couldNotCheck(.busy)), plain,
+         line(.couldNotCheck, CheckWords.couldNotCheck(.busy))),
+        ("partly, sure, not updated: the red box", done(.partly(fixed: 2, of: 7, still: ids)), plain,
+         .box(
+            PaneUpdated(
+                note: UpdateNote(title: nil, headline: CheckWords.partly(fixed: 2, of: 7, still: 5), sure: true),
+                rows: ids.prefix(5).map { id in PaneFlawLine(flaw: plain.flawList.first { $0.id == id }!, tags: []) },
+                more: nil))),
+        ("not fixed, sure, not updated: the red box with the first 5", done(.notFixed(count: 7)), plain,
+         .box(
+            PaneUpdated(
+                note: UpdateNote(title: nil, headline: CheckWords.notFixed(count: 7), sure: true),
+                rows: plain.flawList.prefix(5).map { PaneFlawLine(flaw: $0, tags: []) }, more: 2))),
+        ("not fixed with a flaw in doubt: the calm box", done(.notFixed(count: 3)), doubt,
+         .box(
+            PaneUpdated(
+                note: UpdateNote(
+                    title: nil, headline: CheckWords.stillOpen(fixed: 0, of: 3, still: 3, sure: false), sure: false),
+                rows: doubt.flawList.map { PaneFlawLine(flaw: $0, tags: []) }, more: nil))),
+        ("partly on an updated thing: the updated box", done(.partly(fixed: 2, of: 7, still: ids)), updated,
+         .box(
+            PaneUpdated(
+                note: try #require(updateNote(updated, outcome: .partly(fixed: 2, of: 7, still: ids), now: paneNow)),
+                rows: updated.flawList.suffix(5).map { PaneFlawLine(flaw: $0, tags: []) }, more: nil))),
+    ]
+    for (name, check, thing, want) in rows {
+        #expect(paneResult(check: check, thing: thing, now: paneNow) == want, "\(name)")
+    }
+    // With no result, and while the check runs (R808: the bar says
+    // "Checking…"), the updated box of the update: its note with a title,
+    // sure, the first 5 flaws that stay open and 2 more.
+    let first5 = (0..<5).map { "CVE-\($0)" }
+    for (name, check) in [
+        ("no check on an updated thing gives the updated box", nil as CheckState?),
+        ("a running check keeps the updated box", .checking(name: "Example Notes")),
+    ] {
+        guard case .box(let box)? = paneResult(check: check, thing: updated, now: paneNow) else {
+            Issue.record("\(name): no box")
+            continue
+        }
+        #expect(box.note.title != nil, "\(name)")
+        #expect(box.note.sure, "\(name)")
+        #expect(box.rows.map(\.flaw.id) == first5, "\(name)")
+        #expect(box.more == 2, "\(name)")
+    }
+}
+
+// The parts of the pane that a result leaves (R808): every part with no
+// result and while the check runs or the update still needs its fix; a
+// fixed snapshot keeps only its flaws, under "Fixed N flaws", as the
+// approved picture `shots/dark-fixed.png`; a result that left the list,
+// with no proof, keeps none.
+@Test(arguments: [
+    ("no check", nil as CheckState?, PaneParts(fix: true, flawsHeading: flawsHeading(5))),
+    ("checking", .checking(name: "Example"), PaneParts(fix: true, flawsHeading: flawsHeading(5))),
+    ("not fixed", .done(.notFixed(count: 5), name: "Example", imagesLeft: nil),
+     PaneParts(fix: true, flawsHeading: flawsHeading(5))),
+    ("could not check", .done(.couldNotCheck(.busy), name: "Example", imagesLeft: nil),
+     PaneParts(fix: true, flawsHeading: flawsHeading(5))),
+    ("fixed", .done(.fixed, name: "Example", imagesLeft: nil),
+     PaneParts(fix: false, flawsHeading: flawsHeading(5, fixed: true))),
+    ("left the list", .done(.leftList, name: "Example", imagesLeft: nil), PaneParts(fix: false, flawsHeading: nil)),
+])
+func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: PaneParts) {
+    #expect(paneParts(check: check, flaws: 5) == want, "\(name)")
+}
+
+// What the pane shows, in order (R808): the selected update, else the gone
+// result of the tab when no row is selected over the results of a scan,
+// else the calm block of an empty tab, else nothing.
+@MainActor
+@Test func thePaneShowsTheSelectionThenTheGoneResultThenTheEmptyTab() throws {
+    let thing = try paneThing(["id": "a"])
+    /// shown names a `PaneShown`, which holds a `Thing` that is not
+    /// `Equatable`.
+    func shown(_ value: PaneShown) -> String {
+        switch value {
+        case .update(let thing): "update \(thing.id)"
+        case .gone(let id): "gone \(id)"
+        case .empty(let tab): "empty \(tab)"
+        case .nothing: "nothing"
+        }
+    }
+    let rows: [(String, Thing.ID?, Thing?, Thing.ID?, Screen.State, [Thing.ID], String)] = [
+        ("a selection", "a", thing, nil, .things, ["a"], "update a"),
+        ("a gone result against a selection", "a", thing, "g", .things, ["a"], "update a"),
+        ("a gone result with no selection", nil, nil, "g", .things, ["a"], "gone g"),
+        ("a gone result against an empty tab", nil, nil, "g", .things, [], "gone g"),
+        ("a gone result over all clear", nil, nil, "g", .allClear, [], "gone g"),
+        ("a gone result in a state that is not a list", nil, nil, "g", .needsUpdate, [], "nothing"),
+        ("an empty tab", nil, nil, nil, .things, [], "empty urgent"),
+        ("a selection that no thing backs", "a", nil, "g", .things, [], "empty urgent"),
+        ("all clear with nothing", nil, nil, nil, .allClear, [], "nothing"),
+    ]
+    for (name, selection, selected, gone, state, tabRows, want) in rows {
+        let got = paneShown(tab: .urgent, selection: selection, thing: selected, gone: gone, state: state, rows: tabRows)
+        #expect(shown(got) == want, "\(name)")
+    }
+}
+
+// A gone result says what today's gone view says (R734, Part B row 18), and
+// a check of an update with no proof that ended adds its own result under
+// it, with the update as it was shown.
+@MainActor
+@Test func eachGoneResultGivesItsBlocks() throws {
+    let output = try decodeScanOutput(
+        JSONSerialization.data(withJSONObject: [
+            "schema": 4, "generated": "2027-01-15T09:00:00Z", "things": [[String: Any]](),
+            "ignored": [
+                ["id": "x", "place": "mac", "kind": "app", "name": "Example", "location": "/Applications/Example.app",
+                 "when": "today", "ignored_at": "2027-01-15T08:00:00Z", "by_agent": false]
+            ],
+        ] as [String: Any]))
+    let item = try #require(output.ignored.first)
+    let shown = try boxThing(count: 3)
+    // An updated update has a box with no result, so a running check that
+    // added a block would show.
+    let updatedShown = try boxThing(count: 3, updated: true)
+    let doneAt = paneNow.addingTimeInterval(-20 * 60)
+    func line(_ kind: PaneResultLine.Kind, _ headline: String, _ lines: [String] = []) -> PaneResult {
+        .line(PaneResultLine(kind: kind, headline: headline, lines: lines))
+    }
+    let noProof = line(.noProof, CheckWords.notOnList("Example"), [CheckWords.noProof])
+    let notFixed = CheckState.done(.notFixed(count: 3), name: "Example", imagesLeft: nil)
+    let rows: [(String, GoneResult, Thing?, [PaneResult])] = [
+        ("the fix of a check", .checkFixed(name: "Example"), nil, [line(.fixed, CheckWords.fixed("Example"))]),
+        ("a check that found it gone", .checkLeftList(name: "Example"), nil,
+         [line(.leftList, CheckWords.leftList("Example"))]),
+        ("fixed by a scan, with the count and the time",
+         .fixed(name: "Example", count: .flaws(3), doneAt: doneAt, tab: .urgent), nil,
+         [line(.fixed, CheckWords.fixed("Example"),
+               [try #require(CheckWords.fixedCount(.flaws(3), ago: checkedAgo(doneAt, now: paneNow)))])]),
+        ("fixed by a dry scan with no count", .fixed(name: "Example", count: nil, doneAt: nil, tab: .urgent), nil,
+         [line(.fixed, CheckWords.fixed("Example"))]),
+        ("ignored", .ignored(name: "Example", item: item, askedBack: false), nil,
+         [line(.ignored, CheckWords.ignored("Example"))]),
+        ("ignored, after Show again", .ignored(name: "Example", item: item, askedBack: true), nil,
+         [line(.ignored, CheckWords.ignored("Example"), [CheckWords.showsAgainAfterScan])]),
+        ("no proof", .noProof(name: "Example", checkable: true, check: nil), shown, [noProof]),
+        ("no proof while its check runs",
+         .noProof(name: "Example", checkable: true, check: .checking(name: "Example")), updatedShown, [noProof]),
+        ("no proof with a check that ended not fixed", .noProof(name: "Example", checkable: true, check: notFixed),
+         shown, [noProof, try #require(paneResult(check: notFixed, thing: shown, now: paneNow))]),
+    ]
+    for (name, result, kept, want) in rows {
+        #expect(paneGone(result, shown: kept, now: paneNow) == want, "\(name)")
+    }
+}
+
+// The small note of an Ignore (Part B row 12, R550): a done ignore offers
+// Undo in two lines at most; a note with no Undo says that Flare did not do
+// what the person asked, in the attack tone and with no line limit.
+@Test(arguments: [
+    ("a done ignore", IgnoreNote(text: "Example ignored", undo: "x"), "x" as Thing.ID?, false, 2 as Int?),
+    ("a failed ignore", IgnoreNote(text: "Flare could not ignore Example. A reason.", undo: nil), nil, true, nil),
+])
+func theSmallNoteOffersUndoOrSaysWhatFailed(
+    name: String, note: IgnoreNote, undo: Thing.ID?, failed: Bool, lineLimit: Int?
+) {
+    let look = smallNote(note)
+    #expect(look.undo == undo, "\(name)")
+    #expect(look.failed == failed, "\(name)")
+    #expect(look.lineLimit == lineLimit, "\(name)")
 }

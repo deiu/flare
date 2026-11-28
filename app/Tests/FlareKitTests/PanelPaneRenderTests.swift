@@ -314,3 +314,524 @@ private func updatedThing(doubt: Bool) -> [String: Any] {
             "flaw_list": flaws,
         ]), name: "pane-flaw-malicious")
 }
+
+// MARK: The action bar, check results, gone results and the note (Task 4)
+
+/// The time of the output of `paneThing`'s renders, and the time of a result
+/// after a check: six minutes later.
+private let checkedAt = "2026-11-28T09:45:00Z"
+
+/// paneOutput makes an output of `things` at `generated`, with the other
+/// top keys of `extra` (done, ignored).
+private func paneOutput(
+    _ things: [[String: Any]], generated: String = "2026-11-28T09:39:00Z", extra: [String: Any] = [:]
+) throws -> ScanOutput {
+    var body: [String: Any] = ["schema": 4, "generated": generated, "texts": paneTexts, "things": things]
+    body.merge(extra) { _, new in new }
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: body))
+}
+
+/// notesThing is the second update of the Urgent tab of these renders, with
+/// its own fix, because the pane shows it after an Ignore.
+private func notesThing(when: String = "today") -> [String: Any] {
+    paneThing([
+        "id": "app|notes", "name": "Example Notes", "location": "/Applications/Example Notes.app", "when": when,
+        "reason": ["code": "critical", "label": "Critical flaw"],
+        "effort": ["code": "update", "label": "Update, a few min"],
+        "action": [
+            "type": "update_app", "title": "Update Example Notes to 5.2",
+            "steps": ["Open Example Notes.", "Choose Check for Updates in its menu, then install 5.2."],
+        ],
+    ])
+}
+
+/// doneRow is the done row of `id` that a scan after the press wrote.
+private func doneRow(_ id: String, name: String) -> [String: Any] {
+    ["id": id, "name": name, "place": "mac", "kind": "app", "when": "today", "done_at": "2026-11-28T09:44:00Z",
+     "finding_count": 3]
+}
+
+/// quietIgnore is an ignore controller whose note never goes by itself:
+/// its wait sleeps until the test wakes it.
+@MainActor
+private func quietIgnore(_ marks: FakeMarks = FakeMarks(), sleep: ManualSleep = ManualSleep(), now: Date)
+    -> IgnoreController
+{
+    IgnoreController(
+        runner: marks, store: DictStore(), calendar: Calendar(identifier: .gregorian), now: { now },
+        sleep: { try await sleep.sleep($0) }, scanNow: {})
+}
+
+/// CheckRig is the panel of one check: the presenter that shows the output
+/// before the press, the model with the update selected by the person, and
+/// the controllers of the pane.
+@MainActor
+private struct CheckRig {
+    let presenter = Presenter()
+    let model = PanelModel()
+    let before: ScanOutput
+    let now: Date
+    let ignore: IgnoreController
+    var claude: EditorApp?
+    var exists: (String) -> Bool = { _ in true }
+
+    init(_ things: [[String: Any]], select id: Thing.ID) throws {
+        before = try paneOutput(things)
+        now = before.generated.addingTimeInterval(120)
+        ignore = quietIgnore(now: now)
+        presenter.apply(.output(before), now: now)
+        model.settle(rows: presenter.panelRows(held: nil, press: nil))
+        model.select(id, in: presenter.shownTab)
+    }
+
+    func view(checks: CheckController? = nil) -> PanelView {
+        let claude = claude
+        var view = PanelView(
+            presenter: presenter, model: model, now: now, scanNow: {}, findClaude: { claude }, ignore: ignore,
+            checks: checks)
+        view.exists = exists
+        return view
+    }
+
+    /// check presses "Check again" on the selected update through the
+    /// press of the pane (`pressCheckAgain`), lets the check end with
+    /// `result`, applied to the presenter before the end, as the scheduler
+    /// does, then settles the selection on the rows, as `PanelView` does.
+    func check(_ id: Thing.ID, result: ScanResult) async throws -> CheckController {
+        let presenter = presenter
+        let now = now
+        let checks = CheckController(
+            checker: PanelResultChecker(result) {
+                if case .output(let after) = result { presenter.apply(.output(after), now: now.addingTimeInterval(360)) }
+            })
+        let thing = try #require(presenter.thing(id))
+        let target = panelCheckTarget(
+            thing: thing, row: id, tab: presenter.shownTab, group: presenter.dockerGroup(id), output: presenter.output)
+        await pressCheckAgain(target, model: model, checks: checks, presenter: presenter)
+        model.settle(rows: presenter.panelRows(held: checks.held, press: model.press))
+        return checks
+    }
+}
+
+/// sevenFlaws is the browser with seven flaws, so a result can list five
+/// and say "and N more".
+private func sevenFlaws(_ fields: [String: Any] = [:]) -> [String: Any] {
+    var thing = paneThing([
+        "flaws": 7, "critical": 2,
+        "counts": ["exploited": 2, "likely": 4, "critical": 2, "high": 2, "medium": 1, "low": 1, "unknown": 1],
+        "flaw_list": paneFlawList(7, fixed: "142.0.7444.60"),
+    ])
+    thing.merge(fields) { _, new in new }
+    return thing
+}
+
+/// partlyFields are the fields of the browser of `sevenFlaws` after a fix
+/// of its first two flaws, the two used in real attacks: the last 5 flaws of
+/// the list, with the counts and the reason that agree with them.
+private func partlyFields() -> [String: Any] {
+    [
+        "flaws": 5, "critical": 0,
+        "counts": ["exploited": 0, "likely": 4, "critical": 0, "high": 2, "medium": 1, "low": 1, "unknown": 1],
+        "flaw_list": Array(paneFlawList(7, fixed: "142.0.7444.60").dropFirst(2)),
+        "reason": ["code": "security_fix", "label": "Security fix"],
+    ]
+}
+
+// A check that runs: "Checking…" with the ring in the action bar, and the
+// pane as it was (`check-checking`).
+@MainActor
+@Test func aCheckThatRunsShowsInTheActionBar() async throws {
+    let rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
+    let gate = Gate()
+    let checks = CheckController(checker: PanelResultChecker(.locked, gate: gate))
+    let thing = try #require(rig.presenter.thing("app|browser"))
+    let task = Task { await checks.check(thing, shownAt: rig.before.generated, tab: .urgent, group: nil, after: { nil }) }
+    for _ in 0..<1_000 where checks.state(for: "app|browser")?.isChecking != true { await Task.yield() }
+    #expect(checks.state(for: "app|browser")?.isChecking == true)
+    try await renderPanel(rig.view(checks: checks), name: "check-checking")
+    gate.open()
+    await task.value
+}
+
+// The results of "Check again" (Part B rows 19 to 22): "Fixed" with "Next"
+// and no reason box or fix (`#fixed`), the red box of the flaws that remain
+// with "and N more", not fixed, the calm box of doubt, could not check, left
+// the list, and the updated box of a "partly" result.
+@MainActor
+@Test func eachCheckResultRendersInThePane() async throws {
+    let gone: [[String: Any]] = [notesThing()]
+    // Fixed: the scan after the press wrote a done row.
+    var rig = try CheckRig([sevenFlaws(), notesThing()], select: "app|browser")
+    var checks = try await rig.check(
+        "app|browser",
+        result: .output(try paneOutput(gone, generated: checkedAt, extra: ["done": [doneRow("app|browser", name: "Example Browser")]])))
+    #expect(checks.held?.outcome == .fixed)
+    try await renderPanel(rig.view(checks: checks), name: "check-fixed")
+    // Partly: the two flaws used in real attacks are gone, five stay.
+    rig = try CheckRig([sevenFlaws(), notesThing()], select: "app|browser")
+    let still = Array(paneFlawList(7, fixed: "142.0.7444.60").dropFirst(2))
+    checks = try await rig.check(
+        "app|browser",
+        result: .output(try paneOutput([sevenFlaws(partlyFields()), notesThing()], generated: checkedAt)))
+    #expect(checks.held?.outcome == .partly(fixed: 2, of: 7, still: still.compactMap { $0["id"] as? String }))
+    try await renderPanel(rig.view(checks: checks), name: "check-partly")
+    // Not fixed: every flaw stays; the box lists 5 and "and 2 more".
+    rig = try CheckRig([sevenFlaws(), notesThing()], select: "app|browser")
+    checks = try await rig.check(
+        "app|browser", result: .output(try paneOutput([sevenFlaws(), notesThing()], generated: checkedAt)))
+    #expect(checks.held?.outcome == .notFixed(count: 7))
+    try await renderPanel(rig.view(checks: checks), name: "check-not-fixed")
+    // Not fixed, with a flaw in doubt: the calm box, "may still be open".
+    var doubtFlaws = paneFlawList(7, fixed: "142.0.7444.60")
+    doubtFlaws[6]["not_sure"] = true
+    let doubt = sevenFlaws(["flaw_list": doubtFlaws])
+    rig = try CheckRig([doubt, notesThing()], select: "app|browser")
+    checks = try await rig.check(
+        "app|browser", result: .output(try paneOutput([doubt, notesThing()], generated: checkedAt)))
+    try await renderPanel(rig.view(checks: checks), name: "check-doubt-not-fixed")
+    // Could not check: another scan held the engine.
+    rig = try CheckRig([sevenFlaws(), notesThing()], select: "app|browser")
+    checks = try await rig.check("app|browser", result: .locked)
+    #expect(checks.held?.outcome == .couldNotCheck(.busy))
+    try await renderPanel(rig.view(checks: checks), name: "check-could-not")
+    // Left the list with no done row: no proof of a fix, and "Next".
+    rig = try CheckRig([sevenFlaws(), notesThing()], select: "app|browser")
+    checks = try await rig.check("app|browser", result: .output(try paneOutput(gone, generated: checkedAt)))
+    #expect(checks.held?.outcome == .leftList)
+    try await renderPanel(rig.view(checks: checks), name: "check-left")
+    // Partly on an updated thing: the updated box in place of the red box.
+    let updated: [String: Any] = [
+        "version": "141.0.7390.108", "updated_from": "140.0.7339.80", "updated_at": "2026-11-28T07:39:00Z",
+    ]
+    rig = try CheckRig([sevenFlaws(updated), notesThing()], select: "app|browser")
+    checks = try await rig.check(
+        "app|browser",
+        result: .output(
+            try paneOutput(
+                [sevenFlaws(updated.merging(partlyFields()) { _, new in new }), notesThing()],
+                generated: checkedAt)))
+    try await renderPanel(rig.view(checks: checks), name: "check-updated-partly")
+}
+
+// A fix that empties the whole list keeps its result over the all clear
+// state, and a fix that empties the Urgent tab keeps the tab of the press,
+// with its row "Fixed" in the list (`check-held-all-clear`,
+// `check-held-tab-emptied`; R674, R800).
+@MainActor
+@Test func aHeldResultStaysWhenTheFixEmptiesItsTabOrTheList() async throws {
+    // The progress line of the Urgent tab counts the fix (R548).
+    let done: [String: Any] = [
+        "done": [doneRow("app|browser", name: "Example Browser")], "progress": ["mac": ["done": 1, "left": 0]],
+    ]
+    var rig = try CheckRig([paneThing([:])], select: "app|browser")
+    var checks = try await rig.check(
+        "app|browser", result: .output(try paneOutput([], generated: checkedAt, extra: done)))
+    #expect(rig.presenter.screen.state == .allClear)
+    try await renderPanel(rig.view(checks: checks), name: "held-all-clear")
+    rig = try CheckRig([paneThing([:]), notesThing(when: "this_week")], select: "app|browser")
+    checks = try await rig.check(
+        "app|browser", result: .output(try paneOutput([notesThing(when: "this_week")], generated: checkedAt, extra: done)))
+    #expect(rig.presenter.shownTab == .high)
+    #expect(cardTab(held: checks.held, shown: rig.presenter.shownTab) == .urgent)
+    try await renderPanel(rig.view(checks: checks), name: "held-tab-emptied")
+}
+
+// Gone results (Part B row 18, R734): the update that the person selected
+// left the list with a scan. A done row says "Fixed" with the count and the
+// time; an ignored update offers "Show again"; any other gone update says
+// that Flare has no proof, with "Check again". No row is selected, and "Next"
+// goes on to the row at its place.
+@MainActor
+@Test func eachGoneResultRendersInThePane() async throws {
+    let cases: [(String, [String: Any])] = [
+        ("gone-fixed", ["done": [doneRow("app|browser", name: "Example Browser")]]),
+        ("gone-ignored", ["ignored": [
+            ["id": "app|browser", "place": "mac", "kind": "app", "name": "Example Browser",
+             "location": "/Applications/Example Browser.app", "when": "today",
+             "ignored_at": "2026-11-28T09:44:00Z", "by_agent": true]
+        ]]),
+        ("gone-no-proof", [:]),
+    ]
+    for (name, extra) in cases {
+        let rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
+        rig.presenter.apply(
+            .output(try paneOutput([notesThing()], generated: checkedAt, extra: extra)), now: rig.now)
+        rig.model.settle(rows: rig.presenter.panelRows(held: nil, press: nil))
+        #expect(rig.model.gone[.urgent]?.id == "app|browser", "\(name)")
+        #expect(rig.model.selected[.urgent] == nil, "\(name)")
+        let checks = CheckController(checker: PanelResultChecker(.locked))
+        try await renderPanel(rig.view(checks: checks), name: name)
+    }
+    // The last update of the tab is gone: "Next" is still its way out
+    // (R808), and after it the tab shows as it is, empty (`gone-last`).
+    let rig = try CheckRig([paneThing([:]), notesThing(when: "this_week")], select: "app|browser")
+    rig.presenter.apply(
+        .output(
+            try paneOutput(
+                [notesThing(when: "this_week")], generated: checkedAt,
+                extra: ["done": [doneRow("app|browser", name: "Example Browser")]])),
+        now: rig.now)
+    rig.model.settle(rows: rig.presenter.panelRows(held: nil, press: nil))
+    #expect(rig.model.gone[.urgent]?.id == "app|browser")
+    #expect(rig.presenter.screen.tabs[.urgent]?.isEmpty == true)
+    // The tab rule shows the High tab now; the person goes back to Urgent.
+    rig.presenter.chooseTab(.urgent)
+    let view = rig.view(checks: CheckController(checker: PanelResultChecker(.locked)))
+    try await renderPanel(view, name: "gone-last")
+    rig.model.moveOn(tab: .urgent)
+    try await renderPanel(view, name: "gone-last-next")
+}
+
+// The small note of an Ignore above the action bar (O6, Part B row 12):
+// "<name> ignored" with "Undo", after the row left and the row at its place
+// is selected; and a failed Ignore in the attack tone, with the engine's
+// whole reason and no Undo.
+@MainActor
+@Test func theNoteOfAnIgnoreRendersAboveTheActionBar() async throws {
+    var rig = try CheckRig([paneThing([:]), notesThing(), sevenFlaws([
+            "id": "app|third", "name": "Example Third", "location": "/Applications/Example Third.app",
+            "action": ["type": "update_app", "title": "Update Example Third to 3.1", "steps": ["Open Example Third."]],
+        ])],
+        select: "app|browser")
+    let thing = try #require(rig.presenter.thing("app|browser"))
+    rig.model.ignorePressed(tab: .urgent)
+    await rig.ignore.ignore(thing)
+    rig.presenter.setPending(rig.ignore.entries)
+    rig.model.settle(rows: rig.presenter.panelRows(held: nil, press: nil))
+    #expect(rig.model.selected[.urgent] == "app|notes")
+    #expect(rig.ignore.note?.undo == "app|browser")
+    try await renderPanel(rig.view(), name: "note-undo")
+    let reason = "The engine refused the mark, because the database of the engine is locked by another program that"
+        + " writes to it. Close the other program, then try again."
+    rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
+    let failing = IgnoreController(
+        runner: FakeMarks(ignores: [.failed(reason)]), store: DictStore(), calendar: Calendar(identifier: .gregorian),
+        now: { rig.now }, sleep: { try await ManualSleep().sleep($0) }, scanNow: {})
+    await failing.ignore(thing)
+    #expect(failing.note?.undo == nil)
+    var view = PanelView(presenter: rig.presenter, model: rig.model, now: rig.now, scanNow: {}, ignore: failing)
+    view.exists = { _ in true }
+    try await renderPanel(view, name: "note-failed")
+}
+
+// The main button of the action bar (B4, B5, Part B row 38): the open button
+// of an app with its short words, "Open in Claude" with Claude Desktop, "Copy
+// prompt" without it, and no main button for an app whose bundle is gone.
+@MainActor
+@Test func eachMainButtonOfTheActionBarRenders() async throws {
+    var rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
+    try await renderPanel(rig.view(checks: CheckController(checker: PanelResultChecker(.locked))), name: "bar-open")
+    let tool = toolThing(command: "brew upgrade node")
+    rig = try CheckRig([tool, notesThing()], select: "homebrew|node")
+    rig.claude = EditorApp(
+        id: SystemClaudeDesktop.bundleID, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
+    try await renderPanel(rig.view(checks: CheckController(checker: PanelResultChecker(.locked))), name: "bar-claude")
+    rig.claude = nil
+    try await renderPanel(rig.view(checks: CheckController(checker: PanelResultChecker(.locked))), name: "bar-copy")
+    rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
+    rig.exists = { _ in false }
+    try await renderPanel(rig.view(checks: CheckController(checker: PanelResultChecker(.locked))), name: "bar-none")
+}
+
+// The note of an Ignore shows in the band above the action bar and goes
+// after its 5 seconds (R550, O6). The pane observes the ignore controller,
+// so the note goes with no other change of the panel. It replaces the old
+// popover's `thePopoverGivesTheLineBackWhenTheNoteGoes`, which measured a
+// height that the fixed panel cannot change. The presenter does not learn
+// the pending ignore here, so only the note changes the band. The top band
+// of the pane (the header and the reason box) stays as it is, so the note
+// takes its place at the bottom and moves nothing above it.
+@MainActor
+@Test func theNoteGoesAfterItsTime() async throws {
+    let rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
+    let sleep = ManualSleep()
+    let ignore = quietIgnore(sleep: sleep, now: rig.now)
+    let host = await HostedPanel(
+        PanelView(presenter: rig.presenter, model: rig.model, now: rig.now, scanNow: {}, ignore: ignore))
+    let quiet = try await host.pixels(.aboveActionBar)
+    let top = try await host.pixels(.paneTop)
+    let thing = try #require(rig.presenter.thing("app|browser"))
+    await ignore.ignore(thing)
+    #expect(ignore.note != nil)
+    let shown = try await host.pixels(.aboveActionBar)
+    #expect(shown != quiet, "the note does not show above the action bar")
+    #expect(try await host.pixels(.paneTop) == top, "the note moves the top of the pane")
+    for _ in 0..<1_000 where sleep.durations.isEmpty { await Task.yield() }
+    sleep.wake(0)
+    for _ in 0..<1_000 where ignore.note != nil { await Task.yield() }
+    #expect(ignore.note == nil)
+    let after = try await host.pixels(.aboveActionBar)
+    #expect(after == quiet, "the note stays after its time")
+}
+
+// MARK: The presses of the pane (R808)
+
+// The press of "Check again" keeps the press in the model before the check
+// runs, because the app applies the result before the check ends, and the
+// held row takes the place of the press (M16).
+@MainActor
+@Test func thePressIsKeptBeforeTheCheckRuns() async throws {
+    let rig = try CheckRig([notesThing(), paneThing([:])], select: "app|browser")
+    let model = rig.model
+    var atCheck: PanelPress?
+    let checks = CheckController(checker: PanelResultChecker(.locked) { atCheck = model.press })
+    let thing = try #require(rig.presenter.thing("app|browser"))
+    let target = panelCheckTarget(
+        thing: thing, row: "app|browser", tab: .urgent, group: nil, output: rig.presenter.output)
+    await pressCheckAgain(target, model: model, checks: checks, presenter: rig.presenter)
+    #expect(atCheck == PanelPress(tab: .urgent, row: "app|browser", checked: "app|browser", index: 1))
+}
+
+// A fixed result is held, and "Next" selects the row at its place with no
+// gone result: the end of the check reads the rows without the held row, so
+// the held row does not give the choice back to the person.
+@MainActor
+@Test func nextAfterAHeldFixGivesTheRowAtItsPlace() async throws {
+    let rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
+    let checks = try await rig.check(
+        "app|browser",
+        result: .output(
+            try paneOutput(
+                [notesThing()], generated: checkedAt, extra: ["done": [doneRow("app|browser", name: "Example Browser")]])))
+    #expect(checks.held?.outcome == .fixed)
+    checks.dismissHeld()
+    rig.model.settle(rows: rig.presenter.panelRows(held: nil, press: rig.model.press))
+    #expect(rig.model.selected[.urgent] == "app|notes")
+    #expect(rig.model.gone[.urgent] == nil)
+}
+
+// The target of "Check again" (R674): a plain thing checks itself with the
+// time of its part of the output; the Docker group checks its main entry,
+// with the time of the Docker part, and keeps the group row.
+@MainActor
+@Test func checkAgainChecksTheThingOrTheMainEntryOfTheGroup() async throws {
+    let macAt = "2026-11-28T09:30:00Z"
+    let dockerAt = "2026-11-28T09:20:00Z"
+    let areas: [String: Any] = ["area_scans": ["mac": macAt, "docker": dockerAt]]
+    let presenter = Presenter()
+    let output = try paneOutput([paneThing([:])], extra: areas)
+    presenter.apply(.output(output), now: output.generated)
+    let thing = try #require(presenter.thing("app|browser"))
+    let plain = panelCheckTarget(thing: thing, row: "app|browser", tab: .urgent, group: nil, output: presenter.output)
+    #expect(plain.checked == "app|browser", "a plain thing")
+    #expect(plain.row == "app|browser", "a plain thing")
+    #expect(plain.shownAt == ISO8601DateFormatter().date(from: macAt), "a plain thing")
+    let url = try #require(
+        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
+    var body = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    body.merge(areas) { _, new in new }
+    let docker = try decodeScanOutput(JSONSerialization.data(withJSONObject: body))
+    presenter.apply(.output(docker), now: docker.generated.addingTimeInterval(60))
+    let group = try #require(presenter.dockerGroup("docker"))
+    let groupThing = try #require(presenter.thing("docker"))
+    let target = panelCheckTarget(
+        thing: groupThing, row: "docker", tab: .urgent, group: group, output: presenter.output)
+    #expect(target.checked == group.main.id, "the Docker group")
+    #expect(target.checked != "docker", "the Docker group")
+    #expect(target.row == "docker", "the Docker group")
+    #expect(target.shownAt == ISO8601DateFormatter().date(from: dockerAt), "the Docker group")
+}
+
+// A failed Ignore shows its update again, and the pane selects it again as
+// the choice of the person, by the rule of Undo, so the note that says why
+// stands beside it (R550, R808). The app gives the presenter the pending
+// ignores, and the view settles on the rows, at each change of the entries.
+@MainActor
+@Test func aFailedIgnoreSelectsItsUpdateAgain() async throws {
+    let rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
+    let failing = IgnoreController(
+        runner: FakeMarks(ignores: [.failed("A reason.")]), store: DictStore(),
+        calendar: Calendar(identifier: .gregorian), now: { rig.now }, sleep: { try await ManualSleep().sleep($0) },
+        scanNow: {})
+    var moved: [Thing.ID?] = []
+    let sink = failing.$entries.sink { entries in
+        rig.presenter.setPending(entries)
+        rig.model.settle(rows: rig.presenter.panelRows(held: nil, press: nil))
+        moved.append(rig.model.selected[.urgent])
+    }
+    defer { sink.cancel() }
+    let thing = try #require(rig.presenter.thing("app|browser"))
+    await pressIgnore(thing, tab: .urgent, model: rig.model, checks: nil, ignore: failing, presenter: rig.presenter)
+    // The row left while the write ran, and the row at its place was selected.
+    #expect(moved.contains("app|notes"))
+    #expect(failing.note?.undo == nil)
+    #expect(rig.model.selected[.urgent] == "app|browser")
+}
+
+// A "Check again" from the gone pane whose result is "not fixed" under the
+// same ID lists the update again: the settle selects it again, and its pane
+// shows the result, which is not held (R734, R808; `check-not-held`).
+@MainActor
+@Test func aCheckFromTheGonePaneShowsItsResultOnTheUpdate() async throws {
+    let rig = try CheckRig([sevenFlaws(), notesThing()], select: "app|browser")
+    rig.presenter.apply(.output(try paneOutput([notesThing()], generated: checkedAt)), now: rig.now)
+    rig.model.settle(rows: rig.presenter.panelRows(held: nil, press: nil))
+    #expect(rig.model.gone[.urgent]?.id == "app|browser")
+    let kept = try #require(rig.presenter.lastShown("app|browser"))
+    let back = try paneOutput([sevenFlaws(), notesThing()], generated: "2026-11-28T09:51:00Z")
+    let presenter = rig.presenter
+    let checks = CheckController(
+        checker: PanelResultChecker(.output(back)) { presenter.apply(.output(back), now: rig.now) })
+    await checks.check(kept.thing, shownAt: kept.shownAt, tab: nil, group: nil, after: { nil })
+    rig.model.settle(rows: rig.presenter.panelRows(held: checks.held, press: rig.model.press))
+    #expect(checks.held == nil)
+    #expect(rig.model.selected[.urgent] == "app|browser")
+    let thing = try #require(rig.presenter.thing("app|browser"))
+    let shown = panelShownCheck(thing: thing, groupMain: nil, held: nil) { checks.state(for: $0) }
+    #expect(shown == .done(.notFixed(count: 7), name: "Example Browser", imagesLeft: nil))
+    try await renderPanel(rig.view(checks: checks), name: "check-not-held")
+}
+
+// A second press of "Check again" while the check runs changes nothing: the
+// controller refuses the second check, and the press must not give the
+// selection back to the person early, so "Next" after the held fix still
+// gives the row at its place with no gone result.
+@MainActor
+@Test func aSecondPressDuringTheCheckChangesNothing() async throws {
+    let rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
+    let presenter = rig.presenter
+    let fixed = try paneOutput(
+        [notesThing()], generated: checkedAt, extra: ["done": [doneRow("app|browser", name: "Example Browser")]])
+    let gate = Gate()
+    let checks = CheckController(
+        checker: PanelResultChecker(.output(fixed), gate: gate) {
+            presenter.apply(.output(fixed), now: rig.now.addingTimeInterval(360))
+        })
+    let thing = try #require(presenter.thing("app|browser"))
+    let target = panelCheckTarget(thing: thing, row: "app|browser", tab: .urgent, group: nil, output: presenter.output)
+    let first = Task { await pressCheckAgain(target, model: rig.model, checks: checks, presenter: presenter) }
+    for _ in 0..<1_000 where checks.state(for: "app|browser")?.isChecking != true { await Task.yield() }
+    await pressCheckAgain(target, model: rig.model, checks: checks, presenter: presenter)
+    gate.open()
+    await first.value
+    rig.model.settle(rows: presenter.panelRows(held: checks.held, press: rig.model.press))
+    #expect(checks.held?.outcome == .fixed)
+    checks.dismissHeld()
+    rig.model.settle(rows: presenter.panelRows(held: nil, press: rig.model.press))
+    #expect(rig.model.selected[.urgent] == "app|notes")
+    #expect(rig.model.gone[.urgent] == nil)
+}
+
+// An Undo while the ignore is written drops the entry too, but it is no
+// failure: the Ignore does not select its update again, so a row that the
+// person chose after the Undo stays selected.
+@MainActor
+@Test func anUndoDuringTheWriteIsNoFailedIgnore() async throws {
+    let rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
+    let gate = Gate()
+    let marks = FakeMarks(gate: gate)
+    let ignore = IgnoreController(
+        runner: marks, store: DictStore(), calendar: Calendar(identifier: .gregorian), now: { rig.now },
+        sleep: { try await ManualSleep().sleep($0) }, scanNow: {})
+    let thing = try #require(rig.presenter.thing("app|browser"))
+    let press = Task {
+        await pressIgnore(thing, tab: .urgent, model: rig.model, checks: nil, ignore: ignore, presenter: rig.presenter)
+    }
+    for _ in 0..<1_000 where marks.calls.isEmpty { await Task.yield() }
+    await ignore.undo("app|browser")
+    rig.model.select("app|notes", in: .urgent)
+    gate.open()
+    await press.value
+    #expect(ignore.entries.isEmpty)
+    #expect(rig.model.selected[.urgent] == "app|notes")
+}

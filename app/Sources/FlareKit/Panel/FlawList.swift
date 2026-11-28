@@ -1,7 +1,8 @@
 import SwiftUI
 
 // The flaws of an update in the pane (prototype `.sec` with `.chips` and
-// `.flaw`; Part B row 37): the heading, the count chips, the note of a host
+// `.flaw`; Part B row 37): the heading of `paneParts` ("Fixes N flaws", or
+// "Fixed N flaws" over the snapshot of a fixed result), the count chips, the note of a host
 // browser, the first 5 flaw rows and "Show all N flaws", which unfolds the
 // rest in place (`paneFlawsShown`, M19; the state is `PanelModel.allFlaws`).
 // A row is the level square (`flawMark`), the title, then the level, the
@@ -17,6 +18,9 @@ import SwiftUI
 /// FlawList is the flaws section of one update, or nothing with no flaw.
 struct FlawList: View {
     let thing: Thing
+    /// The heading of the section (`PaneParts.flawsHeading`); nil draws
+    /// nothing.
+    let heading: String?
     /// True when the person unfolded every flaw of this update.
     let showsAll: Bool
     /// Unfolds every flaw of this update ("Show all N flaws").
@@ -25,7 +29,7 @@ struct FlawList: View {
     let fold: () -> Void
 
     var body: some View {
-        if let heading = flawsHeading(thing.flaws) {
+        if let heading {
             VStack(alignment: .leading, spacing: 0) {
                 SectionHeading(words: heading)
                 let chips = countChips(thing, lower: true)
