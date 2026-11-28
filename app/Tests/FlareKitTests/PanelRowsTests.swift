@@ -406,23 +406,32 @@ func onlyAThingInDoubtHasTheDashedTile(name: String, code: String, notSure: Bool
 }
 
 // The links of the header: the release notes of an app only (R515), and
-// the Dependabot page of a repo only (Part B rows 29 and 30). The words are
-// the contract of the links, so the test reads them.
+// the Dependabot page of a repo only (Part B rows 29 and 30), as a link of
+// its own only with no editor button: with one, the page is in the menu of
+// that button (R698), and before the editor list is loaded the pane cannot
+// tell yet, so it shows no link that would then move. The words are the
+// contract of the links, so the test reads them.
+private let paneEditorApp = EditorApp(
+    id: "com.example.editor", name: "Example Editor", url: URL(fileURLWithPath: "/Applications/Example Editor.app"))
+
 @Test(arguments: [
-    ("an app with release notes", "app", true, false, ["Release notes"]),
-    ("an app with no release notes", "app", false, false, []),
-    ("a runtime with release notes", "runtime", true, false, []),
-    ("an app with a Dependabot page", "app", false, true, []),
-    ("a repo with release notes and a Dependabot page", "repo", true, true, ["Dependabot"]),
-    ("a repo with no Dependabot page", "repo", false, false, []),
+    ("an app with release notes", "app", true, false, nil as EditorApp?, true, ["Release notes"]),
+    ("an app with no release notes", "app", false, false, nil, true, []),
+    ("a runtime with release notes", "runtime", true, false, nil, true, []),
+    ("an app with a Dependabot page", "app", false, true, nil, true, []),
+    ("a repo with release notes and a Dependabot page", "repo", true, true, nil, true, ["Dependabot"]),
+    ("a repo with no Dependabot page", "repo", false, false, nil, true, []),
+    ("a repo with an editor has Dependabot in its menu", "repo", false, true, paneEditorApp, true, []),
+    ("a repo before its editor list is loaded", "repo", false, true, nil, false, []),
+    ("an app before the editor list is loaded", "app", true, false, nil, false, ["Release notes"]),
 ])
 func theHeaderLinksAreTheReleaseNotesOfAnAppAndDependabotOfARepo(
-    name: String, kind: String, notes: Bool, dependabot: Bool, want: [String]
+    name: String, kind: String, notes: Bool, dependabot: Bool, editor: EditorApp?, loaded: Bool, want: [String]
 ) throws {
     var fields: [String: Any] = ["kind": kind]
     if notes { fields["release_notes_url"] = "https://example.com/notes" }
     if dependabot { fields["dependabot_url"] = "https://example.com/dependabot" }
-    let links = paneLinks(try paneThing(fields))
+    let links = paneLinks(try paneThing(fields), editor: editor, editorsLoaded: loaded)
     #expect(links.map(\.words) == want, "\(name)")
     let urls = links.map(\.url.absoluteString)
     #expect(
@@ -630,10 +639,10 @@ func theFlawsFoldAfterFiveAndFoldBack(name: String, total: Int, showAll: Bool, c
     #expect(shown.link?.words == words, "\(name)")
 }
 
-// A long command of the pane (`paneCommandIsLong`): more than 4 lines by its
-// line ends, or more characters than 4 lines of the widest line can hold
-// (4 x 52 = 208), which always wraps past 4 lines. A shorter command shows
-// whole, so the box never hides text without a button.
+// A long command of the pane (`paneCommandIsLong`): more than 4 lines once
+// each line wraps at the widest line of the box (52 characters), which
+// always draws past 4 lines. A shorter command shows whole, so the box never
+// hides text without a button, and a button always shows more.
 @Test(arguments: [
     ("a short command", "brew upgrade node", false),
     ("4 lines", "a\nb\nc\nd", false),
@@ -644,6 +653,158 @@ func theFlawsFoldAfterFiveAndFoldBack(name: String, total: Int, showAll: Bool, c
 ])
 func aCommandOfThePaneIsLongPastFourLines(name: String, command: String, want: Bool) {
     #expect(paneCommandIsLong(command) == want, "\(name)")
+}
+
+// The command box of an open plan step is narrower than the one of "How to
+// fix", so its cap counts its own widest line: 4 x 45 = 180 characters with
+// "$", and 4 x 47 = 188 for the snippet with none. A command of the plan
+// that the wide box would show whole wraps past 4 lines there.
+@Test(arguments: [
+    ("180 characters in a step", String(repeating: "a ", count: 90), planCommandLineChars, false),
+    ("181 characters in a step", String(repeating: "a ", count: 90) + "b", planCommandLineChars, true),
+    ("188 characters of a snippet", String(repeating: "a ", count: 94), planSnippetLineChars, false),
+    ("189 characters of a snippet", String(repeating: "a ", count: 94) + "b", planSnippetLineChars, true),
+    ("5 lines in a step", "a\nb\nc\nd\ne", planCommandLineChars, true),
+    // The line ends are no characters of a line: 4 full lines of 45 draw 4
+    // lines, though the text is 183 characters long.
+    ("4 lines of 45 in a step", Array(repeating: String(repeating: "a", count: 45), count: 4).joined(separator: "\n"),
+     planCommandLineChars, false),
+    ("one line of 181 in a step", String(repeating: "a", count: 181), planCommandLineChars, true),
+    ("2 lines that wrap to 5 in a step", String(repeating: "a", count: 90) + "\n" + String(repeating: "a", count: 91),
+     planCommandLineChars, true),
+] as [(String, String, Int, Bool)])
+func aCommandOfThePlanIsLongAtItsOwnWidth(name: String, command: String, lineChars: Int, want: Bool) {
+    #expect(paneCommandIsLong(command, lineChars: lineChars) == want, "\(name)")
+}
+
+// The arrow of the editor button has no words, so its VoiceOver label and
+// tooltip say what its menu holds (the rule of today's editor button).
+@Test(arguments: [
+    ("other editors and Dependabot", true, true, "Other editors and Dependabot"),
+    ("only Dependabot", false, true, "Dependabot"),
+    ("only other editors", true, false, "Other editors"),
+])
+func theArrowOfTheEditorButtonSaysWhatItsMenuHolds(name: String, editors: Bool, dependabot: Bool, label: String) {
+    var items: [EditorMenuItem] = []
+    if editors { items.append(.editor(paneEditorApp)) }
+    if dependabot { items.append(.dependabot(URL(string: "https://example.com/dependabot")!)) }
+    let words = editorMenuWords(items)
+    #expect(words.label == label, "\(name)")
+    #expect(words.help.contains("Dependabot") == dependabot, "\(name)")
+    #expect(words.help.contains("another editor") == editors, "\(name)")
+}
+
+/// planStep makes one step of a plan as the engine writes it.
+private func planStep(commands: [String] = [], checks: [String] = [], cooldown: [String] = []) -> [String: Any] {
+    ["kind": "update", "title": "Update the packages", "commands": commands, "checks": checks,
+     "cooldown_commands": cooldown, "cooldown_days": 14, "notes": ["A note."],
+     "packages": [["name": "example-package", "from": "1.0.0", "to": "1.0.1"]]]
+}
+
+/// planFolderFields makes one folder of a plan with `steps`.
+private func planFolderFields(_ steps: [[String: Any]]) -> [String: Any] {
+    ["folder": "/Users/example/dev/example-repo", "relative": "", "tool": "npm", "lock_file": "package-lock.json",
+     "closing": "", "steps": steps]
+}
+
+// What the pane shows under the reason box: a repo with a fix plan shows the
+// plan in place of "How to fix", and the line "Flare never runs a command."
+// closes it only when a step has something to run (a command, an optional
+// check or a cooldown command, R807); a repo with no plan and every other
+// kind show "How to fix" with "Other fixes" (R807).
+@Test(arguments: [
+    "a repo with a plan and a command", "a repo with a plan of notes only", "a repo with a plan whose step only checks",
+    "a repo with a plan whose later folder has a cooldown command", "a repo with no plan", "an app",
+])
+func aRepoWithAPlanShowsItsPlanInPlaceOfHowToFix(name: String) throws {
+    var fields: [String: Any] = [
+        "kind": "repo", "name": "example-repo", "place": "code", "location": "/Users/example/dev/example-repo",
+        "action": ["type": "bump_dependency", "title": "Update the dependencies of example-repo"],
+        "actions": [
+            ["type": "bump_dependency", "title": "Update the dependencies of example-repo"],
+            ["type": "bump_dependency", "title": "Update example-package to 1.0.1",
+             "command": "npm install 'example-package@1.0.1'"],
+        ],
+    ]
+    let want: PaneBody
+    switch name {
+    case "a repo with a plan and a command":
+        fields["plan"] = [planFolderFields([planStep(commands: ["npm update 'example-package'"])])]
+        want = .plan(neverRuns: true)
+    case "a repo with a plan of notes only":
+        fields["plan"] = [planFolderFields([planStep()])]
+        want = .plan(neverRuns: false)
+    case "a repo with a plan whose step only checks":
+        fields["plan"] = [planFolderFields([planStep(checks: ["pip install -r 'requirements.txt'"])])]
+        want = .plan(neverRuns: true)
+    case "a repo with a plan whose later folder has a cooldown command":
+        fields["plan"] = [
+            planFolderFields([planStep()]),
+            planFolderFields([planStep(cooldown: ["npm update 'example-package' --before=2026-11-14"])]),
+        ]
+        want = .plan(neverRuns: true)
+    case "a repo with no plan":
+        let fix = paneFix(try paneThing(fields))
+        // The other fixes stay for a repo with no plan (R807).
+        #expect(fix.others.map(\.title) == ["Update example-package to 1.0.1"], "\(name)")
+        want = .fix(fix)
+    default:
+        fields = [:]
+        want = .fix(paneFix(try paneThing(fields)))
+    }
+    #expect(paneBody(try paneThing(fields)) == want, "\(name)")
+}
+
+// An open step shows its first 4 packages and "Show all N packages", which
+// counts every package, until the person presses it; it does not fold back,
+// as today (the rule of the old plan view, R698). A malicious package never
+// waits behind the button (hide-only-on-evidence): the engine puts them
+// first, and the step shows at least all of them.
+@Test(arguments: [
+    ("no package", 0, 0, false, 0, nil as String?),
+    ("4 packages", 4, 0, false, 4, nil),
+    ("5 packages", 5, 0, false, 4, "Show all 5 packages"),
+    ("85 packages", 85, 0, false, 4, "Show all 85 packages"),
+    ("85 packages after the press", 85, 0, true, 85, nil),
+    ("5 malicious of 9", 9, 5, false, 5, "Show all 9 packages"),
+    ("2 malicious of 9", 9, 2, false, 4, "Show all 9 packages"),
+    ("6 malicious of 6", 6, 6, false, 6, nil),
+] as [(String, Int, Int, Bool, Int, String?)])
+func anOpenStepShowsFourPackagesFirst(
+    name: String, total: Int, malicious: Int, showAll: Bool, count: Int, words: String?
+) {
+    let shown = planPackagesShown(total: total, malicious: malicious, showAll: showAll)
+    #expect(shown.count == count, "\(name)")
+    #expect(shown.moreWords == words, "\(name)")
+}
+
+// A malicious package stays in view wherever a step lists it: the count
+// that must show reaches the last malicious package, not only the first
+// ones, so an engine that orders a step in another way hides none.
+@Test(arguments: [
+    ("no malicious package", [false, false, false], 0),
+    ("the first two", [true, true, false, false, false], 2),
+    ("one at the seventh place", [false, false, false, false, false, false, true, false, false], 7),
+    ("no package", [], 0),
+] as [(String, [Bool], Int)])
+func theMaliciousPackagesOfAStepStayInView(name: String, malicious: [Bool], end: Int) {
+    #expect(planMaliciousEnd(malicious) == end, "\(name)")
+}
+
+// The tooltip of the "line N" link of a package: with an editor the link
+// opens the file and the tooltip names the line to look at, never promising
+// to open at the line; with no editor the words are plain text and the
+// tooltip names the place (the rule of the old plan view).
+@Test(arguments: [
+    ("an editor and a line", true, 14, "Open package.json; the package is on line 14"),
+    ("an editor and no line", true, 0, "Open package.json"),
+    ("no editor and a line", false, 14, "package.json, line 14"),
+    ("no editor and no line", false, 0, "package.json"),
+])
+func theManifestLinkNamesItsFileAndLine(name: String, opens: Bool, line: Int, want: String) throws {
+    let json = #"{"name": "example-package", "from": "1.0.0", "to": "1.0.1", "manifest": "/Users/example/dev/example-repo/package.json", "line": \#(line)}"#
+    let package = try JSONDecoder().decode(PlanPackage.self, from: Data(json.utf8))
+    #expect(manifestHelp(package, opens: opens) == want, "\(name)")
 }
 
 // The tags of a flaw row, in today's order: a used flaw does not also say

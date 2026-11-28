@@ -186,6 +186,14 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
         // A flaw row under the pointer, and "Show all N flaws" or "Show the
         // full command" under the pointer.
         ("hovered flaw row", [P.ink1, P.hover], all),
+        // The repo plan (Task 5): the words of a folder box on the calm
+        // box, a folded folder row under the pointer, the number of a step,
+        // and "Show all N packages" under the pointer, all inside the box of
+        // a folder. A command box of a step needs no row of its own: `well`
+        // covers the box under it, so it is the "command box" above.
+        ("hovered folder row", [P.ink1, P.calmTint, P.hover], all),
+        ("step number in a folder", [P.ink1, P.calmTint, P.soft], [P.t2]),
+        ("hovered more link in a folder", [P.ink1, P.calmTint, P.accentTint], [P.accent]),
         ("hovered more link", [P.ink1, P.accentTint], [P.accent]),
         ("action bar", [P.actionBarFill], all),
         ("hovered button in the action bar", [P.actionBarFill, P.hover], all),
@@ -235,6 +243,12 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
     try check("ok", P.ok, on: "the attack box", [P.ink1, P.attackTint])
     try check("ok", P.ok, on: "the calm box", [P.ink1, P.calmTint])
     try check("attack", P.attack, on: "hovered flaw row", [P.ink1, P.hover])
+    // In the box of a plan folder: "Malicious" on a package line, the note
+    // to rotate the secrets, the title of a step under the pointer, and the
+    // number of the remove step on its attack tint.
+    try check("critical", P.critical, on: "a folder box", [P.ink1, P.calmTint])
+    try check("accentHi", P.accentHi, on: "a folder box", [P.ink1, P.calmTint])
+    try check("attack", P.attack, on: "the number of a remove step", [P.ink1, P.calmTint, P.attackTint])
     // "Fixed" at the end of a held row, on the list and as the selected row.
     try check("ok", P.ok, on: "selected row", [P.ink0, P.accentTint])
     try check("onAccent", P.onAccent, on: "accent", [P.accent])

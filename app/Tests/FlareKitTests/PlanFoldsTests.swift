@@ -295,13 +295,17 @@ private struct FoldingPlan: View {
 /// person never sees it.
 @MainActor
 private final class FoldingWindow {
-    private let hosting: NSHostingView<FoldingPlan>
+    private let hosting: NSHostingView<AnyView>
     private let window: NSWindow
 
-    init(thing: Thing, model: FoldingModel) {
-        hosting = NSHostingView(rootView: FoldingPlan(thing: thing, model: model))
+    convenience init(thing: Thing, model: FoldingModel) {
+        self.init(FoldingPlan(thing: thing, model: model), width: popoverWidth)
+    }
+
+    init(_ view: some View, width: CGFloat) {
+        hosting = NSHostingView(rootView: AnyView(view))
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: popoverWidth, height: 100), styleMask: [.borderless],
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 100), styleMask: [.borderless],
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = hosting
@@ -365,4 +369,112 @@ func aRepoWithManyFoldersOpensOnlyTheFirst(name: String, count: Int, click: Int?
     if let click { folding.select(click) }
     #expect(folding.openIndex(plan) == open, "\(name)")
     #expect(folding.folded(plan) == rows, "\(name)")
+}
+
+// The pane of the two-part panel shows the first 6 folders of a plan and a
+// row "Show N more folders" for the rest (M9, R802). The open folder comes
+// first, as today (PlanFolding), and the others follow in plan order. The
+// open folder and each folder with a remove step show also past the sixth,
+// so a malicious package never waits behind the row (hide-only-on-evidence),
+// and the row counts only the folders that it hides. Its press shows them
+// all, and the row then reads "Show the first 6 folders" and folds them
+// again, as the flaws do; a row that would hide nothing never shows.
+@Test(arguments: [
+    ("3 folders", 3, 0, [] as [Int], false, [0, 1, 2] as [Int], nil as String?),
+    ("the open folder is first", 3, 2, [], false, [2, 0, 1], nil),
+    ("6 folders", 6, 5, [], false, [5, 0, 1, 2, 3, 4], nil),
+    ("7 folders", 7, 0, [], false, Array(0..<6), "Show 1 more folder"),
+    ("24 folders", 24, 0, [], false, Array(0..<6), "Show 18 more folders"),
+    ("24 folders, the open one past the sixth", 24, 10, [], false, [10] + Array(0..<6), "Show 17 more folders"),
+    ("24 folders, a remove step past the sixth", 24, 4, [4, 11], false, [4, 0, 1, 2, 3, 5, 11], "Show 17 more folders"),
+    ("7 folders, the open one is the seventh", 7, 6, [], false, [6] + Array(0..<6), nil),
+    ("24 folders, an open index past the end", 24, 30, [], false, Array(0..<6), "Show 18 more folders"),
+    ("24 folders after the press", 24, 10, [11], true, [10] + Array(0..<10) + Array(11..<24), "Show the first 6 folders"),
+    ("7 folders after the press, none hidden", 7, 6, [], true, [6] + Array(0..<6), nil),
+] as [(String, Int, Int, [Int], Bool, [Int], String?)])
+func aLongPlanShowsSixFoldersAndTheOpenOne(
+    name: String, count: Int, open: Int, remove: [Int], showAll: Bool, rows: [Int], words: String?
+) throws {
+    let plan = try (0..<count).map { index in
+        try folder(remove.contains(index) ? [stepJSON("remove"), stepJSON("update")] : [stepJSON("update")], at: "/r/p\(index)")
+    }
+    let shown = shownPlanFolders(plan, open: open, showAll: showAll)
+    #expect(shown.indices == rows, "\(name)")
+    #expect(shown.words == words, "\(name)")
+    #expect(shown.indices.count + shown.more == count, "\(name)")
+}
+
+// The heading "Fix plan" counts the folders of a plan with more than one
+// (the prototype's "2 folders"); a plan of one folder names it in its box.
+@Test(arguments: [
+    ("one folder", 1, nil as String?),
+    ("two folders", 2, "2 folders"),
+])
+func theHeadingOfAPlanCountsItsFolders(name: String, count: Int, want: String?) throws {
+    let plan = try (0..<count).map { try folder([stepJSON("update")], at: "/r/p\($0)") }
+    #expect(planHeadingCountWords(plan) == want, "\(name)")
+}
+
+// Only the remove step, the step of the malicious packages, has its number
+// in the attack tone (the prototype's `.step-head .no.attack`).
+@Test(arguments: [("remove", true), ("update", false), ("refresh", false), ("major", false), ("other", false)])
+func onlyARemoveStepIsTheStepOfTheMaliciousPackages(kind: String, want: Bool) throws {
+    #expect(planStepRemoves(try step(kind)) == want, "\(kind)")
+}
+
+// The same as aFolderThatOpensDoesNotTakeTheFoldsOfTheFolderThatClosed, on
+// the plan of the two-part panel at the width of its pane (the old test goes
+// with the old plan view in the delete task). The open folder heads the plan
+// in one place of the view, so only its own identity keeps a folder that
+// opens from taking the folds of the folder that closed.
+@MainActor
+@Test func aFolderOfThePaneThatOpensDoesNotTakeTheFoldsOfTheFolderThatClosed() async throws {
+    let packages = (1...5).map { #"{"name": "example-package-\#($0)", "from": "1.0.0", "to": "1.0.1"}"# }
+    func folderJSON(_ name: String) -> String {
+        """
+        {"folder": "/r/\(name)", "relative": "\(name)", "tool": "npm", "lock_file": "package-lock.json", "closing": "",
+         "steps": [{"kind": "other", "title": "Change the packages", "commands": [], "notes": [],
+                    "packages": [\(packages.joined(separator: ","))]}]}
+        """
+    }
+    let json = """
+        {"id": "repo|/r", "place": "code", "kind": "repo", "name": "r", "location": "/r", "when": "today",
+         "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
+         "effort": {"code": "update", "label": "Update"}, "action": {"type": "bump_dependency", "title": "Update r"},
+         "flaws": 5, "critical": 1, "plan": [\(folderJSON("a")), \(folderJSON("b"))]}
+        """
+    let thing = try JSONDecoder().decode(Thing.self, from: Data(json.utf8))
+
+    let model = FoldingModel()
+    let window = FoldingWindow(PanePlanUnderTest(thing: thing, model: model), width: paneTestWidth)
+    defer { window.close() }
+    let start = await window.height(until: { $0 > 0 })
+    // The button "Show all 5 packages" is the last line of the open step of
+    // folder a. Under it are the bottom space of the step (12 points), the
+    // bottom space of the box of folder a (12), the space between the
+    // boxes (8) and the row of folder b (40). A window point counts from the
+    // bottom, and the button is 28 points high, so its middle is at about
+    // 12 + 12 + 8 + 40 + 14 = 86 points, 30 points in from the left of the
+    // step content (12 + 30 = 42).
+    window.click(at: NSPoint(x: 60, y: 86))
+    let allShown = await window.height(until: { $0 != start })
+    #expect(allShown != start, "the click did not show all the packages")
+    #expect(model.folding == PlanFolding(), "the click opened folder b")
+
+    model.folding.select(1)
+    #expect(await window.height(until: { $0 == start }) == start, "folder b shows all its packages at once")
+}
+
+/// The width of the content of the pane: the pane of 780 - 304 points less
+/// its padding of 24 on each side.
+private let paneTestWidth = PanelTheme.panelWidth - PanelTheme.listWidth - 48
+
+private struct PanePlanUnderTest: View {
+    let thing: Thing
+    @ObservedObject var model: FoldingModel
+
+    var body: some View {
+        PlanPane(thing: thing, folding: $model.folding, editor: nil, neverRuns: false)
+            .frame(width: paneTestWidth)
+    }
 }

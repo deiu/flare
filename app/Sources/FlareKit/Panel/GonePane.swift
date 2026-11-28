@@ -21,7 +21,10 @@ struct GonePane: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if let shown {
-                    PaneHeader(thing: shown, eyebrow: nil)
+                    // A gone update has no editor button: its pane shows
+                    // only what happened, so a repo keeps its Dependabot
+                    // link of `paneLinks`.
+                    PaneHeader(thing: shown, eyebrow: nil, links: paneLinks(shown))
                 }
                 ForEach(Array(results.enumerated()), id: \.offset) { _, result in
                     CheckBanner(result: result)

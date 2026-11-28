@@ -56,7 +56,7 @@ struct PlanStepFolds: Equatable {
 /// is lost: each is in one part, once, and each part keeps the engine's
 /// order.
 func planNoteSplit(_ step: PlanStep) -> (open: [String], folded: [String]) {
-    if step.kind == "remove" || step.commands.count != 1 || !step.cooldownCommands.isEmpty {
+    if planStepRemoves(step) || step.commands.count != 1 || !step.cooldownCommands.isEmpty {
         return (step.notes, [])
     }
     var open: [String] = []
@@ -120,11 +120,18 @@ func planFolderCountWords(_ folder: PlanFolder) -> String {
     folder.steps.isEmpty ? "" : countWords(folder.steps.count, "step")
 }
 
-/// planFolderHasRemove says whether a folder of the plan has a remove step,
-/// the step of the malicious packages (`planNoteSplit` knows it by the same
-/// kind).
+/// planStepRemoves says whether a step is a remove step, the step of the
+/// malicious packages. It is the one test of the kind: `planNoteSplit`,
+/// `planFolderHasRemove` and the pane, which draws the number of such a step
+/// in the attack tone (the prototype's `.step-head .no.attack`), all call it.
+func planStepRemoves(_ step: PlanStep) -> Bool {
+    step.kind == "remove"
+}
+
+/// planFolderHasRemove says whether a folder of the plan has a remove step
+/// (`planStepRemoves`).
 func planFolderHasRemove(_ folder: PlanFolder) -> Bool {
-    folder.steps.contains { $0.kind == "remove" }
+    folder.steps.contains(where: planStepRemoves)
 }
 
 /// planFoldedFolderWords says what a folded folder row holds: its count of
@@ -214,6 +221,66 @@ struct PlanFolding: Equatable {
 /// folder, which PlanStepFolds opens.
 func planStartFolder(_ plan: [PlanFolder]) -> Int {
     plan.firstIndex(where: planFolderHasRemove) ?? 0
+}
+
+/// ShownPlanFolders is which folder rows the pane of the two-part panel
+/// shows, in the order that it draws them, and the words of the row under
+/// them (M9, R802).
+struct ShownPlanFolders: Equatable {
+    /// The indices of the folders that show, in draw order: the open folder
+    /// first, then the others in plan order.
+    let indices: [Int]
+    /// The count of folders behind the row "Show N more folders"; 0 when no
+    /// folder waits behind it.
+    let more: Int
+    /// The words of the row under the folders: "Show N more folders" while
+    /// folders wait behind it, "Show the first 6 folders" after its press,
+    /// or nil for no row. The number of "more" counts the folders that the
+    /// row shows, so a press never shows another count of rows than it
+    /// promised.
+    let words: String?
+}
+
+/// The folder rows that the pane shows before "Show N more folders" (M9).
+let planFoldersShown = 6
+
+/// shownPlanFolders gives the folder rows of `plan` in the pane of the
+/// two-part panel (M9, R802), and holds the whole decision, so the view
+/// only draws the rows in this order. A real monorepo has 24 lock folders,
+/// so the pane shows the first `limit` folders and a row "Show N more
+/// folders" for the rest; its press (`showAll`, a state of the view) shows
+/// them all, and the row then reads "Show the first 6 folders" and folds
+/// them again, as the prototype has it and as the flaws do (Task 3). Two
+/// kinds of folder always show, also past the limit: the open folder
+/// (`open`, from PlanFolding), because its steps are what the pane is about,
+/// and each folder with a remove step (`planFolderHasRemove`), because a
+/// malicious package must never wait behind a quiet row
+/// (hide-only-on-evidence; the controller ruling of 2026-11-16 on R698 gave
+/// a folded folder with a remove step the words "· remove" for the same
+/// reason). The open folder comes first, as today (`PlanFolding`), so its
+/// remove step is in view when the pane shows, also when it is the twelfth
+/// folder; the others keep the engine's order. An open index outside the
+/// plan puts no folder first.
+func shownPlanFolders(
+    _ plan: [PlanFolder], open: Int, limit: Int = planFoldersShown, showAll: Bool
+) -> ShownPlanFolders {
+    let folded = plan.indices.filter { $0 < limit || $0 == open || planFolderHasRemove(plan[$0]) }
+    let more = plan.count - folded.count
+    let shown = showAll ? Array(plan.indices) : folded
+    let order = (shown.contains(open) ? [open] : []) + shown.filter { $0 != open }
+    let words: String? =
+        more == 0 ? nil
+        : showAll ? "Show the first \(limit) folders"
+        : "Show \(more) more \(more == 1 ? "folder" : "folders")"
+    return ShownPlanFolders(indices: order, more: showAll ? 0 : more, words: words)
+}
+
+/// planHeadingCountWords gives the count of folders at the right of the
+/// heading "Fix plan" (the prototype's `h3 .right`), only when the plan has
+/// more than one folder: a plan of one folder names its folder in its box,
+/// so a count would say nothing.
+func planHeadingCountWords(_ plan: [PlanFolder]) -> String? {
+    plan.count > 1 ? countWords(plan.count, "folder") : nil
 }
 
 /// planFolderWords names a folder of the plan: the folder relative to the

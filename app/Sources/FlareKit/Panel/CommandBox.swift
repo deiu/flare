@@ -1,8 +1,10 @@
 import SwiftUI
 
 // The one command box of the panel (prototype `.cmd` and `.where`; plan of the
-// two-part panel, Task 3). Tasks 5 and 6 use it for the commands of a plan
-// and of a Docker entry; `CodeBlock` stays for Settings until stage 2. The box
+// two-part panel, Task 3). The repo plan (Task 5) uses it for the commands,
+// checks and cooldown commands of a step, and for the override snippet, which
+// has no "$" and its own words for the button; Task 6 uses it for the
+// commands of a Docker entry. `CodeBlock` stays for Settings until stage 2. The box
 // only shows and copies: the app runs no command of a thing, so its one
 // button puts the copy text that the caller gives on the clipboard
 // (`actionCopyText`, `dockerCopyText`), and a command with no copy text (a
@@ -16,21 +18,38 @@ struct CommandBox: View {
     let command: String
     /// The text that Copy gives, or nil for no Copy button.
     let copy: String?
+    /// The words of the button under a long text: today's "Show the full
+    /// command", or "Show the full snippet" for the override snippet.
+    let moreWords: String
+    /// False for a text that is not a command (the override snippet, which
+    /// goes into a file): it shows with no "$" in front, as the prototype's
+    /// `.cmd.snippet`.
+    let prompt: Bool
+    /// The most characters that one line of this box holds at its width
+    /// (`paneCommandLineChars`, `planCommandLineChars`,
+    /// `planSnippetLineChars`), for the cap of a long text.
+    let lineChars: Int
 
     @State private var showsAll = false
     private var copied = CopiedFlag(for: .seconds(2))
 
-    init(folder: String = "", command: String, copy: String?) {
+    init(
+        folder: String = "", command: String, copy: String?, moreWords: String = "Show the full command",
+        prompt: Bool = true, lineChars: Int = paneCommandLineChars
+    ) {
         self.folder = folder
         self.command = command
         self.copy = copy
+        self.moreWords = moreWords
+        self.prompt = prompt
+        self.lineChars = lineChars
     }
 
     var body: some View {
         // The cap is `paneCommandIsLong`, the rule of a long command at the
-        // width of the pane: it counts characters and lines, never the drawn
+        // width of the box: it counts characters and lines, never the drawn
         // text, so it is the same on every draw (R662).
-        let capped = paneCommandIsLong(command) && !showsAll
+        let capped = paneCommandIsLong(command, lineChars: lineChars) && !showsAll
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             if !folder.isEmpty {
@@ -48,9 +67,11 @@ struct CommandBox: View {
                 // "$" is a mark of the prompt, outside the text that a
                 // person selects, so a selection never holds it.
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text("$ ")
-                        .foregroundStyle(PanelTheme.t3)
-                        .accessibilityHidden(true)
+                    if prompt {
+                        Text("$ ")
+                            .foregroundStyle(PanelTheme.t3)
+                            .accessibilityHidden(true)
+                    }
                     Text(command)
                         .foregroundStyle(PanelTheme.t1)
                         .lineLimit(capped ? paneCommandLines : nil)
@@ -80,7 +101,7 @@ struct CommandBox: View {
             .background(shape.fill(PanelTheme.well))
             .overlay(shape.strokeBorder(PanelTheme.line, lineWidth: 1))
             if capped {
-                MoreLink(words: "Show the full command") { showsAll = true }
+                MoreLink(words: moreWords) { showsAll = true }
                     .padding(.top, 6)
             }
         }

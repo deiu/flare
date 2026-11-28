@@ -275,20 +275,41 @@ struct PaneLink: Equatable {
 
 /// paneLinks gives the links of the header of the pane, in their order:
 /// "Release notes" of an app (`releaseNotesLink`, R515, Part B row 30), and
-/// "Dependabot" of a repo (Part B row 29). Today the Dependabot page of a
-/// repo is in the menu of its editor button; Task 5 of the plan brings that
-/// button to the pane and decides the link there, so until then the link
-/// shows on its own, as it does today with no editor. Every link opens only
-/// a web page that `webLink` let through when the output was read.
-func paneLinks(_ thing: Thing) -> [PaneLink] {
+/// "Dependabot" of a repo with no editor button (Part B row 29). `editor` is
+/// the editor of the editor button of a repo (`RepoActions.editor`), and
+/// `editorsLoaded` says whether the pane asked for the editor list yet. A
+/// repo with an editor has its Dependabot page in the menu of that button,
+/// as "Open Dependabot on GitHub" (`editorMenuItems`, R698), so it gets no
+/// link of its own. Until the list is loaded the pane cannot tell a repo with
+/// no editor from one whose list is coming, so it shows no link that would
+/// then move into the menu. This is the rule of `RepoButtons.dependabotLink`
+/// in `Views/RepoButtons.swift`, whose copy goes in the delete task. Every
+/// link opens only a web page that `webLink` let through when the output was
+/// read.
+func paneLinks(_ thing: Thing, editor: EditorApp? = nil, editorsLoaded: Bool = true) -> [PaneLink] {
     var links: [PaneLink] = []
     if let notes = releaseNotesLink(for: thing) {
         links.append(PaneLink(words: "Release notes", url: notes))
     }
-    if thing.kind == "repo", let dependabot = thing.dependabotURL {
+    if thing.kind == "repo", editor == nil, editorsLoaded, let dependabot = thing.dependabotURL {
         links.append(PaneLink(words: "Dependabot", url: dependabot))
     }
     return links
+}
+
+/// editorMenuWords gives the words of the arrow of the editor button, which
+/// has no words of its own: the VoiceOver label (the short form) and the
+/// tooltip, after what its menu holds (`editorMenuItems`). It is the rule of
+/// `EditorButton.menuWords` in `Views/RepoButtons.swift`, whose copy goes in
+/// the delete task.
+func editorMenuWords(_ items: [EditorMenuItem]) -> (label: String, help: String) {
+    let hasEditors = items.contains { if case .editor = $0 { true } else { false } }
+    let hasDependabot = items.contains { if case .dependabot = $0 { true } else { false } }
+    switch (hasEditors, hasDependabot) {
+    case (true, true): return ("Other editors and Dependabot", "Open in another editor, or open Dependabot on GitHub")
+    case (false, true): return ("Dependabot", EditorMenuItem.dependabotWords)
+    default: return ("Other editors", "Open in another editor")
+    }
 }
 
 /// PaneReason is what the reason box of the pane says, in its order: the
@@ -386,9 +407,11 @@ struct PaneFix: Equatable {
 /// runtime with an update in another major names them (`cardFixTitles`,
 /// R749), and the card is gone in the panel, so the pane is their place now
 /// (inventory Part A, `card-fixes-*`, R807). The copied prompt
-/// (`fixPromptActions`) adds the other fixes only for a repo until the
-/// switch task (Task 9) removes that guard, so that the prompt holds what
-/// the pane shows (R807).
+/// (`fixPromptActions`) holds the other fixes only for a repo, as today
+/// (R666), because an agent that gets the other fix of a runtime could
+/// apply the update to another major version by itself; so for the
+/// Homebrew group and such a runtime the pane shows more than the prompt
+/// holds (R807).
 func paneFix(_ thing: Thing) -> PaneFix {
     let docker = dockerCommands(of: thing)
     let mainCommands: [PaneCommand] =
@@ -427,16 +450,127 @@ let paneCommandLines = 4
 let paneCommandLineChars = 52
 
 /// paneCommandIsLong says whether a command of the pane is long: more than
-/// `paneCommandLines` lines by its line ends, or more characters than
-/// `paneCommandLines` lines of `paneCommandLineChars` can hold, which then
-/// always wraps to more lines. Only a long command shows its first lines
-/// and "Show the full command"; any other shows whole, also when it wraps to
-/// more lines, so the box never hides text without a button. It counts and
-/// never measures, so it is the same on every draw (R662). `CodeBlock.isLong`
-/// keeps the cap of the narrow popover for the old views and Settings.
-func paneCommandIsLong(_ command: String) -> Bool {
-    let lines = command.split(separator: "\n", omittingEmptySubsequences: false).count
-    return lines > paneCommandLines || command.count > paneCommandLines * paneCommandLineChars
+/// `paneCommandLines` lines once each line wraps at `paneCommandLineChars`
+/// (a line of up to that count is one line, a longer one is that many more,
+/// an empty line is one). The count is the least number of lines that the
+/// box can draw, because a line never holds more characters than that, so
+/// a long command always draws past 4 lines and its button always shows
+/// more. Only a long command shows its first lines and "Show the full
+/// command"; any other shows whole, also when it wraps to more lines, so the
+/// box never hides text without a button. It counts and never measures, so
+/// it is the same on every draw (R662). `CodeBlock.isLong` keeps the cap of
+/// the narrow popover for the old views and Settings.
+func paneCommandIsLong(_ command: String, lineChars: Int = paneCommandLineChars) -> Bool {
+    let lines = command.split(separator: "\n", omittingEmptySubsequences: false)
+    return lines.reduce(0) { $0 + max(1, ($1.count + lineChars - 1) / lineChars) } > paneCommandLines
+}
+
+/// planCommandLineChars is the most characters that one line of a command
+/// box in an open step of the repo plan can hold (`Panel/PlanPane.swift`).
+/// The box sits deeper than the one of "How to fix": the 428 points of the
+/// pane (see `paneCommandLineChars`) lose 12 on each side to the box of the
+/// folder (the prototype's `.fold-body`) and 30 to the indent of the step
+/// (`.step-body`): 428 - 24 - 30 = 374. The well takes 12 at the left and 9
+/// at the right: 353. "$ " takes 14.84: 338.16 points, and 338.16 / 7.42 =
+/// 45.6, so no line holds more than 45 characters. A larger number would let
+/// a command of 5 or 6 wrapped lines show whole; it would still hide nothing,
+/// because only a long command gets the line limit and its button.
+let planCommandLineChars = 45
+
+/// planSnippetLineChars is the same count for the override snippet, which
+/// has no "$" in front (the prototype's `.cmd.snippet`): 353 / 7.42 = 47.6,
+/// so 47 characters.
+let planSnippetLineChars = 47
+
+// MARK: The repo plan (Task 5)
+
+/// PaneBody is what the pane shows under the reason box of an update.
+enum PaneBody: Equatable {
+    /// The fix plan of a repo (`Panel/PlanPane.swift`), in place of "How to
+    /// fix". `neverRuns` says whether "Flare never runs a command." closes
+    /// it.
+    case plan(neverRuns: Bool)
+    /// "How to fix" and "Other fixes" (`paneFix`).
+    case fix(PaneFix)
+}
+
+/// paneBody gives the body of the pane of `thing`. A repo with a fix plan
+/// (`showsPlan`) shows its plan in place of its action, as the detail view
+/// of today does (repo fix plan design, section 4.0); its other actions are
+/// steps of the plan already, so they get no "Other fixes". A repo from an
+/// older engine with no plan, and every other kind, shows `paneFix`, with
+/// "Other fixes" (R807). The Docker group keeps `paneFix` until its own pane
+/// (Task 6 of the plan). The line "Flare never runs a command." closes the
+/// plan only when a step of any folder has a command, an optional check or
+/// a cooldown command, as it closes `paneFix` only with a command (R807): a
+/// plan of notes alone (a Dockerfile to change) has nothing to run.
+func paneBody(_ thing: Thing) -> PaneBody {
+    guard showsPlan(thing) else {
+        return .fix(paneFix(thing))
+    }
+    let runs = thing.plan.contains { folder in
+        folder.steps.contains { !$0.commands.isEmpty || !$0.checks.isEmpty || !$0.cooldownCommands.isEmpty }
+    }
+    return .plan(neverRuns: runs)
+}
+
+/// PlanPackagesShown is how many packages an open step shows, and the words
+/// of the button that shows the rest, or nil for none.
+struct PlanPackagesShown: Equatable {
+    let count: Int
+    let moreWords: String?
+}
+
+/// The packages that an open step shows before "Show all N packages". It is
+/// the number of `PlanStepView.packagesShown` in `Views/PlanViews.swift`
+/// (mockup 4.1, controller ruling on Task 6 of the repo plan build), whose
+/// copy goes in the delete task. The prototype of 2026-11-28 shows 6; the
+/// rule of today stays (R797).
+let planPackagesFolded = 4
+
+/// planPackagesShown gives the packages of an open step of `total` packages:
+/// all of them up to `planPackagesFolded`, else the first ones and "Show all
+/// N packages", which counts every package of the step, until the person
+/// presses it (`showAll`). As today, the button does not fold the list
+/// again. A malicious package never waits behind the button
+/// (hide-only-on-evidence): the step shows at least its first `malicious`
+/// packages, the count of `planMaliciousEnd`, so a step of 5 malicious
+/// packages shows 5. This changes the rule of today, which always showed 4
+/// (R698, R809); the rule of `PlanStepView.packages`, whose copy goes in the
+/// delete task, keeps 4.
+func planPackagesShown(total: Int, malicious: Int = 0, showAll: Bool) -> PlanPackagesShown {
+    let folded = max(planPackagesFolded, malicious)
+    if showAll || total <= folded {
+        return PlanPackagesShown(count: total, moreWords: nil)
+    }
+    return PlanPackagesShown(count: folded, moreWords: "Show all \(total) packages")
+}
+
+/// planMaliciousEnd gives how many packages from the start of a step reach
+/// its last malicious package, or 0 with none; `malicious` holds the mark of
+/// each package in the order of the step. The engine puts the malicious
+/// packages first (`planGroup.prepare` in internal/things/plan.go), so this
+/// is their count; the place of the last one is used, so that a malicious
+/// package stays in view also when an engine orders a step in another way.
+func planMaliciousEnd(_ malicious: [Bool]) -> Int {
+    (malicious.lastIndex(of: true) ?? -1) + 1
+}
+
+/// manifestHelp gives the tooltip of the small link "line N" of a package
+/// (`manifestWords`). The link opens the file, not the line: an editor has
+/// no common way to open at a line, and Flare keeps no list of editors
+/// (repo fix plan design, section 4.0). So with an editor (`opens`) the
+/// tooltip names the file and the line to look at, and never promises to
+/// open at the line; with no editor the words are plain text, and the
+/// tooltip only names the place. It is the rule of
+/// `PlanPackageRow.manifestLink` in `Views/PlanViews.swift`, whose copy goes
+/// in the delete task.
+func manifestHelp(_ package: PlanPackage, opens: Bool) -> String {
+    let file = (package.manifest as NSString).lastPathComponent
+    if opens {
+        return package.line > 0 ? "Open \(file); the package is on line \(package.line)" : "Open \(file)"
+    }
+    return package.line > 0 ? "\(file), line \(package.line)" : file
 }
 
 /// PaneUpdated is the box of the flaws that stay open: the box of a thing
