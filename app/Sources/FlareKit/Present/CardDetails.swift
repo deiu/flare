@@ -44,7 +44,7 @@ let cardFixLimit = 2
 /// cardDetails gives the details block of the card of `thing`. The Docker
 /// group card takes the chips and the lines of its main entry, as it takes
 /// its words (R571), and counts the other entries that show. A repo with a
-/// plan (DetailView.showsPlan, so the card and the detail view agree on what
+/// plan (showsPlan, so the card and the detail view agree on what
 /// a plan is) gives its packages; any other thing gives the titles of its
 /// other actions (cardFixTitles).
 ///
@@ -54,7 +54,7 @@ let cardFixLimit = 2
 /// flaw rows of the detail view).
 func cardDetails(_ thing: Thing, group: ShownDockerGroup? = nil) -> CardDetails {
     let words = group?.main ?? thing
-    var lines = DetailView.showsPlan(words) ? cardPackageLines(words) : cardFixTitles(words)
+    var lines = showsPlan(words) ? cardPackageLines(words) : cardFixTitles(words)
     if let group, group.entries.count > 1 {
         lines.append(.otherEntries(group.entries.count - 1))
     }
@@ -148,7 +148,7 @@ private func cardFixTitles(_ thing: Thing) -> [CardDetail] {
     let shownTitle = rowTitle(thing).title
     var seen: Set<String> = [shownTitle]
     var candidates: [Action] = []
-    for action in (thing.kind == "repo" ? [thing.action] : []) + DetailView.otherActions(of: thing) {
+    for action in (thing.kind == "repo" ? [thing.action] : []) + otherActions(of: thing) {
         if seen.insert(action.title).inserted {
             candidates.append(action)
         }

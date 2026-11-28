@@ -65,3 +65,52 @@ struct ReasonSign: Equatable {
         }
     }
 }
+
+/// rowTitle gives the words of a row: the action title, with the name of the
+/// thing in front only when the title does not already hold it. An engine
+/// title such as "Update the Command Line Tools" would not say which
+/// runtime it is about without the name, and "Update Chrome to …" already
+/// says it. The name must be a whole word of the title: a thing "web" with
+/// the title "Update website" still needs its name. A repo with a name is
+/// the exception: its title is the name alone, because the owner wants the
+/// lists to name the repos, and the action words ("Update the dependencies
+/// of web") said the same for every repo (ruling R172). The engine keeps
+/// those words for the agent and the notifications.
+func rowTitle(_ thing: Thing) -> (lead: String?, title: String) {
+    if thing.kind == "repo" && !thing.name.isEmpty {
+        return (nil, thing.name)
+    }
+    let title = thing.action.title
+    if thing.name.isEmpty || containsWord(title, thing.name) {
+        return (nil, title)
+    }
+    return (thing.name, title)
+}
+
+/// containsWord reports whether `word` is in `text`, ignoring case, with no
+/// letter or digit right before or after it.
+private func containsWord(_ text: String, _ word: String) -> Bool {
+    var searchRange = text.startIndex..<text.endIndex
+    while let found = text.range(of: word, options: .caseInsensitive, range: searchRange) {
+        let before = found.lowerBound == text.startIndex ? nil : text[text.index(before: found.lowerBound)]
+        let after = found.upperBound == text.endIndex ? nil : text[found.upperBound]
+        let isWordChar: (Character?) -> Bool = { $0.map { $0.isLetter || $0.isNumber } ?? false }
+        if !isWordChar(before) && !isWordChar(after) {
+            return true
+        }
+        searchRange = text.index(after: found.lowerBound)..<text.endIndex
+    }
+    return false
+}
+
+/// detailSubtitle gives the line under the title of the detail view, or nil
+/// for none: the name and the place of the thing. A repo gives its path
+/// only: its title is already its name (rowTitle), and the view must not say
+/// the name twice (ruling R172). A repo with no path gives nil, because an
+/// empty line would only add height.
+func detailSubtitle(_ thing: Thing) -> String? {
+    if thing.kind == "repo" {
+        return thing.location.isEmpty ? nil : thing.location
+    }
+    return thing.location.isEmpty ? thing.name : "\(thing.name) · \(thing.location)"
+}

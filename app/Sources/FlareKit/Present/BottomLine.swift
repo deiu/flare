@@ -205,3 +205,11 @@ enum BottomLineWords {
     /// The button that opens Full Disk Access (owner, 2026-11-24).
     static let openSettings = "Open Settings"
 }
+
+/// messageLineLimit gives the most lines that the words of `message` take: two,
+/// except a failed Ignore, whose note gives the engine's reason in full
+/// (R550; ruling of the Task 3 review).
+func messageLineLimit(_ message: BottomMessage) -> Int? {
+    if case .ignored(let note) = message, note.undo == nil { return nil }
+    return 2
+}

@@ -33,14 +33,6 @@ struct BottomLineView: View {
     /// for those 5 seconds (R663, R712).
     static let minHeight: CGFloat = 40
 
-    /// lineLimit gives the most lines that the words of `message` take: two,
-    /// except a failed Ignore, whose note gives the engine's reason in full
-    /// (R550; ruling of the Task 3 review).
-    static func lineLimit(_ message: BottomMessage) -> Int? {
-        if case .ignored(let note) = message, note.undo == nil { return nil }
-        return 2
-    }
-
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
             Image(systemName: glyph.symbol)
@@ -50,7 +42,7 @@ struct BottomLineView: View {
             Text(words)
                 .font(Theme.text(.small))
                 .foregroundStyle(Theme.soft)
-                .lineLimit(Self.lineLimit(message))
+                .lineLimit(messageLineLimit(message))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             trailing

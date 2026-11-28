@@ -259,7 +259,7 @@ private func layoutTurns(_ hosting: NSView) async {
 @MainActor
 @Test func aFailedIgnoreShowsItsWholeReason() {
     let failed = IgnoreNote(text: "Flare could not ignore Example. " + String(repeating: "reason ", count: 40), undo: nil)
-    #expect(BottomLineView.lineLimit(.ignored(failed)) == nil)
-    #expect(BottomLineView.lineLimit(.ignored(note)) == 2)
-    #expect(BottomLineView.lineLimit(.error(words: Presenter.scanFailedLine, part: .top)) == 2)
+    #expect(messageLineLimit(.ignored(failed)) == nil)
+    #expect(messageLineLimit(.ignored(note)) == 2)
+    #expect(messageLineLimit(.error(words: Presenter.scanFailedLine, part: .top)) == 2)
 }

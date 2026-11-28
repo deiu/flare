@@ -69,8 +69,9 @@ extension PromptPlanFolder {
 }
 
 /// FixPromptAction is what the generic prompt needs of one action of the
-/// detail view. The view maps a Thing to it (fixPromptActions), so the
-/// prompt builder takes plain text and a test can call it with no scan.
+/// detail view. fixPromptActions maps a Thing to it as the view shows it,
+/// so the prompt builder takes plain text and a test can call it with no
+/// scan.
 public struct FixPromptAction: Equatable, Sendable {
     public let title: String
     public let steps: [String]

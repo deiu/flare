@@ -218,7 +218,7 @@ public struct DetailView: View {
     /// opened the view to do (owner, 2026-11-12).
     private func scrolling(reveal: @escaping (String) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if Self.showsPlan(thing) {
+            if showsPlan(thing) {
                 // A new scan can change the plan while the view is open; the
                 // id gives the section new state then, and the folding starts
                 // again (onChange above), so an open folder, step or fold
@@ -422,29 +422,7 @@ public struct DetailView: View {
     }
 
     private var otherActions: [Action] {
-        Self.otherActions(of: thing)
-    }
-
-    /// otherActions gives the actions of the thing other than its main one.
-    /// The engine lists the main action in `actions` too. The generic prompt
-    /// asks it as well, so the prompt holds the actions that the view shows.
-    nonisolated static func otherActions(of thing: Thing) -> [Action] {
-        thing.actions.filter {
-            !($0.type == thing.action.type && $0.title == thing.action.title && $0.command == thing.action.command)
-        }
-    }
-
-    /// showsPlan says whether the detail view shows the fix plan in place of
-    /// the action block (repo fix plan design, section 4.0): only for a repo
-    /// with a plan. A repo from an older engine has no plan and keeps its
-    /// action blocks (with the generic prompt under them, R666); a plan on
-    /// any other kind is not a repo plan, so it is
-    /// not shown. The card of the main view asks it too (cardDetails,
-    /// cardCopiesPrompt and cardPrompt), so the
-    /// card and the detail view never disagree on what a plan is; it reads
-    /// only the thing, so it needs no actor.
-    nonisolated static func showsPlan(_ thing: Thing) -> Bool {
-        thing.kind == "repo" && !thing.plan.isEmpty
+        FlareKit.otherActions(of: thing)
     }
 
     /// reasonSymbol gives the small glyph in front of the reason line. An
@@ -483,7 +461,7 @@ struct ActionBlock: View {
                 numberedSteps
                 if !action.command.isEmpty {
                     CodeBlock(
-                        text: action.command, copyText: Self.copyText(action), moreWords: "Show the full command")
+                        text: action.command, copyText: actionCopyText(action), moreWords: "Show the full command")
                 }
             } else {
                 ForEach(Array(commands.enumerated()), id: \.offset) { _, line in
@@ -509,17 +487,6 @@ struct ActionBlock: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-    }
-
-    /// copyText is what Copy gives for the command of `action`: the command
-    /// as the engine gives it, or nil when it holds a control character,
-    /// which a terminal takes as a key when it is pasted (rulings R247 and
-    /// R291). The command still shows, with no Copy button.
-    nonisolated static func copyText(_ action: Action) -> String? {
-        guard !action.command.isEmpty, !Copied.holdsControl(action.command) else {
-            return nil
-        }
-        return action.command
     }
 }
 
@@ -608,72 +575,4 @@ struct FixPromptButton: View {
         }
         .help("Copy a prompt for your agent")
     }
-}
-
-/// copiesFixPrompt says whether the detail view of `thing` shows the generic
-/// "Copy prompt" under its fix (ruling R666). A repo with a fix plan has its
-/// own prompt under the title, and the Docker group has its own view, so
-/// neither gets it. An app, macOS and Safari get none (ruling R736, owner,
-/// 2026-11-18): the person does their update in the app or in Software
-/// Update, so no step is for an agent, and the open button under the title
-/// is the way to act. A thing whose ID or name holds a control character gets
-/// none, because the prompt names both (ruling R291); fixPrompt is nil then
-/// too, so the button never copies nothing. The card asks this rule too
-/// (cardCopiesPrompt), so the card and the detail view agree.
-func copiesFixPrompt(_ thing: Thing) -> Bool {
-    thing.kind != dockerGroupKind && !updatesInAnApp.contains(thing.kind) && !DetailView.showsPlan(thing)
-        && Copied.canCopyPrompt(thingID: thing.id, repoName: thing.name)
-}
-
-/// The kinds whose update is done in an app or in Software Update, with no
-/// step for an agent (ruling R736).
-private let updatesInAnApp: Set<String> = ["app", "macos", "safari"]
-
-/// fixPromptActions gives the actions that the detail view shows under "How
-/// to fix" and "Other fixes", with the text of each Copy button, as
-/// ActionBlock draws them. A Docker entry with commands gives the copy line
-/// of each one, with its folder (ruling R562), and not the command of its
-/// action, which is the first of them. Any other action gives the text of
-/// its one Copy button. A command with no Copy button (a control character,
-/// R291) gives no line.
-func fixPromptActions(of thing: Thing) -> [FixPromptAction] {
-    let docker = dockerCommands(of: thing)
-    let main: FixPromptAction
-    if docker.isEmpty {
-        main = FixPromptAction(
-            title: thing.action.title, steps: thing.action.steps, runs: [ActionBlock.copyText(thing.action)].compactMap { $0 })
-    } else {
-        main = FixPromptAction(
-            title: thing.action.title, steps: thing.action.steps, runs: docker.compactMap(\.copy), runsFirst: true)
-    }
-    guard thing.kind == "repo" else {
-        return [main]
-    }
-    return [main] + DetailView.otherActions(of: thing).map {
-        FixPromptAction(title: $0.title, steps: $0.steps, runs: [ActionBlock.copyText($0)].compactMap { $0 })
-    }
-}
-
-/// fixPrompt gives the generic prompt of `thing`, or nil when the view shows
-/// no button for it (copiesFixPrompt). The count of the flaws is the length
-/// of the flaw list, which holds every flaw once, as "Show all N flaws" does.
-func fixPrompt(for thing: Thing) -> String? {
-    guard copiesFixPrompt(thing) else {
-        return nil
-    }
-    return Copied.fixPrompt(
-        thingID: thing.id, name: thing.name, location: thing.location, actions: fixPromptActions(of: thing),
-        flawIDs: thing.flawList.map(\.id), flawCount: thing.flawList.count)
-}
-
-/// detailSubtitle gives the line under the title of the detail view, or nil
-/// for none: the name and the place of the thing. A repo gives its path
-/// only: its title is already its name (rowTitle), and the view must not say
-/// the name twice (ruling R172). A repo with no path gives nil, because an
-/// empty line would only add height.
-func detailSubtitle(_ thing: Thing) -> String? {
-    if thing.kind == "repo" {
-        return thing.location.isEmpty ? nil : thing.location
-    }
-    return thing.location.isEmpty ? thing.name : "\(thing.name) · \(thing.location)"
 }

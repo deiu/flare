@@ -1,0 +1,73 @@
+import Foundation
+
+// The words of the scan in the popover: the age of the last scan, the
+// first-scan block, the all clear block and the quiet row while Flare
+// checks no code. They are plain functions, so a table test checks them
+// without drawing anything.
+
+/// checkedAgo gives the age of the last scan in words for the header. The
+/// words are written here and not by RelativeDateTimeFormatter, because that
+/// formatter's words change with the language of the Mac, and the render
+/// tests must give the same picture on every Mac. A time in the future (a
+/// clock that moved back) reads as "just now".
+func checkedAgo(_ date: Date, now: Date) -> String {
+    let seconds = now.timeIntervalSince(date)
+    let minutes = Int(seconds / 60)
+    let hours = minutes / 60
+    let days = hours / 24
+    switch true {
+    case minutes < 1: return "just now"
+    case hours < 1: return "\(minutes) min ago"
+    case hours == 1: return "1 hour ago"
+    case days < 1: return "\(hours) hours ago"
+    case days == 1: return "yesterday"
+    default: return "\(days) days ago"
+    }
+}
+
+/// firstScanMessage gives the main text before the first result: the title
+/// and an optional second line. It says "first" only when the engine said
+/// that no scan has finished on this Mac (`screen.noSavedScan`, ruling
+/// R170); otherwise Flare does not know, and the text leaves the word out.
+/// After a scan that failed or met the lock, "checking" is no longer true,
+/// so the text says that the scan could not finish (ruling R135). It names
+/// no retry time, because a failed scan and a locked scan retry at
+/// different times; the bottom line holds the error, and the Health tab its
+/// exact text. The line names the arrow and not "Scan now", because in the
+/// main view "Scan now" is an arrow with no words (R713).
+func firstScanMessage(_ screen: Screen) -> (title: String, line: String?) {
+    if screen.footerError != nil {
+        let title = screen.noSavedScan ? "Flare could not finish its first scan." : "Flare could not finish its scan."
+        return (title, "Click the arrow at the top, or Flare tries again later.")
+    }
+    return (screen.noSavedScan ? "Flare is checking your Mac for the first time." : "Flare is checking your Mac.", nil)
+}
+
+/// firstScanTileTurns says whether the ring of the first-scan block turns:
+/// only while a scan runs and has not failed, because after a failed scan the
+/// block says that Flare could not finish and no work runs (`footerError` is
+/// also set while a retry runs, so the tile stays still then). With Reduce
+/// motion the tile keeps the still magnifying glass (R784).
+func firstScanTileTurns(_ screen: Screen, reduceMotion: Bool) -> Bool {
+    screen.scanning && screen.footerError == nil && !reduceMotion
+}
+
+/// allClearWords gives the title and the line of the all clear block; see
+/// AllClearView for why each case says what it says.
+func allClearWords(ignoredCount: Int, noCodeFolders: Bool) -> (title: String, line: String?) {
+    if ignoredCount > 0 { return ("Nothing to fix", nil) }
+    if noCodeFolders { return ("Nothing to do on your Mac", "Your Mac is up to date as far as Flare can see.") }
+    return ("Nothing to do", "Your Mac and code are up to date as far as Flare can see.")
+}
+
+/// showsNoCodeRow says whether the main view ends with the quiet row. It
+/// shows only in the views that list results (the all clear block and the
+/// tabs), and only after a read of the settings that worked found no
+/// folder: before a read, and after a failed one, the list is unknown, so
+/// the row must not say that Flare checks no code.
+public func showsNoCodeRow(state: Screen.State, hasRead: Bool, folders: [String]) -> Bool {
+    switch state {
+    case .allClear, .things: hasRead && folders.isEmpty
+    case .firstScan, .needsUpdate: false
+    }
+}

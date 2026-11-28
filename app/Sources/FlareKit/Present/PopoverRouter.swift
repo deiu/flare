@@ -150,7 +150,7 @@ public struct DockerViewState {
 
     public var open: Open
     /// The entry of the last press of "Check again" in the view, so that its
-    /// result still shows when its row leaves (DockerGroupView.lostResult).
+    /// result still shows when its row leaves (dockerLostResult).
     public var checked: Thing?
     /// True while the row of the images that Flare cannot check is open.
     public var notCheckedOpen: Bool

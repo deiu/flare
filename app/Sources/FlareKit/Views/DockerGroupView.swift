@@ -54,36 +54,9 @@ struct DockerGroupView: View {
         _state = state
     }
 
-    /// shownOpen gives the entry that shows open: the group's main entry at
-    /// the start, which is the entry of the card that opened the view
-    /// (controller ruling on Task 5, which changes R697's first entry of the
-    /// first section), so "Details" on the card opens the entry it named;
-    /// an entry that the person opened while it is in the group; the main
-    /// entry again when the opened one left (an ignore, a fix); and none
-    /// when the person closed it.
-    static func shownOpen(_ open: DockerViewState.Open, in group: ShownDockerGroup) -> Thing.ID? {
-        switch open {
-        case .main: group.main.id
-        case .entry(let id): group.entries.contains { $0.id == id } ? id : group.main.id
-        case .none: nil
-        }
-    }
-
-    /// lostResult gives the result of a check from this view whose entry
-    /// left the group: it is fixed, or it left the list. Its row and the
-    /// result under it are gone then, so the view shows the result at its
-    /// top, and the press is never answered by nothing. Any other result
-    /// shows under its entry, and a check that runs shows in its button.
-    static func lostResult(checked: Thing?, in group: ShownDockerGroup, state: CheckState?) -> CheckState? {
-        guard let checked, let state, state.endsTheCard, !group.entries.contains(where: { $0.id == checked.id }) else {
-            return nil
-        }
-        return state
-    }
-
     var body: some View {
         let sections = group.sections
-        let shown = Self.shownOpen(state.open, in: group)
+        let shown = dockerShownOpen(state.open, in: group)
         VStack(alignment: .leading, spacing: 0) {
             // The counts of the group, which the card no longer shows (R697);
             // the row of the whole list keeps them too. With every count at 0
@@ -98,7 +71,7 @@ struct DockerGroupView: View {
                     .padding(.top, 8)
             }
             if let checked = state.checked,
-                let lost = Self.lostResult(checked: checked, in: group, state: check(checked.id))
+                let lost = dockerLostResult(checked: checked, in: group, state: check(checked.id))
             {
                 CheckResultView(state: lost, thing: checked)
                     .padding(.horizontal, 16)
@@ -159,7 +132,7 @@ struct DockerGroupView: View {
             toggle: {
                 // One entry is open at a time: a click opens the row and
                 // closes the open one, and a click on the open row closes it.
-                state.open = Self.shownOpen(state.open, in: group) == entry.id ? .none : .entry(entry.id)
+                state.open = dockerShownOpen(state.open, in: group) == entry.id ? .none : .entry(entry.id)
             },
             openDetail: { openDetail(entry.id) },
             ignore: ignore.map { ignore in { ignore(entry) } },

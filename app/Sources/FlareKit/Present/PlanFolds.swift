@@ -167,3 +167,71 @@ enum EditorMenuItem: Equatable {
 func editorMenuItems(_ actions: RepoActions) -> [EditorMenuItem] {
     actions.otherEditors.map(EditorMenuItem.editor) + (actions.dependabot.map { [.dependabot($0)] } ?? [])
 }
+
+/// PlanFolding is which folder of a plan is open. Only one folder is open at
+/// a time: at first the first folder that has a remove step, else the first
+/// folder (planStartFolder), then the one the person clicks. The open folder
+/// heads the plan, and every other folder is one folded row with its count
+/// of steps (mockup 4.1, controller ruling on Task 6), so the plan of a
+/// monorepo with 24 lock folders shows one folder of steps (design section
+/// 3, review focus 1).
+struct PlanFolding: Equatable {
+    /// The index of the folder that the person opened; nil until they click
+    /// one, so the plan opens where planStartFolder says. The view that
+    /// keeps the folding cannot read the plan when it makes its state, so
+    /// the start folder comes from the plan each time it is asked for.
+    private(set) var chosen: Int?
+
+    /// openIndex gives the folder that is open in `plan`. A chosen index
+    /// past the end, after a new scan, gives the start folder, as the editor
+    /// button does (openPlanFolder).
+    func openIndex(_ plan: [PlanFolder]) -> Int {
+        if let chosen, plan.indices.contains(chosen) {
+            return chosen
+        }
+        return planStartFolder(plan)
+    }
+
+    /// folded gives the folders that show as folded rows, in plan order:
+    /// every folder but the open one.
+    func folded(_ plan: [PlanFolder]) -> [Int] {
+        let shown = openIndex(plan)
+        return plan.indices.filter { $0 != shown }
+    }
+
+    /// select opens the folder at `index` and closes the one that was open.
+    mutating func select(_ index: Int) {
+        chosen = index
+    }
+}
+
+/// planStartFolder gives the folder that a plan opens on: the first folder
+/// that has a remove step, else the first folder (controller ruling of
+/// 2026-11-16 on R698). A remove step holds a malicious package, and the
+/// engine puts the main tree first, so a malicious package of a later
+/// folder of a monorepo would else sit behind a folded row
+/// (hide-only-on-evidence). Its remove step is the first step of that
+/// folder, which PlanStepFolds opens.
+func planStartFolder(_ plan: [PlanFolder]) -> Int {
+    plan.firstIndex(where: planFolderHasRemove) ?? 0
+}
+
+/// planFolderWords names a folder of the plan: the folder relative to the
+/// repo, or the repo at its root, and its tool ("packages/api · npm").
+func planFolderWords(_ folder: PlanFolder, repoName: String) -> String {
+    let name = folder.relative.isEmpty ? repoName : folder.relative
+    return folder.tool.isEmpty ? name : "\(name) · \(folder.tool)"
+}
+
+/// planHeadingWords is the heading of the open folder: "Fix plan · web ·
+/// npm" (mockup 4.1).
+func planHeadingWords(_ folder: PlanFolder, repoName: String) -> String {
+    "Fix plan · \(planFolderWords(folder, repoName: repoName))"
+}
+
+/// planStepVoiceOverLabel is what VoiceOver says for the row of a step: its
+/// number, title, how much it holds and whether it is open (R698).
+func planStepVoiceOverLabel(number: Int, step: PlanStep, isOpen: Bool) -> String {
+    let count = planStepCountWords(step)
+    return "Step \(number), \(step.title)\(count.isEmpty ? "" : ", \(count)"), \(isOpen ? "expanded" : "collapsed")"
+}

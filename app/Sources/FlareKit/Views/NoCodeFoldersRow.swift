@@ -6,18 +6,6 @@ import SwiftUI
 // find the way to the Folders tab. The row is a note and not a thing to
 // fix: it has no tile, no tint and no count.
 
-/// showsNoCodeRow says whether the main view ends with the quiet row. It
-/// shows only in the views that list results (the all clear block and the
-/// tabs), and only after a read of the settings that worked found no
-/// folder: before a read, and after a failed one, the list is unknown, so
-/// the row must not say that Flare checks no code.
-public func showsNoCodeRow(state: Screen.State, hasRead: Bool, folders: [String]) -> Bool {
-    switch state {
-    case .allClear, .things: hasRead && folders.isEmpty
-    case .firstScan, .needsUpdate: false
-    }
-}
-
 /// NoCodeFoldersRow is "Flare checks no code yet." with "Add folders…",
 /// below the lists and above the bottom line. The words are muted and the
 /// row has no fill, so it reads as a note next to the rows of things and

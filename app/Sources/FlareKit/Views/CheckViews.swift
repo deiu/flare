@@ -6,22 +6,6 @@ import SwiftUI
 // one test can name them. No view here runs anything: a press only asks the
 // controller for a check.
 
-/// CheckAgainLook is how an arrow button shows while its work runs: the
-/// arrow of "Check again", and since R713 the arrow of "Scan now" in the
-/// header. `turns` puts a ring in place of the arrow. Nothing turns with
-/// Reduce motion on, so then the arrow stands still and the button says `words` ("Checking…" for a check, "Scanning…"
-/// for a scan) (R674).
-struct CheckAgainLook: Equatable {
-    let turns: Bool
-    let words: String?
-
-    static func of(checking: Bool, reduceMotion: Bool, words: String = "Checking…") -> CheckAgainLook {
-        guard checking else { return CheckAgainLook(turns: false, words: nil) }
-        return reduceMotion
-            ? CheckAgainLook(turns: false, words: words) : CheckAgainLook(turns: true, words: nil)
-    }
-}
-
 /// CheckAgainButton is the "Check again" icon: it shows a ring and takes no press
 /// while its check runs (spec 4, result 1).
 struct CheckAgainButton: View {
@@ -157,7 +141,7 @@ struct BoxFlawRows: View {
                     .foregroundStyle(Theme.soft)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(LevelSquare.word(flaw.level))
+                Text(levelWords(flaw.level))
                     .font(Theme.text(.captionSemibold))
                     .foregroundStyle(LevelSquare.textColor(flaw.level))
                 if flaw.exploited {
@@ -278,54 +262,4 @@ struct CheckResultView: View {
             }
         }
     }
-}
-
-/// flawsStillThere gives the flaws that the red box of a result lists, in
-/// the order of the thing's flaw list, and how many remain in all. `thing` is
-/// the thing as the output after the check has it, so a new flaw that the
-/// check found is in its list (R674).
-func flawsStillThere(_ outcome: CheckOutcome, thing: Thing) -> (flaws: [Flaw], remaining: Int) {
-    switch outcome {
-    case .partly(_, _, let still):
-        let byID = Dictionary(thing.flawList.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return (still.compactMap { byID[$0] }, still.count)
-    case .notFixed(let count):
-        // With no flaw list the count comes from `flaws`, and the box shows
-        // its headline only.
-        return (thing.flawList, count)
-    default:
-        return ([], 0)
-    }
-}
-
-extension CheckState {
-    /// True while the check runs.
-    var isChecking: Bool {
-        if case .checking = self { true } else { false }
-    }
-
-    /// True for a result whose card has nothing left to fix, so the card
-    /// shows no fix steps under it.
-    var endsTheCard: Bool {
-        switch self {
-        case .done(.fixed, _, _), .done(.leftList, _, _): true
-        default: false
-        }
-    }
-}
-
-/// shownCheck gives the result that a card shows: the state of the card that
-/// is held, or of a check that runs. A finished result of a card that is not
-/// held shows nothing, so after "Next" the entry that the group card
-/// shows next never wears the result of the entry that was checked (R674).
-func shownCheck(_ state: CheckState?, held: Bool) -> CheckState? {
-    guard let state else { return nil }
-    return held || state.isChecking ? state : nil
-}
-
-/// offersCardActions says whether a card shows "Ignore" and "Check again".
-/// A fixed card and one that left the list are only snapshots, and no saved
-/// thing backs an Ignore or a check of them (R538).
-func offersCardActions(_ state: CheckState?) -> Bool {
-    state?.endsTheCard != true
 }

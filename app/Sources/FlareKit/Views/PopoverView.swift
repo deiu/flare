@@ -16,53 +16,6 @@ import SwiftUI
 // NavigationStack blank in the render tests. The stack lives in a
 // PopoverRouter that the app owns, so code outside the view can open a view.
 
-/// checkedAgo gives the age of the last scan in words for the header. The
-/// words are written here and not by RelativeDateTimeFormatter, because that
-/// formatter's words change with the language of the Mac, and the render
-/// tests must give the same picture on every Mac. A time in the future (a
-/// clock that moved back) reads as "just now".
-func checkedAgo(_ date: Date, now: Date) -> String {
-    let seconds = now.timeIntervalSince(date)
-    let minutes = Int(seconds / 60)
-    let hours = minutes / 60
-    let days = hours / 24
-    switch true {
-    case minutes < 1: return "just now"
-    case hours < 1: return "\(minutes) min ago"
-    case hours == 1: return "1 hour ago"
-    case days < 1: return "\(hours) hours ago"
-    case days == 1: return "yesterday"
-    default: return "\(days) days ago"
-    }
-}
-
-/// firstScanMessage gives the main text before the first result: the title
-/// and an optional second line. It says "first" only when the engine said
-/// that no scan has finished on this Mac (`screen.noSavedScan`, ruling
-/// R170); otherwise Flare does not know, and the text leaves the word out.
-/// After a scan that failed or met the lock, "checking" is no longer true,
-/// so the text says that the scan could not finish (ruling R135). It names
-/// no retry time, because a failed scan and a locked scan retry at
-/// different times; the bottom line holds the error, and the Health tab its
-/// exact text. The line names the arrow and not "Scan now", because in the
-/// main view "Scan now" is an arrow with no words (R713).
-func firstScanMessage(_ screen: Screen) -> (title: String, line: String?) {
-    if screen.footerError != nil {
-        let title = screen.noSavedScan ? "Flare could not finish its first scan." : "Flare could not finish its scan."
-        return (title, "Click the arrow at the top, or Flare tries again later.")
-    }
-    return (screen.noSavedScan ? "Flare is checking your Mac for the first time." : "Flare is checking your Mac.", nil)
-}
-
-/// firstScanTileTurns says whether the ring of the first-scan block turns:
-/// only while a scan runs and has not failed, because after a failed scan the
-/// block says that Flare could not finish and no work runs (`footerError` is
-/// also set while a retry runs, so the tile stays still then). With Reduce
-/// motion the tile keeps the still magnifying glass (R784).
-func firstScanTileTurns(_ screen: Screen, reduceMotion: Bool) -> Bool {
-    screen.scanning && screen.footerError == nil && !reduceMotion
-}
-
 /// PopoverView is everything that the menu bar icon opens.
 public struct PopoverView: View {
     @ObservedObject var presenter: Presenter
@@ -754,7 +707,7 @@ public struct PopoverView: View {
             // of the card is in sight also when it is far down the order of
             // R569 (R697, controller ruling 1).
             CappedScroll(
-                maxHeight: Self.maxScrollHeight, scrollTo: DockerGroupView.shownOpen(router.docker.open, in: group)
+                maxHeight: Self.maxScrollHeight, scrollTo: dockerShownOpen(router.docker.open, in: group)
             ) {
                 DockerGroupView(
                     group: group, ignored: ignoredEntries, openDetail: { router.stack.append(.detail($0)) },

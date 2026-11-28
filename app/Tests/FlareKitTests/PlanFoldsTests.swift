@@ -342,3 +342,27 @@ private final class FoldingWindow {
         window.close()
     }
 }
+
+// A monorepo with 24 lock folders opens only its most urgent folder, which
+// heads the plan; every other folder is one folded row with its count of
+// steps, in plan order, and a folded folder opens on click (repo fix plan
+// design, section 3; mockup 4.1, controller ruling on Task 6). Only one
+// folder is open at a time, so the plan of a big monorepo never shows two
+// folders of steps.
+@Test(arguments: [
+    ("one folder", 1, nil, 0, []),
+    ("two folders", 2, nil, 0, [1]),
+    ("24 folders", 24, nil, 0, Array(1..<24)),
+    ("a folded folder opens on click", 24, 5, 5, [0, 1, 2, 3, 4] + Array(6..<24)),
+    ("an open folder that a new scan removed", 3, 7, 0, [1, 2]),
+] as [(String, Int, Int?, Int, [Int])])
+func aRepoWithManyFoldersOpensOnlyTheFirst(name: String, count: Int, click: Int?, open: Int, rows: [Int]) throws {
+    let plan = try (0..<count).map { index in
+        try JSONDecoder().decode(
+            PlanFolder.self, from: Data(#"{"folder": "/r/web/p\#(index)", "steps": [{"kind": "update"}]}"#.utf8))
+    }
+    var folding = PlanFolding()
+    if let click { folding.select(click) }
+    #expect(folding.openIndex(plan) == open, "\(name)")
+    #expect(folding.folded(plan) == rows, "\(name)")
+}

@@ -1,44 +1,7 @@
 import SwiftUI
 
-// Helpers of the rows of the popover (board D): the words of a row title, the
+// Helpers of the rows of the popover (board D): the title of a row, the
 // chevron that says a row opens, and the small heading over a group of rows.
-
-/// rowTitle gives the words of a row: the action title, with the name of the
-/// thing in front only when the title does not already hold it. An engine
-/// title such as "Update the Command Line Tools" would not say which
-/// runtime it is about without the name, and "Update Chrome to …" already
-/// says it. The name must be a whole word of the title: a thing "web" with
-/// the title "Update website" still needs its name. A repo with a name is
-/// the exception: its title is the name alone, because the owner wants the
-/// lists to name the repos, and the action words ("Update the dependencies
-/// of web") said the same for every repo (ruling R172). The engine keeps
-/// those words for the agent and the notifications.
-func rowTitle(_ thing: Thing) -> (lead: String?, title: String) {
-    if thing.kind == "repo" && !thing.name.isEmpty {
-        return (nil, thing.name)
-    }
-    let title = thing.action.title
-    if thing.name.isEmpty || containsWord(title, thing.name) {
-        return (nil, title)
-    }
-    return (thing.name, title)
-}
-
-/// containsWord reports whether `word` is in `text`, ignoring case, with no
-/// letter or digit right before or after it.
-private func containsWord(_ text: String, _ word: String) -> Bool {
-    var searchRange = text.startIndex..<text.endIndex
-    while let found = text.range(of: word, options: .caseInsensitive, range: searchRange) {
-        let before = found.lowerBound == text.startIndex ? nil : text[text.index(before: found.lowerBound)]
-        let after = found.upperBound == text.endIndex ? nil : text[found.upperBound]
-        let isWordChar: (Character?) -> Bool = { $0.map { $0.isLetter || $0.isNumber } ?? false }
-        if !isWordChar(before) && !isWordChar(after) {
-            return true
-        }
-        searchRange = text.index(after: found.lowerBound)..<text.endIndex
-    }
-    return false
-}
 
 /// RowTitleText is the title of a row, of the Next up card and of the detail
 /// view. When the name leads, the name and the action each take a text

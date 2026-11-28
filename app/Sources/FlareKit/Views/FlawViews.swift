@@ -270,7 +270,7 @@ struct FlawRow: View {
     /// The level, then "Malicious" or "Exploited" in warm red (R690) and
     /// "Likely to be used soon", each followed by a dot, before the ID.
     private var leadWords: Text {
-        var words = Text("\(LevelSquare.word(flaw.level)) · ")
+        var words = Text("\(levelWords(flaw.level)) · ")
         if flaw.malicious {
             words = Text("\(words)\(Text("Malicious").font(Theme.text(.captionSemibold)).foregroundStyle(Theme.urgent)) · ")
         }
@@ -302,18 +302,6 @@ struct LevelSquare: View {
             }
         }
         .frame(width: 8, height: 8)
-    }
-
-    /// word gives the level in words; a level that a later engine adds reads
-    /// as not rated, as the counts line calls the unknown level.
-    static func word(_ level: String) -> String {
-        switch level {
-        case "critical": "Critical"
-        case "high": "High"
-        case "medium": "Medium"
-        case "low": "Low"
-        default: "Not rated"
-        }
     }
 
     static func textColor(_ level: String) -> Color {

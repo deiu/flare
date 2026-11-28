@@ -67,7 +67,7 @@ func cardPromptThing(_ thing: Thing, groupMain: Thing?) -> Thing {
 /// (cardPromptThing). An app, macOS and Safari have neither (R736). It is
 /// true exactly when cardPrompt is not nil.
 func cardCopiesPrompt(_ thing: Thing) -> Bool {
-    DetailView.showsPlan(thing)
+    showsPlan(thing)
         ? Copied.canCopyPrompt(thingID: thing.id, repoName: thing.name) : copiesFixPrompt(thing)
 }
 
@@ -76,7 +76,7 @@ func cardCopiesPrompt(_ thing: Thing) -> Bool {
 /// prompt that the Claude link holds when it fits (claudeCodeOpen, ruling
 /// R750), so "Copy prompt" and "Open in Claude" give the same text.
 func cardPrompt(for thing: Thing) -> String? {
-    DetailView.showsPlan(thing)
+    showsPlan(thing)
         ? Copied.agentPrompt(thingID: thing.id, repoName: thing.name, plan: thing.plan) : fixPrompt(for: thing)
 }
 

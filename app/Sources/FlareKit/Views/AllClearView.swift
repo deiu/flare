@@ -79,14 +79,6 @@ struct AllClearView: View {
     }
 }
 
-/// allClearWords gives the title and the line of the all clear block; see
-/// AllClearView for why each case says what it says.
-func allClearWords(ignoredCount: Int, noCodeFolders: Bool) -> (title: String, line: String?) {
-    if ignoredCount > 0 { return ("Nothing to fix", nil) }
-    if noCodeFolders { return ("Nothing to do on your Mac", "Your Mac is up to date as far as Flare can see.") }
-    return ("Nothing to do", "Your Mac and code are up to date as far as Flare can see.")
-}
-
 /// EmptyTabBlock is the calm block of a tab with no thing while another tab
 /// has some (ruling R549): the title of the tab, "Fixed, or ignored by you.",
 /// then its ways out as rows: the tab that `emptyTabLink` names, and the

@@ -313,3 +313,15 @@ func webLink(_ text: String) -> URL? {
     }
     return url
 }
+
+/// levelWords gives the level in words; a level that a later engine adds reads
+/// as not rated, as the counts line calls the unknown level.
+func levelWords(_ level: String) -> String {
+    switch level {
+    case "critical": "Critical"
+    case "high": "High"
+    case "medium": "Medium"
+    case "low": "Low"
+    default: "Not rated"
+    }
+}
