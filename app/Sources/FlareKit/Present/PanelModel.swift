@@ -11,7 +11,8 @@ import Foundation
 // shown tab stays the presenter's (`Presenter.shownTab`, R542).
 
 /// PanelModel holds what the panel shows besides the scan: the selected row
-/// of each tab and the gone result of a selection that left.
+/// of each tab, the gone result of a selection that left, what the list
+/// column shows (`mode`), and the last "Check again" press (`press`).
 @MainActor public final class PanelModel: ObservableObject {
     /// GoneSelection is a selection of the person that a new screen no
     /// longer lists: its ID, for the gone result of the pane, and its index
@@ -41,9 +42,71 @@ import Foundation
     /// that leaves.
     private var rows: [UrgencyTab: [Thing.ID]] = [:]
 
+    /// Mode is what the list column shows.
+    enum Mode: Equatable {
+        /// The updates of the shown tab.
+        case updates
+        /// The Ignored list (R549). Its rows are not selectable, so the pane
+        /// keeps the selection of the shown tab (B13).
+        case ignored
+    }
+
+    /// What the list column shows.
+    @Published private(set) var mode: Mode = .updates
+    /// The last "Check again" press of the pane, whose place a held result
+    /// of the same check takes (`panelGroups`, M16).
+    @Published private(set) var press: PanelPress?
+
     /// Makes a model with no selection; the first settle selects the first
     /// row of each tab.
     public init() {}
+
+    /// showIgnored shows the Ignored list in the list column ("Ignored N").
+    func showIgnored() {
+        mode = .ignored
+    }
+
+    /// showUpdates shows the updates of the shown tab again (the back row of
+    /// the Ignored list).
+    func showUpdates() {
+        mode = .updates
+    }
+
+    /// leaveIgnoredWhenEmpty shows the updates again when the Ignored list
+    /// shows and no row is left in it: a list with no row has nothing more to
+    /// do (owner, 2026-11-18; M5). A row that is left, such as one whose Show
+    /// again failed, keeps the person on the list, where the note says why
+    /// (R550). The view calls it only when the count of rows changes, so a
+    /// list that opens empty shows as it is.
+    func leaveIgnoredWhenEmpty(rowsLeft: Int) {
+        guard mode == .ignored, rowsLeft == 0 else { return }
+        mode = .updates
+    }
+
+    /// recordPress keeps the "Check again" press of the pane: its tab, the
+    /// row that was selected (`row`), the ID that the check runs on
+    /// (`checked`, the main entry for the Docker group), and the place of
+    /// `row` in the last rows of the tab. A row that the rows do not list (a
+    /// check from a gone result) takes the place of that gone result, else
+    /// it has none. Task 4 calls it, with `release`, before the check runs,
+    /// because the app applies the result before the check ends.
+    func recordPress(tab: UrgencyTab, row: Thing.ID, checked: Thing.ID) {
+        let index = rows[tab]?.firstIndex(of: row) ?? (gone[tab]?.id == row ? gone[tab]?.index : nil)
+        press = PanelPress(tab: tab, row: row, checked: checked, index: index)
+    }
+
+    /// release hands the selection of `tab` to the model, so that when its
+    /// thing leaves the rows, `settle` selects the row at the same place
+    /// with no gone result (M13). The press of "Check again" calls it: while
+    /// the result is held, its row is the selection that shows
+    /// (`panelSelection`), and when the person goes on ("Next"), the next
+    /// row is selected. Task 4 calls it for "Ignore" too, whose note with
+    /// "Undo" already says what happened.
+    func release(tab: UrgencyTab) {
+        if selected[tab] != nil {
+            chooser[tab] = .model
+        }
+    }
 
     /// settle fits the selection of each tab to its rows, in the shown order.
     /// The view calls it at each new screen and at each open; a settle with

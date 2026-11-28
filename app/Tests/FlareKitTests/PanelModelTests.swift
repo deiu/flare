@@ -10,6 +10,8 @@ private enum SettleStep: Sendable {
     case settle([UrgencyTab: [Thing.ID]])
     case select(Thing.ID, UrgencyTab)
     case moveOn(UrgencyTab)
+    /// The press of "Check again" in the pane: `release`, as Task 4 does.
+    case release(UrgencyTab)
 }
 
 private struct SettleRow: Sendable, CustomTestStringConvertible {
@@ -92,6 +94,33 @@ private let settleRows: [SettleRow] = [
         steps: [.settle(abcd), .select("c", .urgent), .settle(abd),
                 .settle([.urgent: ["a", "b", "d"], .high: ["h1", "h2", "c"]])],
         selected: [.urgent: "d", .high: "c"], gone: [:]),
+    // The press of "Check again" releases the selection, so when the person
+    // goes on from the held result ("Next", `dismissHeld`), its row leaves
+    // and the row at its place is selected, with no gone result. The app
+    // applies the result before the check ends, so the rows lose the thing,
+    // get the held row back (`panelGroups`), then lose it at the dismiss.
+    SettleRow(
+        name: "after a fixed result goes, the row at its place is selected",
+        steps: [.settle(abcd), .select("c", .urgent), .release(.urgent), .settle(abd), .settle(abcd), .settle(abd)],
+        selected: [.urgent: "d", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "after the fixed result of the last Docker entry goes, the row at the place of the group is selected",
+        steps: [.settle([.urgent: ["a", "docker", "d"]]), .select("docker", .urgent), .release(.urgent),
+                .settle([.urgent: ["a", "d"]]), .settle([.urgent: ["a", "entry", "d"]]), .settle([.urgent: ["a", "d"]])],
+        selected: [.urgent: "d"], gone: [:]),
+    SettleRow(
+        name: "after the result of a thing that moved to another tab goes, the row at its place is selected",
+        steps: [.settle(abcd), .select("c", .urgent), .release(.urgent),
+                .settle([.urgent: ["a", "b", "d"], .high: ["h1", "c", "h2"]]),
+                .settle([.urgent: ["a", "b", "c", "d"], .high: ["h1", "c", "h2"]]),
+                .settle([.urgent: ["a", "b", "d"], .high: ["h1", "c", "h2"]])],
+        selected: [.urgent: "d", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "after a result under a new ID goes, the row of the new ID at the place is selected",
+        steps: [.settle(abcd), .select("c", .urgent), .release(.urgent),
+                .settle([.urgent: ["a", "b", "c2", "d"], .high: ["h1", "h2"]]),
+                .settle([.urgent: ["a", "b", "c2", "d"], .high: ["h1", "h2"]])],
+        selected: [.urgent: "c2", .high: "h1"], gone: [:]),
     SettleRow(
         name: "an empty tab has no selection",
         steps: [.settle([.urgent: [], .high: ["h1"]])], selected: [.high: "h1"], gone: [:]),
@@ -115,8 +144,76 @@ fileprivate func eachSettleKeepsOrMovesTheSelection(row: SettleRow) {
         case .settle(let rows): model.settle(rows: rows)
         case .select(let id, let tab): model.select(id, in: tab)
         case .moveOn(let tab): model.moveOn(tab: tab)
+        case .release(let tab): model.release(tab: tab)
         }
     }
     #expect(model.selected == row.selected)
     #expect(model.gone.mapValues(\.id) == row.gone)
+}
+
+// The Ignored list goes back to the updates when its last row leaves (owner,
+// 2026-11-18; M5). These rows move the rule of
+// `theIgnoredViewWithNoRowLeftGoesToTheMainView` and
+// `theIgnoredViewWithRowsLeftStays` of the popover's router.
+@MainActor
+@Test(arguments: [
+    ("the Ignored list with no row left goes back to the updates", true, 0, PanelModel.Mode.updates),
+    ("the Ignored list with rows left stays", true, 1, .ignored),
+])
+func theIgnoredListGoesBackWhenItsLastRowLeaves(name: String, ignored: Bool, rowsLeft: Int, want: PanelModel.Mode) {
+    let model = PanelModel()
+    if ignored { model.showIgnored() }
+    model.leaveIgnoredWhenEmpty(rowsLeft: rowsLeft)
+    #expect(model.mode == want, "\(name)")
+}
+
+/// PressRow is one row of the table of `recordPress`.
+private struct PressRow: Sendable, CustomTestStringConvertible {
+    let name: String
+    let steps: [SettleStep]
+    let tab: UrgencyTab
+    let row: Thing.ID
+    let checked: Thing.ID
+    let want: PanelPress
+
+    var testDescription: String { name }
+}
+
+// The press keeps the tab, the row, the checked ID and the place of the row
+// in the last rows, so that only the result of the same check takes the
+// place (`panelGroups`).
+private let pressRows: [PressRow] = [
+    PressRow(
+        name: "a listed row records its place", steps: [.settle(abcd)], tab: .urgent, row: "c", checked: "c",
+        want: PanelPress(tab: .urgent, row: "c", checked: "c", index: 2)),
+    PressRow(
+        name: "the Docker group records its row and checks its main entry",
+        steps: [.settle([.urgent: ["a", "docker", "d"]])], tab: .urgent, row: "docker", checked: "entry",
+        want: PanelPress(tab: .urgent, row: "docker", checked: "entry", index: 1)),
+    PressRow(
+        name: "a press of the High tab records its place in that tab", steps: [.settle(abcd)], tab: .high, row: "h2",
+        checked: "h2", want: PanelPress(tab: .high, row: "h2", checked: "h2", index: 1)),
+    PressRow(
+        name: "a row that is not listed takes the place of its gone result",
+        steps: [.settle(abcd), .select("c", .urgent), .settle(abd)], tab: .urgent, row: "c", checked: "c",
+        want: PanelPress(tab: .urgent, row: "c", checked: "c", index: 2)),
+    PressRow(
+        name: "a row that is not listed and not gone has no place", steps: [.settle(abcd)], tab: .urgent, row: "x",
+        checked: "x", want: PanelPress(tab: .urgent, row: "x", checked: "x", index: nil)),
+]
+
+@MainActor
+@Test(arguments: pressRows)
+fileprivate func eachPressRecordsItsRowAndPlace(row: PressRow) {
+    let model = PanelModel()
+    for step in row.steps {
+        switch step {
+        case .settle(let rows): model.settle(rows: rows)
+        case .select(let id, let tab): model.select(id, in: tab)
+        case .moveOn(let tab): model.moveOn(tab: tab)
+        case .release(let tab): model.release(tab: tab)
+        }
+    }
+    model.recordPress(tab: row.tab, row: row.row, checked: row.checked)
+    #expect(model.press == row.want)
 }

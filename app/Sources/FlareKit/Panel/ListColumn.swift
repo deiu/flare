@@ -1,39 +1,59 @@
 import SwiftUI
 
-// The list column of the panel (prototype `.queue`): the header, the three
-// tabs with their counts, and the rows of the shown tab in a scroll view that
-// fills the height. The numbers are those of style.css: a header of 50
-// points, tabs of 28 points in a soft track, rows of 36 points. Task 2 adds
-// the group headings, the progress line, the Ignored list and the no-code
-// row; Task 7 adds the header buttons and the status zone.
+// The list column of the panel (prototype `.queue`): the header, then either
+// the three tabs with their counts, the progress line and the groups of the
+// shown tab, or the Ignored list with its back row. The numbers are those of
+// style.css: a header of 50 points, tabs of 28 points in a soft track, group
+// headings of 28 points, rows of 36 points. The rows scroll inside the fixed
+// height of the panel; the no-code row stays under them (B12). Task 7 adds
+// the header buttons and the status zone.
 
 /// ListColumn is the left part of the panel.
 struct ListColumn: View {
     @ObservedObject var presenter: Presenter
     @ObservedObject var model: PanelModel
+    /// The tab whose rows show: the tab of the press while a check holds a
+    /// result (`cardTab`), else the shown tab.
+    let tab: UrgencyTab
+    /// The groups of `tab` (`Presenter.panelGroups`), the same that the
+    /// selection settles on.
+    let groups: [ReasonGroup]
+    /// The row that the list marks (`panelSelection`): the row of a held
+    /// result while it draws, else the model's selection.
+    let selection: Thing.ID?
+    /// The held check result, whose row stays in place (M16).
+    let held: HeldCard?
     let checks: CheckController?
+    let ignore: IgnoreController?
+    /// True when the list ends with the row "Flare checks no code yet."
+    /// (`showsNoCodeRow`, which the app reads).
+    let noCodeFolders: Bool
+    /// Opens the Folders tab of Settings, for "Add folders…".
+    let addFolders: () -> Void
 
     var body: some View {
-        let tab = presenter.shownTab
-        let ids = presenter.screen.tabs[tab] ?? []
         VStack(alignment: .leading, spacing: 0) {
             header
-            PanelTabBar(presenter: presenter, checks: checks)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(ids, id: \.self) { id in
-                        if let thing = presenter.thing(id) {
-                            UpdateRow(thing: thing, selected: model.selected[tab] == id) {
-                                model.select(id, in: tab)
-                            }
-                        }
-                    }
+            switch model.mode {
+            case .updates:
+                PanelTabBar(presenter: presenter, shown: tab, checks: checks)
+                if let progress = panelProgress(tab: tab, progress: presenter.progress) {
+                    PanelProgressLine(progress: progress)
                 }
-                .padding(.top, 6)
-                .padding(.horizontal, 8)
-                .padding(.bottom, 10)
+                updates
+                if noCodeFolders {
+                    PanelNoCodeRow(add: addFolders)
+                }
+            case .ignored:
+                let rows = ignoredRows(output: presenter.screen.ignored, pending: presenter.pendingIgnores, tab: nil)
+                IgnoredBackRow(count: presenter.ignoredCount, back: model.showUpdates)
+                IgnoredList(rows: rows, showAgain: showAgainAction)
+                    // Only a change of the count leaves, so a list that opens
+                    // empty shows as it is (M5).
+                    .onChange(of: rows.count) { _, count in
+                        model.leaveIgnoredWhenEmpty(rowsLeft: count)
+                    }
             }
-            .scrollIndicators(.automatic)
         }
         .frame(maxHeight: .infinity, alignment: .top)
         // The line at the right edge takes 1 point of the 304, as the
@@ -49,6 +69,81 @@ struct ListColumn: View {
         .background(PanelTheme.ink0)
         .overlay(alignment: .trailing) {
             Rectangle().fill(PanelTheme.line).frame(width: 1)
+        }
+    }
+
+    /// The groups of the shown tab with their rows, the calm block of an
+    /// empty tab, and "Ignored N" at the end. The list scrolls the selected
+    /// row into view when the selection changes, so a key or a notification
+    /// click never selects a row that the person cannot see.
+    private var updates: some View {
+        let selected = selection
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let empty = panelEmptyTab(tab, state: presenter.screen.state, rows: groups.flatMap(\.ids)) {
+                        EmptyTabNote(tab: empty)
+                    }
+                    ForEach(groups, id: \.sign.code) { group in
+                        GroupHeading(group: group)
+                        ForEach(group.ids, id: \.self) { id in
+                            if let thing = presenter.panelThing(id, held: held) {
+                                UpdateRow(
+                                    thing: thing,
+                                    end: panelRowEnd(thing, main: presenter.dockerGroup(id)?.main, held: held),
+                                    selected: selected == id
+                                ) {
+                                    select(id)
+                                }
+                                .id(id)
+                            }
+                        }
+                    }
+                    if let count = ignoredLinkCount(presenter.ignoredCount) {
+                        PanelIgnoredLink(count: count, open: model.showIgnored)
+                    }
+                }
+                .padding(.top, 6)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 10)
+            }
+            .scrollIndicators(.automatic)
+            // Also at the first draw, and when the list comes back from the
+            // Ignored list, which makes this view again.
+            .onChange(of: selected, initial: true) { old, id in
+                guard let id else { return }
+                if old == id {
+                    proxy.scrollTo(id)
+                } else {
+                    withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+                }
+            }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    /// select is a click on a row: the person's choice (M13). Every click,
+    /// also on the row that shows, is a step, so it ends a held check result
+    /// first, as a step of the card did (R674).
+    private func select(_ id: Thing.ID) {
+        checks?.dismissHeld()
+        model.select(id, in: tab)
+    }
+
+    /// "Show again" of a row of the Ignored list: Undo for an entry that no
+    /// scan has applied, else a remove of the marks, as the old popover's
+    /// `showAgainAction`. Nil with no controller, so the button does not
+    /// show.
+    private var showAgainAction: ((IgnoredRow) -> Void)? {
+        guard let ignore else { return nil }
+        return { row in
+            Task {
+                if row.pending {
+                    await ignore.undo(row.id)
+                } else if let item = presenter.screen.ignored.first(where: { $0.id == row.id }) {
+                    await ignore.showAgain(item)
+                }
+            }
         }
     }
 
@@ -96,6 +191,8 @@ private struct EmberGlow: View {
 /// only, so the words are `t3` (review of Task 1).
 private struct PanelTabBar: View {
     @ObservedObject var presenter: Presenter
+    /// The tab that shows raised: the tab of the rows (`cardTab`).
+    let shown: UrgencyTab
     let checks: CheckController?
 
     var body: some View {
@@ -111,7 +208,7 @@ private struct PanelTabBar: View {
 
     private func tabButton(_ tab: UrgencyTab) -> some View {
         let count = presenter.screen.tabs[tab]?.count ?? 0
-        let shown = presenter.shownTab == tab
+        let isShown = shown == tab
         return Button {
             // A tab change is a step of the person, so it ends a held check
             // result, as the tab bar of the popover does.
@@ -124,7 +221,7 @@ private struct PanelTabBar: View {
                 }
                 Text(tab.title)
                     .font(PanelTheme.font(.small, .medium))
-                    .foregroundStyle(shown ? PanelTheme.t1 : PanelTheme.t3)
+                    .foregroundStyle(isShown ? PanelTheme.t1 : PanelTheme.t3)
                 Text("\(count)")
                     .font(PanelTheme.font(.small, .medium))
                     .monospacedDigit()
@@ -134,7 +231,7 @@ private struct PanelTabBar: View {
             .frame(maxWidth: .infinity)
             .frame(height: 28)
             .background {
-                if shown {
+                if isShown {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(PanelTheme.ink3)
                         .shadow(color: PanelTheme.segShadow, radius: 1, y: 1)
@@ -144,6 +241,172 @@ private struct PanelTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(tab.title), \(count)")
-        .accessibilityAddTraits(shown ? .isSelected : [])
+        .accessibilityAddTraits(isShown ? .isSelected : [])
+    }
+}
+
+/// PanelProgressLine is "N of M fixed" with a bar of 3 points, under the
+/// tabs (prototype `.progress`). The words are `t3` and the bar `accent` on
+/// `soft`.
+private struct PanelProgressLine: View {
+    let progress: UrgentProgress
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(progress.words)
+                .font(PanelTheme.font(.caption))
+                .monospacedDigit()
+                .foregroundStyle(PanelTheme.t3)
+                .lineLimit(1)
+                .fixedSize()
+                .lineBox(.caption)
+            Capsule()
+                .fill(PanelTheme.soft)
+                .frame(height: 3)
+                .overlay(alignment: .leading) {
+                    GeometryReader { space in
+                        Capsule()
+                            .fill(PanelTheme.accent)
+                            .frame(width: space.size.width * progress.fraction)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(progress.words)
+    }
+}
+
+/// GroupHeading is the engine's reason label of a group and its count
+/// (prototype `.grp`). Only the heading of a threat has a color (O7, B6):
+/// the tone is `panelTone(of:)` of the group, so "Not sure" and an unknown
+/// code are calm. The count is `t3`, not the prototype's `t4`, which
+/// is for marks only.
+private struct GroupHeading: View {
+    let group: ReasonGroup
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(group.title)
+                .font(PanelTheme.font(.caption, .semibold))
+                .foregroundStyle(color)
+                .lineLimit(1)
+            Text("\(group.ids.count)")
+                .font(PanelTheme.font(.caption, .medium))
+                .monospacedDigit()
+                .foregroundStyle(PanelTheme.t3)
+                .fixedSize()
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .padding(.top, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var color: Color {
+        switch panelTone(of: group) {
+        case .attack: PanelTheme.attack
+        case .critical: PanelTheme.critical
+        case .calm: PanelTheme.t3
+        }
+    }
+}
+
+/// EmptyTabNote is the calm block of an empty tab in the list (prototype
+/// `.q-empty`): the tab's title and the line of today's block. The pane shows
+/// the same block with its ways out (`CalmPane`).
+private struct EmptyTabNote: View {
+    let tab: UrgencyTab
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text(tab.emptyTitle)
+                .font(PanelTheme.font(.body, .semibold))
+                .foregroundStyle(PanelTheme.t1)
+            Text(CalmPane.line)
+                .font(PanelTheme.font(.small))
+                .foregroundStyle(PanelTheme.t3)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 28)
+        .padding(.horizontal, 16)
+    }
+}
+
+/// PanelIgnoredLink is "Ignored N" at the end of the list (prototype `.q-link`):
+/// a click shows the Ignored list in the column.
+private struct PanelIgnoredLink: View {
+    let count: Int
+    let open: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 8) {
+                Image(systemName: "eye.slash")
+                    .font(.system(size: 12))
+                    .accessibilityHidden(true)
+                Text("Ignored")
+                Text("\(count)")
+                    .monospacedDigit()
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(PanelTheme.t4)
+                    .accessibilityHidden(true)
+            }
+            .font(PanelTheme.font(.label))
+            .foregroundStyle(hovered ? PanelTheme.t1 : PanelTheme.t3)
+            .padding(.horizontal, 8)
+            .frame(height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovered ? PanelTheme.hover : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 6)
+        .onHover { hovered = $0 }
+        .help("Show the ignored items")
+        .accessibilityLabel("Ignored, \(count)")
+    }
+}
+
+/// PanelNoCodeRow is "Flare checks no code yet." with "Add folders…" at the
+/// end of the list column (welcome design, section 8; B12). It is a note and
+/// not an update: it has no tile, and its words are quiet.
+private struct PanelNoCodeRow: View {
+    /// Opens the Folders tab of the Settings window.
+    let add: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "folder")
+                .font(.system(size: 12))
+                .foregroundStyle(PanelTheme.t3)
+                .accessibilityHidden(true)
+            // The sentence is the point of the row, so it takes a second
+            // line before it is cut; the button keeps its size.
+            Text("Flare checks no code yet.")
+                .font(PanelTheme.font(.label))
+                .foregroundStyle(PanelTheme.t3)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Add folders…", action: add)
+                .buttonStyle(PanelSmallButtonStyle())
+                .help("Choose the folders where you keep your code")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 12)
+        .padding(.vertical, 8)
+        .frame(minHeight: 40)
+        .overlay(alignment: .top) {
+            Rectangle().fill(PanelTheme.line).frame(height: 1)
+        }
     }
 }

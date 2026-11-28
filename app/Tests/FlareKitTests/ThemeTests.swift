@@ -164,8 +164,16 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
         ("list", [P.ink0], all),
         ("tab track", [P.ink0, P.soft], all),
         ("shown tab", [P.ink0, P.soft, P.ink3], all),
+        // A selected row has no `t3`, also the row of a held fixed result:
+        // its quiet name turns `t2` there, as the effort does. Its "Fixed"
+        // is `ok`, below.
         ("selected row", [P.ink0, P.accentTint], [P.t1, P.t2]),
         ("hovered row", [P.ink0, P.hover], all),
+        // "Show again" and "Add folders…" in the list, and the ways out of
+        // the calm pane of an empty tab, with their hover.
+        ("small button", [P.ink0, P.soft], [P.t2]),
+        ("hovered small button", [P.ink0, P.softHi], [P.t1]),
+        ("hovered way out", [P.ink1, P.hover], [P.t1, P.t3]),
         ("pane", [P.ink1], all),
         ("chip or step number", [P.ink1, P.soft], all),
         ("calm box", [P.ink1, P.calmTint], all),
@@ -198,6 +206,8 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
         }
         try check("t2", P.t2, on: "the \(name) box", [P.ink1, tint])
     }
+    // "Fixed" at the end of a held row, on the list and as the selected row.
+    try check("ok", P.ok, on: "selected row", [P.ink0, P.accentTint])
     try check("onAccent", P.onAccent, on: "accent", [P.accent])
     try check("onAccent", P.onAccent, on: "hovered accent", [P.accentHi])
     #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")

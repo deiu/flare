@@ -41,6 +41,11 @@ public struct PanelView: View {
     let panelOpen: (Bool) -> Void
     let noCodeFolders: Bool
     let popover: (any PopoverControl)?
+    /// Opens the window of the app's Settings scene (R193).
+    @Environment(\.openSettings) private var openSettings
+    /// SwiftUI's dismiss, which an open of Settings calls as the popover
+    /// does (R765); `popover` closes Flare's own panel.
+    @Environment(\.dismiss) private var dismiss
     /// The file check of the open button of the action bar (openTarget,
     /// R736). A render test gives its own, because the apps of its output
     /// are not on the Mac that draws it.
@@ -120,26 +125,64 @@ public struct PanelView: View {
                     outputShown: presenter.screen.state == .allClear || presenter.screen.state == .things)
                 // An open keeps the selection (M14); a settle with the rows
                 // of the last one changes nothing.
-                model.settle(rows: presenter.screen.tabs)
+                model.settle(rows: presenter.panelRows(held: checks?.held, press: model.press))
             })
-        // Each new screen fits the selection of each tab to its rows
-        // (R799), in the engine order of the tab until the list shows
-        // groups (Task 2).
-        .onChange(of: presenter.screen.tabs, initial: true) { _, tabs in
-            model.settle(rows: tabs)
-        }
     }
 
     private var content: some View {
-        HStack(spacing: 0) {
-            ListColumn(presenter: presenter, model: model, checks: checks)
-                .frame(width: PanelTheme.listWidth)
-            Pane(presenter: presenter, model: model, exists: exists, claude: claudeApp)
+        // A held check result keeps the tab of the press, which the result
+        // may have emptied, so the shown tab moved (R674); the list and the
+        // pane show that tab until the result goes.
+        let held = checks?.held
+        let tab = cardTab(held: held, shown: presenter.shownTab)
+        let groups = presenter.panelGroups(of: tab, held: held, press: model.press)
+        let rows = groups.flatMap(\.ids)
+        // While a held result draws, its row is the selection that the list
+        // marks and the pane shows (R800).
+        let selection = panelSelection(
+            tab: tab, selected: model.selected[tab], held: held, state: presenter.screen.state, rows: rows)
+        return HStack(spacing: 0) {
+            ListColumn(
+                presenter: presenter, model: model, tab: tab, groups: groups, selection: selection, held: held,
+                checks: checks, ignore: ignore, noCodeFolders: noCodeFolders, addFolders: showFolders
+            )
+            .frame(width: PanelTheme.listWidth)
+            Pane(
+                presenter: presenter, model: model, tab: tab, rows: rows, selection: selection, held: held,
+                exists: exists, claude: claudeApp,
+                choose: { choice in
+                    // A way out of an empty tab shows the updates of that
+                    // tab, also when the list showed the Ignored list.
+                    checks?.dismissHeld()
+                    model.showUpdates()
+                    presenter.chooseTab(choice)
+                })
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PanelTheme.ink1)
         .foregroundStyle(PanelTheme.t1)
         .font(PanelTheme.font(.body))
+        // Each new screen and each held result fits the selection of each
+        // tab to its rows (R799), in the order of the groups, with the held
+        // row in its place (M16). The value is read here, inside the view
+        // that the check controller draws again, so a change of the held
+        // result settles too.
+        .onChange(of: presenter.panelRows(held: held, press: model.press), initial: true) { _, rows in
+            model.settle(rows: rows)
+        }
+    }
+
+    /// showFolders opens the Settings window on the Folders tab, for "Add
+    /// folders…" of the no-code row. The tab is set first, so the window
+    /// opens on it; it comes to the front as the popover's `showFolders`
+    /// does (R765).
+    private func showFolders() {
+        settings?.tab = .folders
+        if let front = settings?.front {
+            front.open(popover: popover, dismiss: { dismiss() }) { openSettings() }
+        } else {
+            openSettings()
+        }
     }
 }
 

@@ -204,7 +204,7 @@ Where each state of inventory Part B goes:
 **Files:** `Present/PanelRows.swift` (new), `Present/PanelModel.swift`, `Panel/ListColumn.swift`, `Panel/UpdateRow.swift`, `Panel/IgnoredList.swift` (new).
 
 **Rules (in `Present/PanelRows.swift`, with table tests in `PanelRowsTests.swift`):**
-- `panelGroups(things:docker:held:place:)` gives the groups of a tab: `wholeListGroups(_:docker:)` over the tab's things, with the snapshot of the held thing put back at its recorded place when the new output no longer lists it (M16). The place is recorded by `PanelModel.recordPress(tab:index:)` when the person presses "Check again" from the pane; a held result with no record goes at the end. A held Docker entry keeps the group row in place, because the group is the row.
+- `panelGroups(tab:things:docker:held:press:state:)` gives the groups of a tab: `wholeListGroups(_:docker:)` over the tab's things, with the snapshot of the held thing put back when the new output no longer lists it and `drawsHeldCard` allows it (M16). The place comes from `PanelModel.press`, a `PanelPress` keyed by ID (the tab, the row that was selected, the ID that was checked, the place of the row); it applies only when the press is the one of this held result, and any other held result goes last in its group. `panelSelection(tab:selected:held:state:rows:)` gives the selected row: while a held result of the tab draws and has a row of its own (`held.id`, which is the new ID when the check found the thing under one), the held row is the selection, in the list and in the pane; else the model's selection (rule added in the review of Task 2).
 - `headingTone(_ group: ReasonGroup) -> HeadingTone` (`.attack`, `.critical`, `.plain`): `.attack` for the codes exploited and malicious, `.critical` for critical and `critical_dev`, `.plain` for every other code, for `not_sure` and for an unknown code (O7, B6). It replaces the row colors of `ReasonColor` for the panel.
 - The flat row order for the model's `settle` and for up and down is the order of the groups.
 
@@ -220,7 +220,7 @@ Where each state of inventory Part B goes:
 - A click on a row: `checks?.dismissHeld()` when another row is selected (a step ends a held result), then `model.select`. A click on a row of another tab cannot happen (one tab shows). A tab click: `checks?.dismissHeld()`, `presenter.chooseTab`.
 - The list scrolls the selected row into view when the selection changes (`ScrollViewReader`).
 
-**PanelModel additions:** `mode` (`.updates`, `.ignored`), `showIgnored()`, `showUpdates()`, `leaveIgnoredWhenEmpty(rowsLeft:)`, `recordPress(tab:index:)`.
+**PanelModel additions:** `mode` (`.updates`, `.ignored`), `showIgnored()`, `showUpdates()`, `leaveIgnoredWhenEmpty(rowsLeft:)`, `recordPress(tab:row:checked:)` and `release(tab:)`, which hands the selection of a tab to the model, so that a row that leaves after a press gives the row at its place and no gone result.
 
 **Tests:**
 - `PanelRowsTests.swift`: `theGroupsPutTheHeldThingBackAtItsPlace` (rows: fixed thing at index 2, held entry keeps the group row, held with no record goes last, no held changes nothing), `onlyTheThreatHeadingsHaveAColor` (rows: exploited, malicious, critical, critical_dev, reachable, not sure of an exploited thing, unknown code).
@@ -264,12 +264,12 @@ Where each state of inventory Part B goes:
 
 **States:**
 - Action bar left: "Ignore" (only `showsIgnore`, an `ignore` controller and no `.fixed` result; Part B row 38 for none), "Check again" (only with `checks`), "Checking" with the ring while it runs (`check-checking`). Right: the main button (B4, B5): open (the words of `CardOpenWords`, the app name in the tooltip, `target.open()`), "Open in Claude" split button with "Copy prompt" in its menu (`claudeCardPress`, R760, R787), "Copy prompt" (`CopyLabel`, "Copied" for 2 seconds), nothing for `.none`. After `.fixed` or `.leftList` the main button is "Next" (`CheckWords.next`), which calls `dismissHeld`.
-- "Check again" first calls `model.recordPress(tab:index:)` with the shown tab and the row index.
+- "Check again" first calls `model.release(tab:)` and `model.recordPress(tab:row:checked:)` with the shown tab, the selected row and the ID that it checks. A click on any row and a tab change call `checks?.dismissHeld()`. "Next" calls `dismissHeld`; the selection is then the model's row at the place.
 - Banners at the top of the pane (rows 19, 20, 21, 22): fixed ("Fixed. <name> has no known flaws now."), partly with the flaws that remain and "and N more", not fixed, doubt ("may still be open", muted), could not check (the 6 reasons of `CheckWords.couldNotCheck`), left the list, the updated forms. A fixed result shows no reason box and no fix, as `#fixed`.
 - A held result above the all clear state and after the tab moved (`check-held-all-clear`, `check-held-tab-emptied`): the list keeps the held row (Task 2), and the pane shows the result.
 - Gone results (row 18): `PanelModel.gone[tab]` of the shown tab (set by `settle` for a selection of the person that left, M13, and by the click of M15 in Task 9; here a test sets it) shows `goneResult(...)` with its words and button: Next (`moveOn(tab:)`: the row at the place of the gone item, else the last), Show again, Check again. No row is selected while it shows.
 - The ignore note (O6, row 12): `SmallNote` above the action bar, "<name> ignored" with "Undo" for 5 seconds; a failed ignore in the attack tone with no Undo and no line limit (`messageLineLimit`). With no action bar it sits at the bottom of the pane (B14).
-- After Ignore the row leaves, and the model selects the row at the same place with no gone result: the Ignore press calls `moveOn` for that row before the output changes, because the small note with "Undo" already says what happened (M13).
+- After Ignore the row leaves, and the model selects the row at the same place with no gone result: the Ignore press calls `model.release(tab:)` before the output changes, because the small note with "Undo" already says what happened (M13).
 
 **Tests:**
 - `PanelPaneRenderTests.swift`: `panel-check-{checking,fixed,partly,not-fixed,doubt-not-fixed,could-not,left,updated-partly}`, `panel-held-all-clear`, `panel-held-tab-emptied`, `panel-gone-{fixed,ignored,no-proof}`, `panel-note-undo`, `panel-note-failed`, `panel-bar-{open,claude,copy,none}`.

@@ -132,6 +132,8 @@ enum PanelTheme {
 enum PanelTextSize {
     /// "Flare" in the header of the list.
     case wordmark
+    /// The title of a calm pane (the prototype's `.rest h2`).
+    case heading
     /// The title of the pane.
     case title
     /// The words of a row, a step, a flaw.
@@ -149,6 +151,7 @@ enum PanelTextSize {
 
     var points: CGFloat {
         switch self {
+        case .heading: 20
         case .wordmark: 15
         case .title: 17
         case .body: 13
