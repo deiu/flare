@@ -179,5 +179,22 @@
       "A click on a Flare notification opens Flare again on macOS 27.",
       "A click on another item in the menu bar now closes the Flare window."
     ]
+  },
+  {
+    "version": "0.4.5",
+    "build": 1054,
+    "commit": "v0.4.4-4-gac2f50d",
+    "date": "2026-11-28T09:44:33.158382Z",
+    "length": 17583471,
+    "sha256": "1a8019b4bacd21d8006d9178afbbfdd05808a900183a6af3b2cb8cc6d6615cef",
+    "ed_signature": "uZ/tExyWy63fsct4HZPFt3tTc13mQ7oLozUxKVC4oafeQf/ZZU8ZzfLPBUEq8dMUfd1/e/BEj1wOtRs3F6coBA==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "The Settings window now opens under the Flare icon in the menu bar."
+    ]
   }
 ]
