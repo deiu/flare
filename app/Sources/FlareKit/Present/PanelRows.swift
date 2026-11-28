@@ -252,3 +252,344 @@ extension Presenter {
         thing(id) ?? (held?.id == id ? held?.snapshot : nil)
     }
 }
+
+// MARK: The pane of one update (Task 3)
+
+/// panelInDoubt says whether the pane draws `thing` with the look of doubt:
+/// a dashed tile (Part B row 14). It reads the code of the reason sign, as
+/// `panelTone` does, so a thing that the engine marks not sure, and the code
+/// `may_be_behind`, which always means doubt, look the same
+/// (doubt-means-not-sure).
+func panelInDoubt(_ thing: Thing) -> Bool {
+    ReasonSign.of(thing).code == "not_sure"
+}
+
+/// PaneLink is a link of the header of the pane: its words and the web page
+/// that it opens in the default browser.
+struct PaneLink: Equatable {
+    let words: String
+    let url: URL
+}
+
+/// paneLinks gives the links of the header of the pane, in their order:
+/// "Release notes" of an app (`releaseNotesLink`, R515, Part B row 30), and
+/// "Dependabot" of a repo (Part B row 29). Today the Dependabot page of a
+/// repo is in the menu of its editor button; Task 5 of the plan brings that
+/// button to the pane and decides the link there, so until then the link
+/// shows on its own, as it does today with no editor. Every link opens only
+/// a web page that `webLink` let through when the output was read.
+func paneLinks(_ thing: Thing) -> [PaneLink] {
+    var links: [PaneLink] = []
+    if let notes = releaseNotesLink(for: thing) {
+        links.append(PaneLink(words: "Release notes", url: notes))
+    }
+    if thing.kind == "repo", let dependabot = thing.dependabotURL {
+        links.append(PaneLink(words: "Dependabot", url: dependabot))
+    }
+    return links
+}
+
+/// PaneReason is what the reason box of the pane says, in its order: the
+/// engine's label and its sentence, the engine's detail (why a reachable
+/// thing is reachable), and the not checked line when the place of the thing
+/// was not checked (Part B rows 16 and 27).
+struct PaneReason: Equatable {
+    /// The engine's label of the reason.
+    let label: String
+    /// The engine's sentence of the reason code, or nil when the output has
+    /// none.
+    let sentence: String?
+    /// The engine's detail, or nil when it gives none or an empty one.
+    let detail: String?
+    /// The not checked line, or nil when the place was checked.
+    let notChecked: PaneNotChecked?
+    /// The engine's words of the effort.
+    let effort: String
+}
+
+/// PaneNotChecked is the line of a thing whose place Flare did not check in
+/// this scan: its list may be missing items, so the box says so, with the
+/// engine's sentence of the code (the words of today's detail view).
+struct PaneNotChecked: Equatable {
+    static let title = "Not checked in the last scan"
+    /// The engine's sentence of the not checked code, or nil.
+    let sentence: String?
+}
+
+/// paneReason gives the reason box of `thing`. `sentence` gives the engine's
+/// sentence of a code (`Presenter.sentence(for:)`), for the reason and for
+/// the not checked code; a code with no sentence shows the label alone, so a
+/// reason that this app does not know still reads.
+func paneReason(_ thing: Thing, sentence: (String) -> String?) -> PaneReason {
+    let detail = thing.detail.flatMap { $0.isEmpty ? nil : $0 }
+    return PaneReason(
+        label: thing.reason.label, sentence: sentence(thing.reason.code), detail: detail,
+        notChecked: thing.notChecked.map { PaneNotChecked(sentence: sentence($0)) }, effort: thing.effort.label)
+}
+
+/// PaneCommand is one command of a fix in the pane: the folder that it runs
+/// in ("" for none), the command as it shows, and what its Copy gives, or nil
+/// for no Copy button (a control character, R291).
+struct PaneCommand: Equatable {
+    let folder: String
+    let command: String
+    let copy: String?
+}
+
+/// PaneFixBlock is one fix of the pane: its title, its numbered steps and its
+/// commands.
+struct PaneFixBlock: Equatable {
+    /// The title of the fix, or nil when the title of the pane already says
+    /// it.
+    let title: String?
+    let steps: [String]
+    let commands: [PaneCommand]
+    /// True when the commands come before the steps: a Docker entry gives
+    /// its commands first and its steps after them (R562).
+    let commandsFirst: Bool
+
+    /// isEmpty says whether the block has nothing to show, so the pane leaves
+    /// out its heading too.
+    var isEmpty: Bool { title == nil && steps.isEmpty && commands.isEmpty }
+}
+
+/// PaneFix is the fix of the pane of an update that is not a repo with a plan
+/// and not the Docker group: "How to fix", "Other fixes" and whether the line
+/// "Flare never runs a command." shows.
+struct PaneFix: Equatable {
+    let main: PaneFixBlock
+    let others: [PaneFixBlock]
+    /// True when a block has a command: the line says that the app runs
+    /// none of them, so it sits under the commands. The source is the
+    /// prototype, whose line shows only with commands (`thingPane` in
+    /// `app.js`); it changes today's rule, which always showed it (R807).
+    let neverRuns: Bool
+
+    /// isEmpty says whether the pane has no fix to show: no main block and
+    /// no other fix, so the section leaves out its headings too.
+    var isEmpty: Bool { main.isEmpty && others.isEmpty }
+}
+
+/// paneFix gives the fix of `thing` as the pane shows it.
+///
+/// The main fix is the action of the thing: its steps, all of them as the
+/// detail view shows them, and its command, or the commands of a Docker entry
+/// with their folders (`dockerCommands`, R562). Its title shows only when the
+/// title of the pane (`rowTitle`) does not already say it, which is the case
+/// of a repo, whose title is its name (R172).
+///
+/// "Other fixes" are the other actions of the thing (`otherActions`), each
+/// with its title, steps and command, for every kind: today's detail view
+/// lists them only for a repo, but the card of a Homebrew group or of a
+/// runtime with an update in another major names them (`cardFixTitles`,
+/// R749), and the card is gone in the panel, so the pane is their place now
+/// (inventory Part A, `card-fixes-*`, R807). The copied prompt
+/// (`fixPromptActions`) adds the other fixes only for a repo until the
+/// switch task (Task 9) removes that guard, so that the prompt holds what
+/// the pane shows (R807).
+func paneFix(_ thing: Thing) -> PaneFix {
+    let docker = dockerCommands(of: thing)
+    let mainCommands: [PaneCommand] =
+        docker.isEmpty
+        ? paneCommands(thing.action)
+        : docker.map { PaneCommand(folder: $0.folder, command: $0.command, copy: $0.copy) }
+    let title = rowTitle(thing).title == thing.action.title ? nil : thing.action.title
+    let main = PaneFixBlock(
+        title: title, steps: thing.action.steps, commands: mainCommands, commandsFirst: !docker.isEmpty)
+    let others = otherActions(of: thing).map {
+        PaneFixBlock(title: $0.title, steps: $0.steps, commands: paneCommands($0), commandsFirst: false)
+    }
+    let neverRuns = ([main] + others).contains { !$0.commands.isEmpty }
+    return PaneFix(main: main, others: others, neverRuns: neverRuns)
+}
+
+/// paneCommands gives the one command of an action, with the text of its
+/// Copy (`actionCopyText`), or none.
+private func paneCommands(_ action: Action) -> [PaneCommand] {
+    action.command.isEmpty ? [] : [PaneCommand(folder: "", command: action.command, copy: actionCopyText(action))]
+}
+
+/// paneCommandLines is how many lines of a long command the command box of
+/// the pane shows before "Show the full command".
+let paneCommandLines = 4
+
+/// paneCommandLineChars is the most characters that one line of the command
+/// box of the pane can hold. The pane is at most 780 - 304 = 476 points wide
+/// (R803; a smaller screen makes it narrower, never wider), less its padding
+/// of 24 on each side: 428. The well takes 12 at the left and 9 at the
+/// right: 407. "$ " takes two characters of the mono font of 12 points,
+/// whose advance is 7.42 points: 14.84. A command with no Copy button (R291)
+/// has the widest line: 407 - 14.84 = 392 points, and 392 / 7.42 = 52.9, so
+/// no line holds more than 52 characters. The window of stage 3 (a pane of
+/// 860 - 320 points) is wider, and must work this number out again.
+let paneCommandLineChars = 52
+
+/// paneCommandIsLong says whether a command of the pane is long: more than
+/// `paneCommandLines` lines by its line ends, or more characters than
+/// `paneCommandLines` lines of `paneCommandLineChars` can hold, which then
+/// always wraps to more lines. Only a long command shows its first lines
+/// and "Show the full command"; any other shows whole, also when it wraps to
+/// more lines, so the box never hides text without a button. It counts and
+/// never measures, so it is the same on every draw (R662). `CodeBlock.isLong`
+/// keeps the cap of the narrow popover for the old views and Settings.
+func paneCommandIsLong(_ command: String) -> Bool {
+    let lines = command.split(separator: "\n", omittingEmptySubsequences: false).count
+    return lines > paneCommandLines || command.count > paneCommandLines * paneCommandLineChars
+}
+
+/// PaneUpdated is the box of a thing that was updated and still has flaws,
+/// which the pane shows with no check (Part B row 22), as the card did: the
+/// note of `updateNote`, and the flaws that stay open, at most
+/// `stillThereShown` of them, then "and N more" (R674).
+struct PaneUpdated {
+    let note: UpdateNote
+    /// The flaws that the box lists, each with its tags.
+    let rows: [PaneFlawLine]
+    /// The count of "and N more", or nil when the box lists every flaw.
+    let more: Int?
+}
+
+/// PaneFlawLine is one flaw of the updated box with the words after its
+/// level. The box shows every tag of `flawTags` with the plain level word,
+/// as the flaw rows of the pane do, so one flaw reads the same in both
+/// places; the old box showed only "Exploited", with the level word in
+/// apricot (R807).
+struct PaneFlawLine {
+    let flaw: Flaw
+    let tags: [FlawTag]
+}
+
+/// paneUpdated gives the updated box of `thing` with no check, or nil when
+/// it has none. With no check, `updateNote` gives nil only when the thing
+/// was not updated (it has no `updated_at` or no version); an updated thing
+/// always has the box, whatever its flaws, because it is on the list. The
+/// flaws that stay open are those that a "not fixed" check would list
+/// (`flawsStillThere`), with the count of the card: the length of the flaw
+/// list, else the count of flaws. A thing with no flaw list shows the
+/// headline only, with no "more".
+func paneUpdated(_ thing: Thing, now: Date) -> PaneUpdated? {
+    guard let note = updateNote(thing, outcome: nil, now: now) else { return nil }
+    let count = thing.flawList.isEmpty ? thing.flaws : thing.flawList.count
+    let left = flawsStillThere(.notFixed(count: count), thing: thing)
+    let listed = left.flaws.prefix(stillThereShown).map { PaneFlawLine(flaw: $0, tags: flawTags($0)) }
+    let more = !listed.isEmpty && left.remaining > listed.count ? left.remaining - listed.count : nil
+    return PaneUpdated(note: note, rows: listed, more: more)
+}
+
+/// PaneFlawsShown is how many flaw rows the pane shows, and the link under
+/// them, or nil for none (M19).
+struct PaneFlawsShown: Equatable {
+    let count: Int
+    let link: PaneFlawsLink?
+}
+
+/// PaneFlawsLink is the link under the flaw rows of the pane.
+enum PaneFlawsLink: Equatable {
+    /// "Show all N flaws": unfolds every flaw in place.
+    case showAll(Int)
+    /// "Show the first 5": folds the list again, as the prototype has it.
+    case showFirst
+
+    /// The words of the link. The number of "Show the first" is the cap
+    /// itself, so the words never name another count than the rows.
+    var words: String {
+        switch self {
+        case .showAll(let total): "Show all \(total) flaws"
+        case .showFirst: "Show the first \(paneFlawsFolded)"
+        }
+    }
+}
+
+/// The flaw rows that the pane shows before "Show all N flaws" (M19, R802).
+let paneFlawsFolded = 5
+
+/// paneFlawsShown gives the flaw rows of a list of `total` flaws. A list of
+/// no more than `paneFlawsFolded` flaws shows them all with no link. A longer
+/// list shows the first ones and "Show all N flaws", which counts every flaw
+/// of the list, and once the person unfolded it (`showAll`), every flaw and
+/// "Show the first 5", which folds it again.
+func paneFlawsShown(total: Int, showAll: Bool) -> PaneFlawsShown {
+    if total <= paneFlawsFolded {
+        return PaneFlawsShown(count: total, link: nil)
+    }
+    if showAll {
+        return PaneFlawsShown(count: total, link: .showFirst)
+    }
+    return PaneFlawsShown(count: paneFlawsFolded, link: .showAll(total))
+}
+
+/// FlawTag is a word of the second line of a flaw row after its level.
+enum FlawTag: Equatable {
+    case malicious, exploited, likely
+
+    /// The words of the tag. "Used in real attacks" is the plan's word for
+    /// an exploited flaw (Task 3), the words of the reason that the panel
+    /// shows everywhere else.
+    var words: String {
+        switch self {
+        case .malicious: "Malicious"
+        case .exploited: "Used in real attacks"
+        case .likely: "Likely to be used soon"
+        }
+    }
+
+    /// True for a tag in the attack color: only an attack or a malicious
+    /// package is red (R690).
+    var attack: Bool { self != .likely }
+}
+
+/// flawTags gives the tags of a flaw row, in today's order: "Malicious", then
+/// "Used in real attacks", or "Likely to be used soon" for a flaw that is
+/// likely but not yet used, because a used flaw says more.
+func flawTags(_ flaw: Flaw) -> [FlawTag] {
+    var tags: [FlawTag] = []
+    if flaw.malicious { tags.append(.malicious) }
+    if flaw.exploited {
+        tags.append(.exploited)
+    } else if flaw.likely {
+        tags.append(.likely)
+    }
+    return tags
+}
+
+/// FlawMark is the small square in front of a flaw row.
+enum FlawMark: Equatable {
+    /// Red: used in real attacks, or a malicious package.
+    case attack
+    /// Apricot: a critical flaw.
+    case critical
+    /// A paler apricot: a high flaw.
+    case high
+    /// Quiet: a medium or a low flaw.
+    case quiet
+    /// A dashed outline: a level that is not rated, or that this app does
+    /// not know, as today's square draws it.
+    case unrated
+}
+
+/// flawMark gives the square of a flaw row: the attack color first, then the
+/// level, after the prototype's `.lv`. The prototype makes only an exploited
+/// flaw red; a malicious package is red too, because it is an attack
+/// wherever the panel shows it (`panelTone(code:)`, R807). Medium and low
+/// share one square on purpose: the level word beside it tells them apart,
+/// and the square only marks what needs care first.
+func flawMark(_ flaw: Flaw) -> FlawMark {
+    if flaw.exploited || flaw.malicious { return .attack }
+    switch flaw.level {
+    case "critical": return .critical
+    case "high": return .high
+    case "medium", "low": return .quiet
+    default: return .unrated
+    }
+}
+
+/// flawTooltip gives the tooltip of a flaw row: what the row may cut or leave
+/// out, the full title and the fix in words (`flawFixWords`, which names the
+/// browser of a host browser's flaw), and the address of the advisory, so
+/// the person sees where the row goes. The old flaw row keeps its own copy
+/// until the delete task.
+func flawTooltip(_ flaw: Flaw) -> String {
+    var lines = [flaw.title, flawFixWords(flaw)]
+    if let link = webLink(flaw.url) { lines.append(link.absoluteString) }
+    return lines.joined(separator: "\n")
+}

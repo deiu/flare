@@ -353,3 +353,333 @@ func theIgnoredLinkShowsOnlyWithAnIgnoredThing(name: String, count: Int, want: I
 func onlyAnEmptyTabOfAListGivesTheCalmBlock(name: String, state: Screen.State, rows: [Thing.ID], want: UrgencyTab?) {
     #expect(panelEmptyTab(.high, state: state, rows: rows) == want, "\(name)")
 }
+
+// MARK: The pane of one update (Task 3)
+
+/// paneThing makes a thing from the base fields of an app, with `fields`
+/// put over them, so a row names only what it is about.
+private func paneThing(_ fields: [String: Any]) throws -> Thing {
+    var body: [String: Any] = [
+        "id": "x", "place": "mac", "kind": "app", "name": "Example", "location": "/Applications/Example.app",
+        "when": "today", "reason": ["code": "exploited", "label": "Used in real attacks"], "not_sure": false,
+        "effort": ["code": "update", "label": "Update, a few min"],
+        "action": ["type": "update_app", "title": "Update Example to 2.0", "steps": [String]()],
+        "flaws": 1, "critical": 0,
+    ]
+    body.merge(fields) { _, new in new }
+    // The output decoder reads the dates of the engine, which a plain
+    // decoder of one thing does not.
+    let output: [String: Any] = ["schema": 4, "generated": "2027-01-15T09:00:00Z", "things": [body]]
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: output)).things[0]
+}
+
+/// paneFlaw makes one flaw of a flaw list.
+private func paneFlaw(
+    _ id: String, level: String = "high", exploited: Bool = false, likely: Bool = false, malicious: Bool = false,
+    notSure: Bool = false, url: String = "", fixed: String = "2.0", fixedIn: String = ""
+) -> [String: Any] {
+    ["id": id, "title": "Flaw \(id)", "level": level, "exploited": exploited, "likely": likely,
+     "malicious": malicious, "not_sure": notSure, "url": url, "fixed": fixed, "fixed_in": fixedIn]
+}
+
+// The dashed tile of doubt reads the reason sign, as the tone does: the
+// engine's mark of doubt and the code that always means doubt both give it,
+// and a certain thing never does (Part B row 14).
+@Test(arguments: [
+    ("a certain thing", "exploited", false, false),
+    ("a thing that the engine marks not sure", "exploited", true, true),
+    ("the code may_be_behind with no mark", "may_be_behind", false, true),
+])
+func onlyAThingInDoubtHasTheDashedTile(name: String, code: String, notSure: Bool, want: Bool) throws {
+    let thing = try paneThing(["reason": ["code": code, "label": "words"], "not_sure": notSure])
+    #expect(panelInDoubt(thing) == want, "\(name)")
+}
+
+// The links of the header: the release notes of an app only (R515), and
+// the Dependabot page of a repo only (Part B rows 29 and 30). The words are
+// the contract of the links, so the test reads them.
+@Test(arguments: [
+    ("an app with release notes", "app", true, false, ["Release notes"]),
+    ("an app with no release notes", "app", false, false, []),
+    ("a runtime with release notes", "runtime", true, false, []),
+    ("an app with a Dependabot page", "app", false, true, []),
+    ("a repo with release notes and a Dependabot page", "repo", true, true, ["Dependabot"]),
+    ("a repo with no Dependabot page", "repo", false, false, []),
+])
+func theHeaderLinksAreTheReleaseNotesOfAnAppAndDependabotOfARepo(
+    name: String, kind: String, notes: Bool, dependabot: Bool, want: [String]
+) throws {
+    var fields: [String: Any] = ["kind": kind]
+    if notes { fields["release_notes_url"] = "https://example.com/notes" }
+    if dependabot { fields["dependabot_url"] = "https://example.com/dependabot" }
+    let links = paneLinks(try paneThing(fields))
+    #expect(links.map(\.words) == want, "\(name)")
+    let urls = links.map(\.url.absoluteString)
+    #expect(
+        urls == want.map { $0 == "Dependabot" ? "https://example.com/dependabot" : "https://example.com/notes" },
+        "\(name)")
+}
+
+// The reason box: the engine's sentence of the reason, the detail only when
+// it says something, and the not checked line with the sentence of its own
+// code (Part B rows 16 and 27). The two codes have different sentences, so a
+// swapped pair fails.
+@Test(arguments: [
+    ("a reason with its sentence", "exploited", nil as String?, nil as String?, "S-exploited" as String?, nil as String?, false, nil as String?),
+    ("a reason with no sentence", "brand_new", nil, nil, nil, nil, false, nil),
+    ("an empty detail shows no line", "exploited", "", nil, "S-exploited", nil, false, nil),
+    ("a detail", "exploited", "A process listens on port 3000.", nil, "S-exploited", "A process listens on port 3000.", false, nil),
+    ("a place that was not checked", "exploited", nil, "unreadable", "S-exploited", nil, true, "S-unreadable"),
+    ("a place that was not checked with no sentence", "exploited", nil, "other_code", "S-exploited", nil, true, nil),
+])
+func theReasonBoxSaysItsSentenceDetailAndWhatWasNotChecked(
+    name: String, code: String, detail: String?, notChecked: String?, sentence: String?, wantDetail: String?,
+    wantNotChecked: Bool, notCheckedSentence: String?
+) throws {
+    var fields: [String: Any] = ["reason": ["code": code, "label": "Label of \(code)"]]
+    if let detail { fields["detail"] = detail }
+    if let notChecked { fields["not_checked"] = notChecked }
+    let texts = ["exploited": "S-exploited", "unreadable": "S-unreadable"]
+    let reason = paneReason(try paneThing(fields), sentence: { texts[$0] })
+    #expect(reason.label == "Label of \(code)", "\(name)")
+    #expect(reason.sentence == sentence, "\(name)")
+    #expect(reason.detail == wantDetail, "\(name)")
+    #expect((reason.notChecked != nil) == wantNotChecked, "\(name)")
+    #expect(reason.notChecked?.sentence == notCheckedSentence, "\(name)")
+}
+
+/// FixWant is what a row of the fix test expects: the main title, the
+/// count of steps, the commands with their copy text, whether the commands
+/// come first, the titles of the other fixes with their command counts, and
+/// the line of commands.
+private struct FixWant: Sendable {
+    var title: String? = nil
+    var steps = 0
+    var commands: [String] = []
+    var copies: [String?] = []
+    var folders: [String] = []
+    var commandsFirst = false
+    var others: [String] = []
+    var otherCommands: [Int] = []
+    var neverRuns = false
+    var empty = false
+}
+
+/// FixRow is one row of the fix test: the fields of the thing as JSON text,
+/// because a dictionary of Any cannot cross into a test argument.
+private struct FixRow: Sendable, CustomTestStringConvertible {
+    let name: String
+    let fields: Data
+    let want: FixWant
+
+    init(_ name: String, _ fields: [String: Any], _ want: FixWant) {
+        self.name = name
+        self.fields = (try? JSONSerialization.data(withJSONObject: fields)) ?? Data()
+        self.want = want
+    }
+
+    var testDescription: String { name }
+}
+
+// The fix of the pane (plan, Task 3; Part B row 36): every step of the main
+// action, its command with the text of its Copy, the commands of a Docker
+// entry first with their folders (R562), the other actions of every kind,
+// and the line "Flare never runs a command." only when a block has a
+// command.
+private let fixRows: [FixRow] = [
+    FixRow("an app with steps and no command", [
+        "action": ["type": "update_app", "title": "Update Example to 2.0", "steps": ["Open it.", "Update it."]],
+    ], FixWant(steps: 2)),
+    FixRow("a tool with one command", [
+        "kind": "homebrew", "name": "node",
+        "action": ["type": "brew_upgrade", "title": "Update node to 26.3.1", "command": "brew upgrade node"],
+    ], FixWant(commands: ["brew upgrade node"], copies: ["brew upgrade node"], folders: [""], neverRuns: true)),
+    FixRow("a command with a control character shows with no Copy", [
+        "action": ["type": "brew_upgrade", "title": "Update Example to 2.0", "command": "brew upgrade\u{7}node"],
+    ], FixWant(commands: ["brew upgrade\u{7}node"], copies: [nil], folders: [""], neverRuns: true)),
+    FixRow("a Homebrew group with another fix", [
+        "kind": "homebrew", "name": "Homebrew",
+        "action": ["type": "brew_upgrade", "title": "Upgrade Homebrew packages", "command": "brew upgrade node"],
+        "actions": [
+            ["type": "brew_upgrade", "title": "Upgrade Homebrew packages", "command": "brew upgrade node"],
+            ["type": "brew_upgrade", "title": "Upgrade node to 20.12.2", "command": "brew upgrade node"],
+        ],
+    ], FixWant(
+        commands: ["brew upgrade node"], copies: ["brew upgrade node"], folders: [""],
+        others: ["Upgrade node to 20.12.2"], otherCommands: [1], neverRuns: true)),
+    FixRow("a runtime whose other fix has steps only", [
+        "kind": "runtime", "name": "node 16",
+        "action": ["type": "update_app", "title": "Update node to 16.20.2", "steps": ["Install 16.20.2."]],
+        "actions": [
+            ["type": "update_app", "title": "Update node to 16.20.2", "steps": ["Install 16.20.2."]],
+            ["type": "update_app", "title": "Update node to 22.9.0", "steps": ["Install 22.9.0."]],
+            ["type": "check_advisory", "title": "Read the advisory", "steps": ["Read it."]],
+        ],
+    ], FixWant(steps: 1, others: ["Update node to 22.9.0", "Read the advisory"], otherCommands: [0, 0])),
+    FixRow("a repo with no plan names its action, which its title does not say", [
+        "kind": "repo", "name": "web", "place": "code", "location": "/Users/example/dev/web",
+        "action": ["type": "bump_dependency", "title": "Update the dependencies of web"],
+        "actions": [
+            ["type": "bump_dependency", "title": "Update the dependencies of web"],
+            ["type": "bump_dependency", "title": "Update lodash to 4.17.21", "command": "npm install 'lodash@4.17.21'"],
+        ],
+    ], FixWant(
+        title: "Update the dependencies of web", others: ["Update lodash to 4.17.21"], otherCommands: [1],
+        neverRuns: true)),
+    FixRow("a Docker entry gives its commands first, with their folders", [
+        "kind": "docker_entry", "name": "worker:1", "place": "code",
+        "action": ["type": "rebuild_image", "title": "Pull worker:1 again", "command": "docker compose pull",
+                   "steps": ["Start the containers again."]],
+        "docker_entry": ["entry": "compose", "commands": [
+            ["folder": "/tmp/example/app", "command": "docker compose pull"],
+            ["folder": "", "command": "docker image prune"],
+        ]],
+    ], FixWant(
+        steps: 1, commands: ["docker compose pull", "docker image prune"],
+        copies: ["cd '/tmp/example/app' && docker compose pull", "docker image prune"],
+        folders: ["/tmp/example/app", ""], commandsFirst: true, neverRuns: true)),
+    FixRow("an action with nothing to show", [
+        "action": ["type": "update_app", "title": "Update Example to 2.0"],
+    ], FixWant(empty: true)),
+]
+
+@Test(arguments: fixRows)
+private func thePaneShowsEveryFixWithItsCommands(row: FixRow) throws {
+    let (name, want) = (row.name, row.want)
+    let fields = try #require(try JSONSerialization.jsonObject(with: row.fields) as? [String: Any])
+    let fix = paneFix(try paneThing(fields))
+    #expect(fix.main.title == want.title, "\(name)")
+    #expect(fix.main.steps.count == want.steps, "\(name)")
+    #expect(fix.main.commands.map(\.command) == want.commands, "\(name)")
+    #expect(fix.main.commands.map(\.copy) == want.copies, "\(name)")
+    #expect(fix.main.commands.map(\.folder) == want.folders, "\(name)")
+    #expect(fix.main.commandsFirst == want.commandsFirst, "\(name)")
+    #expect(fix.others.map(\.title) == want.others.map { Optional($0) }, "\(name)")
+    #expect(fix.others.map(\.commands.count) == want.otherCommands, "\(name)")
+    #expect(fix.neverRuns == want.neverRuns, "\(name)")
+    #expect(fix.isEmpty == want.empty, "\(name)")
+}
+
+// The updated box with no check (Part B row 22): only a thing that was
+// updated has it; it lists the first 5 flaws that stay open with "and N
+// more", and has the look of doubt when a flaw is not sure. A thing that
+// was not updated has none, also with a flaw in doubt (`updateNote` gives a
+// note with no title only to a check).
+@Test(arguments: [
+    ("a thing that was not updated, with a flaw in doubt", false, 3, 1, nil as Bool?, 0, nil as Int?),
+    ("an updated thing with 7 sure flaws", true, 7, 0, true, 5, 2),
+    ("an updated thing with 3 flaws, one in doubt", true, 3, 1, false, 3, nil),
+    ("an updated thing with no flaw list", true, 0, 0, false, 0, nil),
+    ("an updated thing with exactly 5 sure flaws", true, 5, 0, true, 5, nil),
+])
+func anUpdatedThingShowsItsBoxWithNoCheck(
+    name: String, updated: Bool, flaws: Int, doubtful: Int, sure: Bool?, listed: Int, more: Int?
+) throws {
+    let now = try #require(ISO8601DateFormatter().date(from: "2027-01-15T09:00:00Z"))
+    // The first flaws carry each tag, so the rows of the box show which
+    // tags they say: all of them, in the order of `flawTags` (R807).
+    var fields: [String: Any] = [
+        "flaws": max(flaws, 4),
+        "flaw_list": (0..<flaws).map {
+            paneFlaw(
+                "CVE-\($0)", exploited: $0 == 0 || $0 == 2, likely: $0 == 1 || $0 == 2, malicious: $0 == 2,
+                notSure: $0 >= flaws - doubtful)
+        },
+    ]
+    if updated {
+        fields["version"] = "2.0"
+        fields["updated_from"] = "1.9"
+        fields["updated_at"] = "2027-01-15T07:00:00Z"
+    }
+    let box = paneUpdated(try paneThing(fields), now: now)
+    #expect(box?.note.sure == sure, "\(name)")
+    #expect(box?.note.title?.hasPrefix("Updated to 2.0") ?? !updated, "\(name)")
+    #expect((box?.rows ?? []).map(\.flaw.id) == (0..<listed).map { "CVE-\($0)" }, "\(name)")
+    let tags: [[FlawTag]] = [[.exploited], [.likely], [.malicious, .exploited], [], []]
+    #expect((box?.rows ?? []).map(\.tags) == Array(tags.prefix(listed)), "\(name)")
+    #expect(box?.more == more, "\(name)")
+}
+
+// The flaws fold after 5 (M19, R802): the first 5 and "Show all N flaws",
+// which counts every flaw, then every flaw and "Show the first 5", which
+// folds them again, as the prototype has it. The words are the contract of
+// the link, so the test reads them.
+@Test(arguments: [
+    ("no flaw", 0, false, 0, nil as String?),
+    ("3 flaws", 3, false, 3, nil),
+    ("5 flaws have no link", 5, false, 5, nil),
+    ("5 flaws unfolded have no link", 5, true, 5, nil),
+    ("6 flaws folded", 6, false, 5, "Show all 6 flaws"),
+    ("6 flaws unfolded", 6, true, 6, "Show the first 5"),
+    ("60 flaws folded", 60, false, 5, "Show all 60 flaws"),
+    ("60 flaws unfolded", 60, true, 60, "Show the first 5"),
+])
+func theFlawsFoldAfterFiveAndFoldBack(name: String, total: Int, showAll: Bool, count: Int, words: String?) {
+    let shown = paneFlawsShown(total: total, showAll: showAll)
+    #expect(shown.count == count, "\(name)")
+    #expect(shown.link?.words == words, "\(name)")
+}
+
+// A long command of the pane (`paneCommandIsLong`): more than 4 lines by its
+// line ends, or more characters than 4 lines of the widest line can hold
+// (4 x 52 = 208), which always wraps past 4 lines. A shorter command shows
+// whole, so the box never hides text without a button.
+@Test(arguments: [
+    ("a short command", "brew upgrade node", false),
+    ("4 lines", "a\nb\nc\nd", false),
+    ("5 lines", "a\nb\nc\nd\ne", true),
+    ("5 lines with an empty last line", "a\nb\nc\nd\n", true),
+    ("208 characters, just under the count", String(repeating: "a ", count: 104), false),
+    ("209 characters, just over the count", String(repeating: "a ", count: 104) + "b", true),
+])
+func aCommandOfThePaneIsLongPastFourLines(name: String, command: String, want: Bool) {
+    #expect(paneCommandIsLong(command) == want, "\(name)")
+}
+
+// The tags of a flaw row, in today's order: a used flaw does not also say
+// that it is likely to be used (Part B row 37).
+@Test(arguments: [
+    ("a plain flaw", false, false, false, [FlawTag]()),
+    ("a flaw likely to be used soon", false, true, false, [.likely]),
+    ("a used flaw that was likely", true, true, false, [.exploited]),
+    ("a malicious package", false, false, true, [.malicious]),
+    ("a malicious package that is used", true, false, true, [.malicious, .exploited]),
+    ("a malicious package that is likely", false, true, true, [.malicious, .likely]),
+    ("a malicious package that is used and was likely", true, true, true, [.malicious, .exploited]),
+])
+func eachFlawRowSaysItsTagsInTodaysOrder(
+    name: String, exploited: Bool, likely: Bool, malicious: Bool, want: [FlawTag]
+) throws {
+    let thing = try paneThing(["flaw_list": [paneFlaw("F", exploited: exploited, likely: likely, malicious: malicious)]])
+    #expect(flawTags(thing.flawList[0]) == want, "\(name)")
+}
+
+// The square of a flaw row: the attack color first, then the level, and the
+// dashed outline of a level that is not rated or not known.
+@Test(arguments: [
+    ("a used critical flaw", "critical", true, false, FlawMark.attack),
+    ("a malicious package with no level", "unknown", false, true, .attack),
+    ("a critical flaw", "critical", false, false, .critical),
+    ("a high flaw", "high", false, false, .high),
+    ("a medium flaw", "medium", false, false, .quiet),
+    ("a low flaw", "low", false, false, .quiet),
+    ("a flaw that is not rated", "unknown", false, false, .unrated),
+    ("a level of a newer engine", "severe", false, false, .unrated),
+])
+func eachFlawHasTheSquareOfItsLevel(name: String, level: String, exploited: Bool, malicious: Bool, want: FlawMark) throws {
+    let thing = try paneThing(["flaw_list": [paneFlaw("F", level: level, exploited: exploited, malicious: malicious)]])
+    #expect(flawMark(thing.flawList[0]) == want, "\(name)")
+}
+
+// The tooltip of a flaw row holds what the row may leave out: the title, the
+// fix in words (with the browser of a host browser's flaw) and the web
+// address; a link that is not a web page adds no line.
+@Test(arguments: [
+    ("a flaw with a web advisory", "https://example.com/a/F", "", ["Flaw F", "fixed in 2.0", "https://example.com/a/F"]),
+    ("a flaw whose advisory is not a web page", "file:///etc/hosts", "", ["Flaw F", "fixed in 2.0"]),
+    ("a flaw of a host browser", "", "Chrome", ["Flaw F", "fixed in Chrome 2.0"]),
+])
+func theTooltipOfAFlawHoldsItsTitleFixAndAddress(name: String, url: String, fixedIn: String, want: [String]) throws {
+    let thing = try paneThing(["flaw_list": [paneFlaw("F", url: url, fixedIn: fixedIn)]])
+    #expect(flawTooltip(thing.flawList[0]).split(separator: "\n").map(String.init) == want, "\(name)")
+}

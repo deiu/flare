@@ -254,6 +254,11 @@ struct CheckAgainLook: Equatable {
     }
 }
 
+/// stillThereShown is the most flaws that a box of flaws that stay open
+/// lists before "and N more" (R674): the box of a check result and the
+/// updated box of the pane share it, so they never list a different number.
+let stillThereShown = 5
+
 /// flawsStillThere gives the flaws that the red box of a result lists, in
 /// the order of the thing's flaw list, and how many remain in all. `thing` is
 /// the thing as the output after the check has it, so a new flaw that the

@@ -149,7 +149,7 @@ public struct PanelView: View {
             .frame(width: PanelTheme.listWidth)
             Pane(
                 presenter: presenter, model: model, tab: tab, rows: rows, selection: selection, held: held,
-                exists: exists, claude: claudeApp,
+                now: now, exists: exists, claude: claudeApp,
                 choose: { choice in
                     // A way out of an empty tab shows the updates of that
                     // tab, also when the list showed the Ignored list.

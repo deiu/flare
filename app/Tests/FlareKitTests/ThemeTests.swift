@@ -177,6 +177,16 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
         ("pane", [P.ink1], all),
         ("chip or step number", [P.ink1, P.soft], all),
         ("calm box", [P.ink1, P.calmTint], all),
+        // The command box of the pane: the command and "$" on `well`, and
+        // its Copy, a small button on `well`, with its hover. "In <folder>"
+        // is above the box, on the pane.
+        ("command box", [P.ink1, P.well], [P.t1, P.t3]),
+        ("Copy in the command box", [P.ink1, P.well, P.soft], [P.t2]),
+        ("hovered Copy in the command box", [P.ink1, P.well, P.softHi], [P.t1]),
+        // A flaw row under the pointer, and "Show all N flaws" or "Show the
+        // full command" under the pointer.
+        ("hovered flaw row", [P.ink1, P.hover], all),
+        ("hovered more link", [P.ink1, P.accentTint], [P.accent]),
         ("action bar", [P.actionBarFill], all),
         ("hovered button in the action bar", [P.actionBarFill, P.hover], all),
     ]
@@ -205,7 +215,20 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
             try check(name, color, on: "its box on \(groundName)", layers + [tint])
         }
         try check("t2", P.t2, on: "the \(name) box", [P.ink1, tint])
+        // The detail of the reason and the not checked sentence are `t3` in
+        // the reason box of every tone.
+        try check("t3", P.t3, on: "the \(name) box", [P.ink1, tint])
     }
+    // "Copied" in the command box, and "Updated to <version>" in the updated
+    // box, red when every flaw is sure and calm when one is not. The attack
+    // words on a hovered flaw row.
+    try check("ok", P.ok, on: "Copy in the command box", [P.ink1, P.well, P.soft])
+    try check("ok", P.ok, on: "hovered Copy in the command box", [P.ink1, P.well, P.softHi])
+    // The tags of a flaw in the updated box in doubt, which is calm.
+    try check("attack", P.attack, on: "the calm box", [P.ink1, P.calmTint])
+    try check("ok", P.ok, on: "the attack box", [P.ink1, P.attackTint])
+    try check("ok", P.ok, on: "the calm box", [P.ink1, P.calmTint])
+    try check("attack", P.attack, on: "hovered flaw row", [P.ink1, P.hover])
     // "Fixed" at the end of a held row, on the list and as the selected row.
     try check("ok", P.ok, on: "selected row", [P.ink0, P.accentTint])
     try check("onAccent", P.onAccent, on: "accent", [P.accent])

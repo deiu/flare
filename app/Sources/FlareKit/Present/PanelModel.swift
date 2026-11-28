@@ -57,9 +57,44 @@ import Foundation
     /// of the same check takes (`panelGroups`, M16).
     @Published private(set) var press: PanelPress?
 
+    /// The update whose flaws the person unfolded with "Show all N flaws"
+    /// (M19), or nil. The unfolded flaws live as long as their thing is the
+    /// thing of the pane, and never come back later: a return to the update
+    /// shows the short list again. It is keyed by the thing, so the list of
+    /// another update shows folded. It folds when the selection that holds it
+    /// moves to another row (`choose`), also when the selection follows its
+    /// thing to another tab, because the shown tab stays and its pane then
+    /// shows the row at the place (the cheapest true rule: no other tab ever
+    /// shows it unfolded). The flaws of a held result under a new ID, which
+    /// no tab selects, fold at the next press, "Next" or click (`release`,
+    /// `moveOn`, `select`), and at the latest when no tab lists the ID
+    /// (`settle`). A change of a tab that does not hold it keeps it.
+    @Published private(set) var allFlaws: Thing.ID?
+
     /// Makes a model with no selection; the first settle selects the first
     /// row of each tab.
     public init() {}
+
+    /// showAllFlaws unfolds every flaw of the update `id` in the pane.
+    func showAllFlaws(of id: Thing.ID) {
+        allFlaws = id
+    }
+
+    /// foldFlaws folds the flaws of the update `id` again ("Show the first
+    /// 5"). An ID that is not the unfolded one changes nothing.
+    func foldFlaws(of id: Thing.ID) {
+        if allFlaws == id {
+            allFlaws = nil
+        }
+    }
+
+    /// dropUnselectedFlaws folds the unfolded flaws when no tab selects
+    /// their thing: they belong to a held result whose row the person left.
+    private func dropUnselectedFlaws() {
+        if let all = allFlaws, !selected.values.contains(all) {
+            allFlaws = nil
+        }
+    }
 
     /// showIgnored shows the Ignored list in the list column ("Ignored N").
     func showIgnored() {
@@ -106,6 +141,7 @@ import Foundation
         if selected[tab] != nil {
             chooser[tab] = .model
         }
+        dropUnselectedFlaws()
     }
 
     /// settle fits the selection of each tab to its rows, in the shown order.
@@ -129,6 +165,10 @@ import Foundation
     /// not change.
     func settle(rows new: [UrgencyTab: [Thing.ID]]) {
         let lists = Dictionary(uniqueKeysWithValues: UrgencyTab.allCases.map { ($0, new[$0] ?? []) })
+        // Unfolded flaws whose thing no tab lists any more never come back.
+        if let all = allFlaws, !lists.values.contains(where: { $0.contains(all) }) {
+            allFlaws = nil
+        }
         for tab in UrgencyTab.allCases {
             let list = lists[tab] ?? []
             defer { rows[tab] = list }
@@ -143,8 +183,7 @@ import Foundation
                         choose(Self.row(at: index, in: list), in: tab, by: .model)
                     } else {
                         gone[tab] = GoneSelection(id: id, index: index)
-                        selected[tab] = nil
-                        chooser[tab] = nil
+                        choose(nil, in: tab, by: .person)
                     }
                 } else {
                     choose(Self.row(at: index, in: list), in: tab, by: .model)
@@ -172,6 +211,7 @@ import Foundation
     func select(_ id: Thing.ID, in tab: UrgencyTab) {
         gone[tab] = nil
         choose(id, in: tab, by: .person)
+        dropUnselectedFlaws()
     }
 
     /// moveOn is "Next" of a gone result: it selects the row at the place
@@ -181,6 +221,7 @@ import Foundation
         guard let left = gone[tab] else { return }
         gone[tab] = nil
         choose(Self.row(at: left.index, in: rows[tab] ?? []), in: tab, by: .person)
+        dropUnselectedFlaws()
     }
 
     /// follow selects a thing of the person in the tab that lists it now.
@@ -198,6 +239,11 @@ import Foundation
     }
 
     private func choose(_ id: Thing.ID?, in tab: UrgencyTab, by who: Chooser) {
+        // The unfolded flaws belong to the selection that showed them; a
+        // selection of another tab that changes leaves them as they are.
+        if let all = allFlaws, selected[tab] == all, id != all {
+            allFlaws = nil
+        }
         selected[tab] = id
         chooser[tab] = id == nil ? nil : who
     }

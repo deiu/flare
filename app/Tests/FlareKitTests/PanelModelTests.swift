@@ -217,3 +217,62 @@ fileprivate func eachPressRecordsItsRowAndPlace(row: PressRow) {
     model.recordPress(tab: row.tab, row: row.row, checked: row.checked)
     #expect(model.press == row.want)
 }
+
+// "Show all N flaws" unfolds the flaws of one update (M19). It stays while
+// its selection stays, also over a settle and a change in another tab, and
+// folds when the selection that holds it moves to another row, so a return
+// to the update shows the short list again.
+private enum AllFlawsStep: Sendable {
+    case settle([UrgencyTab: [Thing.ID]])
+    case select(Thing.ID, UrgencyTab)
+    case showAll(Thing.ID)
+    case fold(Thing.ID)
+    case moveOn(UrgencyTab)
+    case release(UrgencyTab)
+}
+
+/// axb lists a held row "x" between "a" and "b", as `panelRows` lists the row
+/// of a held result under a new ID, which no tab selects.
+private let axb: [UrgencyTab: [Thing.ID]] = [.urgent: ["a", "x", "b"]]
+
+@MainActor
+@Test(arguments: [
+    ("the unfolded flaws stay over a settle with the same rows",
+     [AllFlawsStep.settle(abcd), .showAll("a"), .settle(abcd)], "a" as Thing.ID?),
+    ("a click on another row folds them", [.settle(abcd), .showAll("a"), .select("b", .urgent)], nil),
+    ("a change in another tab keeps them", [.settle(abcd), .showAll("a"), .select("h2", .high)], "a"),
+    ("a selection of the model that moves on folds them",
+     [.settle(abcd), .showAll("a"), .settle([.urgent: ["b", "c"], .high: ["h1", "h2"]])], nil),
+    ("a selection of the person that leaves folds them",
+     [.settle(abcd), .select("c", .urgent), .showAll("c"), .settle(abd)], nil),
+    ("a return to the update shows it folded",
+     [.settle(abcd), .showAll("a"), .select("b", .urgent), .select("a", .urgent)], nil),
+    ("a selection that follows its thing to another tab folds them",
+     [.settle(abcd), .select("a", .urgent), .showAll("a"), .settle([.urgent: ["b", "c", "d"], .high: ["a", "h1"]])],
+     nil),
+    ("Show the first 5 folds them", [.settle(abcd), .showAll("a"), .fold("a")], nil),
+    ("a fold of another update keeps them", [.settle(abcd), .showAll("a"), .fold("b")], "a"),
+    ("the unfolded flaws of a held row stay while a tab lists it", [.settle(axb), .showAll("x"), .settle(axb)], "x"),
+    ("the unfolded flaws of a held row go when no tab lists it",
+     [.settle(axb), .showAll("x"), .settle([.urgent: ["a", "b"]])], nil),
+    ("a click drops the unfolded flaws of a held row", [.settle(axb), .showAll("x"), .select("b", .urgent)], nil),
+    ("a press drops the unfolded flaws of a held row", [.settle(axb), .showAll("x"), .release(.urgent)], nil),
+    ("a press keeps the unfolded flaws of the selected row", [.settle(abcd), .showAll("a"), .release(.urgent)], "a"),
+    ("Next drops the unfolded flaws of a held row",
+     [.settle([.urgent: ["a", "x", "c", "b"]]), .select("c", .urgent), .settle(axb), .showAll("x"), .moveOn(.urgent)],
+     nil),
+])
+fileprivate func theUnfoldedFlawsStayWithTheirSelection(name: String, steps: [AllFlawsStep], want: Thing.ID?) {
+    let model = PanelModel()
+    for step in steps {
+        switch step {
+        case .settle(let rows): model.settle(rows: rows)
+        case .select(let id, let tab): model.select(id, in: tab)
+        case .showAll(let id): model.showAllFlaws(of: id)
+        case .fold(let id): model.foldFlaws(of: id)
+        case .moveOn(let tab): model.moveOn(tab: tab)
+        case .release(let tab): model.release(tab: tab)
+        }
+    }
+    #expect(model.allFlaws == want, "\(name)")
+}

@@ -15,7 +15,7 @@
 
 ## Decisions
 
-Marks: **owner** is one of the eight changes of the "Go". **my call** is a decision of the main session. **builder** is a small decision of this plan. The main session recorded the my call and builder decisions as the rulings R796 to R806 in `docs/superpowers/rulings.md`; each ruling names the M and B numbers that it holds.
+Marks: **owner** is one of the eight changes of the "Go". **my call** is a decision of the main session. **builder** is a small decision of this plan. The main session recorded the my call and builder decisions as the rulings R796 to R806 in `docs/superpowers/rulings.md` (R807 came with the review of Task 3); each ruling names the M and B numbers that it holds.
 
 Owner (the "Go" of 2026-11-28):
 - O1. The route stack, "Back" and the "Details" button go. The pane shows the steps and the commands of the fix.
@@ -381,6 +381,7 @@ Where each state of inventory Part B goes:
 - `MenuBar/PanelPlace.swift`: new `panelSize(icon:screens:) -> CGSize?` (M20, B7): the screen of the icon as `panelOrigin` finds it; width `min(780, visibleFrame.width - 8)`; height `max(420, min(580, icon.minY - visibleFrame.minY - 8))`. `panelOrigin` keeps its rules; for a width wider than the visible frame minus 8 it cannot happen any more, because the width rule comes first. Rows in `PanelPlaceTests.swift` (`eachIconGivesItsPanelSize`): a 14 inch screen gives 780 by 580; a screen whose room under the icon is 500 gives 492 high; a room of 300 gives 420 (B7); a visible width of 700 gives 692 wide; an icon on no screen gives nil. Add rows to `eachIconGivesItsPanelPlace` for a 780 by 580 panel in the middle and near each edge, and the y rows of M20 with the height that `panelSize` gives: a room of 500 gives `y = visibleFrame.minY + 4`; a room of 300 gives a y under `visibleFrame.minY` (B7). The given decision put "the y rule" in `panelOrigin`; this plan puts the height in `panelSize` and keeps the y formula of `panelOrigin` (builder), because with that height the y is right in every case but B7.
 - `MenuBar/MenuBarController.swift` `present()`: the size comes from `panelSize(icon:screens:)`, not from `host.fittingSize`; the host fills the panel (set `host.sizingOptions` so that it adds no size limits that fight the frame; builder's choice, with a comment). The comments at the lines that name `fitsPanelToContent` (about lines 75 and 299) and the `MenuPanel` comment on Escape (about line 441, "goes back from an open view") say the new rules. `topLeft(forWidth:)` does not change.
 - `PanelView`: renders at 780 by 420 too: `panel-short` (the list and the pane scroll, the action bar and the status zone stay in view).
+- `Present/FixPrompt.swift`: `fixPromptActions` loses its repo guard, so the copied prompt holds the other fixes of every kind, as the pane shows them (R807, added after the review of Task 3). Rows in `FixPromptTests.swift`: the Homebrew group and a runtime with an update in another major version give their other fixes in the prompt; a thing with no other action gives the main fix only. Fix the doc of `paneFix`, which names this guard.
 - `Present/CardSteps.swift`: the words of `dockerAdvisoryStep` (B15), and its test row in `ViewRulesTests.swift` (`theGroupViewDrawsTheStepsOfEachEntry`).
 
 **Old code that stays until Task 10:** `PopoverView`, `PopoverRouter`, `Route`, `NextUpStepper`, `fitsPanelToContent`, `popoverWidth` and their tests still compile and pass. `FlareApp.swift` no longer names any of them.
@@ -454,7 +455,7 @@ Where each state of inventory Part B goes:
 
 ### Stage 1 close
 
-The main session runs the review pass of `AGENTS.md` ("Conventions") on the whole stage. The rulings R796 to R806 and item 72 of section 4 of `docs/DECISIONS.md` exist already; a decision that the build adds becomes a new ruling after R806, and item 72 names it.
+The main session runs the review pass of `AGENTS.md` ("Conventions") on the whole stage. The rulings R796 to R807 and item 72 of section 4 of `docs/DECISIONS.md` exist already; a decision that the build adds becomes a new ruling after R806, and item 72 names it.
 
 ## Stage 2: the status view and the new look
 

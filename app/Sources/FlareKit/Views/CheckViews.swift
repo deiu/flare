@@ -107,8 +107,8 @@ struct StillThereBox: View {
     /// How many flaws remain in all, which may be more than `flaws` holds.
     let remaining: Int
 
-    /// The most flaws that the box lists (builder).
-    static let shown = 5
+    /// The most flaws that the box lists (builder; `stillThereShown`).
+    static let shown = stillThereShown
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

@@ -1,8 +1,10 @@
 import SwiftUI
 
 // The reason box of the pane (prototype `.why`): the reason in words, the
-// effort in words, and the engine's sentence of the reason. The box takes the
-// tone of its reason (`panelTone`, B6, R802): only a threat has a color (O7).
+// effort in words, the engine's sentence of the reason, its detail, and the
+// line of a place that the last scan did not check (`paneReason`, Part B rows
+// 16 and 27). The box takes the tone of its reason (`panelTone`, B6, R802):
+// only a threat has a color (O7).
 
 /// The colors of a tone. The tone itself is a rule (`panelTone`, in
 /// Present/PanelRows.swift); the view only maps it to colors.
@@ -38,8 +40,8 @@ extension PanelTone {
 /// ReasonBox is the box of the reason of one update.
 struct ReasonBox: View {
     let thing: Thing
-    /// The engine's sentence of the reason code (`Presenter.sentence(for:)`).
-    let sentence: String?
+    /// What the box says (`paneReason`).
+    let reason: PaneReason
 
     var body: some View {
         let sign = ReasonSign.of(thing)
@@ -52,9 +54,10 @@ struct ReasonBox: View {
                         Image(systemName: symbol)
                             .font(.system(size: 14, weight: .semibold))
                     }
-                    Text(thing.reason.label)
+                    Text(reason.label)
                         .font(PanelTheme.font(.body, .semibold))
                         .lineBox(.body)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .foregroundStyle(tone.words)
                 Spacer(minLength: 0)
@@ -62,20 +65,25 @@ struct ReasonBox: View {
                     Image(systemName: "clock")
                         .font(.system(size: 12))
                         .foregroundStyle(PanelTheme.t3)
-                    Text(thing.effort.label)
+                    Text(reason.effort)
                         .font(PanelTheme.font(.label))
                         .foregroundStyle(PanelTheme.t2)
                         .lineLimit(1)
                 }
                 .fixedSize()
             }
-            if let sentence {
-                Text(sentence)
-                    .font(PanelTheme.font(.small))
-                    .foregroundStyle(PanelTheme.t2)
-                    .lineBox(.small)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+            if let sentence = reason.sentence {
+                line(sentence, color: PanelTheme.t2)
+            }
+            // The detail comes after the sentence and is quieter, as the
+            // prototype's second paragraph (`.why p + p`): the sentence says
+            // what the reason means, the detail where it applies.
+            if let detail = reason.detail {
+                line(detail, color: PanelTheme.t3)
+            }
+            if let notChecked = reason.notChecked {
+                notCheckedLine(notChecked)
+                    .padding(.top, 8)
             }
         }
         .padding(.top, 11)
@@ -84,5 +92,37 @@ struct ReasonBox: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(shape.fill(tone.fill))
         .overlay(shape.strokeBorder(tone.border, lineWidth: 1))
+    }
+
+    private func line(_ words: String, color: Color) -> some View {
+        Text(words)
+            .font(PanelTheme.font(.small))
+            .foregroundStyle(color)
+            .lineBox(.small)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+    }
+
+    /// The not checked line: a crossed eye, as today's detail view, the
+    /// fixed title and the engine's sentence of its code. Its list may be
+    /// missing items, so it stays in the box of the reason, where the person
+    /// reads why the update is listed.
+    private func notCheckedLine(_ notChecked: PaneNotChecked) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: "eye.slash")
+                .font(.system(size: 12))
+                .foregroundStyle(PanelTheme.t3)
+                .frame(width: 16)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(PaneNotChecked.title)
+                    .font(PanelTheme.font(.small, .medium))
+                    .foregroundStyle(PanelTheme.t2)
+                    .lineBox(.small)
+                if let sentence = notChecked.sentence {
+                    line(sentence, color: PanelTheme.t3)
+                }
+            }
+        }
     }
 }
