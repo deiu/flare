@@ -235,3 +235,16 @@ func aDirectPackageSaysItsManifestLine(name: String, manifest: String, line: Int
 func releaseNotesLinkIsForAnAppOnly(name: String, kind: String, extra: String, want: URL?) throws {
     #expect(releaseNotesLink(for: try thing(kind: kind, extra: extra)) == want, "\(name)")
 }
+
+// The heading of the flaws in the pane of the two-part panel: one plural
+// rule, the form after a fixed check, and no heading with no flaw.
+@Test(arguments: [
+    ("one flaw", 1, false, "Fixes 1 flaw"),
+    ("three flaws", 3, false, "Fixes 3 flaws"),
+    ("no flaw", 0, false, nil),
+    ("one flaw after a fixed check", 1, true, "Fixed 1 flaw"),
+    ("many flaws after a fixed check", 60, true, "Fixed 60 flaws"),
+] as [(String, Int, Bool, String?)])
+func theFlawsHeadingCountsTheFlaws(name: String, count: Int, fixed: Bool, want: String?) {
+    #expect(flawsHeading(count, fixed: fixed) == want, "\(name)")
+}

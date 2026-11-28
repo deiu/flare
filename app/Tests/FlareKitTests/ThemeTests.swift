@@ -33,12 +33,13 @@ private func over(_ top: [Double], _ bottom: [Double]) -> [Double] {
     return (0..<3).map { top[$0] * alpha + bottom[$0] * (1 - alpha) } + [1]
 }
 
-/// layered resolves the light form of each layer, bottom first, and lays
-/// them over each other: a fill with an alpha is seen with what is under it.
-private func layered(_ layers: [Color]) throws -> [Double] {
+/// layered resolves the form of each layer for `scheme` (light unless the
+/// test names another), bottom first, and lays them over each other: a fill
+/// with an alpha is seen with what is under it.
+private func layered(_ layers: [Color], _ scheme: ColorScheme = .light) throws -> [Double] {
     var result: [Double] = [1, 1, 1, 1]
     for layer in layers {
-        result = over(try rgba(layer, .light), result)
+        result = over(try rgba(layer, scheme), result)
     }
     return result
 }
@@ -55,11 +56,13 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
 
 // A token whose light form is its dark form would show board D's dark color
 // on the light popover. No token is meant to stay the same, so the test
-// names no exception.
+// names no exception. The tokens of the two-part panel (PanelTheme) are
+// checked the same way.
 @MainActor
 @Test func everyThemeColorHasALightAndADarkForm() throws {
     #expect(!Theme.tokens.isEmpty)
-    for (name, color) in Theme.tokens {
+    #expect(!PanelTheme.tokens.isEmpty)
+    for (name, color) in Theme.tokens + PanelTheme.tokens {
         let light = try rgba(color, .light)
         let dark = try rgba(color, .dark)
         let differs = zip(light, dark).contains { abs($0 - $1) > 1.0 / 255 }
@@ -138,5 +141,64 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
     }
     try check("onAccent", Theme.onAccent, on: "accent", [Theme.accent], 4.5)
     try check("onAccent", Theme.onAccent, on: "hovered accent", [Theme.accentHover], 4.5)
+    #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
+}
+
+// The two-part panel keeps WCAG AA for words in both schemes: 4.5 to 1 for
+// each color of words on each ground where the panel puts words (review of
+// Task 1 of the plan of the two-part panel). The grounds: the list column
+// (`ink0`) with its tab track, its shown tab, its selected and hovered rows;
+// the pane (`ink1`) with a chip or a step number on `soft`, the calm box and
+// the action bar. A tone puts its words on its own tinted box or chip too.
+// `t4` is not here: it is for marks and lines only. Lines and fills are not
+// held to a ratio.
+@MainActor
+@Test(arguments: [ColorScheme.light, .dark])
+func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
+    let P = PanelTheme.self
+    // Each ground names the colors of the words that the panel puts on it.
+    // A selected row has no `t3`: its effort turns `t2`, as the prototype's
+    // `.row[aria-selected] .eff`.
+    let all = [P.t1, P.t2, P.t3, P.accent]
+    let grounds: [(String, [Color], [Color])] = [
+        ("list", [P.ink0], all),
+        ("tab track", [P.ink0, P.soft], all),
+        ("shown tab", [P.ink0, P.soft, P.ink3], all),
+        ("selected row", [P.ink0, P.accentTint], [P.t1, P.t2]),
+        ("hovered row", [P.ink0, P.hover], all),
+        ("pane", [P.ink1], all),
+        ("chip or step number", [P.ink1, P.soft], all),
+        ("calm box", [P.ink1, P.calmTint], all),
+        ("action bar", [P.actionBarFill], all),
+        ("hovered button in the action bar", [P.actionBarFill, P.hover], all),
+    ]
+    let names: [(Color, String)] = [(P.t1, "t1"), (P.t2, "t2"), (P.t3, "t3"), (P.accent, "accent")]
+    let tones: [(String, Color, Color)] = [
+        ("attack", P.attack, P.attackTint), ("critical", P.critical, P.criticalTint),
+        ("ok", P.ok, P.okTint), ("aging", P.aging, P.agingTint),
+    ]
+    var failures: [String] = []
+    func check(_ name: String, _ color: Color, on groundName: String, _ layers: [Color]) throws {
+        let ratio = contrast(try layered(layers + [color], scheme), try layered(layers, scheme))
+        if ratio < 4.5 {
+            failures.append("\(name) on \(groundName): \(String(format: "%.2f", ratio))")
+        }
+    }
+    for (groundName, layers, colors) in grounds {
+        for (color, name) in names where colors.contains(color) {
+            try check(name, color, on: groundName, layers)
+        }
+    }
+    // The words in a box of their tone sit on the tone's tint, and the box
+    // also has the box of the tone in it (t2 sentence, t3 heading words).
+    for (name, color, tint) in tones {
+        for (groundName, layers, _) in grounds.filter({ ["list", "pane"].contains($0.0) }) {
+            try check(name, color, on: groundName, layers)
+            try check(name, color, on: "its box on \(groundName)", layers + [tint])
+        }
+        try check("t2", P.t2, on: "the \(name) box", [P.ink1, tint])
+    }
+    try check("onAccent", P.onAccent, on: "accent", [P.accent])
+    try check("onAccent", P.onAccent, on: "hovered accent", [P.accentHi])
     #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
 }

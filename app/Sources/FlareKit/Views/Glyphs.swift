@@ -133,3 +133,22 @@ enum ReasonColor {
         }
     }
 }
+
+/// ReasonSymbol gives the SF Symbol in front of a reason in the reason box of
+/// the two-part panel, in place of the prototype's Lucide glyph (R806), or
+/// none for a code that this app does not know. `code` is the code of the
+/// reason sign (`ReasonSign.of`), so a thing in doubt gets the question mark.
+enum ReasonSymbol {
+    static func of(_ code: String) -> String? {
+        switch code {
+        case "exploited": "bolt"
+        case "malicious": "xmark.octagon"
+        case "reachable": "globe"
+        case "critical", "critical_dev": "exclamationmark.triangle"
+        case "out_of_support": "calendar.badge.exclamationmark"
+        case "security_fix": "shield"
+        case "not_sure": "questionmark.circle"
+        default: nil
+        }
+    }
+}

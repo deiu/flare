@@ -105,8 +105,10 @@ enum Theme {
     ] + tiles
 
     /// pair makes one color with a form for each appearance from two
-    /// 0xRRGGBB values, as the board writes colors.
-    private static func pair(dark: UInt32, light: UInt32) -> Color {
+    /// 0xRRGGBB values, as the board writes colors. It is not private,
+    /// because PanelTheme makes its pairs with it too (plan of the two-part
+    /// panel, Task 1), so both palettes resolve a scheme in the same way.
+    static func pair(dark: UInt32, light: UInt32) -> Color {
         pair(dark: NSColor(hex: dark), light: NSColor(hex: light))
     }
 
@@ -114,7 +116,7 @@ enum Theme {
     /// `dark` under a dark appearance and to `light` under any other.
     /// SwiftUI resolves it by the color scheme of the view, so one token is
     /// right in the popover, the Settings window and a render test.
-    private static func pair(dark: NSColor, light: NSColor) -> Color {
+    static func pair(dark: NSColor, light: NSColor) -> Color {
         Color(
             nsColor: NSColor(name: nil) { appearance in
                 appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light

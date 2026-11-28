@@ -201,7 +201,7 @@ func countChips(_ thing: Thing, lower: Bool) -> [CountChip] {
     let c = known ?? FlawCounts(critical: thing.critical)
     var chips: [CountChip] = []
     if !lower {
-        chips.append(CountChip(words: thing.flaws == 1 ? "1 flaw" : "\(thing.flaws) flaws", urgent: false))
+        chips.append(CountChip(words: flawCountWords(thing.flaws), urgent: false))
     }
     let urgent: [(Int, String, Bool)] = [
         (c.exploited, "used in real attacks", true),
@@ -215,6 +215,22 @@ func countChips(_ thing: Thing, lower: Bool) -> [CountChip] {
         chips.append(CountChip(words: "\(rest) lower", urgent: false))
     }
     return chips
+}
+
+/// flawCountWords gives a number of flaws in words: "1 flaw", "N flaws".
+/// The chips and the heading of the flaws use it, so the plural is made once.
+func flawCountWords(_ count: Int) -> String {
+    count == 1 ? "1 flaw" : "\(count) flaws"
+}
+
+/// flawsHeading gives the heading of the flaws of the pane of the two-part
+/// panel, or nil when the thing has no flaw, so the section never says
+/// "Fixes 0 flaws". After a check that found the thing fixed, the heading
+/// says what the update did (`fixed`, Task 4 of the plan of the two-part
+/// panel).
+func flawsHeading(_ count: Int, fixed: Bool = false) -> String? {
+    guard count > 0 else { return nil }
+    return "\(fixed ? "Fixed" : "Fixes") \(flawCountWords(count))"
 }
 
 /// flawFixedWords gives the last words of the second line of a flaw row
