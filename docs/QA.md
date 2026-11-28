@@ -1559,6 +1559,8 @@ If a step fails, run `/usr/bin/log show --last 5m --info --predicate 'process ==
 
 ## 4bs. Settings under the icon, please verify
 
+Result: on 2026-11-28 you said "looks good" about this change. Say which steps you did, if not all.
+
 The Settings window opens under the menu bar icon at every open, as the popover does (R795). No test can reach the menu bar or a real window place. Before the steps, install the new build (the owner runs `make app`, then `make install`). Do the steps on macOS 27 first.
 
 1. **The first open.** After a launch, open the popover and choose "Settings…" in the gear menu. The Settings window opens with its top edge just under the icon, centered on the icon, in front, with the Dock icon (R765). Say if you see it show at another place first and then move (a jump).

@@ -274,6 +274,7 @@ From the UI design talk (2026-11-05, details in `docs/design/ui/README.md`), all
 - 2026-11-26 (owner, "works", then "remove it, we don't need dead code"): the owner clicked the hidden test notification of R793 and the popover opened on macOS 27 (R792). Then the owner asked to remove the test notification, so its code, tests and steps are gone. R793 stays in `docs/superpowers/rulings.md` as a record.
 - 2026-11-26 (owner, "QA done"): the owner did the steps of `docs/QA.md` section 4br (Flare's own menu bar item and panel, R794) with no problem reported. Then the owner said "accept R794".
 - 2026-11-28 (owner, "Can we open the settings window under (or next to) the icon as well?", then "under the icon"): the Settings window opens under the menu bar icon at every open, centered on it as the popover is. The place where the person dragged the window is not kept. Ruling R795; section 4, item 71; the check is `docs/QA.md` section 4bs.
+- 2026-11-28 (owner, "looks good"): the owner's answer to the Settings window under the icon (R795, `docs/QA.md` section 4bs). R795 waits for the owner's accept.
 The full design, with the calls the author made, is in the spec. Each item there has a mark: (owner), (my call) or (builder).
 
 ## 4. Decisions that wait for the owner
