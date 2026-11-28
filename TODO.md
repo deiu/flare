@@ -126,6 +126,14 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 - Changed on 2026-11-24 after the owner's live test: "Back" on every page after the first, two privacy points in place of the count of the first scan on the Done page, and the agent access switch there. The welcome also shows no icons but the app icon and the menu bar picture, and its window is shorter (R776 to R781; `docs/DECISIONS.md` section 4, item 64). Part C of section 4az (steps 20 to 26) checks it.
 - **Owner:** `make app`, `make install`, then `docs/QA.md` section 4az.
 
+## 3o. The two-part panel: in build
+
+- The owner said "Go" to the prototype `docs/design/ui/mockups-2026-11-28/` on 2026-11-28, then "Build without spec". The plan is `docs/superpowers/plans/2026-11-28-two-part-panel.md`; the rulings are R796 to R806; the points that wait for the owner are in `docs/DECISIONS.md` section 4, item 72.
+- Coding subagents use Opus 5.5 with high effort (owner, 2026-11-28). A subagent never commits; the main session reads the renders, runs a review pass and commits. Nothing is pushed.
+- State of the tasks (keep this line current): the plan and the rulings are written and committed; Task 0a (the rules moved from the old view files to `Present/`) is committed; Task 0b is next.
+- Until the switch task (Task 9) the app shows the old interface, and `main` can be released.
+- Parked by the owner on 2026-11-28: stage 4 of the plan, the new homepage pictures (Task 19). After the delete task, `make site-images` writes only `agent.png`, and `site/images/` keeps the pictures of the old interface.
+
 ## 4. The owner's checks and the watch list
 
 - **The feed workflow restored an old state (fixed 2026-11-11).** Run 42914312276 (scheduled, 2026-11-10 22:24 UTC) restored `states/20261110T151305Z-manual.tar.zst` (seq 34), so the pipeline stopped with "the bucket is at seq 35 but this run would be seq 35" and published nothing. The cause was `state.sh put`. `read_pointer` wrote the old pointer into the file that held the new pointer. Thus each `put` uploaded the old pointer again, and `current` never moved after the handover. The last-modified time of `current` (22:26:12 UTC) was the time of the failed run's save. Fixed in `deploy/ci/state.sh`, with the test `TestStateSecondPutMovesThePointerToItsArchive`. An agent, with the owner's permission for this session, set `current` to `states/20261110T151939Z-42842255415-1.tar.zst` (seq 35, checked with `state.sh get`); the three archives stay in the bucket. Also built with the owner's go: `flare-pipeline` exits 6 when the bucket holds a newer feed, and the workflow then saves no state (`c57ddf9`, `4911f5b`, ruling R578). **Owner:** enable the workflow (`gh workflow enable feed.yml`), and check after two runs that the second one restored the archive of the first. Docker group Task 12 numbers any new ruling from R579.
