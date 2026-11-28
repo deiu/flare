@@ -202,35 +202,3 @@ struct SoftButton: View {
         .buttonStyle(FlareButtonStyle(.neutral))
     }
 }
-
-/// CopiedFlag is the state of a copy button: on after a click, and off
-/// again after `duration`, when the button's words go back (R691). The Copy
-/// of a command and "Copy prompt" share it, so both treat a second click the
-/// same way.
-struct CopiedFlag: DynamicProperty {
-    let duration: Duration
-    @State private var on = false
-    @State private var reset: Task<Void, Never>?
-
-    init(for duration: Duration) {
-        self.duration = duration
-    }
-
-    /// isOn says whether the button shows "Copied".
-    var isOn: Bool { on }
-
-    /// show turns the flag on and starts the time again. A second click
-    /// cancels the timer of the first, so an older timer never ends the
-    /// "Copied" of a newer click.
-    @MainActor
-    func show() {
-        on = true
-        reset?.cancel()
-        reset = Task { @MainActor in
-            try? await Task.sleep(for: duration)
-            if !Task.isCancelled {
-                on = false
-            }
-        }
-    }
-}

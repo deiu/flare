@@ -119,52 +119,6 @@ struct CountChipsView: View {
     }
 }
 
-/// ChipFlow lays its subviews out in lines, left to right, and starts a new
-/// line when the next one does not fit. It reads only the ideal sizes of its
-/// subviews in the pass that asks, and keeps no stored measure, so its height
-/// is right on the first layout pass (R662).
-struct ChipFlow: Layout {
-    let spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        arrange(width: proposal.width ?? .infinity, subviews: subviews).size
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let places = arrange(width: bounds.width, subviews: subviews).places
-        for (subview, place) in zip(subviews, places) {
-            subview.place(
-                at: CGPoint(x: bounds.minX + place.origin.x, y: bounds.minY + place.origin.y),
-                proposal: ProposedViewSize(place.size))
-        }
-    }
-
-    /// arrange gives the frame of each subview in lines no wider than
-    /// `width`, and the size of the whole. A subview wider than a line gets
-    /// the line's width, so its words are cut in its own place.
-    private func arrange(width: CGFloat, subviews: Subviews) -> (size: CGSize, places: [CGRect]) {
-        var places: [CGRect] = []
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var lineHeight: CGFloat = 0
-        var widest: CGFloat = 0
-        for subview in subviews {
-            var size = subview.sizeThatFits(.unspecified)
-            size.width = min(size.width, width)
-            if x > 0, x + size.width > width {
-                y += lineHeight + spacing
-                x = 0
-                lineHeight = 0
-            }
-            places.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
-            x += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
-            widest = max(widest, x - spacing)
-        }
-        return (CGSize(width: widest, height: places.isEmpty ? 0 : y + lineHeight), places)
-    }
-}
-
 /// FlawRow is one flaw in two lines (R696): its level square, its title cut
 /// to one line (the full title is in the tooltip), then its level, the words
 /// of an attack or a malicious package, its ID, and the fixed version when it

@@ -967,62 +967,6 @@ struct ScanNowIconButton: View {
     }
 }
 
-/// ScanNowButton is "Scan now" in words, for the Health tab, whose text
-/// says "Press Scan now". While a scan runs it shows a ring and
-/// "Scanning…" and takes no click. Both labels are laid out and only one
-/// shows, so the button keeps the width of the wider one and does not jump
-/// when a scan starts or ends.
-struct ScanNowButton: View {
-    let scanning: Bool
-    /// The words of the button. The verdict row of the Health tab says
-    /// "Scan Now", as the menus of macOS write a command (R701).
-    var words = "Scan now"
-    /// The look and size of the button: plain words by default, and a
-    /// neutral button of the row size in the verdict row of the Health tab,
-    /// as mockup 6.4 draws it (R701).
-    var look: FlareButtonStyle.Look = .plain
-    var size: FlareButtonStyle.Size = .regular
-    let action: () -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                Text(words)
-                    .opacity(scanning ? 0 : 1)
-                HStack(spacing: 5) {
-                    // The ring exists only while a scan runs, so it never
-                    // turns out of sight. The clear color keeps its place,
-                    // because an empty view with a frame takes no width.
-                    ZStack {
-                        Color.clear
-                        if scanning {
-                            // The ring takes the colors of Theme, so it shows
-                            // on the light and the dark popover (R706, R784).
-                            // With Reduce motion it stands still.
-                            ScanRing(turning: !reduceMotion)
-                        }
-                    }
-                    .frame(width: Self.spinnerSize, height: Self.spinnerSize)
-                    Text("Scanning…")
-                }
-                .opacity(scanning ? 1 : 0)
-            }
-        }
-        // The plain look by default: words only, because a scan is a quiet
-        // act that Flare also does by itself (R691). While a scan runs the
-        // button is disabled, and keeps its full opacity so the ring
-        // stays readable.
-        .buttonStyle(FlareButtonStyle(look, size: size, dimsWhenDisabled: false))
-        .disabled(scanning)
-        .accessibilityLabel(scanning ? "Scanning" : words)
-    }
-
-    /// The side of the ring, in points.
-    private static let spinnerSize: CGFloat = 16
-}
-
 /// GearMenu is the last icon of the main header (mockup 1.6, R692): a menu
 /// with "Settings…" and "Quit Flare", each with its key shown, and "Update
 /// to Flare <version>…" first while an update is ready. It has no "Scan

@@ -81,3 +81,29 @@ func dockerLostResult(checked: Thing?, in group: ShownDockerGroup, state: CheckS
     }
     return state
 }
+
+/// DockerViewState is the state of the Docker group view (R697) that lives
+/// in the router, so that the view keeps it across Back.
+public struct DockerViewState {
+    /// Which entry is open: the group's main entry, the one that the card
+    /// shows (R697, controller ruling 1), an entry that the person opened,
+    /// or none after the person closed the open one.
+    public enum Open: Equatable {
+        case main
+        case entry(Thing.ID)
+        case none
+    }
+
+    public var open: Open
+    /// The entry of the last press of "Check again" in the view, so that its
+    /// result still shows when its row leaves (dockerLostResult).
+    public var checked: Thing?
+    /// True while the row of the images that Flare cannot check is open.
+    public var notCheckedOpen: Bool
+
+    public init(open: Open = .main, checked: Thing? = nil, notCheckedOpen: Bool = false) {
+        self.open = open
+        self.checked = checked
+        self.notCheckedOpen = notCheckedOpen
+    }
+}

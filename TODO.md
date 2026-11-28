@@ -130,7 +130,7 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 
 - The owner said "Go" to the prototype `docs/design/ui/mockups-2026-11-28/` on 2026-11-28, then "Build without spec". The plan is `docs/superpowers/plans/2026-11-28-two-part-panel.md`; the rulings are R796 to R806; the points that wait for the owner are in `docs/DECISIONS.md` section 4, item 72.
 - Coding subagents use Opus 5.5 with high effort (owner, 2026-11-28). A subagent never commits; the main session reads the renders, runs a review pass and commits. Nothing is pushed.
-- State of the tasks (keep this line current): the plan and the rulings are written and committed; Task 0a (the rules moved from the old view files to `Present/`) is committed; Task 0b is next.
+- State of the tasks (keep this line current): the plan and the rulings are written and committed; Tasks 0a and 0b (the rules and the shared view pieces moved out of the old view files) are committed; Task 1, the thin slice, is next. Notes for the delete task (Task 10): the head comment of `Views/Controls.swift` says "the new panel", and `MenuBar/PanelLeave.swift` names `PanelFit`; both sentences need new words then.
 - Until the switch task (Task 9) the app shows the old interface, and `main` can be released.
 - Parked by the owner on 2026-11-28: stage 4 of the plan, the new homepage pictures (Task 19). After the delete task, `make site-images` writes only `agent.png`, and `site/images/` keeps the pictures of the old interface.
 

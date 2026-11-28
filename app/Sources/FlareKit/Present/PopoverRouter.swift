@@ -116,52 +116,6 @@ import Foundation
     }
 }
 
-/// waitForPanel waits until `shows` says that the popover's panel shows, with
-/// `pause` between two checks, at most `maxPauses` pauses, and says whether
-/// the panel showed. A click on "Flare cannot see" asks for the Health tab
-/// and then opens the popover a turn later, so the popover can see the
-/// request before its panel shows. Settings must open after the panel shows:
-/// the open closes the popover first (R765), and a popover that opens after
-/// that would cover the Settings window. When the panel never shows (the
-/// menu bar icon had no place on a screen, R794), the caller still opens
-/// Settings after the bound, but only when the popover's view exists.
-/// Before the first show no view exists, so the request waits for the next
-/// open.
-@MainActor
-public func waitForPanel(shows: () -> Bool, pause: () async -> Void, maxPauses: Int = 20) async -> Bool {
-    for _ in 0..<maxPauses {
-        if shows() { return true }
-        await pause()
-    }
-    return shows()
-}
-
-/// DockerViewState is the state of the Docker group view (R697) that lives
-/// in the router, so that the view keeps it across Back.
-public struct DockerViewState {
-    /// Which entry is open: the group's main entry, the one that the card
-    /// shows (R697, controller ruling 1), an entry that the person opened,
-    /// or none after the person closed the open one.
-    public enum Open: Equatable {
-        case main
-        case entry(Thing.ID)
-        case none
-    }
-
-    public var open: Open
-    /// The entry of the last press of "Check again" in the view, so that its
-    /// result still shows when its row leaves (dockerLostResult).
-    public var checked: Thing?
-    /// True while the row of the images that Flare cannot check is open.
-    public var notCheckedOpen: Bool
-
-    public init(open: Open = .main, checked: Thing? = nil, notCheckedOpen: Bool = false) {
-        self.open = open
-        self.checked = checked
-        self.notCheckedOpen = notCheckedOpen
-    }
-}
-
 /// Route is one view opened on top of the main view. It is Hashable, so the
 /// popover can give each view its own identity, and a view that opens gets
 /// its transition (proposal 4.5).
