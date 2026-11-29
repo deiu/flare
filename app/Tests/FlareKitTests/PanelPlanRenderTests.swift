@@ -220,7 +220,7 @@ private func renderPlan(
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
     let model = PanelModel()
-    model.settle(rows: presenter.panelRows(held: nil, press: nil))
+    settlePanel(model, presenter: presenter)
     let thing = try #require(output.things.first { $0.kind == "repo" })
     model.select(thing.id, in: .urgent)
     var view = PanelView(

@@ -187,10 +187,11 @@ private let groupRows: [GroupRow] = [
         held: Held(item: item("c", "exploited"), outcome: .notFixed(count: 1), id: "c2"), press: press("c", at: 1),
         want: [["a", "c2"]]),
     GroupRow(
-        name: "a result under a new ID that the tab does not list comes back under that ID, with no place",
+        // The press is kept for the checked ID, the ID of the snapshot.
+        name: "a result under a new ID that the tab does not list comes back under that ID, at its place",
         things: [item("a", "exploited"), item("b", "exploited")],
         held: Held(item: item("c", "exploited"), outcome: .notFixed(count: 1), id: "c2"), press: press("c", at: 1),
-        want: [["a", "b", "c2"]]),
+        want: [["a", "c2", "b"]]),
     GroupRow(
         name: "no held row comes back over an engine that needs an update",
         state: .needsUpdate, things: [],
@@ -923,6 +924,47 @@ private func boxThing(count: Int, doubtful: Int = 0, updated: Bool = false) thro
             thing: thing, check: check, canIgnore: canIgnore, canCheck: canCheck, end: end, reduceMotion: reduceMotion)
         #expect(got == want, "\(name)")
     }
+    // The bar with what the pane may offer (`paneOffer`). The update that
+    // the pane keeps as it was shown while its check runs has no "Ignore"
+    // (R810), and shows the ring also when the state it shows is not a
+    // running check (the check of another entry than the main entry of the
+    // Docker group). The snapshot of a held result over a scan that removed
+    // the update has no "Ignore" either, and keeps "Check again".
+    let kept = paneOffer(kept: true, listed: false, canIgnore: true, canCheck: true)
+    let unlisted = paneOffer(kept: false, listed: false, canIgnore: true, canCheck: true)
+    let offerRows: [(String, CheckState?, PaneOffer, PanelActions)] = [
+        ("the kept update", .checking(name: "Example"), kept,
+         PanelActions(left: [.checking(turns: true)], main: .end(.copyPrompt))),
+        ("the kept group with no running check shown", nil, kept,
+         PanelActions(left: [.checking(turns: true)], main: .end(.copyPrompt))),
+        ("a thing that is not listed", .done(.notFixed(count: 1), name: "Example", imagesLeft: nil), unlisted,
+         PanelActions(left: [.checkAgain], main: .end(.copyPrompt))),
+    ]
+    for (name, check, offer, want) in offerRows {
+        let got = panelActions(thing: app, check: check, offer: offer, end: .copyPrompt, reduceMotion: false)
+        #expect(got == want, "\(name)")
+    }
+}
+
+// What the pane may offer on an update and on the entries of its Docker
+// group (`paneOffer`): "Ignore" only on a listed update that is not kept,
+// "Check again" in the bar with a controller, and "Check again" on the
+// entries only when the group is not the kept one.
+@MainActor
+@Test func thePaneOffersIgnoreAndCheckByOneRule() {
+    let rows: [(String, Bool, Bool, PaneOffer)] = [
+        ("a listed update", false, true, PaneOffer(kept: false, ignore: true, check: true, entryCheck: true)),
+        ("a thing that is not listed", false, false, PaneOffer(kept: false, ignore: false, check: true, entryCheck: true)),
+        ("the kept update", true, false, PaneOffer(kept: true, ignore: false, check: true, entryCheck: false)),
+        ("the kept update that another tab lists", true, true,
+         PaneOffer(kept: true, ignore: false, check: true, entryCheck: false)),
+    ]
+    for (name, kept, listed, want) in rows {
+        #expect(paneOffer(kept: kept, listed: listed, canIgnore: true, canCheck: true) == want, "\(name)")
+    }
+    #expect(
+        paneOffer(kept: false, listed: true, canIgnore: false, canCheck: false)
+            == PaneOffer(kept: false, ignore: false, check: false, entryCheck: false), "no controllers")
 }
 
 // The bar of a gone result (R734, M13): "Show again" for an ignored update
@@ -1111,10 +1153,12 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
     #expect(paneParts(check: check, flaws: 5) == want, "\(name)")
 }
 
-// What the pane shows, in order (R808): the selected update, else the gone
-// result of the tab when no row is selected over the results of a scan,
-// else the calm block of an empty tab, else nothing. A Docker group with no
-// entry left to show says so in place of its pane or its gone result.
+// What the pane shows, in order (R808, R810): the selected update, else the
+// gone result of the tab when no row is selected over the results of a
+// scan, or the update as it was shown while the check that took it off the
+// list runs, else the calm block of an empty tab, else nothing. A Docker
+// group with no entry left to show says so in place of its pane or its gone
+// result.
 @MainActor
 @Test func thePaneShowsTheSelectionThenTheGoneResultThenTheEmptyTab() throws {
     let thing = try paneThing(["id": "a"])
@@ -1123,6 +1167,7 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
     func shown(_ value: PaneShown) -> String {
         switch value {
         case .update(let thing): "update \(thing.id)"
+        case .checking(let thing): "checking \(thing.id)"
         case .gone(let id): "gone \(id)"
         case .empty(let tab): "empty \(tab)"
         case .noDockerEntryLeft(let id, let gone): "no entry \(id)\(gone ? " gone" : "")"
@@ -1151,6 +1196,26 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
         let got = paneShown(
             tab: .urgent, selection: selection, thing: selected, gone: gone, state: state, rows: tabRows,
             noDockerEntry: { $0 == "d" })
+        #expect(shown(got) == want, "\(name)")
+    }
+    // The update as it was shown, while the "Check again" that took it off
+    // the tab still runs (R810, the update stays until its check ends): over
+    // the gone result, and also with none (the update moved to another tab
+    // and the tab selects no row then), only over the results of a scan, and
+    // never over a selection. The presenter gives the kept update of the
+    // tab (`PanelModel.kept`).
+    let kept = try paneThing(["id": "g"])
+    let checkingRows: [(String, Thing.ID?, Thing?, Thing.ID?, Screen.State, String)] = [
+        ("a gone result whose check runs", nil, nil, "g", .things, "checking g"),
+        ("a gone result whose check runs over all clear", nil, nil, "g", .allClear, "checking g"),
+        ("a gone result whose check runs in a state that is not a list", nil, nil, "g", .needsUpdate, "nothing"),
+        ("an update that moved to another tab while its check runs", nil, nil, nil, .things, "checking g"),
+        ("a selection while the check of the gone ID runs", "a", thing, "g", .things, "update a"),
+    ]
+    for (name, selection, selected, gone, state, want) in checkingRows {
+        let got = paneShown(
+            tab: .urgent, selection: selection, thing: selected, gone: gone, state: state, rows: ["a"],
+            checking: kept)
         #expect(shown(got) == want, "\(name)")
     }
 }
@@ -1605,5 +1670,21 @@ func aClickOnAnEntryOpensItOrClosesIt(name: String, open: String?, entry: String
     #expect(groupDoubt.notSure && !mainDoubt.notSure && mainDoubtGroup.main.notSure)
     for (name, thing, group, want) in rows {
         #expect(paneTileInDoubt(thing, group: group) == want, "\(name)")
+    }
+}
+
+// The tab that the panel shows: the tab of a held result, else the tab of a
+// running check that the person started in the shown tab and did not leave,
+// else the shown tab of the presenter (`panelTab`).
+@MainActor
+@Test func thePanelShowsTheTabOfAHeldResultThenOfARunningCheck() throws {
+    let held = HeldCard(id: "c", snapshot: try paneThing(["id": "c"]), outcome: .fixed, tab: .low)
+    let rows: [(String, HeldCard?, UrgencyTab?, UrgencyTab)] = [
+        ("a held result keeps the tab of its press", held, .urgent, .low),
+        ("a running check keeps the tab of its press", nil, .urgent, .urgent),
+        ("else the shown tab", nil, nil, .high),
+    ]
+    for (name, held, kept, want) in rows {
+        #expect(panelTab(held: held, shown: .high, kept: kept) == want, "\(name)")
     }
 }

@@ -1,18 +1,29 @@
 import Foundation
 
 // The selection of the two-part panel (plan of the two-part panel, Task 1;
-// M12 to M15, R799). Each tab keeps its own selected row (R543), and a close
-// and a new open keep it, because the panel closes when the person pastes a
-// command in a terminal and the next open must show the same update. When the
-// selected update leaves the list, the model looks at who chose it: a
-// selection that the model chose moves with no words to the row at the same
-// place, and a selection that the person chose becomes a gone result, so the
-// pane can say what happened to it (R734) until the person moves on. The
-// shown tab stays the presenter's (`Presenter.shownTab`, R542).
+// M12 to M15, R799, R810). Each tab keeps its own selected row (R543), and a
+// close and a new open keep it, because the panel closes when the person
+// pastes a command in a terminal and the next open must show the same update.
+// When the selected update leaves the list, the model looks at who chose it:
+// a selection that the model chose moves with no words to the row at the
+// same place, and a selection that the person chose becomes a gone result,
+// so the pane can say what happened to it (R734) until the person moves on.
+// `settle` is the only step that reacts to a row that leaves, and it sees
+// only the rows that the output lists: the row of a held result is drawn
+// over them (`panelGroups`, `panelSelection`) and never decides a selection,
+// so the order of a settle and the end of a check cannot change the end
+// state (R810). The one exception is `allFlaws` after a check that fixed
+// its update: a settle between the output and the end of the check keeps
+// the unfolded flaws (the run still keeps the update when the selection
+// becomes the gone result), and with no such settle the settle of the press
+// folds them, so the held "Fixed" shows them folded. A press on the pane
+// makes its row the person's choice
+// (`claim`), so an update that the person acted on never leaves with no
+// words. The shown tab stays the presenter's (`Presenter.shownTab`, R542).
 
 /// PanelModel holds what the panel shows besides the scan: the selected row
 /// of each tab, the gone result of a selection that left, what the list
-/// column shows (`mode`), and the last "Check again" press (`press`).
+/// column shows (`mode`), and the "Check again" presses (`presses`).
 @MainActor public final class PanelModel: ObservableObject {
     /// GoneSelection is a selection of the person that a new screen no
     /// longer lists: its ID, for the gone result of the pane, and its index
@@ -27,27 +38,87 @@ import Foundation
     private enum Chooser {
         /// The model: the first row of a tab, or the row after one that left.
         case model
-        /// The person: a click, a key, "Next" or a notification click.
+        /// The person: a click, a key, "Next", a notification click, or a
+        /// press on the pane of the row (`claim`).
         case person
+    }
+
+    /// IgnoreMove is the record of an "Ignore" of the selected row of a tab
+    /// while its write runs: the row, and the row that the settle selected
+    /// in its place when it left, if any. An Ignore moves on with no gone
+    /// result, because the note with "Undo" says what happened (M13), and a
+    /// failed write brings the row back, so the end of the Ignore selects it
+    /// again only while the selection is still the row that the Ignore gave.
+    private struct IgnoreMove {
+        let id: Thing.ID
+        var movedTo: Thing.ID?
+        var moved = false
+    }
+
+    /// Follow is the record of a selection of the person that the settle
+    /// moved with its thing from one tab to another (`follow`). It lives
+    /// only while the tab `to` still selects the thing, so a press can ask
+    /// whether its own update moved to another tab with the person's
+    /// selection (`followed`), and a row that the model selects there by
+    /// chance never counts.
+    private struct Follow {
+        let from: UrgencyTab
+        let to: UrgencyTab
+    }
+
+    /// PanelRun is one "Check again" of the pane that still runs: the bar's
+    /// check of a row, or the check of one entry of the Docker group, which
+    /// counts under the group row. While it runs and the tab of its press no
+    /// longer lists its row, that tab keeps the update as it was shown, with
+    /// "Checking…" (`kept`), because the app applies the output before the
+    /// check ends; and while the person stays on the tab of the press, the
+    /// panel shows that tab (`keptTab`), because a fix that empties it makes
+    /// the presenter show another tab at once.
+    struct PanelRun {
+        /// The number of the run, which its press gives back at the end.
+        let token: Int
+        /// The tab of the press.
+        let tab: UrgencyTab
+        /// The row of the list at the press: the group row for the Docker
+        /// group and its entries.
+        let row: Thing.ID
+        /// The ID that a check of the action bar runs on, whose press keeps
+        /// its place (`presses`); nil for the check of an entry.
+        let checked: Thing.ID?
+        /// The update as the pane showed it at the press (the group for the
+        /// Docker group), which the pane keeps while the check runs
+        /// (`kept`): the output after the check may list it with new data in
+        /// another tab, or not at all.
+        var shown: Thing? = nil
+        /// True until the person selects a row of the tab of the press
+        /// (`select`), or ignores the row of the run (`release`): their own
+        /// step then shows.
+        var keepsPane = true
+        /// True when the press came from the tab that the panel showed,
+        /// until the person chooses a tab (`tabChosen`).
+        var keepsTab: Bool
     }
 
     /// The selected row of each tab, or no key when the tab has none.
     @Published private(set) var selected: [UrgencyTab: Thing.ID] = [:]
     /// The selection of the person that left the list of each tab. While a
     /// tab has one, it has no selected row, and the pane shows the gone
-    /// result.
+    /// result, or the held result of the same update over it.
     @Published private(set) var gone: [UrgencyTab: GoneSelection] = [:]
     private var chooser: [UrgencyTab: Chooser] = [:]
-    /// The rows of each tab at the last settle, for the place of a selection
-    /// that leaves.
+    /// The rows of each tab that the output listed at the last settle,
+    /// without the row of a held result, for the place of a selection that
+    /// leaves.
     private var rows: [UrgencyTab: [Thing.ID]] = [:]
-    /// The "Check again" press of each tab whose check still runs, while
-    /// the selection it released is still the model's: its row and the place
-    /// of the row at the press. `checkEnded` reads it. It is kept per tab
-    /// and apart from `press`, because a press in another tab replaces
-    /// `press`, and the place must not change with the order of the settle
-    /// and the end of the check.
-    private var pending: [UrgencyTab: (row: Thing.ID, index: Int)] = [:]
+    /// The Ignore of each tab whose write runs (`ignoreStarted`). There is
+    /// one record for each tab: a second Ignore in the same tab before the
+    /// first one ended replaces the record, so a failure of the first Ignore
+    /// does not select its row again (the note still says why).
+    private var ignoring: [UrgencyTab: IgnoreMove] = [:]
+    /// The last follow of each thing of the person, while the tab that it
+    /// moved to still selects it (`Follow`). There is at most one for each
+    /// tab.
+    private var follows: [Thing.ID: Follow] = [:]
 
     /// Mode is what the list column shows.
     enum Mode: Equatable {
@@ -60,22 +131,40 @@ import Foundation
 
     /// What the list column shows.
     @Published private(set) var mode: Mode = .updates
-    /// The last "Check again" press of the pane, whose place a held result
-    /// of the same check takes (`panelGroups`, M16).
-    @Published private(set) var press: PanelPress?
+    /// The last "Check again" press of each checked ID, whose place a held
+    /// result of the same check takes in the tab of its press (`panelGroups`,
+    /// M16). It is keyed by the checked ID (`HeldCard.snapshot.id`) and not
+    /// by the tab, so a press of another row, in this tab or another, never
+    /// moves the held row of an earlier press (R810, the place of a press).
+    /// It only says where a held row draws. Each new press keeps only the
+    /// presses of the checks that still run and of the held result
+    /// (`checkStarted`), so it never holds more entries than the checks that
+    /// run, plus two.
+    @Published private(set) var presses: [Thing.ID: PanelPress] = [:]
+    /// The "Check again" presses of the pane that still run (`PanelRun`).
+    /// A "Check again" of the gone pane is not one, so its gone result stays
+    /// while it runs (R734).
+    @Published private(set) var runs: [PanelRun] = []
+    /// The token of the last run.
+    private var lastRun = 0
 
     /// The update whose flaws the person unfolded with "Show all N flaws"
-    /// (M19), or nil. The unfolded flaws live as long as their thing is the
-    /// thing of the pane, and never come back later: a return to the update
-    /// shows the short list again. It is keyed by the thing, so the list of
-    /// another update shows folded. It folds when the selection that holds it
-    /// moves to another row (`choose`), also when the selection follows its
-    /// thing to another tab, because the shown tab stays and its pane then
-    /// shows the row at the place (the cheapest true rule: no other tab ever
-    /// shows it unfolded). The flaws of a held result under a new ID, which
-    /// no tab selects, fold at the next press, "Next" or click (`release`,
-    /// `moveOn`, `select`), and at the latest when no tab lists the ID
-    /// (`settle`). A change of a tab that does not hold it keeps it.
+    /// (M19), or nil. While a check keeps the update in the pane (`kept`),
+    /// its flaws stay unfolded; when the run ends, they fold unless the tab
+    /// of the press still selects the update or has it as its gone result.
+    /// The unfolded flaws live as long as their thing is the thing of the
+    /// pane, and never come back later: a return to the update shows the
+    /// short list again. It is keyed by the thing, so the list of another
+    /// update shows folded. It folds when the selection that holds it moves
+    /// to another row (`choose`), also when the selection follows its thing
+    /// to another tab, except while a run keeps it, because the shown tab
+    /// stays and its pane then shows the row at the place (the cheapest true
+    /// rule: no other tab shows it unfolded, except the tab that a kept
+    /// update moved to, while the run keeps it). The flaws of a held result
+    /// that no tab selects fold at the next "Next" or click
+    /// (`moveOnFromHeld`, `moveOn`, `select`), and at a settle where no tab
+    /// lists the ID, no tab has it as its gone result and no run keeps it.
+    /// A change of a tab that does not hold it keeps it.
     @Published private(set) var allFlaws: Thing.ID?
 
     /// The view state of the pane of the Docker group (R697, M8): the open
@@ -88,14 +177,10 @@ import Foundation
     /// selection follows it) keep it. It goes when a selection moves from the
     /// row to another row and no tab selects the row any more, and when no
     /// tab lists the row. So the group row that is selected from another row
-    /// opens on its main entry (`DockerViewState()`, R697, M8). When the row
-    /// moves to another tab, the shown tab stays and shows another row, so
-    /// the person finds the state (and a result at its top) only in the new
-    /// tab; the selection change of R810 decides that part. The follow holds
-    /// only when the group row is the person's choice (a click on it): for
-    /// a row that the model selected, the settle selects the row at its
-    /// place with no words, and the state drops; R810 makes each press in
-    /// the pane the person's choice.
+    /// opens on its main entry (`DockerViewState()`, R697, M8). Each press in
+    /// the pane makes the group row the person's choice first (`claim`), so
+    /// the follow holds also for a group row that the model selected at an
+    /// open (R810).
     @Published private(set) var docker = DockerViewState()
     /// The group row whose pane `docker` belongs to, or nil for none.
     private var dockerRow: Thing.ID?
@@ -171,110 +256,201 @@ import Foundation
         mode = .updates
     }
 
-    /// recordPress keeps the "Check again" press of the pane: its tab, the
-    /// row that was selected (`row`), the ID that the check runs on
-    /// (`checked`, the main entry for the Docker group), and the place of
-    /// `row` in the last rows of the tab, or none when they do not list it.
-    /// `checkPressed` calls it, with `release`.
-    func recordPress(tab: UrgencyTab, row: Thing.ID, checked: Thing.ID) {
-        press = PanelPress(tab: tab, row: row, checked: checked, index: rows[tab]?.firstIndex(of: row))
-    }
-
-    /// release hands the selection of `tab` to the model, so that when its
-    /// thing leaves the rows, `settle` selects the row at the same place
-    /// with no gone result (M13). The press of "Check again" calls it: while
-    /// the result is held, its row is the selection that shows
-    /// (`panelSelection`), and when the person goes on ("Next"), the next
-    /// row is selected. `ignorePressed` calls it for "Ignore" too, whose note
-    /// with "Undo" already says what happened.
-    func release(tab: UrgencyTab) {
-        if selected[tab] != nil {
-            chooser[tab] = .model
+    /// claim makes `row` the person's choice in each tab that selects it.
+    /// Each press on the pane or the action bar of the shown update calls it
+    /// before the press acts (R810, each press claims its row): at an open
+    /// the model selects
+    /// the first row, and the person acts on it with no click, so without
+    /// the claim that row would leave with no words after the person's own
+    /// press, with no follow to another tab. It changes no selection.
+    func claim(_ row: Thing.ID) {
+        for (tab, id) in selected where id == row {
+            chooser[tab] = .person
         }
-        dropUnselectedFlaws()
     }
 
-    /// checkPressed is the press of "Check again" in the pane, before the
-    /// check runs, because the app applies the result before the check ends:
-    /// it hands the selection of `tab` to the model and keeps the press
-    /// (`release`, `recordPress`). So while the result is held its row stays
-    /// at its place (M16), and when the person goes on ("Next"), the row at
-    /// that place is selected, with no gone result (M13). The press stays
-    /// open until `checkEnded`, which gives the choice back to the person.
-    func checkPressed(tab: UrgencyTab, row: Thing.ID, checked: Thing.ID) {
-        release(tab: tab)
-        recordPress(tab: tab, row: row, checked: checked)
-        // A row that the last rows do not list has no known place; the
-        // first row is its place then, as in `settle`.
-        pending[tab] = (row, press?.index ?? 0)
+    /// checkStarted keeps a press of "Check again" before the check runs,
+    /// because the app applies the result before the check ends, and gives
+    /// the token of its run (`runs`), which the press gives back to
+    /// `checkStopped`. `checked` is the ID that a check of the action bar
+    /// runs on (the main entry for the Docker group); the model keeps the
+    /// place of the row in the last rows of the tab for it, where a held
+    /// result of the same check draws (`presses`). A row that those rows do
+    /// not hold (the held row of a result, drawn over them) keeps the place
+    /// of its held result, so a second check of it does not move it. The
+    /// check of an entry of the Docker group passes no `checked`: it holds no
+    /// result. `keepsTab` says whether the press came from the tab that the
+    /// panel shows; `held` is the held result at the press.
+    @discardableResult
+    func checkStarted(
+        tab: UrgencyTab, row: Thing.ID, checked: Thing.ID?, keepsTab: Bool, held: HeldCard? = nil,
+        shown: Thing? = nil
+    ) -> Int {
+        if let checked {
+            let heldPlace = held.flatMap { $0.id == row && $0.tab == tab ? presses[$0.snapshot.id]?.index : nil }
+            let earlier = presses[checked].flatMap { $0.tab == tab ? $0.index : nil }
+            let index = rows[tab]?.firstIndex(of: row) ?? heldPlace ?? earlier
+            let live = Set(runs.compactMap(\.checked) + [held?.snapshot.id].compactMap { $0 })
+            presses = presses.filter { live.contains($0.key) }
+            presses[checked] = PanelPress(tab: tab, row: row, checked: checked, index: index)
+        }
+        lastRun += 1
+        runs.append(
+            PanelRun(token: lastRun, tab: tab, row: row, checked: checked, shown: shown, keepsTab: keepsTab))
+        return lastRun
     }
 
-    /// checkEnded gives the selection back to the person after the check of
-    /// `checkPressed` ended, because the release at the press was only for a
-    /// held result (M16). `rows` are the rows of each tab as the output lists
-    /// them, without the row of a held result, and `held` says whether the
-    /// check holds its result in `tab`. Only the last press of the tab
-    /// counts, and only while the person chose no other row since it:
-    ///
-    /// - The tab still lists the row and selects it: the choice is the
-    ///   person's again, so when the update leaves later (a fix in a
-    ///   terminal, a scan), the settle gives the gone result (M13).
-    /// - The row left and the result is held: nothing changes; the result
-    ///   says what happened, and "Next" moves on.
-    /// - The row left and no result is held (the person changed the tab or
-    ///   closed the panel during the check): the row leaves as a selection of
-    ///   the person (`leave`, as in `settle`), so the gone result shows at
-    ///   the place of the press, or the selection follows its thing to
-    ///   another tab (R734).
-    ///
-    /// The app applies the output before the check ends, so a settle can come
-    /// before or after this call; both orders give the same selection, because
-    /// the place is the place of the press and `leave` sets the selection of
-    /// the tab whatever the settle chose.
-    func checkEnded(tab: UrgencyTab, row: Thing.ID, held: Bool, rows lists: [UrgencyTab: [Thing.ID]]) {
-        guard let at = pending[tab], at.row == row else { return }
-        pending[tab] = nil
+    /// checkStopped ends the run `token` of `checkStarted`, and gives it as
+    /// it was at its end, or nil.
+    @discardableResult
+    func checkStopped(_ token: Int) -> PanelRun? {
+        guard let at = runs.firstIndex(where: { $0.token == token }) else { return nil }
+        let run = runs.remove(at: at)
+        // The unfolded flaws of a kept update end with its run, as today: they
+        // stay only while the tab of the press still selects the update or
+        // has it as its gone result (a held result draws over that).
+        if allFlaws == run.row, selected[run.tab] != run.row, gone[run.tab]?.id != run.row, !keeps(run.row) {
+            allFlaws = nil
+        }
+        return run
+    }
+
+    /// keeps says whether a run keeps the pane of `row` (`kept`), so the
+    /// unfolded flaws of that update stay while the pane shows it.
+    private func keeps(_ row: Thing.ID) -> Bool {
+        runs.contains { $0.row == row && $0.keepsPane }
+    }
+
+    /// tabChosen says that the person chose a tab: no run keeps its tab any
+    /// more (`keptTab`).
+    func tabChosen() {
+        for at in runs.indices { runs[at].keepsTab = false }
+    }
+
+    /// keptTab gives the tab of a running check that the person started in
+    /// the tab that the panel showed and did not leave, or nil
+    /// (`panelTab`).
+    var keptTab: UrgencyTab? {
+        runs.last(where: \.keepsTab)?.tab
+    }
+
+    /// kept gives the run whose check runs in `tab` and whose row `listed`,
+    /// the rows of the tab that the output lists, no longer holds, while the
+    /// person did not select another row there: the pane keeps that update
+    /// as it was shown (`PanelRun.shown`) until the check ends (R810, the
+    /// update stays until its check ends).
+    func kept(in tab: UrgencyTab, listed: [Thing.ID]) -> PanelRun? {
+        runs.last { $0.tab == tab && $0.keepsPane && !listed.contains($0.row) }
+    }
+
+    /// followed gives the tab to which the settle moved the person's
+    /// selection of `id` from `tab`, while that tab still selects it, or nil
+    /// (`Follow`). A follow is a choice of the person, and the tab keeps it
+    /// until it selects another row, which drops the record.
+    func followed(_ id: Thing.ID, from tab: UrgencyTab) -> UrgencyTab? {
+        guard let follow = follows[id], follow.from == tab, selected[follow.to] == id else { return nil }
+        return follow.to
+    }
+
+    /// release says that the person ignored `row`, or an entry of the Docker
+    /// group whose row it is, while a check of that row runs: the Ignore
+    /// moves on (R547), so the pane does not keep the ignored update, and the
+    /// run moves no tab at its end (`panelTabAfterPress` needs `keepsPane`),
+    /// because an Ignore makes no tab choice (R550). It is no tab choice
+    /// either, so the run still keeps the tab of the press (`keepsTab`) until
+    /// the check ends, as any run does.
+    func release(_ row: Thing.ID) {
+        for at in runs.indices where runs[at].row == row {
+            runs[at].keepsPane = false
+        }
+    }
+
+    /// endKeep says that the person selected a row in `tab`, so no run keeps
+    /// the pane of that tab any more.
+    private func endKeep(in tab: UrgencyTab) {
+        for at in runs.indices where runs[at].tab == tab { runs[at].keepsPane = false }
+    }
+
+    /// renamed moves the person's choice of `old` in `tab` to `new`, the ID
+    /// under which a check found the same update by a shared finding key
+    /// (R474, R674), and shows no gone result for `old` (R810, a result
+    /// under a new ID). The state of the check stays keyed by `old`, so with
+    /// no held result the pane of the new row shows no result block (a held
+    /// result names the new ID and shows). It
+    /// acts only while `old` is the selection or the gone result of the tab,
+    /// so a person who chose another row during the check keeps it. `lists`
+    /// are the rows of each tab that the output lists. A new ID that another
+    /// tab lists is followed there, as a moved update is in `settle`.
+    func renamed(_ old: Thing.ID, to new: Thing.ID, in tab: UrgencyTab, rows lists: [UrgencyTab: [Thing.ID]]) {
+        settle(rows: lists)
+        guard old != new, gone[tab]?.id == old || selected[tab] == old else { return }
+        let index = gone[tab]?.index ?? rows[tab]?.firstIndex(of: old) ?? 0
         let list = lists[tab] ?? []
-        if list.contains(row) {
-            if selected[tab] == row {
-                chooser[tab] = .person
-            }
-            return
+        if list.contains(new) {
+            gone[tab] = nil
+            choose(new, in: tab, by: .person)
+        } else if let other = Self.tab(listing: new, besides: tab, in: lists) {
+            gone[tab] = nil
+            follow(new, to: other, from: tab)
+            choose(Self.row(at: index, in: list), in: tab, by: .model)
         }
-        if held { return }
-        leave(row, at: at.index, from: tab, list: list, lists: lists)
     }
 
-    /// ignorePressed is the press of "Ignore" in the pane, before the output
-    /// loses the update: the row at the same place is selected with no gone
-    /// result, because the note with "Undo" already says what happened (M13).
-    func ignorePressed(tab: UrgencyTab) {
-        // An Ignore during a check moves on (R547), so the end of that check
-        // must not bring its row back as a gone result.
-        pending[tab] = nil
-        release(tab: tab)
+    /// ignoreStarted is the press of "Ignore" on the selected row `id` of
+    /// `tab`, before the output loses it: when it leaves, the settle selects
+    /// the row at the same place as the person's choice, with no gone
+    /// result, because the note with "Undo" says what happened (M13, R810,
+    /// the Ignore moves on). It acts only on that row: a tab that does not
+    /// select it keeps no record.
+    func ignoreStarted(_ id: Thing.ID, in tab: UrgencyTab) {
+        guard selected[tab] == id else { return }
+        ignoring[tab] = IgnoreMove(id: id)
+    }
+
+    /// ignoreEnded closes the Ignore of `id` in `tab` once its write ended,
+    /// with the rows of each tab that the output lists then. It settles
+    /// first, so the end state is the same whether the view settled before
+    /// the end or not. When the tab lists `id` again (the write failed, or
+    /// an Undo came during the write) and the selection is still the row
+    /// that the Ignore gave, `id` is selected again, so the note that says
+    /// why stands beside its update (R550). When the Ignore took the last
+    /// row of the tab, the settle may already have given `id` back as the
+    /// first row; it becomes the person's choice too. A row that the person
+    /// chose since the press stays: their click ended the record.
+    func ignoreEnded(_ id: Thing.ID, in tab: UrgencyTab, rows lists: [UrgencyTab: [Thing.ID]]) {
+        settle(rows: lists)
+        guard let move = ignoring[tab], move.id == id else { return }
+        ignoring[tab] = nil
+        if move.moved, selected[tab] == move.movedTo || selected[tab] == id, lists[tab]?.contains(id) == true {
+            choose(id, in: tab, by: .person)
+        }
     }
 
     /// undone selects `id` in `tab` again after an Undo of its Ignore, when
     /// the tab lists it (`rows`): the person undid the ignore of the update
     /// that the pane showed, and the selection had moved on to the row at its
     /// place. An update of another tab does not move the person there, as in
-    /// the old popover's `undo` (R550).
+    /// the old popover's `undo` (R550). The Undo of an entry of the Docker
+    /// group passes the group row (`Presenter.panelRow(of:)`).
     func undone(_ id: Thing.ID, in tab: UrgencyTab, rows: [Thing.ID]) {
         guard rows.contains(id) else { return }
         select(id, in: tab)
     }
 
-    /// settle fits the selection of each tab to its rows, in the shown order.
-    /// The view calls it at each new screen and at each open; a settle with
-    /// the rows of the last one changes nothing, so an open keeps the
-    /// selection (M14). Per tab: a selection that is still listed stays; a
-    /// tab with no selection and no gone result gets its first row (O2); a
-    /// selection of the model that left gives the row at its old place, else
-    /// the last row; a selection of the person that left becomes the gone
-    /// result with no selected row (M13). A tab with no rows has no
-    /// selection, and keeps a gone result, so the pane can still say what
-    /// happened.
+    /// settle fits the selection of each tab to its rows, in the shown order,
+    /// as the output lists them (`Presenter.panelRows(held: nil, ...)`): the
+    /// row of a held result never counts, because it is drawn over the
+    /// selection (`panelSelection`). The view calls it at each new screen and
+    /// at each open, and each press calls it when it ends; a settle with the
+    /// rows of the last one changes nothing, so an open keeps the selection
+    /// (M14). Per tab: a selection that is still listed stays; a tab with no
+    /// selection and no gone result gets its first row (O2); a selection of
+    /// the model that left gives the row at its old place, else the last
+    /// row; a selection that an Ignore took off gives the row at its place as
+    /// the person's choice (`ignoreStarted`); a selection of the person that
+    /// left becomes the gone result with no selected row (M13). A tab with no
+    /// rows has no selection, and keeps a gone result, so the pane can still
+    /// say what happened.
     ///
     /// A choice of the person follows its thing. A gone thing that its tab
     /// lists again is selected again: an engine that needs an update empties
@@ -286,8 +462,13 @@ import Foundation
     /// not change.
     func settle(rows new: [UrgencyTab: [Thing.ID]]) {
         let lists = Dictionary(uniqueKeysWithValues: UrgencyTab.allCases.map { ($0, new[$0] ?? []) })
-        // Unfolded flaws whose thing no tab lists any more never come back.
-        if let all = allFlaws, !lists.values.contains(where: { $0.contains(all) }) {
+        // Unfolded flaws whose thing no tab lists any more never come back;
+        // those of a gone result stay, because its held result can show
+        // them over it, and so do those of an update that a run keeps in
+        // the pane (`keeps`) until the run ends (`checkStopped`).
+        if let all = allFlaws, !lists.values.contains(where: { $0.contains(all) }),
+            !gone.values.contains(where: { $0.id == all }), !keeps(all)
+        {
             allFlaws = nil
         }
         // The same for the pane of the Docker group: a group row that no tab
@@ -303,7 +484,13 @@ import Foundation
                 // An ID that the last rows did not hold has no known place;
                 // the first row is the place of a model's choice then.
                 let index = rows[tab]?.firstIndex(of: id) ?? 0
-                if chooser[tab] == .person {
+                if var move = ignoring[tab], move.id == id {
+                    let next = Self.row(at: index, in: list)
+                    move.movedTo = next
+                    move.moved = true
+                    ignoring[tab] = move
+                    choose(next, in: tab, by: .person)
+                } else if chooser[tab] == .person {
                     leave(id, at: index, from: tab, list: list, lists: lists)
                 } else {
                     choose(Self.row(at: index, in: list), in: tab, by: .model)
@@ -316,7 +503,7 @@ import Foundation
                     choose(left.id, in: tab, by: .person)
                 } else if let other = Self.tab(listing: left.id, besides: tab, in: lists) {
                     gone[tab] = nil
-                    follow(left.id, to: other)
+                    follow(left.id, to: other, from: tab)
                     choose(Self.row(at: left.index, in: list), in: tab, by: .model)
                 }
                 // Else the gone result stays until the person moves on.
@@ -327,10 +514,12 @@ import Foundation
     }
 
     /// select records a choice of the person: a click on a row, a key or a
-    /// notification click. It clears the gone result of the tab.
+    /// notification click. It clears the gone result of the tab, and ends
+    /// the record of an Ignore, so its end does not take the row back.
     func select(_ id: Thing.ID, in tab: UrgencyTab) {
         gone[tab] = nil
-        pending[tab] = nil
+        ignoring[tab] = nil
+        endKeep(in: tab)
         choose(id, in: tab, by: .person)
         dropUnselectedFlaws()
     }
@@ -342,8 +531,33 @@ import Foundation
     func moveOn(tab: UrgencyTab) {
         guard let left = gone[tab] else { return }
         gone[tab] = nil
-        pending[tab] = nil
+        ignoring[tab] = nil
         choose(Self.row(at: left.index, in: rows[tab] ?? []), in: tab, by: .person)
+        dropUnselectedFlaws()
+    }
+
+    /// moveOnFromHeld is "Next" of a held result in `tab`, after the hold
+    /// ended: `index` is the place where the held row was drawn
+    /// (`Presenter.panelRows(held:presses:)`), or nil when it had no row of
+    /// its own (a held Docker entry while the tab lists its group). It ends
+    /// the gone result of the tab, which the held result drew over, and
+    /// selects the row at that place in `lists`, the rows that the output
+    /// lists, as the person's choice, as "Next" of a gone result does (R810,
+    /// "Next" of a held result). The model never counted the held row, so
+    /// the end state is
+    /// the same whether the settle saw the row leave before the press or
+    /// not. With no place, the selection stays and is the person's.
+    func moveOnFromHeld(tab: UrgencyTab, at index: Int?, rows lists: [UrgencyTab: [Thing.ID]]) {
+        settle(rows: lists)
+        gone[tab] = nil
+        ignoring[tab] = nil
+        if let index {
+            choose(Self.row(at: index, in: lists[tab] ?? []), in: tab, by: .person)
+        } else if selected[tab] != nil {
+            chooser[tab] = .person
+        } else {
+            choose(lists[tab]?.first, in: tab, by: .person)
+        }
         dropUnselectedFlaws()
     }
 
@@ -355,7 +569,7 @@ import Foundation
         _ id: Thing.ID, at index: Int, from tab: UrgencyTab, list: [Thing.ID], lists: [UrgencyTab: [Thing.ID]]
     ) {
         if let other = Self.tab(listing: id, besides: tab, in: lists) {
-            follow(id, to: other)
+            follow(id, to: other, from: tab)
             choose(Self.row(at: index, in: list), in: tab, by: .model)
         } else {
             gone[tab] = GoneSelection(id: id, index: index)
@@ -363,11 +577,13 @@ import Foundation
         }
     }
 
-    /// follow selects a thing of the person in the tab that lists it now.
-    /// A tab that comes later in the settle keeps it, because it is listed.
-    private func follow(_ id: Thing.ID, to tab: UrgencyTab) {
+    /// follow selects a thing of the person in the tab that lists it now,
+    /// and keeps the record of the move from `from` (`follows`). A tab that
+    /// comes later in the settle keeps it, because it is listed.
+    private func follow(_ id: Thing.ID, to tab: UrgencyTab, from: UrgencyTab) {
         gone[tab] = nil
         choose(id, in: tab, by: .person)
+        follows[id] = Follow(from: from, to: tab)
     }
 
     /// tab gives the tab other than `own` whose rows list `id`, or nil.
@@ -380,7 +596,7 @@ import Foundation
     private func choose(_ id: Thing.ID?, in tab: UrgencyTab, by who: Chooser) {
         // The unfolded flaws belong to the selection that showed them; a
         // selection of another tab that changes leaves them as they are.
-        if let all = allFlaws, selected[tab] == all, id != all {
+        if let all = allFlaws, selected[tab] == all, id != all, !keeps(all) {
             allFlaws = nil
         }
         // The pane of the Docker group starts again when its row is selected
@@ -389,13 +605,14 @@ import Foundation
         // selects it there first, and the old tab then gets another row; that
         // keeps the state, so the result of an entry whose fix moved the
         // group shows at the top of its pane in the new tab
-        // (`dockerLostResult`). This holds only for a group row of the
-        // person; see `docker` for a row of the model (R810).
+        // (`dockerLostResult`).
         if let row = dockerRow, selected[tab] == row, id != row,
             !selected.contains(where: { $0.key != tab && $0.value == row })
         {
             dropDocker()
         }
+        // A follow counts only while its tab selects its thing.
+        follows = follows.filter { $0.value.to != tab || $0.key == id }
         selected[tab] = id
         chooser[tab] = id == nil ? nil : who
     }

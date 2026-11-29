@@ -90,6 +90,9 @@ struct PlanPane: View {
     /// of the pane.
     @State private var showsAllFolders: Bool?
     @Environment(\.planPaneStart) private var start
+    /// Makes the row of the pane the person's choice before a folder or a
+    /// step opens (`PanePress`, R810).
+    @Environment(\.panePress) private var press
 
     /// stepID names the row of a step, for `reveal`.
     static func stepID(folder: Int, step: Int) -> String {
@@ -135,11 +138,11 @@ struct PlanPane: View {
                             folder: plan[index], repoName: thing.name, foldable: plan.count > 1, editor: editor,
                             isStepOpen: { steps.isOpen(folder: index, step: $0) },
                             stepID: { Self.stepID(folder: index, step: $0) },
-                            toggleStep: { toggle(folder: index, step: $0) },
+                            toggleStep: { step in press { toggle(folder: index, step: step) } },
                             stepFolds: { stepFoldsBinding(folder: index, step: $0) }
                         )
                     } else {
-                        PaneFolderRow(folder: plan[index], repoName: thing.name) { folding.select(index) }
+                        PaneFolderRow(folder: plan[index], repoName: thing.name) { press { folding.select(index) } }
                     }
                 }
             }
@@ -553,9 +556,14 @@ private struct PaneFoldRow: View {
     let isOpen: Bool
     let toggle: () -> Void
     @State private var hovered = false
+    /// Makes the row of the pane the person's choice before the fold
+    /// changes (`PanePress`, R810, each press claims its row).
+    @Environment(\.panePress) private var press
 
     var body: some View {
-        Button(action: toggle) {
+        Button {
+            press(toggle)
+        } label: {
             HStack(spacing: 6) {
                 Image(systemName: isOpen ? "chevron.down" : "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
@@ -679,9 +687,14 @@ private struct PaneSmallLink: View {
     let help: String
     let action: () -> Void
     @State private var hovered = false
+    /// Makes the row of the pane the person's choice before the open
+    /// (`PanePress`, R810, each press claims its row).
+    @Environment(\.panePress) private var press
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            press(action)
+        } label: {
             Text(words)
                 .font(PanelTheme.font(.caption, .medium))
                 .foregroundStyle(PanelTheme.accent)
@@ -696,19 +709,29 @@ private struct PaneSmallLink: View {
 
 /// PaneWebLink is the "Release notes" link of a package of a major step: it
 /// opens only a web page that `webLink` let through, in the default browser.
+/// It is a button that opens the page through `openURL`, as a `Link` does,
+/// so its press makes the row of the pane the person's choice first
+/// (`PanePress`, R810, each press claims its row); it keeps the look and,
+/// for VoiceOver, the trait of a link.
 private struct PaneWebLink: View {
     let words: String
     let url: URL
     @State private var hovered = false
+    @Environment(\.panePress) private var press
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        Link(destination: url) {
+        Button {
+            press { openURL(url) }
+        } label: {
             Text(words)
                 .font(PanelTheme.font(.caption, .medium))
                 .foregroundStyle(PanelTheme.accent)
                 .underline(hovered)
         }
         .buttonStyle(.plain)
+        .accessibilityRemoveTraits(.isButton)
+        .accessibilityAddTraits(.isLink)
         .onHover { hovered = $0 }
         .help(url.absoluteString)
     }

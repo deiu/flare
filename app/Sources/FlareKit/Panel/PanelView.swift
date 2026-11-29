@@ -125,22 +125,25 @@ public struct PanelView: View {
                     outputShown: presenter.screen.state == .allClear || presenter.screen.state == .things)
                 // An open keeps the selection (M14); a settle with the rows
                 // of the last one changes nothing.
-                model.settle(rows: presenter.panelRows(held: checks?.held, press: model.press))
+                settlePanel(model, presenter: presenter)
             })
     }
 
     private var content: some View {
         // A held check result keeps the tab of the press, which the result
         // may have emptied, so the shown tab moved (R674); the list and the
-        // pane show that tab until the result goes.
+        // pane show that tab until the result goes, and while the check
+        // still runs (`panelTab`).
         let held = checks?.held
-        let tab = cardTab(held: held, shown: presenter.shownTab)
-        let groups = presenter.panelGroups(of: tab, held: held, press: model.press)
+        let tab = panelTab(held: held, shown: presenter.shownTab, kept: model.keptTab)
+        let groups = presenter.panelGroups(of: tab, held: held, presses: model.presses)
         let rows = groups.flatMap(\.ids)
         // While a held result draws, its row is the selection that the list
-        // marks and the pane shows (R800).
+        // marks and the pane shows (R800); while the pane keeps the update
+        // of a running check, the list marks no row.
         let selection = panelSelection(
-            tab: tab, selected: model.selected[tab], held: held, state: presenter.screen.state, rows: rows)
+            tab: tab, selected: model.selected[tab], held: held, state: presenter.screen.state, rows: rows,
+            kept: presenter.panelKept(in: tab, model: model)?.row)
         return HStack(spacing: 0) {
             ListColumn(
                 presenter: presenter, model: model, tab: tab, groups: groups, selection: selection, held: held,
@@ -153,22 +156,20 @@ public struct PanelView: View {
                 choose: { choice in
                     // A way out of an empty tab shows the updates of that
                     // tab, also when the list showed the Ignored list.
-                    checks?.dismissHeld()
                     model.showUpdates()
-                    presenter.chooseTab(choice)
+                    pressTab(choice, model: model, checks: checks, presenter: presenter)
                 })
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PanelTheme.ink1)
         .foregroundStyle(PanelTheme.t1)
         .font(PanelTheme.font(.body))
-        // Each new screen and each held result fits the selection of each
-        // tab to its rows (R799), in the order of the groups, with the held
-        // row in its place (M16). The value is read here, inside the view
-        // that the check controller draws again, so a change of the held
-        // result settles too.
-        .onChange(of: presenter.panelRows(held: held, press: model.press), initial: true) { _, rows in
-            model.settle(rows: rows)
+        // Each new screen fits the selection of each tab to the rows that
+        // the output lists (R799), in the order of the groups. The row of a
+        // held result is drawn over the selection and is not settled on
+        // (R810), so a held result that comes or goes changes no selection.
+        .onChange(of: panelOutputRows(presenter), initial: true) { _, _ in
+            settlePanel(model, presenter: presenter)
         }
     }
 

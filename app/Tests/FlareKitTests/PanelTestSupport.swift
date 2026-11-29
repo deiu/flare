@@ -105,22 +105,30 @@ enum PanelRegion {
 /// scheduler answers a check with the run that covers it. It runs `applied`
 /// first, because the scheduler gives the result to the presenter before the
 /// check ends (`Scheduler.onResult`). With a gate, the check waits until the
-/// test opens it, so a test can draw a check that runs.
+/// test opens it, so a test can draw a check that runs. With `resume`, it
+/// waits after `applied` until the test opens that gate, as the scheduler
+/// awaits `afterResult` there, so a test can draw the time between the
+/// output and the end of the check.
 @MainActor
 final class PanelResultChecker: CheckRequesting {
     let result: ScanResult
     let gate: Gate?
+    let resume: Gate?
     let applied: () async -> Void
 
-    init(_ result: ScanResult, gate: Gate? = nil, applied: @escaping () async -> Void = {}) {
+    init(
+        _ result: ScanResult, gate: Gate? = nil, resume: Gate? = nil, applied: @escaping () async -> Void = {}
+    ) {
         self.result = result
         self.gate = gate
+        self.resume = resume
         self.applied = applied
     }
 
     func check(_ area: ScanArea) async -> ScanResult {
         await gate?.wait()
         await applied()
+        await resume?.wait()
         return result
     }
 }

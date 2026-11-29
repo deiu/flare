@@ -26,6 +26,11 @@ struct ActionBar: View {
     let showAgain: () -> Void
     let next: () -> Void
 
+    /// Makes the row of the pane the person's choice before the main button
+    /// acts (`PanePress`, R810); the presses of "Ignore" and "Check again"
+    /// do it in their own functions.
+    @Environment(\.panePress) private var press
+
     /// "Copied" for 2 seconds after "Copy prompt" or a press of "Open in
     /// Claude" that could only copy (R691). The bar is drawn again for each
     /// update (the pane gives it the update's ID), so a step to the next
@@ -105,7 +110,7 @@ struct ActionBar: View {
     @ViewBuilder private func endButton(_ end: CardEndButton) -> some View {
         switch end {
         case .open(let words, let target):
-            PrimaryButton(words: words.words, symbol: nil) { target.open() }
+            PrimaryButton(words: words.words, symbol: nil) { press { target.open() } }
                 .help(ifAny: end.help)
                 .accessibilityLabel(end.spokenLabel ?? words.words)
         case .openInClaude(let claude, _):
@@ -113,7 +118,7 @@ struct ActionBar: View {
                 PrimaryButton(
                     words: "Open in Claude", symbol: "sparkles", copied: copied.isOn, key: false, trailing: .split
                 ) {
-                    openInClaude(claude)
+                    press { openInClaude(claude) }
                 }
                 .help(ifAny: end.help)
                 .accessibilityLabel(copied.isOn ? CopyLabel.copied : end.spokenLabel ?? "Open in Claude")
@@ -121,7 +126,7 @@ struct ActionBar: View {
                 // link that Claude Desktop takes but does not fill, and the
                 // person then still has the prompt (R750).
                 Menu {
-                    Button("Copy prompt", action: copyPrompt)
+                    Button("Copy prompt") { press { copyPrompt() } }
                 } label: {
                     Image(systemName: "chevron.up")
                         .font(.system(size: 11, weight: .bold))
@@ -146,7 +151,7 @@ struct ActionBar: View {
                 .accessibilityLabel("More: Copy prompt")
             }
         case .copyPrompt:
-            PrimaryButton(words: "Copy prompt", symbol: "sparkles", copied: copied.isOn, action: copyPrompt)
+            PrimaryButton(words: "Copy prompt", symbol: "sparkles", copied: copied.isOn) { press { copyPrompt() } }
                 .help(ifAny: end.help)
         case .none:
             EmptyView()

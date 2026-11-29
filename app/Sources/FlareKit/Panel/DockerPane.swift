@@ -307,6 +307,9 @@ private struct DockerEntryBody: View {
     let checkAgain: () -> Void
     @State private var showsAllFlaws = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Makes the group row the person's choice before "Show all N flaws"
+    /// unfolds the flaws of the entry (`PanePress`, R810).
+    @Environment(\.panePress) private var press
 
     var body: some View {
         let fix = dockerEntryFix(entry)
@@ -333,7 +336,7 @@ private struct DockerEntryBody: View {
             }
             FlawList(
                 thing: entry, heading: paneParts(check: check, flaws: entry.flaws).flawsHeading,
-                showsAll: showsAllFlaws, showAll: { showsAllFlaws = true }, fold: { showsAllFlaws = false }
+                showsAll: showsAllFlaws, showAll: { press { showsAllFlaws = true } }, fold: { showsAllFlaws = false }
             )
             .padding(.top, 4)
         }

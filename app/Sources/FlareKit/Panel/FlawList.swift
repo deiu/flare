@@ -100,14 +100,25 @@ private struct PanelFlawRow: View {
     let flaw: Flaw
     let thing: Thing
     @State private var hovered = false
+    /// Each press of the row and of its menu makes the row of the pane the
+    /// person's choice first (`PanePress`, R810, each press claims its row).
+    /// The row opens its page through `openURL`, as a `Link` does.
+    @Environment(\.panePress) private var press
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let link = webLink(flaw.url)
         Group {
             if let link {
-                Link(destination: link) { content(opens: true) }
-                    .buttonStyle(.plain)
-                    .onHover { hovered = $0 }
+                Button {
+                    press { openURL(link) }
+                } label: {
+                    content(opens: true)
+                }
+                .buttonStyle(.plain)
+                .onHover { hovered = $0 }
+                .accessibilityRemoveTraits(.isButton)
+                .accessibilityAddTraits(.isLink)
             } else {
                 content(opens: false)
             }
@@ -115,11 +126,11 @@ private struct PanelFlawRow: View {
         .help(flawTooltip(flaw))
         .contextMenu {
             if let attack = webLink(flaw.attackURL) {
-                Link("Attack report", destination: attack)
+                Button("Attack report") { press { openURL(attack) } }
             }
             // The whole row is a link, so the ID cannot be selected; the
             // menu copies it, because a developer searches by it.
-            Button("Copy ID") { Opener.copy(flaw.id) }
+            Button("Copy ID") { press { Opener.copy(flaw.id) } }
         }
     }
 

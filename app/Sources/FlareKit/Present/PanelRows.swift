@@ -59,7 +59,7 @@ func paneEyebrow(tab: UrgencyTab, index: Int?, check: CheckState?) -> String? {
 
 // MARK: The list column (Task 2)
 
-/// PanelPress is a "Check again" press of the pane (`PanelModel.recordPress`).
+/// PanelPress is a "Check again" press of the pane (`PanelModel.checkStarted`).
 /// It is keyed by IDs, so a press can never place the result of another
 /// check: `panelGroups` uses its place only for the held result of the same
 /// tab whose ID is `checked`.
@@ -90,8 +90,11 @@ struct PanelPress: Equatable {
 /// `held.id` (`panelThing` draws it); it goes into the group of the sign of
 /// the snapshot, at the place of the press in the flat order that the person
 /// saw (an index in the groups, not in the engine order). The place counts
-/// only for a press of the same tab whose `checked` is `held.id`; any other
-/// held result goes last in its group. A sign that no group of the tab has
+/// only for a press of the same tab whose `checked` is the checked ID of the
+/// held result, `held.snapshot.id`, which differs from `held.id` for a
+/// result under a new ID (`PanelModel.presses`, keyed by the checked ID, so
+/// a later press of another row keeps it); any other held result goes last
+/// in its group. A sign that no group of the tab has
 /// gives a group of its own at the first group edge at or after the place. A
 /// held Docker entry keeps the group row, because the group is the row: while
 /// the tab lists the group, nothing is added. When the group left too (its
@@ -107,7 +110,7 @@ func panelGroups(
     if held.snapshot.kind == "docker_entry" && things.contains(where: { $0.kind == dockerGroupKind }) {
         return groups
     }
-    let place = press.flatMap { $0.tab == held.tab && $0.checked == held.id ? $0.index : nil } ?? Int.max
+    let place = press.flatMap { $0.tab == held.tab && $0.checked == held.snapshot.id ? $0.index : nil } ?? Int.max
     let sign = wholeListGroups([held.snapshot])[0]
     if let at = groups.firstIndex(where: { $0.sign.code == sign.sign.code }) {
         let start = groups[..<at].reduce(0) { $0 + $1.ids.count }
@@ -132,18 +135,37 @@ func panelGroups(
 /// panelSelection gives the selected row of `tab` as the list highlights it
 /// and the pane shows it. While a held result of this tab draws
 /// (`drawsHeldCard`), its row is the selection: the pane shows the result,
-/// so the list must mark its row, whatever row the model holds. A held
-/// Docker entry whose group row is still listed has no row of its own
-/// (`panelGroups`), so the model's selection, the group row, stays. Else it
-/// is the model's selection of the tab. It is derived, not kept: when the
-/// held result goes, the model's selection shows again (`PanelModel.release`).
+/// so the list must mark its row, whatever row the model holds, also over
+/// the gone result of the same update (R810, a held result draws over the
+/// selection). A held Docker entry whose group row is still listed has no
+/// row of its own (`panelGroups`), so the model's selection, the group row,
+/// stays. While the pane keeps the update of a running check (`kept`,
+/// `PanelModel.kept`), the list marks no row, because the pane shows no row
+/// of the list. Else it is the model's selection of the tab. It is derived,
+/// not kept: the model never counts the held row (`PanelModel.settle`), so
+/// when the held result goes, the model's selection or gone result shows
+/// again.
 func panelSelection(
-    tab: UrgencyTab, selected: Thing.ID?, held: HeldCard?, state: Screen.State, rows: [Thing.ID]
+    tab: UrgencyTab, selected: Thing.ID?, held: HeldCard?, state: Screen.State, rows: [Thing.ID],
+    kept: Thing.ID? = nil
 ) -> Thing.ID? {
     guard let held, held.tab == tab, drawsHeldCard(state: state, held: held), rows.contains(held.id) else {
-        return selected
+        return kept == nil ? selected : nil
     }
     return held.id
+}
+
+/// panelTab gives the tab that the list and the pane show: the tab of the
+/// press while a check holds a result (`cardTab`), else the tab of a running
+/// check that the person started in the shown tab and did not leave
+/// (`kept`, `PanelModel.keptTab`), else the shown tab of the presenter. A fix
+/// that empties the tab of the press makes the presenter show another tab at
+/// once (`Presenter.showResult`), before the check ends and holds its
+/// result; the panel keeps the tab of the press until then, so the update
+/// stays with "Checking…" and its result shows in the same tab, with no jump
+/// to another tab and back.
+func panelTab(held: HeldCard?, shown: UrgencyTab, kept: UrgencyTab?) -> UrgencyTab {
+    held == nil ? kept ?? shown : cardTab(held: held, shown: shown)
 }
 
 /// panelRowName gives the name that a row of the list shows: the thing's
@@ -235,22 +257,38 @@ func ignoredLinkCount(_ ignoredCount: Int) -> Int? {
 
 extension Presenter {
     /// panelGroups gives the groups of `tab` from the shown output, with the
-    /// held result put back (`panelGroups(tab:things:docker:held:press:state:)`).
-    /// The list column draws them, and `PanelView` settles the selection on
-    /// their flat order, so both use this one call.
-    func panelGroups(of tab: UrgencyTab, held: HeldCard?, press: PanelPress?) -> [ReasonGroup] {
+    /// held result put back (`panelGroups(tab:things:docker:held:press:state:)`)
+    /// at the place of the press of its check in `presses`. The list column
+    /// draws them; the model settles on the rows with no held row
+    /// (`settlePanel`).
+    func panelGroups(of tab: UrgencyTab, held: HeldCard?, presses: [Thing.ID: PanelPress]) -> [ReasonGroup] {
         let things = (screen.tabs[tab] ?? []).compactMap(thing)
         return FlareKit.panelGroups(
-            tab: tab, things: things, docker: dockerGroups(of: things), held: held, press: press, state: screen.state)
+            tab: tab, things: things, docker: dockerGroups(of: things), held: held,
+            press: held.flatMap { presses[$0.snapshot.id] }, state: screen.state)
     }
 
     /// panelRows gives the flat row order of every tab, the order of the
-    /// groups, for `PanelModel.settle` and for the keys up and down (Task 8).
-    func panelRows(held: HeldCard?, press: PanelPress?) -> [UrgencyTab: [Thing.ID]] {
+    /// groups: with no held result, the rows that `PanelModel.settle` takes;
+    /// with one, the rows that the list draws, for the place of the held row
+    /// (`pressHeldNext`) and for the keys up and down (Task 8).
+    func panelRows(held: HeldCard?, presses: [Thing.ID: PanelPress]) -> [UrgencyTab: [Thing.ID]] {
         Dictionary(
             uniqueKeysWithValues: UrgencyTab.allCases.map { tab in
-                (tab, panelGroups(of: tab, held: held, press: press).flatMap(\.ids))
+                (tab, panelGroups(of: tab, held: held, presses: presses).flatMap(\.ids))
             })
+    }
+
+    /// panelRow gives the row of the list of `id`: the Docker group that the
+    /// output lists with `id` among its entries, else `id`. The pane shows an
+    /// entry for the held result of the group's main entry (R811 point 9),
+    /// and the Undo of an entry names the entry, but the row of the list is
+    /// always the group (R810, the Docker group row).
+    func panelRow(of id: Thing.ID) -> Thing.ID {
+        let group = output?.things.first { group in
+            group.kind == dockerGroupKind && group.docker?.entries.contains { $0.id == id } == true
+        }
+        return group?.id ?? id
     }
 
     /// panelThing gives the thing of a row: the one of the shown output, else
@@ -839,21 +877,73 @@ private func checkButton(_ state: CheckState?, reduceMotion: Bool) -> PanelLeftB
     return .checking(turns: CheckAgainLook.of(checking: true, reduceMotion: reduceMotion).turns)
 }
 
+/// PaneOffer is what the pane of one update may offer, on the update and on
+/// the entries of its Docker group (`paneOffer`). The pane and the tests
+/// take it from one rule, so no view decides it on its own.
+struct PaneOffer: Equatable {
+    /// The update is the one that the pane keeps while its check runs
+    /// (`PaneShown.checking`): the bar shows the ring (`panelActions`).
+    let kept: Bool
+    /// "Ignore" on the update and on its entries.
+    let ignore: Bool
+    /// "Check again" on the update, in the bar.
+    let check: Bool
+    /// "Check again" on the entries of its Docker group.
+    let entryCheck: Bool
+}
+
+/// paneOffer gives what the pane offers: "Ignore" only with an ignore
+/// controller (`canIgnore`), not on the update that the pane keeps as it was
+/// shown while its check runs (`kept`), and not on a thing that the output
+/// does not list (`listed`: the snapshot of a held result over a scan that
+/// removed the update), because an Ignore marks what the person saw in the
+/// output (R538, R810); "Check again" in the bar with a check controller
+/// (`canCheck`; the bar of the kept update shows the ring in its place); and
+/// "Check again" on the entries of a Docker group only when the group is not
+/// the kept one, whose entries are those that the press saw, and whose view
+/// state the settle dropped.
+func paneOffer(kept: Bool, listed: Bool, canIgnore: Bool, canCheck: Bool) -> PaneOffer {
+    PaneOffer(kept: kept, ignore: canIgnore && !kept && listed, check: canCheck, entryCheck: canCheck && !kept)
+}
+
+extension Presenter {
+    /// paneOffer gives what the pane offers for what it shows (`paneShown`):
+    /// kept for `.checking`, and listed when the output lists the thing. A
+    /// pane that shows no update offers nothing, so the pane needs no
+    /// fallback of its own.
+    func paneOffer(for shown: PaneShown, canIgnore: Bool, canCheck: Bool) -> PaneOffer {
+        switch shown {
+        case .update(let thing):
+            FlareKit.paneOffer(kept: false, listed: self.thing(thing.id) != nil, canIgnore: canIgnore, canCheck: canCheck)
+        case .checking(let thing):
+            FlareKit.paneOffer(kept: true, listed: self.thing(thing.id) != nil, canIgnore: canIgnore, canCheck: canCheck)
+        default:
+            FlareKit.paneOffer(kept: false, listed: false, canIgnore: false, canCheck: false)
+        }
+    }
+}
+
 /// panelActions gives the action bar of the pane of `thing`, whose shown
 /// check is `check` (`panelShownCheck`). The left buttons follow the card
-/// of today: "Ignore" only with an ignore controller (`canIgnore`) and for a
-/// thing that has one (`showsIgnore`: not the Docker group, M2), "Check
+/// of today: "Ignore" only when it may be offered (`canIgnore`, which the
+/// pane takes from `paneOffer`), for a thing that has one (`showsIgnore`: not
+/// the Docker group, M2), "Check
 /// again" only with a check controller (`canCheck`), and neither after a
 /// fixed or a left-list result, which are only snapshots (`offersCardActions`,
 /// R538). The main button is "Next" after such a result (R674), else the end
 /// button `end` of the card, and none for `.none` (Part B row 38).
 func panelActions(
-    thing: Thing, check: CheckState?, canIgnore: Bool, canCheck: Bool, end: CardEndButton, reduceMotion: Bool
+    thing: Thing, check: CheckState?, canIgnore: Bool, canCheck: Bool, end: CardEndButton, reduceMotion: Bool,
+    kept: Bool = false
 ) -> PanelActions {
     var left: [PanelLeftButton] = []
     if offersCardActions(check) {
         if canIgnore && showsIgnore(thing) { left.append(.ignore) }
-        if canCheck { left.append(checkButton(check, reduceMotion: reduceMotion)) }
+        // The kept update always shows the ring: a check of the pane runs,
+        // also when it is the check of another entry of the Docker group
+        // than the one whose state the bar shows.
+        let shown = kept ? CheckState.checking(name: thing.name) : check
+        if canCheck { left.append(checkButton(shown, reduceMotion: reduceMotion)) }
     }
     let main: PanelMainButton?
     if check?.endsTheCard == true {
@@ -862,6 +952,16 @@ func panelActions(
         main = end == .none ? nil : .end(end)
     }
     return PanelActions(left: left, main: main)
+}
+
+/// panelActions gives the action bar of the pane of `thing` with what the
+/// pane may offer (`paneOffer`): the one way the pane and the tests ask it.
+func panelActions(
+    thing: Thing, check: CheckState?, offer: PaneOffer, end: CardEndButton, reduceMotion: Bool
+) -> PanelActions {
+    panelActions(
+        thing: thing, check: check, canIgnore: offer.ignore, canCheck: offer.check, end: end,
+        reduceMotion: reduceMotion, kept: offer.kept)
 }
 
 /// goneActions gives the action bar of a gone result (R734, M13). An ignored
@@ -1090,6 +1190,13 @@ func smallNote(_ note: IgnoreNote) -> SmallNoteLook {
 enum PaneShown {
     /// The selected update, as `mainCard` gives it.
     case update(Thing)
+    /// The update of a "Check again" of the pane that still runs while the
+    /// tab of the press no longer lists it (it was fixed, left the list, or
+    /// moved to another tab): the update as it was shown
+    /// (`PanelRun.shown`, the thing of the pane at the press, else
+    /// `Presenter.lastShown`), with the ring in the bar (R810, the update
+    /// stays until its check ends).
+    case checking(Thing)
     /// The gone result of a selection of the person that left (M13).
     case gone(Thing.ID)
     /// The calm block of an empty tab.
@@ -1105,10 +1212,23 @@ enum PaneShown {
 
 /// paneShown gives what the pane of `tab` shows, in this order: the update
 /// of the selected row (`selection`, with `thing` from `mainCard`, nil when
-/// no thing backs it), else the gone result of the tab (`gone`) when no row
-/// is selected and the screen shows the results of a scan
-/// (`panelShowsGone`), else the calm block of an empty tab
+/// no thing backs it), else, when no row is selected and the screen shows
+/// the results of a scan (`panelShowsGone`), the update as it was shown
+/// (`checking`) while the check that took it off the tab still runs, or the
+/// gone result of the tab (`gone`), else the calm block of an empty tab
 /// (`panelEmptyTab`), else nothing.
+///
+/// The app applies the output of a check before the check ends (the
+/// scheduler awaits `afterResult` in between), so for a moment the update
+/// is gone and its result is not there yet. The gone result would say
+/// "Fixed" with "Next", or "no proof", before the check ends, and its "Next"
+/// would end a result that the person has not seen; so the pane keeps the
+/// update with "Checking…" until the held result or the gone result takes
+/// its place (R810, the update stays until its check ends). The same holds
+/// for an update that moved to another tab: the follow of the settle gives
+/// the tab of the press the row at its place, which would show with its own
+/// buttons before the result comes. `checking` is the kept update
+/// (`PanelModel.kept`, `Presenter.paneShown`).
 ///
 /// The Docker group whose entries are all ignored or put aside
 /// (`noDockerEntry`, `Presenter.noDockerEntryLeft`) says so in place of
@@ -1120,16 +1240,58 @@ enum PaneShown {
 /// settle of a gone thing that its tab lists again).
 func paneShown(
     tab: UrgencyTab, selection: Thing.ID?, thing: Thing?, gone: Thing.ID?, state: Screen.State, rows: [Thing.ID],
-    noDockerEntry: (Thing.ID) -> Bool = { _ in false }
+    checking: Thing? = nil, noDockerEntry: (Thing.ID) -> Bool = { _ in false }
 ) -> PaneShown {
     if let selection, let thing {
         return noDockerEntry(selection) ? .noDockerEntryLeft(selection, gone: false) : .update(thing)
     }
-    if selection == nil, let gone, panelShowsGone(state) {
-        return noDockerEntry(gone) ? .noDockerEntryLeft(gone, gone: true) : .gone(gone)
+    if selection == nil, panelShowsGone(state) {
+        if let checking { return .checking(checking) }
+        if let gone { return noDockerEntry(gone) ? .noDockerEntryLeft(gone, gone: true) : .gone(gone) }
     }
     if let empty = panelEmptyTab(tab, state: state, rows: rows) { return .empty(empty) }
     return .nothing
+}
+
+extension Presenter {
+    /// paneShown gives what the pane of `tab` shows for the selection of
+    /// the list (`panelSelection`) and its rows: the thing of the selection
+    /// as `mainCard` gives it, the gone result of the model, and the update
+    /// as it was shown while a "Check again" that took it off the tab still
+    /// runs (`panelKept`). The pane and the tests both call it.
+    func paneShown(
+        tab: UrgencyTab, selection: Thing.ID?, rows: [Thing.ID], held: HeldCard?, model: PanelModel
+    ) -> PaneShown {
+        let kept = panelKept(in: tab, model: model)
+        return FlareKit.paneShown(
+            tab: tab, selection: selection,
+            thing: selection.flatMap { mainCard(held: held, stepperCurrent: $0, thing: thing)?.thing },
+            gone: model.gone[tab]?.id, state: screen.state, rows: rows,
+            checking: kept.flatMap { $0.shown ?? lastShown($0.row)?.thing },
+            noDockerEntry: noDockerEntryLeft)
+    }
+
+    /// panelKept gives the run of a "Check again" that still runs and whose
+    /// row the rows of `tab` in the output no longer hold (`PanelModel.kept`):
+    /// the pane keeps the update of the run as it was shown, and the list
+    /// marks no row. The pane, the list and the tests all ask it. A held
+    /// result of the tab needs no rule here: when it draws a row, that row is
+    /// the selection (`panelSelection`), which the pane shows first.
+    func panelKept(in tab: UrgencyTab, model: PanelModel) -> PanelModel.PanelRun? {
+        model.kept(in: tab, listed: panelGroups(of: tab, held: nil, presses: [:]).flatMap(\.ids))
+    }
+
+    /// paneDockerGroup gives the shown Docker group of `thing` in the pane:
+    /// the group of the output, or, for the update that the pane keeps while
+    /// its check runs (`PaneShown.checking`), the group as it was shown,
+    /// which the output no longer lists or lists in another tab with other
+    /// entries. It is nil for any other thing.
+    func paneDockerGroup(_ thing: Thing, kept: Bool, now: Date) -> ShownDockerGroup? {
+        if !kept, let group = dockerGroup(thing.id) { return group }
+        guard kept, thing.kind == dockerGroupKind, let docker = thing.docker else { return nil }
+        let hidden = Set(pendingIgnores.filter(\.state.hidesThing).map(\.thingID))
+        return shownDockerGroup(docker, hidden: hidden, now: now)
+    }
 }
 
 extension Presenter {

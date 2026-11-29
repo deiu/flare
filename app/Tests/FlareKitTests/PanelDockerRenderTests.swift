@@ -239,7 +239,7 @@ private struct DockerRig {
     /// settle fits the selection to the rows, as `PanelView` does at each
     /// change of the rows.
     func settle(checks: CheckController? = nil) {
-        model.settle(rows: presenter.panelRows(held: checks?.held, press: model.press))
+        settlePanel(model, presenter: presenter)
     }
 
     func view(checks: CheckController? = nil) -> PanelView {
@@ -257,7 +257,7 @@ private struct DockerRig {
         let model = model
         return ignore.$entries.sink { entries in
             presenter.setPending(entries)
-            model.settle(rows: presenter.panelRows(held: nil, press: model.press))
+            settlePanel(model, presenter: presenter)
         } as AnyObject
     }
 }
@@ -353,13 +353,14 @@ private func withEntryFields(_ fields: [String: Any], on id: String, in json: [S
     let now = rig.now
     let checks = CheckController(
         checker: PanelResultChecker(.output(fixed)) { presenter.apply(.output(fixed), now: now.addingTimeInterval(600)) })
-    let press = rig.model.press
-    await pressEntryCheck(entry, group: "docker", model: rig.model, checks: checks, presenter: rig.presenter)
+    let presses = rig.model.presses
+    await pressEntryCheck(
+        entry, group: "docker", tab: rig.presenter.shownTab, model: rig.model, checks: checks, presenter: rig.presenter)
     rig.settle(checks: checks)
     #expect(checks.held == nil)
     #expect(checks.state(for: entry.id) == .done(.fixed, name: entry.name, imagesLeft: nil))
     #expect(checks.state(for: try rig.group.main.id) == nil)
-    #expect(rig.model.press == press)
+    #expect(rig.model.presses == presses)
     #expect(rig.model.selected[rig.presenter.shownTab] == "docker")
     #expect(rig.model.dockerState(of: "docker").checked?.id == entry.id)
     try await renderPanel(rig.view(checks: checks), name: "docker-fixed-at-top")
@@ -411,7 +412,7 @@ private func withEntryFields(_ fields: [String: Any], on id: String, in json: [S
     let listen = rig.listen()
     defer { _ = listen }
     let unused = try #require(rig.presenter.thing("docker")?.docker?.unused.first)
-    await pressEntryIgnore(unused, ignore: rig.ignore)
+    await pressEntryIgnore(unused, group: "docker", model: rig.model, checks: nil, ignore: rig.ignore, presenter: rig.presenter)
     #expect(rig.presenter.dockerIgnoredRows.map(\.id) == [
         "docker|containers|cache:7", "docker|compose|queue:3", "docker|unused",
     ])
@@ -431,7 +432,7 @@ private func withEntryFields(_ fields: [String: Any], on id: String, in json: [S
     defer { _ = listen }
     let tab = rig.presenter.shownTab
     let unused = try #require(rig.presenter.thing("docker")?.docker?.unused.first)
-    await pressEntryIgnore(unused, ignore: rig.ignore)
+    await pressEntryIgnore(unused, group: "docker", model: rig.model, checks: nil, ignore: rig.ignore, presenter: rig.presenter)
     #expect(rig.presenter.noDockerEntryLeft("docker"))
     #expect(rig.model.gone[tab]?.id == "docker")
     try await renderPanel(rig.view(), name: "docker-none-left")
@@ -453,9 +454,9 @@ private func withEntryFields(_ fields: [String: Any], on id: String, in json: [S
     let group = try rig.group
     let urgent = group.entries.filter { UrgencyTab.of(when: $0.when) == .urgent }
     #expect(urgent.count == 2)
-    await pressEntryIgnore(urgent[0], ignore: rig.ignore)
+    await pressEntryIgnore(urgent[0], group: "docker", model: rig.model, checks: nil, ignore: rig.ignore, presenter: rig.presenter)
     #expect(rig.model.selected[.urgent] == "docker")
-    await pressEntryIgnore(urgent[1], ignore: rig.ignore)
+    await pressEntryIgnore(urgent[1], group: "docker", model: rig.model, checks: nil, ignore: rig.ignore, presenter: rig.presenter)
     #expect(rig.presenter.screen.tabs[.high]?.contains("docker") == true)
     #expect(rig.model.selected[.high] == "docker")
     #expect(rig.model.selected[.urgent] == "app|notes")
@@ -491,7 +492,7 @@ fileprivate func showAgainUndoesOrRemovesTheMarksOfTheRow(name: String, row kind
     switch kind {
     case .pending:
         let unused = try #require(rig.presenter.thing("docker")?.docker?.unused.first)
-        await pressEntryIgnore(unused, ignore: rig.ignore)
+        await pressEntryIgnore(unused, group: "docker", model: rig.model, checks: nil, ignore: rig.ignore, presenter: rig.presenter)
         rig.presenter.setPending(rig.ignore.entries)
         row = try #require(rig.presenter.dockerIgnoredRows.first { $0.id == unused.id && $0.pending })
     case .listed, .notListed:
@@ -515,10 +516,10 @@ fileprivate func showAgainUndoesOrRemovesTheMarksOfTheRow(name: String, row kind
 }
 
 // The fix of the only Urgent entry, which is the main entry, moves the group
-// to the High tab: the group row follows there, and the state of its pane
-// goes with it, so the result of that entry's own check shows at the top of
-// the group pane in High (`dockerLostResult`). The shown tab stays Urgent
-// with another row; that part is for the selection change of R810.
+// to the High tab: the group row follows there, the state of its pane goes
+// with it, and the shown tab goes with it (R810), so the result of that
+// entry's own check shows at the top of the group pane in High
+// (`dockerLostResult`).
 @MainActor
 @Test func theResultOfAnEntryWhoseFixMovesTheGroupShowsInItsNewTab() async throws {
     let worker = "docker|from|/tmp/flare-fixture/002/app/Dockerfile|1|worker|pull"
@@ -537,7 +538,8 @@ fileprivate func showAgainUndoesOrRemovesTheMarksOfTheRow(name: String, row kind
     let now = rig.now
     let checks = CheckController(
         checker: PanelResultChecker(.output(fixed)) { presenter.apply(.output(fixed), now: now.addingTimeInterval(600)) })
-    await pressEntryCheck(main, group: "docker", model: rig.model, checks: checks, presenter: rig.presenter)
+    await pressEntryCheck(
+        main, group: "docker", tab: .urgent, model: rig.model, checks: checks, presenter: rig.presenter)
     rig.settle(checks: checks)
     #expect(rig.presenter.screen.tabs[.high]?.contains("docker") == true)
     #expect(rig.model.selected[.high] == "docker")
@@ -548,7 +550,7 @@ fileprivate func showAgainUndoesOrRemovesTheMarksOfTheRow(name: String, row kind
         check: nil, thing: try #require(rig.presenter.thing("docker")), group: try rig.group, docker: state,
         state: { checks.state(for: $0) }, now: now)
     #expect(top == .line(PaneResultLine(kind: .fixed, headline: "Fixed. web:1 has no known flaws now.", lines: [])))
-    rig.presenter.chooseTab(.high)
+    #expect(rig.presenter.shownTab == .high)
     try await renderPanel(rig.view(checks: checks), name: "docker-fixed-moved")
 }
 
@@ -596,4 +598,407 @@ fileprivate func showAgainUndoesOrRemovesTheMarksOfTheRow(name: String, row kind
         #expect(checks.held?.snapshot.id == main.id, "\(name)")
         try await renderPanel(rig.view(checks: checks), name: name)
     }
+}
+
+// MARK: The defects of the selection change (R810) on the Docker group
+
+/// movesKeep keeps the entries of the fixture whose fix of the main entry
+/// moves the group from the Urgent tab to the High tab.
+private let movesKeep: Set<String> = [
+    "docker|containers|web:1", "docker|compose|db:1", "docker|unused", "docker|no_fix|Debian|glibc",
+    "docker|from|/tmp/flare-fixture/002/app/Dockerfile|build|node|tag",
+]
+
+// D11 and D13: the group row that the model selected at the open, and the
+// group row that the person clicked. The check of its only Urgent entry
+// fixes it and moves the group to the High tab: the group row is the
+// person's choice, the selection follows it, the shown tab goes to High
+// with it, and the result of the entry shows at the top of its pane.
+@MainActor
+@Test(arguments: [false, true])
+fileprivate func anEntryCheckThatMovesTheGroupShowsItInItsNewTab(clicked: Bool) async throws {
+    let json = try keepingOnly(movesKeep, in: try dockerJSON())
+    let walk = PanelWalk(try decodeScanOutput(JSONSerialization.data(withJSONObject: json)), select: clicked ? "docker" : nil)
+    #expect(walk.marked == "docker")
+    let main = try #require(walk.presenter.dockerGroup("docker")?.main)
+    let check = walk.plan(.output(try afterFix(of: main.id, name: main.name, in: json)))
+    let press = await walk.pressEntryCheck(main)
+    await walk.applied(check)
+    walk.settle()
+    // In the window the Urgent tab keeps the group as it was shown, with its
+    // main entry under check, and the bar shows the ring with no "Check
+    // again"; the list marks no row there.
+    #expect(walk.tab == .urgent, "clicked \(clicked)")
+    #expect(walk.marked == nil, "clicked \(clicked)")
+    #expect(walk.pane == "docker checking", "clicked \(clicked)")
+    #expect(walk.offers == [.checking(turns: false)], "clicked \(clicked)")
+    await walk.end(check, press)
+    walk.settle()
+    #expect(walk.model.selected[.high] == "docker", "clicked \(clicked)")
+    #expect(walk.model.dockerState(of: "docker").checked?.id == main.id, "clicked \(clicked)")
+    #expect(walk.tab == .high, "clicked \(clicked)")
+    #expect(walk.pane == "docker fixed", "clicked \(clicked)")
+}
+
+// D11: the Ignore of the last entry of a group row that the model selected:
+// the pane says that no entry is left, with "Next", and Undo selects the
+// group row again.
+@MainActor
+@Test func anIgnoreOfTheLastEntryOfTheFirstRowSaysNoneIsLeft() async throws {
+    let walk = PanelWalk(try decodeScanOutput(
+        JSONSerialization.data(withJSONObject: try keepingOnly(["docker|unused"], in: try dockerJSON()))))
+    // The group holds only a Low entry; the person shows its tab, where the
+    // model selects the group row as the first row.
+    walk.showTab(.low)
+    #expect(walk.marked == "docker")
+    let unused = try #require(walk.presenter.thing("docker")?.docker?.unused.first)
+    await walk.pressEntryIgnore(unused)
+    walk.settle()
+    #expect(walk.pane == "none left next")
+    await walk.undo(unused.id)
+    walk.settle()
+    #expect(walk.marked == "docker")
+}
+
+// D12: "Ignore" in the action bar while the pane shows the held result of
+// the main entry, the last entry of the group. The group row is the model's
+// first row and no press of the pane claimed it: the hold comes from the
+// controller itself (as the hold of a notification click of Task 9 may).
+// The Ignore claims the group row (`panelRow(of:)`), so when the group
+// leaves the list the pane says that no entry is left, with "Next"; a failed
+// Ignore brings the group back, and the press itself, with no settle of the
+// view, selects the group row again.
+@MainActor
+@Test(arguments: [false, true])
+fileprivate func theBarIgnoreOfTheHeldMainEntryKeepsTheGroupRow(fails: Bool) async throws {
+    let json = try keepingOnly(["docker|containers|web:1"], in: try dockerJSON())
+    let output = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+    let gate = Gate()
+    let marks = WalkMarks()
+    marks.plan(fails ? .failed("A reason.") : .done, gate: gate)
+    let walk = PanelWalk(output, marks: marks)
+    #expect(walk.marked == "docker")
+    let group = try #require(walk.presenter.dockerGroup("docker"))
+    let thing = try #require(walk.presenter.thing("docker"))
+    let check = walk.plan(.output(output))
+    let checks = walk.checks
+    let shownAt = output.partTime(of: group.main.kind)
+    let hold = Task { await checks.check(thing, shownAt: shownAt, tab: .urgent, group: group, after: { nil }) }
+    await walk.end(check, hold)
+    #expect(walk.checks.held?.snapshot.id == group.main.id)
+    let press = Task { try? await walk.pressIgnore() }
+    await eventually("the write runs") { marks.calls == 1 }
+    walk.settle()
+    #expect(walk.pane == "none left next", "fails \(fails)")
+    gate.open()
+    await press.value
+    #expect(walk.pane == (fails ? "docker" : "none left next"), "fails \(fails)")
+    #expect(walk.marked == (fails ? "docker" : nil), "fails \(fails)")
+}
+
+// D8: two presses of "Check again" on the group while the first runs, after
+// a scan made another entry the main entry, on the group row that the model
+// selected at the open: the first press claims it, both checks end, and the
+// group row is still the person's choice, so when the group leaves, its gone
+// result shows.
+@MainActor
+@Test func twoChecksOfTheGroupWithAnotherMainEntryKeepTheGroupThePersons() async throws {
+    let json = try keepingOnly(["docker|containers|web:1", "docker|compose|db:1"], in: try dockerJSON())
+    let output = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+    // The model selects the group row at the open; the press claims it.
+    let walk = PanelWalk(output)
+    #expect(walk.marked == "docker")
+    let first = walk.plan(.output(output))
+    let one = try await walk.pressCheck()
+    var reordered = json
+    var things = try #require(reordered["things"] as? [[String: Any]])
+    var docker = try #require(things[0]["docker"] as? [String: Any])
+    docker["order"] = ["docker|compose|db:1", "docker|containers|web:1"]
+    things[0]["docker"] = docker
+    reordered["things"] = things
+    walk.scan(try decodeScanOutput(JSONSerialization.data(withJSONObject: reordered)))
+    walk.settle()
+    #expect(walk.presenter.dockerGroup("docker")?.main.id == "docker|compose|db:1")
+    let second = walk.plan(.output(output))
+    let two = try await walk.pressCheck()
+    await walk.end(second, two)
+    walk.settle()
+    await walk.end(first, one)
+    walk.settle()
+    walk.closeAndOpen()
+    var gone = try keepingOnly([], in: json)
+    gone["things"] = try #require(gone["things"] as? [[String: Any]]).filter { ($0["id"] as? String) != "docker" }
+    walk.scan(try decodeScanOutput(JSONSerialization.data(withJSONObject: gone)))
+    walk.settle()
+    #expect(walk.pane.hasPrefix("gone docker"))
+}
+
+// MARK: The walks of R810 on the Docker group
+
+// Walk (g): "Check again" in the action bar on the group row, which checks
+// its main entry. With other entries left, the held "Fixed" of the entry
+// shows, and "Next" shows the group again, its row the person's choice. With
+// its last entry fixed, the group leaves: the entry's row takes its place
+// while the result is held, and "Next" selects the row at that place. Both
+// orders of the settle and the end of the check.
+@MainActor
+@Test(arguments: [(false, true), (false, false), (true, true), (true, false)])
+fileprivate func walkGTheCheckOfTheGroupRow(lastEntry: Bool, settleFirst: Bool) async throws {
+    let worker = "docker|from|/tmp/flare-fixture/002/app/Dockerfile|1|worker|pull"
+    let keep: Set<String> = lastEntry ? ["docker|containers|web:1"] : ["docker|containers|web:1", worker]
+    let json = try keepingOnly(keep, in: try dockerJSON())
+    let walk = PanelWalk(try decodeScanOutput(JSONSerialization.data(withJSONObject: json)), select: "docker")
+    let main = try #require(walk.presenter.dockerGroup("docker")?.main)
+    let after = lastEntry ? try lastEntryFixed(main, in: json) : try afterFix(of: main.id, name: main.name, in: json)
+    #expect(walk.rows(.urgent) == ["docker", "app|notes"])
+    let check = walk.plan(.output(after))
+    let press = try await walk.pressCheck()
+    await walk.applied(check)
+    if settleFirst {
+        walk.settle()
+        // With its last entry fixed, the group left the list: the pane keeps
+        // the group as it was shown, with the check of its main entry
+        // running. With other entries left, the group shows with its new
+        // main entry, whose own check does not run (`panelShownCheck`).
+        #expect(walk.pane == (lastEntry ? "docker checking" : "docker"))
+    }
+    await walk.end(check, press)
+    #expect(walk.pane == "\(main.id) fixed next")
+    #expect(walk.stable)
+    walk.next()
+    if lastEntry {
+        // The group was the first row, so "Next" selects the row that is
+        // first now.
+        #expect(walk.marked == "app|notes")
+        #expect(walk.model.gone[.urgent] == nil)
+    } else {
+        #expect(walk.pane == "docker")
+        walk.scan(try decodeScanOutput(JSONSerialization.data(withJSONObject: try {
+            var body = json
+            body["things"] = try #require(body["things"] as? [[String: Any]]).filter { ($0["id"] as? String) != "docker" }
+            return body
+        }())))
+        walk.settle()
+        #expect(walk.pane.hasPrefix("gone docker"))
+    }
+}
+
+// Walk (p): "Ignore" in the action bar on the held main entry when it is the
+// last entry of the group: the group leaves, and the pane says that no entry
+// is left, with "Next"; and when the Ignore moves the group to another tab:
+// the selection follows the group there, and the shown tab stays, because an
+// Ignore makes no tab choice (R550).
+@MainActor
+@Test(arguments: [false, true])
+fileprivate func walkPTheBarIgnoreOfTheLastOrTheMovingEntry(moves: Bool) async throws {
+    let keep: Set<String> = moves ? ["docker|containers|web:1", "docker|compose|db:1"] : ["docker|containers|web:1"]
+    let json = try keepingOnly(keep, in: try dockerJSON())
+    let output = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+    let walk = PanelWalk(output)
+    #expect(walk.marked == "docker")
+    let check = walk.plan(.output(output))
+    let press = try await walk.pressCheck()
+    await walk.applied(check)
+    await walk.end(check, press)
+    try await walk.pressIgnore()
+    walk.settle()
+    if moves {
+        #expect(walk.model.selected[.high] == "docker")
+        #expect(walk.tab == .urgent)
+    } else {
+        #expect(walk.pane == "none left next")
+    }
+    #expect(walk.stable)
+}
+
+// D11, the Undo: "Undo" of an entry names the entry, but the row of the list
+// is the group, so after the person clicked another row, Undo selects the
+// group row again, as an Undo of an update selects that update (R550).
+@MainActor
+@Test func anUndoOfAnEntrySelectsTheGroupRowAgain() async throws {
+    let walk = PanelWalk(try decodeScanOutput(JSONSerialization.data(withJSONObject: try dockerJSON())))
+    #expect(walk.marked == "docker")
+    let unused = try #require(walk.presenter.thing("docker")?.docker?.unused.first)
+    await walk.pressEntryIgnore(unused)
+    walk.click("app|notes")
+    #expect(walk.marked == "app|notes")
+    await walk.undo(unused.id)
+    #expect(walk.marked == "docker")
+}
+
+// MARK: The defects of the walk review of R810 on the Docker group
+
+/// lastEntryFixed is the output after a fix of `main`, the last entry of the
+/// group: the group leaves the list, and the done row of the entry is newer
+/// than the output that showed it.
+private func lastEntryFixed(_ main: Thing, in json: [String: Any]) throws -> ScanOutput {
+    var body = try withoutEntry(main.id, in: json)
+    body["things"] = try #require(body["things"] as? [[String: Any]]).filter { ($0["id"] as? String) != "docker" }
+    body["generated"] = "2026-11-16T09:10:00Z"
+    body["done"] = [
+        ["id": main.id, "name": main.name, "place": "mac", "kind": "docker_entry", "when": "today",
+         "done_at": "2026-11-16T09:09:00Z", "finding_count": 1]
+    ]
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: body))
+}
+
+// The entry's own "Ignore" while the bar's check of that entry runs: the
+// person ignored the entry, so the check holds no result of it, and the pane
+// shows the group.
+@MainActor
+@Test func anEntryIgnoreDuringTheBarCheckOfThatEntryHoldsNoResult() async throws {
+    let worker = "docker|from|/tmp/flare-fixture/002/app/Dockerfile|1|worker|pull"
+    let json = try keepingOnly(["docker|containers|web:1", worker], in: try dockerJSON())
+    let output = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+    let walk = PanelWalk(output, select: "docker")
+    let main = try #require(walk.presenter.dockerGroup("docker")?.main)
+    let check = walk.plan(.output(output))
+    let press = try await walk.pressCheck()
+    await walk.pressEntryIgnore(main)
+    walk.settle()
+    await walk.end(check, press)
+    walk.settle()
+    #expect(walk.checks.held == nil)
+    #expect(walk.pane == "docker")
+}
+
+// The entry's own "Check again" that fixes the last entry of the group: the
+// group leaves the list, but until the check ends the pane keeps the group
+// as it was shown, with the check of the entry running, and the list marks
+// no row; then the gone result of the group shows.
+@MainActor
+@Test func theKeptGroupShowsWhileTheCheckOfItsLastEntryRuns() async throws {
+    let json = try keepingOnly(["docker|containers|web:1"], in: try dockerJSON())
+    let walk = PanelWalk(try decodeScanOutput(JSONSerialization.data(withJSONObject: json)), select: "docker")
+    let main = try #require(walk.presenter.dockerGroup("docker")?.main)
+    let check = walk.plan(.output(try lastEntryFixed(main, in: json)))
+    let press = await walk.pressEntryCheck(main)
+    await walk.applied(check)
+    walk.settle()
+    #expect(walk.pane == "docker checking")
+    #expect(walk.marked == nil)
+    await walk.end(check, press)
+    walk.settle()
+    // The fix of its last entry took the group off the list: "Fixed".
+    #expect(walk.pane == "gone docker fixed next")
+}
+
+// Walk (p) with other entries left: "Ignore" in the action bar on the held
+// main entry keeps the group row, which stays in its tab and selected, and
+// the pane shows the group with its next entry; Undo selects the group row
+// again after a click on another row.
+@MainActor
+@Test func theBarIgnoreOfTheHeldMainEntryWithOtherEntriesLeftKeepsTheGroup() async throws {
+    let worker = "docker|from|/tmp/flare-fixture/002/app/Dockerfile|1|worker|pull"
+    let json = try keepingOnly(["docker|containers|web:1", worker], in: try dockerJSON())
+    let output = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+    let walk = PanelWalk(output)
+    #expect(walk.marked == "docker")
+    let main = try #require(walk.presenter.dockerGroup("docker")?.main)
+    let check = walk.plan(.output(output))
+    let press = try await walk.pressCheck()
+    await walk.applied(check)
+    await walk.end(check, press)
+    walk.settle()
+    #expect(walk.checks.held?.snapshot.id == main.id)
+    try await walk.pressIgnore()
+    walk.settle()
+    #expect(walk.checks.held == nil)
+    #expect(walk.marked == "docker")
+    #expect(walk.pane == "docker")
+    #expect(walk.presenter.dockerGroup("docker")?.main.id == worker)
+    walk.click("app|notes")
+    await walk.undo(main.id)
+    #expect(walk.marked == "docker")
+}
+
+// MARK: The second walk review of R810 on the Docker group
+
+// The bar's check of the group, then the Ignore of its last entry while the
+// check runs: the group leaves the list, and the pane says at once that no
+// entry is left, with "Next"; it does not keep the group of the check.
+@MainActor
+@Test func anIgnoreOfTheLastEntryDuringTheBarCheckSaysNoneIsLeft() async throws {
+    let json = try keepingOnly(["docker|containers|web:1"], in: try dockerJSON())
+    let output = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+    let walk = PanelWalk(output, select: "docker")
+    let main = try #require(walk.presenter.dockerGroup("docker")?.main)
+    let check = walk.plan(.output(output))
+    let press = try await walk.pressCheck()
+    await walk.pressEntryIgnore(main)
+    #expect(walk.pane == "none left next")
+    #expect(walk.marked == nil)
+    await walk.end(check, press)
+    walk.settle()
+    #expect(walk.pane == "none left next")
+}
+
+// The bar's check of the group, then the Ignore of an entry that moves the
+// group to the High tab while the check runs: the selection follows the
+// group, and the shown tab stays when the check ends, because an Ignore
+// makes no tab choice (R550).
+@MainActor
+@Test func anEntryIgnoreThatMovesTheGroupDuringTheBarCheckMovesNoTab() async throws {
+    let json = try keepingOnly(["docker|containers|web:1", "docker|compose|db:1"], in: try dockerJSON())
+    let output = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+    let walk = PanelWalk(output, select: "docker")
+    let main = try #require(walk.presenter.dockerGroup("docker")?.main)
+    #expect(main.id == "docker|containers|web:1")
+    let check = walk.plan(.output(output))
+    let press = try await walk.pressCheck()
+    await walk.pressEntryIgnore(main)
+    #expect(walk.model.selected[.high] == "docker")
+    await walk.end(check, press)
+    walk.settle()
+    #expect(walk.tab == .urgent)
+}
+
+// The check of one entry, then the Ignore of another entry while it runs,
+// and the fix of the checked entry moves the group to the High tab: the
+// Ignore releases every run of the group row, so the check moves no tab at
+// its end. The rule of an Ignore that moves the group wins (the selection
+// follows the group, and the shown tab stays, R550), so the Urgent tab shows
+// the row at the place of the group.
+@MainActor
+@Test func anEntryIgnoreDuringTheCheckOfAnotherEntryMovesNoTab() async throws {
+    let worker = "docker|from|/tmp/flare-fixture/002/app/Dockerfile|1|worker|pull"
+    let json = try keepingOnly(["docker|containers|web:1", worker, "docker|compose|db:1"], in: try dockerJSON())
+    let walk = PanelWalk(try decodeScanOutput(JSONSerialization.data(withJSONObject: json)), select: "docker")
+    let group = try #require(walk.presenter.dockerGroup("docker"))
+    let checked = try #require(group.entries.first { $0.id == "docker|containers|web:1" })
+    let ignored = try #require(group.entries.first { $0.id == worker })
+    var fixed = try withoutEntry(checked.id, in: json)
+    fixed["generated"] = "2026-11-16T09:10:00Z"
+    fixed["done"] = [
+        ["id": checked.id, "name": checked.name, "place": "mac", "kind": "docker_entry", "when": "today",
+         "done_at": "2026-11-16T09:09:00Z", "finding_count": 1]
+    ]
+    let check = walk.plan(.output(try decodeScanOutput(JSONSerialization.data(withJSONObject: fixed))))
+    let press = await walk.pressEntryCheck(checked)
+    await walk.pressEntryIgnore(ignored)
+    await walk.applied(check)
+    walk.settle()
+    await walk.end(check, press)
+    walk.settle()
+    #expect(walk.model.selected[.high] == "docker")
+    #expect(walk.tab == .urgent)
+    #expect(walk.marked == "app|notes")
+}
+
+// The kept group of a running check offers no "Check again" on its entries:
+// they are the entries as the press saw them, and the settle dropped the
+// view state of the group.
+@MainActor
+@Test func theEntriesOfAKeptGroupOfferNoCheck() async throws {
+    let json = try keepingOnly(["docker|containers|web:1"], in: try dockerJSON())
+    let walk = PanelWalk(try decodeScanOutput(JSONSerialization.data(withJSONObject: json)), select: "docker")
+    let main = try #require(walk.presenter.dockerGroup("docker")?.main)
+    #expect(walk.entryChecks)
+    let check = walk.plan(.output(try lastEntryFixed(main, in: json)))
+    let press = await walk.pressEntryCheck(main)
+    await walk.applied(check)
+    walk.settle()
+    #expect(walk.pane == "docker checking")
+    #expect(!walk.entryChecks)
+    await walk.end(check, press)
 }

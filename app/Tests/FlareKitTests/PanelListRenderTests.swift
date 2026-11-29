@@ -99,7 +99,7 @@ private func shown(_ output: ScanOutput) -> (Presenter, Date) {
     let (presenter, now) = shown(try listOutput(try groupThings()))
     let model = PanelModel()
     try await renderPanel(panel(presenter, model: model, now: now), name: "list-groups")
-    let titles = presenter.panelGroups(of: .urgent, held: nil, press: nil).map(\.title)
+    let titles = presenter.panelGroups(of: .urgent, held: nil, presses: [:]).map(\.title)
     #expect(titles.contains("Not sure") && titles.contains("A reason of a newer engine"))
     #expect(model.selected[.urgent] == "macos")
 }
@@ -157,14 +157,14 @@ private func shown(_ output: ScanOutput) -> (Presenter, Date) {
     // The person selects the editor and presses "Check again" in its pane,
     // as Task 4 wires it.
     model.select("app|editor", in: .urgent)
-    model.release(tab: .urgent)
-    model.recordPress(tab: .urgent, row: "app|editor", checked: "app|editor")
-    #expect(model.press?.index == 2)
     let editor = try #require(presenter.thing("app|editor"))
-    await checks.check(editor, shownAt: output.generated, tab: .urgent, group: nil, after: { nil })
+    await pressCheckAgain(
+        panelCheckTarget(thing: editor, row: "app|editor", tab: .urgent, group: nil, output: output),
+        model: model, checks: checks, presenter: presenter)
+    #expect(model.presses["app|editor"]?.index == 2)
     await host.turns()
     #expect(checks.held?.outcome == .fixed)
-    let rows = presenter.panelRows(held: checks.held, press: model.press)[.urgent] ?? []
+    let rows = presenter.panelRows(held: checks.held, presses: model.presses)[.urgent] ?? []
     #expect(rows == ["macos", "app|browser", "app|editor", "repo|web", "app|notes"])
     let selection = panelSelection(
         tab: .urgent, selected: model.selected[.urgent], held: checks.held, state: presenter.screen.state, rows: rows)
@@ -172,7 +172,7 @@ private func shown(_ output: ScanOutput) -> (Presenter, Date) {
     try await renderPanel(panel(presenter, model: model, now: now, checks: checks), name: "list-held")
     // "Next" ends the held result: the row at its place is selected, with
     // no gone result.
-    checks.dismissHeld()
+    pressHeldNext(model: model, checks: checks, presenter: presenter)
     await host.turns()
     #expect(model.selected[.urgent] == "repo|web")
     #expect(model.gone[.urgent] == nil)

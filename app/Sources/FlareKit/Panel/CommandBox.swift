@@ -33,6 +33,9 @@ struct CommandBox: View {
 
     @State private var showsAll = false
     private var copied = CopiedFlag(for: .seconds(2))
+    /// Makes the row of the pane the person's choice before Copy acts
+    /// (`PanePress`, R810).
+    @Environment(\.panePress) private var press
 
     init(
         folder: String = "", command: String, copy: String?, moreWords: String = "Show the full command",
@@ -86,8 +89,10 @@ struct CommandBox: View {
                 .padding(.top, 3)
                 if let copy {
                     Button {
-                        Opener.copy(copy)
-                        copied.show()
+                        press {
+                            Opener.copy(copy)
+                            copied.show()
+                        }
                     } label: {
                         CopyWords(copied: copied.isOn)
                     }
@@ -128,14 +133,19 @@ private struct CopyWords: View {
 
 /// MoreLink is a button in the accent that shows more in place (prototype
 /// `.more-link`): "Show the full command", "Show all N flaws". Its words are
-/// the caller's; the fill shows while the pointer is over it.
+/// the caller's; the fill shows while the pointer is over it. Its press makes
+/// the row of the pane the person's choice first (`PanePress`, R810, each
+/// press claims its row).
 struct MoreLink: View {
     let words: String
     let action: () -> Void
     @State private var hovered = false
+    @Environment(\.panePress) private var press
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            press(action)
+        } label: {
             Text(words)
                 .font(PanelTheme.font(.small, .semibold))
                 .foregroundStyle(PanelTheme.accent)

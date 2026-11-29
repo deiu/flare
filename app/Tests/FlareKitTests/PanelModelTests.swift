@@ -3,23 +3,30 @@ import Testing
 
 @testable import FlareKit
 
-// The selection of the two-part panel (R799; plan M13, M14 and R543). The
-// table plays settles, choices of the person, "Next" and the presses of the
-// pane on a model, then checks the selected row and the gone result of each
-// tab.
+// The selection of the two-part panel (R799, R810; plan M13, M14 and R543).
+// The table plays settles, choices of the person, "Next" and the steps of
+// the presses of the pane on a model, then checks the selected row and the
+// gone result of each tab. The settles get the rows that the output lists,
+// never the row of a held result (`settlePanel`). The whole presses, with
+// their controllers and both orders of a settle and the end, are in
+// `PanelWalkTests`.
 
 private enum SettleStep: Sendable {
     case settle([UrgencyTab: [Thing.ID]])
     case select(Thing.ID, UrgencyTab)
     case moveOn(UrgencyTab)
-    case release(UrgencyTab)
-    /// The press of "Check again" on a row of the Urgent tab.
-    case checkPressed(Thing.ID)
-    /// The end of that check: the row, whether the result is held, and the
-    /// rows that the output lists, without the row of a held result.
-    case checkEnded(Thing.ID, held: Bool, rows: [UrgencyTab: [Thing.ID]])
-    /// The press of "Ignore" in the Urgent tab.
-    case ignorePressed
+    /// A press on the pane of the row (`claim`).
+    case claim(Thing.ID)
+    /// "Next" of a held result whose row was drawn at the index, or had no
+    /// row, with the rows that the output lists.
+    case heldNext(Int?, rows: [UrgencyTab: [Thing.ID]])
+    /// The end of a check in the Urgent tab that found the update under a
+    /// new ID, with the rows that the output lists.
+    case renamed(Thing.ID, Thing.ID, rows: [UrgencyTab: [Thing.ID]])
+    /// The press of "Ignore" on a row of the Urgent tab.
+    case ignoreStarted(Thing.ID)
+    /// The end of its write, with the rows that the output lists then.
+    case ignoreEnded(Thing.ID, rows: [UrgencyTab: [Thing.ID]])
     /// The end of an Undo in the Urgent tab, with the rows of that tab.
     case undone(Thing.ID, rows: [Thing.ID])
 }
@@ -32,10 +39,11 @@ private func play(_ steps: [SettleStep], on model: PanelModel) {
         case .settle(let rows): model.settle(rows: rows)
         case .select(let id, let tab): model.select(id, in: tab)
         case .moveOn(let tab): model.moveOn(tab: tab)
-        case .release(let tab): model.release(tab: tab)
-        case .checkPressed(let id): model.checkPressed(tab: .urgent, row: id, checked: id)
-        case .checkEnded(let id, let held, let rows): model.checkEnded(tab: .urgent, row: id, held: held, rows: rows)
-        case .ignorePressed: model.ignorePressed(tab: .urgent)
+        case .claim(let id): model.claim(id)
+        case .heldNext(let index, let rows): model.moveOnFromHeld(tab: .urgent, at: index, rows: rows)
+        case .renamed(let old, let new, let rows): model.renamed(old, to: new, in: .urgent, rows: rows)
+        case .ignoreStarted(let id): model.ignoreStarted(id, in: .urgent)
+        case .ignoreEnded(let id, let rows): model.ignoreEnded(id, in: .urgent, rows: rows)
         case .undone(let id, let rows): model.undone(id, in: .urgent, rows: rows)
         }
     }
@@ -54,6 +62,10 @@ private let abcd: [UrgencyTab: [Thing.ID]] = [.urgent: ["a", "b", "c", "d"], .hi
 private let abcde: [UrgencyTab: [Thing.ID]] = [.urgent: ["a", "b", "c", "d", "e"], .high: ["h1", "h2"]]
 private let abde: [UrgencyTab: [Thing.ID]] = [.urgent: ["a", "b", "d", "e"], .high: ["h1", "h2"]]
 private let abd: [UrgencyTab: [Thing.ID]] = [.urgent: ["a", "b", "d"], .high: ["h1", "h2"]]
+private let abc: [UrgencyTab: [Thing.ID]] = [.urgent: ["a", "b", "c"], .high: ["h1", "h2"]]
+/// ac2bd is `abcd` after a check found c under the new ID c2, at another
+/// place (R474).
+private let ac2bd: [UrgencyTab: [Thing.ID]] = [.urgent: ["a", "c2", "b", "d"], .high: ["h1", "h2"]]
 
 private let settleRows: [SettleRow] = [
     SettleRow(
@@ -121,33 +133,6 @@ private let settleRows: [SettleRow] = [
         steps: [.settle(abcd), .select("c", .urgent), .settle(abd),
                 .settle([.urgent: ["a", "b", "d"], .high: ["h1", "h2", "c"]])],
         selected: [.urgent: "d", .high: "c"], gone: [:]),
-    // The press of "Check again" releases the selection, so when the person
-    // goes on from the held result ("Next", `dismissHeld`), its row leaves
-    // and the row at its place is selected, with no gone result. The app
-    // applies the result before the check ends, so the rows lose the thing,
-    // get the held row back (`panelGroups`), then lose it at the dismiss.
-    SettleRow(
-        name: "Next selects the row at the place of the held row",
-        steps: [.settle(abcd), .select("c", .urgent), .release(.urgent), .settle(abd), .settle(abcd), .settle(abd)],
-        selected: [.urgent: "d", .high: "h1"], gone: [:]),
-    SettleRow(
-        name: "after the fixed result of the last Docker entry goes, the row at the place of the group is selected",
-        steps: [.settle([.urgent: ["a", "docker", "d"]]), .select("docker", .urgent), .release(.urgent),
-                .settle([.urgent: ["a", "d"]]), .settle([.urgent: ["a", "entry", "d"]]), .settle([.urgent: ["a", "d"]])],
-        selected: [.urgent: "d"], gone: [:]),
-    SettleRow(
-        name: "after the result of a thing that moved to another tab goes, the row at its place is selected",
-        steps: [.settle(abcd), .select("c", .urgent), .release(.urgent),
-                .settle([.urgent: ["a", "b", "d"], .high: ["h1", "c", "h2"]]),
-                .settle([.urgent: ["a", "b", "c", "d"], .high: ["h1", "c", "h2"]]),
-                .settle([.urgent: ["a", "b", "d"], .high: ["h1", "c", "h2"]])],
-        selected: [.urgent: "d", .high: "h1"], gone: [:]),
-    SettleRow(
-        name: "after a result under a new ID goes, the row of the new ID at the place is selected",
-        steps: [.settle(abcd), .select("c", .urgent), .release(.urgent),
-                .settle([.urgent: ["a", "b", "c2", "d"], .high: ["h1", "h2"]]),
-                .settle([.urgent: ["a", "b", "c2", "d"], .high: ["h1", "h2"]])],
-        selected: [.urgent: "c2", .high: "h1"], gone: [:]),
     SettleRow(
         name: "an empty tab has no selection",
         steps: [.settle([.urgent: [], .high: ["h1"]])], selected: [.high: "h1"], gone: [:]),
@@ -167,117 +152,114 @@ private let settleRows: [SettleRow] = [
         name: "Next on a gone result with no row left shows the empty tab",
         steps: [.settle([.urgent: ["c"]]), .select("c", .urgent), .settle([.urgent: []]), .moveOn(.urgent)],
         selected: [:], gone: [:]),
-    // An Ignore releases the selection, because the note with "Undo" says
-    // what happened (M13); an Undo selects the update again when its tab
-    // lists it (R550).
+] + pressStepRows
+
+// The steps of the presses of the pane (R810). A press makes its row the
+// person's choice; "Next" of a held result selects the row at the place
+// where the held row was drawn; a result under a new ID selects the new row;
+// an Ignore gives the row at the same place as the person's choice, and its
+// end takes the row back only when the write failed and the person chose no
+// other row. Each step that ends a press settles first, so a row whose
+// settle came before the end and one whose settle came after give the same
+// want.
+private let pressStepRows: [SettleRow] = [
     SettleRow(
-        name: "after Ignore the row at the same place is selected",
-        steps: [.settle(abcd), .select("c", .urgent), .ignorePressed, .settle(abd)],
+        name: "a first row that the person pressed on becomes gone when it leaves",
+        steps: [.settle(abcd), .claim("a"), .settle([.urgent: ["b", "c", "d"], .high: ["h1", "h2"]])],
+        selected: [.high: "h1"], gone: [.urgent: "a"]),
+    SettleRow(
+        name: "a press on a row that no tab selects changes nothing",
+        steps: [.settle(abcd), .claim("c"), .settle(abd)],
+        selected: [.urgent: "a", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "Next of a held result selects the row at its place (settle first)",
+        steps: [.settle(abcd), .select("c", .urgent), .settle(abd), .heldNext(2, rows: abd)],
         selected: [.urgent: "d", .high: "h1"], gone: [:]),
     SettleRow(
+        name: "Next of a held result selects the row at its place (end first)",
+        steps: [.settle(abcd), .select("c", .urgent), .heldNext(2, rows: abd)],
+        selected: [.urgent: "d", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "Next of a held result at the end selects the last row",
+        steps: [.settle(abcd), .select("d", .urgent), .settle(abc), .heldNext(3, rows: abc)],
+        selected: [.urgent: "c", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "the row that Next of a held result selects is the person's",
+        steps: [.settle(abcd), .select("c", .urgent), .settle(abd), .heldNext(2, rows: abd),
+                .settle([.urgent: ["a", "b"], .high: ["h1", "h2"]])],
+        selected: [.high: "h1"], gone: [.urgent: "d"]),
+    SettleRow(
+        name: "Next of a held entry whose group row is listed keeps the group row, as the person's",
+        steps: [.settle([.urgent: ["docker", "a"]]), .heldNext(nil, rows: [.urgent: ["docker", "a"]]),
+                .settle([.urgent: ["a"]])],
+        selected: [:], gone: [.urgent: "docker"]),
+    SettleRow(
+        name: "a result under a new ID selects the new row (settle first)",
+        steps: [.settle(abcd), .select("c", .urgent), .settle(ac2bd), .renamed("c", "c2", rows: ac2bd)],
+        selected: [.urgent: "c2", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "a result under a new ID selects the new row (end first)",
+        steps: [.settle(abcd), .select("c", .urgent), .renamed("c", "c2", rows: ac2bd)],
+        selected: [.urgent: "c2", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "a result under a new ID in another tab is followed there",
+        steps: [.settle(abcd), .select("c", .urgent),
+                .renamed("c", "c2", rows: [.urgent: ["a", "b", "d"], .high: ["h1", "c2", "h2"]])],
+        selected: [.urgent: "d", .high: "c2"], gone: [:]),
+    SettleRow(
+        name: "a result under a new ID keeps a row that the person chose during the check",
+        steps: [.settle(abcd), .select("c", .urgent), .select("a", .urgent), .renamed("c", "c2", rows: ac2bd)],
+        selected: [.urgent: "a", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "after Ignore the row at the same place is selected (settle first)",
+        steps: [.settle(abcd), .select("c", .urgent), .ignoreStarted("c"), .settle(abd), .ignoreEnded("c", rows: abd)],
+        selected: [.urgent: "d", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "after Ignore the row at the same place is selected (end first)",
+        steps: [.settle(abcd), .select("c", .urgent), .ignoreStarted("c"), .ignoreEnded("c", rows: abd)],
+        selected: [.urgent: "d", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "the row that an Ignore selects is the person's",
+        steps: [.settle(abcd), .select("c", .urgent), .ignoreStarted("c"), .ignoreEnded("c", rows: abd),
+                .settle([.urgent: ["a", "b"], .high: ["h1", "h2"]])],
+        selected: [.high: "h1"], gone: [.urgent: "d"]),
+    SettleRow(
+        name: "a failed Ignore selects its update again (settle first)",
+        steps: [.settle(abcd), .select("c", .urgent), .ignoreStarted("c"), .settle(abd), .settle(abcd),
+                .ignoreEnded("c", rows: abcd)],
+        selected: [.urgent: "c", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "a failed Ignore selects its update again (end first)",
+        steps: [.settle(abcd), .select("c", .urgent), .ignoreStarted("c"), .settle(abd), .ignoreEnded("c", rows: abcd)],
+        selected: [.urgent: "c", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "a failed Ignore that no settle saw leaves its update selected",
+        steps: [.settle(abcd), .select("c", .urgent), .ignoreStarted("c"), .ignoreEnded("c", rows: abcd)],
+        selected: [.urgent: "c", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "the end of a failed Ignore keeps a row that the person clicked",
+        steps: [.settle(abcd), .select("c", .urgent), .ignoreStarted("c"), .settle(abd), .select("a", .urgent),
+                .ignoreEnded("c", rows: abcd)],
+        selected: [.urgent: "a", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "an Ignore of a row that the tab does not select changes nothing of the selection",
+        steps: [.settle(abcd), .select("c", .urgent), .ignoreStarted("d"), .settle(abc), .ignoreEnded("d", rows: abc)],
+        selected: [.urgent: "c", .high: "h1"], gone: [:]),
+    SettleRow(
+        name: "an Ignore of another row keeps a gone result",
+        steps: [.settle(abcd), .select("c", .urgent), .settle(abd), .ignoreStarted("d"),
+                .ignoreEnded("d", rows: [.urgent: ["a", "b"], .high: ["h1", "h2"]])],
+        selected: [.high: "h1"], gone: [.urgent: "c"]),
+    // An Undo selects the update again when its tab lists it (R550).
+    SettleRow(
         name: "Undo selects the update again when its tab lists it",
-        steps: [.settle(abcd), .select("c", .urgent), .ignorePressed, .settle(abd), .settle(abcd),
-                .undone("c", rows: abcd[.urgent]!)],
+        steps: [.settle(abcd), .select("c", .urgent), .ignoreStarted("c"), .ignoreEnded("c", rows: abd),
+                .settle(abcd), .undone("c", rows: abcd[.urgent]!)],
         selected: [.urgent: "c", .high: "h1"], gone: [:]),
     SettleRow(
         name: "Undo of an update that its tab does not list keeps the selection",
-        steps: [.settle(abcd), .select("c", .urgent), .ignorePressed, .settle(abd), .undone("c", rows: abd[.urgent]!)],
-        selected: [.urgent: "d", .high: "h1"], gone: [:]),
-] + checkEndRows
-
-// The end of a check gives the selection back to the person (`checkEnded`,
-// R808). The app applies the output before the check ends, so the settle of
-// that output comes before or after the end: each case has both orders, with
-// the same want. The settles with a held result list its row (`panelRows`),
-// and the end gets the rows of the output, without it.
-private let checkEndRows: [SettleRow] = [
-    // Not fixed: the row stays listed and is the person's again.
-    SettleRow(
-        name: "not fixed, then it leaves: the gone result shows (settle first)",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"), .settle(abcd),
-                .checkEnded("c", held: true, rows: abcd), .settle(abd)],
-        selected: [.high: "h1"], gone: [.urgent: "c"]),
-    SettleRow(
-        name: "not fixed, then it leaves: the gone result shows (end first)",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"), .checkEnded("c", held: true, rows: abcd),
-                .settle(abcd), .settle(abd)],
-        selected: [.high: "h1"], gone: [.urgent: "c"]),
-    // Fixed and held: the held result says it, and "Next" (the dismiss,
-    // whose settle loses the held row) gives the row at the place.
-    SettleRow(
-        name: "fixed and held: Next gives the row at its place (settle first)",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"), .settle(abd), .settle(abcd),
-                .checkEnded("c", held: true, rows: abd), .settle(abd)],
-        selected: [.urgent: "d", .high: "h1"], gone: [:]),
-    SettleRow(
-        name: "fixed and held: Next gives the row at its place (end first)",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"), .checkEnded("c", held: true, rows: abd),
-                .settle(abcd), .settle(abd)],
-        selected: [.urgent: "d", .high: "h1"], gone: [:]),
-    // Fixed with no hold: the person changed the tab during the check and
-    // chose a row there; back in the tab, the gone result shows, at the
-    // place of the press.
-    SettleRow(
-        name: "no hold, fixed, the person returns to the tab: the gone result shows (settle first)",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"), .select("h2", .high), .settle(abd),
-                .checkEnded("c", held: false, rows: abd)],
-        selected: [.high: "h2"], gone: [.urgent: "c"]),
-    SettleRow(
-        name: "no hold, fixed, the person returns to the tab: the gone result shows (end first)",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"), .select("h2", .high),
-                .checkEnded("c", held: false, rows: abd), .settle(abd)],
-        selected: [.high: "h2"], gone: [.urgent: "c"]),
-    SettleRow(
-        name: "no hold, fixed: Next gives the row at the place of the press (settle first)",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"), .settle(abd),
-                .checkEnded("c", held: false, rows: abd), .moveOn(.urgent)],
-        selected: [.urgent: "d", .high: "h1"], gone: [:]),
-    SettleRow(
-        name: "no hold, fixed: Next gives the row at the place of the press (end first)",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"), .checkEnded("c", held: false, rows: abd),
-                .settle(abd), .moveOn(.urgent)],
-        selected: [.urgent: "d", .high: "h1"], gone: [:]),
-    // With no hold, a thing that moved to another tab is followed there.
-    SettleRow(
-        name: "no hold, moved to another tab: the selection follows it (settle first)",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"),
-                .settle([.urgent: ["a", "b", "d"], .high: ["h1", "c", "h2"]]),
-                .checkEnded("c", held: false, rows: [.urgent: ["a", "b", "d"], .high: ["h1", "c", "h2"]])],
-        selected: [.urgent: "d", .high: "c"], gone: [:]),
-    SettleRow(
-        name: "no hold, moved to another tab: the selection follows it (end first)",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"),
-                .checkEnded("c", held: false, rows: [.urgent: ["a", "b", "d"], .high: ["h1", "c", "h2"]]),
-                .settle([.urgent: ["a", "b", "d"], .high: ["h1", "c", "h2"]])],
-        selected: [.urgent: "d", .high: "c"], gone: [:]),
-    // The person clicked another row during the check: they left it.
-    SettleRow(
-        name: "another row chosen during the check: nothing changes (settle first)",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"), .select("a", .urgent), .settle(abd),
-                .checkEnded("c", held: false, rows: abd)],
-        selected: [.urgent: "a", .high: "h1"], gone: [:]),
-    SettleRow(
-        name: "another row chosen during the check: nothing changes (end first)",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"), .select("a", .urgent),
-                .checkEnded("c", held: false, rows: abd), .settle(abd)],
-        selected: [.urgent: "a", .high: "h1"], gone: [:]),
-    // A row that left and came back during the check: the model moved the
-    // selection, so the row that the model chose stays the model's.
-    SettleRow(
-        name: "a row that comes back during the check leaves the row of the model as it is",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"), .settle(abd), .settle(abcd),
-                .checkEnded("c", held: false, rows: abcd), .settle([.urgent: ["a", "b", "c"], .high: ["h1", "h2"]])],
-        selected: [.urgent: "c", .high: "h1"], gone: [:]),
-    // An Ignore during the check moves on, and the note says it (R547).
-    SettleRow(
-        name: "an Ignore during the check moves on with no gone result (settle first)",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"), .ignorePressed, .settle(abd),
-                .checkEnded("c", held: false, rows: abd)],
-        selected: [.urgent: "d", .high: "h1"], gone: [:]),
-    SettleRow(
-        name: "an Ignore during the check moves on with no gone result (end first)",
-        steps: [.settle(abcd), .select("c", .urgent), .checkPressed("c"), .ignorePressed,
-                .checkEnded("c", held: false, rows: abd), .settle(abd)],
+        steps: [.settle(abcd), .select("c", .urgent), .ignoreStarted("c"), .ignoreEnded("c", rows: abd),
+                .undone("c", rows: abd[.urgent]!)],
         selected: [.urgent: "d", .high: "h1"], gone: [:]),
 ]
 
@@ -306,7 +288,7 @@ func theIgnoredListGoesBackWhenItsLastRowLeaves(name: String, ignored: Bool, row
     #expect(model.mode == want, "\(name)")
 }
 
-/// PressRow is one row of the table of `recordPress`.
+/// PressRow is one row of the table of `checkStarted`.
 private struct PressRow: Sendable, CustomTestStringConvertible {
     let name: String
     let steps: [SettleStep]
@@ -342,8 +324,24 @@ private let pressRows: [PressRow] = [
 fileprivate func eachPressRecordsItsRowAndPlace(row: PressRow) {
     let model = PanelModel()
     play(row.steps, on: model)
-    model.recordPress(tab: row.tab, row: row.row, checked: row.checked)
-    #expect(model.press == row.want)
+    model.checkStarted(tab: row.tab, row: row.row, checked: row.checked, keepsTab: true)
+    #expect(model.presses[row.checked] == row.want)
+}
+
+// A press keeps only the presses that a held row can still need: those of
+// the checks that run and of the held result. An earlier press whose check
+// ended and whose result is not held goes, so `presses` never grows with
+// every row that the person ever checked.
+@MainActor
+@Test func aPressKeepsOnlyThePressesOfRunningChecksAndOfTheHeldResult() throws {
+    let model = PanelModel()
+    model.settle(rows: abcd)
+    let ended = model.checkStarted(tab: .urgent, row: "a", checked: "a", keepsTab: true)
+    model.checkStopped(ended)
+    model.checkStarted(tab: .urgent, row: "b", checked: "b", keepsTab: true)
+    let held = HeldCard(id: "x", snapshot: try pressThing("x"), outcome: .fixed, tab: .urgent)
+    model.checkStarted(tab: .high, row: "h2", checked: "h2", keepsTab: false, held: held)
+    #expect(Set(model.presses.keys) == ["b", "h2"])
 }
 
 // "Show all N flaws" unfolds the flaws of one update (M19). It stays while
@@ -356,7 +354,6 @@ private enum AllFlawsStep: Sendable {
     case showAll(Thing.ID)
     case fold(Thing.ID)
     case moveOn(UrgencyTab)
-    case release(UrgencyTab)
 }
 
 /// axb lists a held row "x" between "a" and "b", as `panelRows` lists the row
@@ -384,8 +381,8 @@ private let axb: [UrgencyTab: [Thing.ID]] = [.urgent: ["a", "x", "b"]]
     ("the unfolded flaws of a held row go when no tab lists it",
      [.settle(axb), .showAll("x"), .settle([.urgent: ["a", "b"]])], nil),
     ("a click drops the unfolded flaws of a held row", [.settle(axb), .showAll("x"), .select("b", .urgent)], nil),
-    ("a press drops the unfolded flaws of a held row", [.settle(axb), .showAll("x"), .release(.urgent)], nil),
-    ("a press keeps the unfolded flaws of the selected row", [.settle(abcd), .showAll("a"), .release(.urgent)], "a"),
+    ("the unfolded flaws of a gone result stay, for its held result",
+     [.settle(abcd), .select("c", .urgent), .settle(abd), .showAll("c"), .settle(abd)], "c"),
     ("Next drops the unfolded flaws of a held row",
      [.settle([.urgent: ["a", "x", "c", "b"]]), .select("c", .urgent), .settle(axb), .showAll("x"), .moveOn(.urgent)],
      nil),
@@ -399,7 +396,6 @@ fileprivate func theUnfoldedFlawsStayWithTheirSelection(name: String, steps: [Al
         case .showAll(let id): model.showAllFlaws(of: id)
         case .fold(let id): model.foldFlaws(of: id)
         case .moveOn(let tab): model.moveOn(tab: tab)
-        case .release(let tab): model.release(tab: tab)
         }
     }
     #expect(model.allFlaws == want, "\(name)")
@@ -429,28 +425,26 @@ private func pressThing(_ id: Thing.ID) throws -> Thing {
     /// rows gives the rows of the Urgent tab as the list shows them, with
     /// the held row put back.
     func rows(_ listed: [Thing], held: HeldCard?) -> [Thing.ID] {
-        panelGroups(tab: .urgent, things: listed, held: held, press: model.press, state: .things).flatMap(\.ids)
+        panelGroups(tab: .urgent, things: listed, held: held, press: model.presses["c"], state: .things)
+            .flatMap(\.ids)
     }
     model.settle(rows: [.urgent: rows(things, held: nil)])
     model.select("c", in: .urgent)
-    model.checkPressed(tab: .urgent, row: "c", checked: "c")
-    // The fix takes "c" off the output, and the check holds its result.
-    // The app applies the output before the check ends, so a settle on the
-    // rows without "c" comes first, and the model moves to the row at its
-    // place; then the check holds its result.
+    model.checkStarted(tab: .urgent, row: "c", checked: "c", keepsTab: true)
+    // The fix takes "c" off the output, and the check holds its result. The
+    // model settles on the rows of the output, so "c" is a gone result, and
+    // the held result draws over it.
     let left = things.filter { $0.id != "c" }
     model.settle(rows: [.urgent: rows(left, held: nil)])
     let held = HeldCard(id: "c", snapshot: things[2], outcome: .fixed, tab: .urgent)
     let shownRows = rows(left, held: held)
-    model.settle(rows: [.urgent: shownRows])
-    model.checkEnded(tab: .urgent, row: "c", held: true, rows: [.urgent: left.map(\.id)])
     let shown = panelSelection(
         tab: .urgent, selected: model.selected[.urgent], held: held, state: .things, rows: shownRows)
     #expect(shown == "c", "a held fixed thing keeps its place until Next")
     #expect(shownRows.firstIndex(of: "c") == 2, "a held fixed thing keeps its place until Next")
-    // "Next" lets the result go; its row leaves the list.
+    // "Next" lets the result go and selects the row at its place.
     let after = rows(left, held: nil)
-    model.settle(rows: [.urgent: after])
+    model.moveOnFromHeld(tab: .urgent, at: shownRows.firstIndex(of: "c"), rows: [.urgent: after])
     #expect(
         panelSelection(tab: .urgent, selected: model.selected[.urgent], held: nil, state: .things, rows: after) == "d")
     #expect(model.gone[.urgent] == nil)
@@ -465,7 +459,6 @@ private enum DockerStep: Sendable {
     case select(Thing.ID, UrgencyTab)
     case open(Thing.ID)
     case openIn(Thing.ID, Thing.ID)
-    case checkPressed
 }
 
 /// dockerRows lists the group row "docker" between two other rows of the
@@ -485,11 +478,10 @@ private let dockerMovedRows: [UrgencyTab: [Thing.ID]] = [.urgent: ["a", "b"], .h
      [.settle(dockerRows), .select("docker", .urgent), .open("e3"), .settle(dockerRows)], "entry e3"),
     ("a change in another tab keeps the open entry",
      [.settle(dockerRows), .select("docker", .urgent), .open("e3"), .select("h2", .high)], "entry e3"),
-    // The press hands the selection to the model (`release`), and the scan
-    // of the check takes another row out of the tab: the group row stays
-    // listed and selected, so the open entry stays.
-    ("a press of Check again on the group keeps the open entry while the scan changes the other rows",
-     [.settle(dockerRows), .select("docker", .urgent), .open("e3"), .checkPressed,
+    // A scan (the one of a "Check again" too) takes another row out of the
+    // tab: the group row stays listed and selected, so the open entry stays.
+    ("a scan that takes another row out of the tab keeps the open entry",
+     [.settle(dockerRows), .select("docker", .urgent), .open("e3"),
       .settle([.urgent: ["docker", "b"], .high: ["h1", "h2"]])],
      "entry e3"),
     ("a group row that leaves and comes back opens its main entry",
@@ -523,7 +515,6 @@ fileprivate func theDockerPaneOpensOnItsMainEntryWhenItsRowIsSelected(
         case .select(let id, let tab): model.select(id, in: tab)
         case .open(let entry): model.openEntry(.entry(entry), of: model.selected[.urgent] ?? "")
         case .openIn(let entry, let row): model.openEntry(.entry(entry), of: row)
-        case .checkPressed: model.checkPressed(tab: .urgent, row: "docker", checked: "e1")
         }
     }
     // `DockerViewState.Open` is not `Sendable`, so a row names it in words.
@@ -534,4 +525,29 @@ fileprivate func theDockerPaneOpensOnItsMainEntryWhenItsRowIsSelected(
     case .none: open = "none"
     }
     #expect(open == want, "\(name)")
+}
+
+// A follow is the person's selection that the settle moved with its thing to
+// another tab, and only it counts for the tab move of a press
+// (`panelTabAfterPress`): a row that the model selects there by chance does
+// not, and a follow ends when that tab selects another row.
+@MainActor
+@Test func onlyAFollowOfThePersonsSelectionCounts() {
+    let moved: [UrgencyTab: [Thing.ID]] = [.urgent: ["a", "b", "d"], .high: ["c", "h1", "h2"]]
+    let followed = PanelModel()
+    followed.settle(rows: abcd)
+    followed.select("c", in: .urgent)
+    followed.settle(rows: moved)
+    #expect(followed.followed("c", from: .urgent) == .high, "the person's selection followed c")
+    #expect(followed.followed("c", from: .high) == nil, "a follow from another tab")
+    followed.select("h1", in: .high)
+    #expect(followed.followed("c", from: .urgent) == nil, "the tab selected another row")
+    followed.select("c", in: .high)
+    #expect(followed.followed("c", from: .urgent) == nil, "a click is no follow")
+    let byChance = PanelModel()
+    byChance.settle(rows: [.urgent: ["a", "b", "c", "d"], .high: []])
+    byChance.select("b", in: .urgent)
+    byChance.settle(rows: moved)
+    #expect(byChance.selected[.high] == "c")
+    #expect(byChance.followed("c", from: .urgent) == nil, "the model selects c in the High tab by chance")
 }

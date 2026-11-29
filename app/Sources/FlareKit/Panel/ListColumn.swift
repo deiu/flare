@@ -36,7 +36,7 @@ struct ListColumn: View {
             header
             switch model.mode {
             case .updates:
-                PanelTabBar(presenter: presenter, shown: tab, checks: checks)
+                PanelTabBar(presenter: presenter, model: model, shown: tab, checks: checks)
                 if let progress = panelProgress(tab: tab, progress: presenter.progress) {
                     PanelProgressLine(progress: progress)
                 }
@@ -122,12 +122,11 @@ struct ListColumn: View {
         .frame(maxHeight: .infinity)
     }
 
-    /// select is a click on a row: the person's choice (M13). Every click,
-    /// also on the row that shows, is a step, so it ends a held check result
-    /// first, as a step of the card did (R674).
+    /// select is a click on a row (`pressRow`): the person's choice (M13),
+    /// which ends a held check result first (R674); a click on the row of a
+    /// held fixed result only ends the hold (R810).
     private func select(_ id: Thing.ID) {
-        checks?.dismissHeld()
-        model.select(id, in: tab)
+        pressRow(id, tab: tab, model: model, checks: checks, presenter: presenter)
     }
 
     /// "Show again" of a row of the Ignored list: Undo for an entry that no
@@ -185,7 +184,8 @@ private struct EmberGlow: View {
 /// only, so the words are `t3` (review of Task 1).
 private struct PanelTabBar: View {
     @ObservedObject var presenter: Presenter
-    /// The tab that shows raised: the tab of the rows (`cardTab`).
+    let model: PanelModel
+    /// The tab that shows raised: the tab of the rows (`panelTab`).
     let shown: UrgencyTab
     let checks: CheckController?
 
@@ -205,9 +205,8 @@ private struct PanelTabBar: View {
         let isShown = shown == tab
         return Button {
             // A tab change is a step of the person, so it ends a held check
-            // result, as the tab bar of the popover does.
-            checks?.dismissHeld()
-            presenter.chooseTab(tab)
+            // result, as the tab bar of the popover does (`pressTab`).
+            pressTab(tab, model: model, checks: checks, presenter: presenter)
         } label: {
             HStack(spacing: 6) {
                 if tab == .urgent && count > 0 {

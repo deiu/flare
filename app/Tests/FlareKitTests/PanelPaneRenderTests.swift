@@ -93,7 +93,7 @@ private func renderPane(
     let now = output.generated.addingTimeInterval(120)
     presenter.apply(.output(output), now: now)
     let model = PanelModel()
-    model.settle(rows: presenter.panelRows(held: nil, press: nil))
+    settlePanel(model, presenter: presenter)
     prepare(model)
     var view = PanelView(presenter: presenter, model: model, now: now, scanNow: {})
     view.exists = { _ in true }
@@ -380,7 +380,7 @@ private struct CheckRig {
         now = before.generated.addingTimeInterval(120)
         ignore = quietIgnore(now: now)
         presenter.apply(.output(before), now: now)
-        model.settle(rows: presenter.panelRows(held: nil, press: nil))
+        settlePanel(model, presenter: presenter)
         model.select(id, in: presenter.shownTab)
     }
 
@@ -408,7 +408,7 @@ private struct CheckRig {
         let target = panelCheckTarget(
             thing: thing, row: id, tab: presenter.shownTab, group: presenter.dockerGroup(id), output: presenter.output)
         await pressCheckAgain(target, model: model, checks: checks, presenter: presenter)
-        model.settle(rows: presenter.panelRows(held: checks.held, press: model.press))
+        settlePanel(model, presenter: presenter)
         return checks
     }
 }
@@ -451,6 +451,37 @@ private func partlyFields() -> [String: Any] {
     try await renderPanel(rig.view(checks: checks), name: "check-checking")
     gate.open()
     await task.value
+}
+
+// The time between the output of a check and its end (R810, the update
+// stays until its check ends): the output no longer lists the update, but
+// the check has not ended, so the pane keeps the update as it was shown, with "Checking…" in the bar and no
+// "Ignore", and shows no gone result yet (`check-output-before-end`).
+@MainActor
+@Test func theUpdateStaysWithCheckingUntilTheCheckEnds() async throws {
+    let rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
+    let presenter = rig.presenter
+    let fixed = try paneOutput(
+        [notesThing()], generated: checkedAt, extra: ["done": [doneRow("app|browser", name: "Example Browser")]])
+    let resume = Gate()
+    let applied = Flag()
+    let checks = CheckController(
+        checker: PanelResultChecker(.output(fixed), resume: resume) {
+            presenter.apply(.output(fixed), now: rig.now.addingTimeInterval(360))
+            applied.on = true
+        })
+    let thing = try #require(presenter.thing("app|browser"))
+    let target = panelCheckTarget(thing: thing, row: "app|browser", tab: .urgent, group: nil, output: presenter.output)
+    let press = Task { await pressCheckAgain(target, model: rig.model, checks: checks, presenter: presenter) }
+    await eventually("the output is applied") { applied.on }
+    settlePanel(rig.model, presenter: presenter)
+    #expect(rig.model.gone[.urgent]?.id == "app|browser")
+    let shown = presenter.paneShown(tab: .urgent, selection: nil, rows: ["app|notes"], held: nil, model: rig.model)
+    let kept: Thing.ID? = if case .checking(let thing) = shown { thing.id } else { nil }
+    #expect(kept == "app|browser")
+    try await renderPanel(rig.view(checks: checks), name: "check-output-before-end")
+    resume.open()
+    await press.value
 }
 
 // The results of "Check again" (Part B rows 19 to 22): "Fixed" with "Next"
@@ -556,7 +587,7 @@ private func partlyFields() -> [String: Any] {
         let rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
         rig.presenter.apply(
             .output(try paneOutput([notesThing()], generated: checkedAt, extra: extra)), now: rig.now)
-        rig.model.settle(rows: rig.presenter.panelRows(held: nil, press: nil))
+        settlePanel(rig.model, presenter: rig.presenter)
         #expect(rig.model.gone[.urgent]?.id == "app|browser", "\(name)")
         #expect(rig.model.selected[.urgent] == nil, "\(name)")
         let checks = CheckController(checker: PanelResultChecker(.locked))
@@ -571,7 +602,7 @@ private func partlyFields() -> [String: Any] {
                 [notesThing(when: "this_week")], generated: checkedAt,
                 extra: ["done": [doneRow("app|browser", name: "Example Browser")]])),
         now: rig.now)
-    rig.model.settle(rows: rig.presenter.panelRows(held: nil, press: nil))
+    settlePanel(rig.model, presenter: rig.presenter)
     #expect(rig.model.gone[.urgent]?.id == "app|browser")
     #expect(rig.presenter.screen.tabs[.urgent]?.isEmpty == true)
     // The tab rule shows the High tab now; the person goes back to Urgent.
@@ -594,10 +625,10 @@ private func partlyFields() -> [String: Any] {
         ])],
         select: "app|browser")
     let thing = try #require(rig.presenter.thing("app|browser"))
-    rig.model.ignorePressed(tab: .urgent)
-    await rig.ignore.ignore(thing)
-    rig.presenter.setPending(rig.ignore.entries)
-    rig.model.settle(rows: rig.presenter.panelRows(held: nil, press: nil))
+    let presenter = rig.presenter
+    let sink = rig.ignore.$entries.sink { presenter.setPending($0) }
+    defer { sink.cancel() }
+    await pressIgnore(thing, tab: .urgent, model: rig.model, checks: nil, ignore: rig.ignore, presenter: presenter)
     #expect(rig.model.selected[.urgent] == "app|notes")
     #expect(rig.ignore.note?.undo == "app|browser")
     try await renderPanel(rig.view(), name: "note-undo")
@@ -674,7 +705,7 @@ private func partlyFields() -> [String: Any] {
     let rig = try CheckRig([notesThing(), paneThing([:])], select: "app|browser")
     let model = rig.model
     var atCheck: PanelPress?
-    let checks = CheckController(checker: PanelResultChecker(.locked) { atCheck = model.press })
+    let checks = CheckController(checker: PanelResultChecker(.locked) { atCheck = model.presses["app|browser"] })
     let thing = try #require(rig.presenter.thing("app|browser"))
     let target = panelCheckTarget(
         thing: thing, row: "app|browser", tab: .urgent, group: nil, output: rig.presenter.output)
@@ -683,8 +714,7 @@ private func partlyFields() -> [String: Any] {
 }
 
 // A fixed result is held, and "Next" selects the row at its place with no
-// gone result: the end of the check reads the rows without the held row, so
-// the held row does not give the choice back to the person.
+// gone result (`pressHeldNext`, R810).
 @MainActor
 @Test func nextAfterAHeldFixGivesTheRowAtItsPlace() async throws {
     let rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
@@ -694,8 +724,8 @@ private func partlyFields() -> [String: Any] {
             try paneOutput(
                 [notesThing()], generated: checkedAt, extra: ["done": [doneRow("app|browser", name: "Example Browser")]])))
     #expect(checks.held?.outcome == .fixed)
-    checks.dismissHeld()
-    rig.model.settle(rows: rig.presenter.panelRows(held: nil, press: rig.model.press))
+    pressHeldNext(model: rig.model, checks: checks, presenter: rig.presenter)
+    settlePanel(rig.model, presenter: rig.presenter)
     #expect(rig.model.selected[.urgent] == "app|notes")
     #expect(rig.model.gone[.urgent] == nil)
 }
@@ -746,7 +776,7 @@ private func partlyFields() -> [String: Any] {
     var moved: [Thing.ID?] = []
     let sink = failing.$entries.sink { entries in
         rig.presenter.setPending(entries)
-        rig.model.settle(rows: rig.presenter.panelRows(held: nil, press: nil))
+        settlePanel(rig.model, presenter: rig.presenter)
         moved.append(rig.model.selected[.urgent])
     }
     defer { sink.cancel() }
@@ -765,7 +795,7 @@ private func partlyFields() -> [String: Any] {
 @Test func aCheckFromTheGonePaneShowsItsResultOnTheUpdate() async throws {
     let rig = try CheckRig([sevenFlaws(), notesThing()], select: "app|browser")
     rig.presenter.apply(.output(try paneOutput([notesThing()], generated: checkedAt)), now: rig.now)
-    rig.model.settle(rows: rig.presenter.panelRows(held: nil, press: nil))
+    settlePanel(rig.model, presenter: rig.presenter)
     #expect(rig.model.gone[.urgent]?.id == "app|browser")
     let kept = try #require(rig.presenter.lastShown("app|browser"))
     let back = try paneOutput([sevenFlaws(), notesThing()], generated: "2026-11-28T09:51:00Z")
@@ -773,7 +803,7 @@ private func partlyFields() -> [String: Any] {
     let checks = CheckController(
         checker: PanelResultChecker(.output(back)) { presenter.apply(.output(back), now: rig.now) })
     await checks.check(kept.thing, shownAt: kept.shownAt, tab: nil, group: nil, after: { nil })
-    rig.model.settle(rows: rig.presenter.panelRows(held: checks.held, press: rig.model.press))
+    settlePanel(rig.model, presenter: rig.presenter)
     #expect(checks.held == nil)
     #expect(rig.model.selected[.urgent] == "app|browser")
     let thing = try #require(rig.presenter.thing("app|browser"))
@@ -782,34 +812,32 @@ private func partlyFields() -> [String: Any] {
     try await renderPanel(rig.view(checks: checks), name: "check-not-held")
 }
 
-// A second press of "Check again" while the check runs changes nothing: the
-// controller refuses the second check, and the press must not give the
-// selection back to the person early, so "Next" after the held fix still
-// gives the row at its place with no gone result.
+// A second press of "Check again" while the check runs changes nothing:
+// the controller refuses the second check, and the press must not act as a
+// press whose check ended. The bar shows "Checking…" then, but the keys of
+// Task 8 can press it. Here the output of the first check moved the update
+// to the High tab: a second press that ran on to its end would see no hold
+// and move the shown tab there, so after the held result the person would
+// not be back on the Urgent tab.
 @MainActor
 @Test func aSecondPressDuringTheCheckChangesNothing() async throws {
-    let rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
-    let presenter = rig.presenter
-    let fixed = try paneOutput(
-        [notesThing()], generated: checkedAt, extra: ["done": [doneRow("app|browser", name: "Example Browser")]])
-    let gate = Gate()
-    let checks = CheckController(
-        checker: PanelResultChecker(.output(fixed), gate: gate) {
-            presenter.apply(.output(fixed), now: rig.now.addingTimeInterval(360))
-        })
-    let thing = try #require(presenter.thing("app|browser"))
-    let target = panelCheckTarget(thing: thing, row: "app|browser", tab: .urgent, group: nil, output: presenter.output)
-    let first = Task { await pressCheckAgain(target, model: rig.model, checks: checks, presenter: presenter) }
-    for _ in 0..<1_000 where checks.state(for: "app|browser")?.isChecking != true { await Task.yield() }
-    await pressCheckAgain(target, model: rig.model, checks: checks, presenter: presenter)
-    gate.open()
-    await first.value
-    rig.model.settle(rows: presenter.panelRows(held: checks.held, press: rig.model.press))
-    #expect(checks.held?.outcome == .fixed)
-    checks.dismissHeld()
-    rig.model.settle(rows: presenter.panelRows(held: nil, press: rig.model.press))
-    #expect(rig.model.selected[.urgent] == "app|notes")
-    #expect(rig.model.gone[.urgent] == nil)
+    let walk = try PanelWalk(walkList(), select: "c")
+    let moved = try walkOutput(walkList(urgent: ["a", "b", "d"]) + [walkThing("c", when: "this_week")], minute: 44)
+    let check = walk.plan(.output(moved))
+    let press = try await walk.pressCheck()
+    await walk.applied(check)
+    walk.settle()
+    let second = try await walk.pressCheck()
+    await second.value
+    walk.settle()
+    #expect(walk.pane == "c checking")
+    await walk.end(check, press)
+    walk.settle()
+    #expect(walk.pane == "c box")
+    walk.click("a")
+    walk.settle()
+    #expect(walk.tab == .urgent)
+    #expect(walk.pane == "a")
 }
 
 // An Undo while the ignore is written drops the entry too, but it is no

@@ -143,13 +143,21 @@ private struct PaneTile: View {
 
 /// PaneLinkButton is a link of the header (prototype `.p-sub a`): accent
 /// words that are underlined while the pointer is over them. It opens the
-/// web page in the default browser, and its tooltip shows the address.
+/// web page in the default browser, and its tooltip shows the address. It is
+/// a button that opens the page through `openURL`, as a `Link` does, so its
+/// press makes the row of the pane the person's choice first (`PanePress`,
+/// R810, each press claims its row); it keeps the look and, for VoiceOver,
+/// the trait of a link.
 private struct PaneLinkButton: View {
     let link: PaneLink
     @State private var hovered = false
+    @Environment(\.panePress) private var press
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        Link(destination: link.url) {
+        Button {
+            press { openURL(link.url) }
+        } label: {
             Text(link.words)
                 .font(PanelTheme.font(.small, .medium))
                 .foregroundStyle(PanelTheme.accent)
@@ -157,6 +165,8 @@ private struct PaneLinkButton: View {
                 .lineBox(.small)
         }
         .buttonStyle(.plain)
+        .accessibilityRemoveTraits(.isButton)
+        .accessibilityAddTraits(.isLink)
         .onHover { hovered = $0 }
         .help(link.url.absoluteString)
     }
@@ -190,6 +200,9 @@ private struct PaneEditorButton: View {
     let editor: PaneEditor
     @State private var hovered = false
     @Environment(\.openURL) private var openURL
+    /// Makes the row of the pane the person's choice before the Dependabot
+    /// page opens (`PanePress`); the editor presses claim in the pane.
+    @Environment(\.panePress) private var press
 
     var body: some View {
         let items = editorMenuItems(editor.actions)
@@ -243,7 +256,7 @@ private struct PaneEditorButton: View {
         ForEach(Array(items.enumerated()), id: \.offset) { _, item in
             if case .dependabot(let url) = item {
                 if !editors.isEmpty { Divider() }
-                Button(EditorMenuItem.dependabotWords) { openURL(url) }
+                Button(EditorMenuItem.dependabotWords) { press { openURL(url) } }
             }
         }
     }
