@@ -134,7 +134,7 @@ Date: 2026-11-11. This file holds the work that is not done yet, and the build n
 - **Open defect, blocks the switch task (Task 9):** a second review on 2026-11-29 found defects in the selection logic of the Task 4 commit `8f869c2` (the selection after "Check again" and "Ignore": `checkPressed`, `checkEnded`, `pending`, the one `press` in `Present/PanelModel.swift` and `Present/PanelPresses.swift`). Ruling R810 gives the new mechanism. It is built as its own commit after Task 6, with a failing test for each defect first, and a walk review of events reads it before the commit. No release has the defects, because the app does not reach the panel yet.
 - Review rule since 2026-11-29: when a fix round after a review adds a new rule or a new file, a second, narrow review reads the fix before the commit.
 - Until the switch task (Task 9) the app shows the old interface, and `main` can be released.
-- Parked by the owner on 2026-11-28: stage 4 of the plan, the new homepage pictures (Task 19). After the delete task, `make site-images` writes only `agent.png`, and `site/images/` keeps the pictures of the old interface.
+- Last on the list (owner, 2026-11-29; parked on 2026-11-28): stage 4 of the plan, the new homepage pictures (Task 19). It starts only when stages 1 to 3 are built and the owner has done the live checks of `docs/QA.md` for them and has no open point. Until then, after the delete task, `make site-images` writes only `agent.png`, and `site/images/` keeps the pictures of the old interface. The task is never pushed by an agent, because a push to `main` deploys `site/`.
 
 ## 4. The owner's checks and the watch list
 
