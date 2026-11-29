@@ -4,11 +4,10 @@ import SwiftUI
 // The two-part panel of the menu bar icon (plan of the two-part panel; the
 // prototype of 2026-11-28 in docs/design/ui/mockups-2026-11-28/). The list
 // of updates is on the left and the fix of the selected update on the right;
-// nothing ever replaces the list. The app does not show this view yet: the
-// switch task of the plan makes it the content of the panel in place of
-// PopoverView, so its init takes the parameters of PopoverView, with a
-// PanelModel in place of the router (B3), and the parameters that a later
-// task uses are kept now.
+// nothing ever replaces the list. It is the content of Flare's panel
+// (`PopoverContent` in FlareApp.swift) since the switch task of the plan;
+// its init takes the parameters of the old PopoverView, with a PanelModel in
+// place of the router (B3), so the switch swapped one type.
 
 /// PanelView is everything that the menu bar icon opens in the two-part
 /// panel.
@@ -135,8 +134,9 @@ public struct PanelView: View {
                     reasons: presenter.screen.notCheckedReasons,
                     outputShown: presenter.screen.state == .allClear || presenter.screen.state == .things)
                 // An open keeps the selection (M14); a settle with the rows
-                // of the last one changes nothing.
-                settlePanel(model, presenter: presenter)
+                // of the last one changes nothing. A click on a notification
+                // that opened the panel resolves here (M15).
+                settleAndShow(model: model, checks: checks, presenter: presenter)
             })
         // A click on "Flare cannot see" asks the model for the Health tab,
         // and only a view can open the Settings window. The panel that the
@@ -165,6 +165,14 @@ public struct PanelView: View {
             guard let requested else { return }
             model.requestedTab = nil
             pressTab(requested, model: model, checks: checks, presenter: presenter)
+        }
+        // A click on a notification of one update asks the model for it
+        // (M15). A panel that shows already and stays key gets no open and
+        // no new rows, so the request itself starts the settle that resolves
+        // it; the first check reads a request that came before the view.
+        .onChange(of: model.clicked, initial: true) { _, clicked in
+            guard clicked != nil else { return }
+            settleAndShow(model: model, checks: checks, presenter: presenter)
         }
     }
 
@@ -249,8 +257,18 @@ public struct PanelView: View {
         // the output lists (R799), in the order of the groups. The row of a
         // held result is drawn over the selection and is not settled on
         // (R810), so a held result that comes or goes changes no selection.
+        // A click on a notification that waited for the first output
+        // resolves here (M15).
         .onChange(of: panelOutputRows(presenter), initial: true) { _, _ in
-            settlePanel(model, presenter: presenter)
+            settleAndShow(model: model, checks: checks, presenter: presenter)
+        }
+        // A click that waits for the results of a scan resolves when the
+        // screen comes to show them, also when no row changes (an all clear
+        // output after a first scan or an engine that needed an update);
+        // else it would act much later, at an open or at a scan that changes
+        // the rows. The value is the gate of `settleAndShow` itself.
+        .onChange(of: panelShowsGone(presenter.screen.state)) { _, _ in
+            settleAndShow(model: model, checks: checks, presenter: presenter)
         }
         // A search that closes gives the focus back, so the tab keys and
         // the ⌘ keys of the bar are not left off when the focus state does

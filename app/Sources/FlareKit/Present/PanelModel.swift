@@ -186,7 +186,8 @@ import Foundation
     /// The view state of the pane of the Docker group (R697, M8): the open
     /// entry, the entry of the last "Check again" of an entry, and the row of
     /// the images that Flare cannot check. It lives here and not in the
-    /// view, because a notification click opens an entry (M15, `openEntry`).
+    /// view, because a notification click opens an entry (M15, `revealEntry`,
+    /// `settleAndShow`).
     /// It belongs to the group row `dockerRow`, not to one tab: it lives
     /// while a tab selects that row, so a close and a new open, a new scan, a
     /// change of another tab and a move of the row to another tab (the
@@ -212,31 +213,87 @@ import Foundation
     /// open the Settings window, so the model keeps the request, also when
     /// the click launched Flare before the panel existed.
     @Published public private(set) var healthRequested = false
+    /// The update that a click on a notification names, until the next
+    /// settle of the panel resolves it (`settleAndShow`, M15). Only that
+    /// settle knows the rows, the Docker group of an entry and the held
+    /// result, and the click can launch Flare before the panel or the first
+    /// output exists, so the model keeps the request. One click waits at a
+    /// time: a later click replaces it.
+    @Published private(set) var clicked: Thing.ID?
 
     /// Makes a model with no selection; the first settle selects the first
     /// row of each tab.
     public init() {}
 
+    /// show(thing:) shows the update that a click on a notification names
+    /// (R182, R794, M15), or the updates for nil. The Ignored list and the
+    /// search leave at once, as the old router dropped the views that were
+    /// open. The update itself is selected at the next settle
+    /// (`settleAndShow`): a listed update in its tab, the Docker group of an
+    /// entry with that entry open, and the gone result of an update that is
+    /// not listed. A tab request that the panel has not taken yet is from an
+    /// earlier click; it must not move the tab under this one.
+    public func show(thing id: Thing.ID?) {
+        mode = .updates
+        search = nil
+        requestedTab = nil
+        clicked = id
+    }
+
     /// show(tab:) shows the updates of `tab`: a banner of several Urgent
     /// items, or a summary with more news than one item, names a tab and no
     /// one update (spec Part 2, point 3, and Part 2b, point 4). The Ignored
     /// list and the search leave, as the old router dropped the views that
-    /// were open.
+    /// were open, and so does a click on one update that waits.
     public func show(tab: UrgencyTab) {
         mode = .updates
         search = nil
+        clicked = nil
         requestedTab = tab
     }
 
     /// openHealth asks for the Health tab of the Settings window, and shows
     /// the updates in the panel behind it with no search, as the old router
-    /// showed the main view. A tab request that the panel has not taken yet
-    /// is from an earlier click; it must not move the tab under this one.
+    /// showed the main view. A tab request or a click on one update that the
+    /// panel has not taken yet is from an earlier click; it must not move the
+    /// panel under this one.
     public func openHealth() {
         mode = .updates
         search = nil
         requestedTab = nil
+        clicked = nil
         healthRequested = true
+    }
+
+    /// takeClick gives the click that waits and forgets it, so it resolves
+    /// once (`settleAndShow`).
+    func takeClick() -> Thing.ID? {
+        defer { clicked = nil }
+        return clicked
+    }
+
+    /// clickGone shows the gone result of `id` in `tab`, with no selected
+    /// row, for a click on a notification of an update that the output no
+    /// longer lists (M15, R734). "Next" goes to the place of the gone result
+    /// that the tab shows already (of `id` or of another row), else to the
+    /// place of the row that the tab selected, else to the first row, so the
+    /// person comes back to where they were. The rows of the last settle
+    /// never list `id`, because the click resolves after a settle with the
+    /// same rows (`settleAndShow`), so they give no place of `id`. A run
+    /// that keeps the pane of another update in `tab` lets it go, as a click
+    /// on a row does, because the pane must show the result that the person
+    /// asked for; a run that keeps `id` itself keeps it, so its "Checking…"
+    /// stays until the check ends and its own result shows (R810, point 4).
+    func clickGone(_ id: Thing.ID, in tab: UrgencyTab) {
+        let list = rows[tab] ?? []
+        let index = gone[tab]?.index ?? selected[tab].flatMap { list.firstIndex(of: $0) } ?? 0
+        for at in runs.indices where runs[at].tab == tab && runs[at].row != id {
+            runs[at].keepsPane = false
+        }
+        ignoring[tab] = nil
+        choose(nil, in: tab, by: .person)
+        gone[tab] = GoneSelection(id: id, index: index)
+        dropUnselectedFlaws()
     }
 
     /// The panel calls this once it has taken the request of the Health tab.
@@ -269,16 +326,50 @@ import Foundation
     func setDockerState(_ state: DockerViewState, of row: Thing.ID) {
         docker = state
         dockerRow = row
+        // A new state of the pane, such as the person's own toggle of an
+        // entry, is not the open of a click, so the scroll of the click no
+        // longer applies.
+        reveal = nil
     }
 
     /// openEntry opens one entry of the pane of the group row `row`, or the
     /// main entry, or none (`.none` after the person closed the open one).
-    /// One entry is open at a time (R697). A notification click on an entry
-    /// selects the group row first, then opens the entry here (M15).
+    /// One entry is open at a time (R697).
     func openEntry(_ open: DockerViewState.Open, of row: Thing.ID) {
         var state = dockerState(of: row)
         state.open = open
         setDockerState(state, of: row)
+    }
+
+    /// DockerReveal asks the pane of the group row `row` to scroll the entry
+    /// that `open` names into sight.
+    struct DockerReveal: Equatable {
+        let row: Thing.ID
+        let open: DockerViewState.Open
+    }
+
+    /// The scroll that a click on a notification asks of the pane of the
+    /// Docker group (M15), until the pane has scrolled (`revealed`), the
+    /// state of the pane goes (`dropDocker`: no tab selects or lists the
+    /// group row), or the state of the pane changes in another way. Only the
+    /// click path sets it (`revealEntry`): the person's own toggle of an
+    /// entry scrolls by itself after the entry opens, and a second scroll at
+    /// the open could make the pane jump.
+    @Published private(set) var reveal: DockerReveal?
+
+    /// revealEntry opens `open` in the pane of the group row `row` and asks
+    /// the pane to scroll it into sight. A notification click on an entry
+    /// selects the group row first, then opens the entry here (M15): the
+    /// pane of the group may show already, and then only this request
+    /// scrolls it.
+    func revealEntry(_ open: DockerViewState.Open, of row: Thing.ID) {
+        openEntry(open, of: row)
+        reveal = DockerReveal(row: row, open: open)
+    }
+
+    /// revealed says that the pane has scrolled for the request `reveal`.
+    func revealed() {
+        reveal = nil
     }
 
     /// dropUnselectedFlaws folds the unfolded flaws when no tab selects
@@ -711,6 +802,7 @@ import Foundation
     private func dropDocker() {
         docker = DockerViewState()
         dockerRow = nil
+        reveal = nil
     }
 
     /// row gives the row at `index`, else the last row, or nil for no rows.

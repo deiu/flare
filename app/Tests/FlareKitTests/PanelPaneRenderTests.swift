@@ -180,6 +180,9 @@ private func toolThing(command: String) -> [String: Any] {
     let long = "brew upgrade " + (1...14).map { "example-formula-\($0)" }.joined(separator: " ")
     #expect(paneCommandIsLong(long))
     try await renderPane(toolThing(command: long), name: "pane-tool-long")
+    // The narrowest panel that `panelSize` gives (692 points, M20) has a
+    // narrower pane, so the read of the cap of four lines is by eye.
+    try await renderPane(toolThing(command: long), name: "pane-tool-long-narrow", size: CGSize(width: 692, height: 580))
 }
 
 // A thing in doubt: the dashed tile, the calm reason box with the question

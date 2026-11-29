@@ -1,8 +1,9 @@
 import Foundation
 
 // The presses of the pane that act on the selection and on a controller
-// (plan of the two-part panel, Tasks 4 and 8; M13, M16, R808, R810), and
-// the keys and the search of the panel (Task 8, B10, M22). Each
+// (plan of the two-part panel, Tasks 4 and 8; M13, M16, R808, R810), the
+// keys and the search of the panel (Task 8, B10, M22), and the click on a
+// notification (Task 9, M15). Each
 // press is one function that the pane, its keys and the tests all call, so a
 // test proves the order of its steps: the model learns of the press before
 // the controller acts, because the app applies the output before a check or
@@ -75,6 +76,113 @@ func settlePanel(_ model: PanelModel, presenter: Presenter) {
     if let search = model.search {
         let preview = panelPreview(search.pick, in: presenter.panelSearchList(search.query))?.id
         if preview != search.pick { model.pickResult(preview) }
+    }
+}
+
+/// PanelClickTarget is what a click on a notification of one update shows in
+/// the panel (M15, `Presenter.panelClickTarget`).
+enum PanelClickTarget: Equatable {
+    /// A row that `tab` lists: the update, or the Docker group that shows
+    /// the clicked entry, which then opens (`entry`). An entry that the
+    /// group lists but does not show (put aside until tomorrow,
+    /// `tomorrowUntil`) gives the group with no entry, so the pane opens on
+    /// its main entry and never claims to show an entry that it does not
+    /// draw.
+    case row(Thing.ID, tab: UrgencyTab, entry: Thing.ID?)
+    /// An update or a Docker group that the output lists but that no tab
+    /// shows, because it is put aside until tomorrow (`Presenter.screen(for:pending:now:)`): its
+    /// tab, with no change of the selection. It did not leave, so a gone
+    /// result would say that Flare has no proof of a fix, and the panel never
+    /// shows an update that the person or their agent put aside.
+    case tab(UrgencyTab)
+    /// An update that the person ignored and no scan applied yet: the
+    /// Ignored list, where its row has "Show again". Its gone result would
+    /// say that Flare has no proof of a fix, which is not why it left.
+    case ignored
+    /// The gone result of the row in `tab`: the update that the output no
+    /// longer lists, or the Docker group that the output lists with the entry
+    /// but that has no entry left to show (`noDockerEntryLeft`), which its
+    /// pane says.
+    case gone(Thing.ID, tab: UrgencyTab)
+}
+
+extension Presenter {
+    /// panelClickTarget decides what a click on a notification of `id`
+    /// shows (M15). The row of an entry of the Docker group is the group
+    /// (R810, point 10). A row is listed when the output lists it in a tab,
+    /// as the settle sees the rows (`panelOutputRows`). The tab of a gone
+    /// result is the tab of the update as the app last saw it (the output, or
+    /// the item that a scan dropped, `lastShown`), or the tab of the group row
+    /// for an entry that left the group, else the shown tab, for a click that
+    /// launched Flare on an update that its first output no longer lists.
+    func panelClickTarget(_ id: Thing.ID) -> PanelClickTarget {
+        if pendingIgnores.contains(where: { $0.thingID == id && $0.state.hidesThing }) { return .ignored }
+        let row = panelRow(of: id)
+        let lists = panelOutputRows(self)
+        if let tab = UrgencyTab.allCases.first(where: { lists[$0]?.contains(row) == true }) {
+            let shown = row != id && dockerGroup(row)?.entries.contains { $0.id == id } == true
+            return .row(row, tab: tab, entry: shown ? id : nil)
+        }
+        // A Docker group that the output lists but no tab shows is put aside
+        // as a whole, unless no entry of it is left to show, which its gone
+        // pane says (`noDockerEntryLeft`).
+        if let listed = thing(row), !noDockerEntryLeft(row) {
+            return .tab(UrgencyTab.of(when: listed.when))
+        }
+        let known = thing(row) ?? lastShown(row)?.thing
+        // An entry that left the Docker group was seen in the pane of the
+        // group, so its gone result shows in the tab of the group row, and
+        // "Next" goes back there; the tab of its own urgency can be a tab
+        // that does not list the group.
+        if known?.kind == "docker_entry",
+            let tab = UrgencyTab.allCases.first(where: { tab in
+                lists[tab]?.contains { thing($0)?.kind == dockerGroupKind } == true
+            })
+        {
+            return .gone(row, tab: tab)
+        }
+        return .gone(row, tab: known.map { UrgencyTab.of(when: $0.when) } ?? shownTab)
+    }
+}
+
+/// settleAndShow is the settle of the panel view, at each open, each change
+/// of the rows that the output lists, each click on a notification and each
+/// change of the gate below (`panelShowsGone`): `settlePanel`, then the
+/// click that waits (`PanelModel.show(thing:)`, M15). The click resolves
+/// after the settle, so it wins over the first row that the settle gives a
+/// tab at the first open (O2). It waits while the screen shows no results of
+/// a scan (the first scan, an engine that needs an update), because a click
+/// that launches Flare comes before the first output, and "not listed" would
+/// then be a guess; an all clear output ends the wait with no change of the
+/// rows, so the change of the gate is a trigger too. It is a step of the
+/// person: the tab changes through `pressTab` (which ends a held result,
+/// closes the search and leaves the Ignored list) and the row through
+/// `pressRow`, so R810 holds as for a click on the tab bar and on the row. An
+/// entry of the Docker group selects the group row first, then opens the
+/// entry, or the main entry for an entry that the group does not show, and
+/// asks the pane to scroll it into sight (`revealEntry`); a gone update shows
+/// its gone result with no row (`clickGone`); an update that the person
+/// ignored shows the Ignored list; an update that is put aside until
+/// tomorrow shows only its tab.
+@MainActor
+func settleAndShow(model: PanelModel, checks: CheckController?, presenter: Presenter) {
+    settlePanel(model, presenter: presenter)
+    guard model.clicked != nil, panelShowsGone(presenter.screen.state), let id = model.takeClick() else { return }
+    switch presenter.panelClickTarget(id) {
+    case .row(let row, let tab, let entry):
+        pressTab(tab, model: model, checks: checks, presenter: presenter)
+        pressRow(row, tab: tab, model: model, checks: checks, presenter: presenter)
+        // The row of an entry is its Docker group. An entry that the group
+        // does not show opens the main entry, so an entry that the person
+        // opened before does not stay open under a click on another one.
+        if row != id { model.revealEntry(entry.map { .entry($0) } ?? .main, of: row) }
+    case .ignored:
+        model.showIgnored()
+    case .tab(let tab):
+        pressTab(tab, model: model, checks: checks, presenter: presenter)
+    case .gone(let row, let tab):
+        pressTab(tab, model: model, checks: checks, presenter: presenter)
+        model.clickGone(row, in: tab)
     }
 }
 

@@ -26,15 +26,15 @@ public final class MenuBarController: NSObject, PopoverControl {
     private var statusItem: NSStatusItem?
     private var panel: MenuPanel?
     /// The hosting view of the content, made at the first show. A hosting
-    /// view in a panel that never showed could run the popover's first
-    /// appear at launch, and the popover takes that appear as an open (it
+    /// view in a panel that never showed could run the first appear of the
+    /// panel's view at launch, and the view takes that appear as an open (it
     /// tells the notifier that the panel is open, R703). So the first appear
     /// waits for the first open, as it did in the MenuBarExtra window.
     private var host: NSHostingView<AnyView>?
     /// The icon rectangle of the last show of the panel. `topLeft` uses it
     /// when the icon has no place now: with "Automatically hide and show
     /// the menu bar", the bar may hide while the person moves from the icon
-    /// into the popover and presses "Settings…" (R795).
+    /// into the panel and presses "Settings…" (R795).
     private var lastIcon: CGRect?
     /// True when macOS 27 sends the clicks on the icon as sessions to this
     /// controller. Then the button has no action, and macOS highlights the
@@ -71,9 +71,8 @@ public final class MenuBarController: NSObject, PopoverControl {
     /// setContent gives the view of the panel. Before the first show it is
     /// kept; after it, the root of the panel's hosting view changes.
     public func setContent<Content: View>(_ content: Content) {
-        // The clip rounds the corners and changes no size, so the fit of the
-        // panel to its content (fitsPanelToContent) still sees the whole
-        // content area of the panel.
+        // The clip rounds the corners and changes no size: the content fills
+        // the frame that `present` gives the panel (panelSize, R803).
         let rounded = AnyView(
             content.clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)))
         self.content = rounded
@@ -288,22 +287,27 @@ public final class MenuBarController: NSObject, PopoverControl {
         guard let panel, let (icon, screens) = iconAndScreens() else {
             return false
         }
-        // Which screen holds the icon does not depend on the panel's size.
-        // This check comes before the first hosting view is made, so a show
-        // with no place does not run the popover's first appear.
-        guard panelOrigin(icon: icon, panelSize: .zero, screens: screens) != nil else {
+        // The size and the place come from the screen of the icon, and both
+        // are nil when no screen holds it. This check comes before the first
+        // hosting view is made, so a show with no place does not run the
+        // panel's first appear.
+        guard let size = panelSize(icon: icon, screens: screens),
+            let origin = panelOrigin(icon: icon, panelSize: size, screens: screens)
+        else {
             return false
         }
         let host = self.host ?? makeHost(in: panel)
-        // The content may have changed while the panel was closed. The
-        // panel takes the content's size now, and fitsPanelToContent keeps
-        // the height with the content while the panel shows.
-        host.layoutSubtreeIfNeeded()
-        let size = host.fittingSize
-        guard let origin = panelOrigin(icon: icon, panelSize: size, screens: screens) else {
-            return false
-        }
+        // The two-part panel has a fixed size (M20, R803), made again at each
+        // show from the screen of the icon, so a new screen or a moved Dock
+        // gets the right size. The content fills it, and each part of the
+        // content scrolls inside it; the content never sizes the panel.
         panel.setFrame(panel.frameRect(forContentRect: NSRect(origin: origin, size: size)), display: false)
+        // The content may have changed while the panel was closed: a click
+        // on a notification selected another row (M15). The layout applies
+        // the updates that wait now, so that the first frame can show that
+        // row and not the one before it. No test can show this; the owner
+        // checks it live (`docs/QA.md` section 4bt, item 62).
+        host.layoutSubtreeIfNeeded()
         lastIcon = icon
         // The panel does not activate Flare by itself, and keys such as ⌘R
         // need Flare active and the panel key. This activation worked in
@@ -356,6 +360,12 @@ public final class MenuBarController: NSObject, PopoverControl {
     /// puts it in the panel (see `host`).
     private func makeHost(in panel: MenuPanel) -> NSHostingView<AnyView> {
         let host = NSHostingView(rootView: content)
+        // The frame of the panel comes from panelSize, and the root view
+        // fills any size. With the default options the hosting view would
+        // add the minimum, ideal and maximum sizes of the content as limits
+        // of the window, which could fight that frame or move it on a
+        // change of the content; with none, the frame alone decides.
+        host.sizingOptions = []
         panel.contentView = host
         self.host = host
         return host
@@ -434,13 +444,17 @@ extension MenuBarController: @preconcurrency NSStatusItemExpandedInterfaceDelega
 }
 #endif
 
-/// MenuPanel is the window of the popover. A borderless panel cannot become
-/// key by default, and the popover needs the key state for its keys.
+/// MenuPanel is the window of the two-part panel. A borderless panel cannot
+/// become key by default, and the panel needs the key state for its keys
+/// (the hidden key buttons of `Panel/KeyButtons.swift`) and for the focus of
+/// its search field.
 private final class MenuPanel: NSPanel {
-    /// Called for Escape that no view of the popover took. The popover's
-    /// own Esc key goes back from an open view (PopoverCommand.back), and
-    /// is off on the main view, so there Escape closes the panel, as it may
-    /// in a MenuBarExtra window. The owner checks it live.
+    /// Called for Escape that no view of the panel took. The panel's own
+    /// Escape key (`PanelCommand.escape`) closes the search, then leaves the
+    /// Ignored list, and is off when there is neither, so then Escape comes
+    /// here and closes the panel, as it may in a MenuBarExtra window (M22).
+    /// The search field runs Escape itself while it has the focus, with the
+    /// same rule. The owner checks it live.
     var onEscape: (@MainActor () -> Void)?
 
     override var canBecomeKey: Bool { true }

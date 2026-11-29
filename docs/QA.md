@@ -1577,6 +1577,99 @@ The Settings window opens under the menu bar icon at every open, as the popover 
 
 If a step fails, run `/usr/bin/log show --last 5m --info --predicate 'process == "Flare"'` right after it and send the output to the agent.
 
+## 4bt. The two-part panel, please verify
+
+The menu bar panel is now the two-part panel of the plan `docs/superpowers/plans/2026-11-28-two-part-panel.md`: the list of updates on the left and the fix of the selected update on the right, 780 by 580 points (Task 9, the switch). The rulings are R796 to R813. The agents drew every state with test data and walked the presses in tests; they never opened the app, never saw a real window, and never pressed a real key. Steps 7 to 11 of section 4br describe the old popover; the steps below replace them. Before the steps, install the new build (the owner runs `make app`, then `make install`). Do the steps on macOS 27 first, then steps 1, 2, 3, 32 and 52 on the macOS 15 or the macOS 26 Mac.
+
+Open and size (M20, B7, R803):
+
+1. **The size.** Click the icon: the panel is 780 by 580 points, its top 4 points under the icon, and the whole of the list, the pane, the action bar and the status line shows, with no blank band and no part cut off.
+2. **A small screen.** On the smallest screen you have, or with a large Dock at the bottom, open the panel: it is never taller than the room under the icon minus 8 points, never lower than 420 points, and its top stays under the icon; say where its bottom is.
+3. **The edges.** Move the Flare icon near the right end of the menu bar and open the panel: it stays 4 points inside the screen edge.
+4. **Another screen.** With two screens of different sizes, open the panel from the menu bar of the larger screen, close it, then open it from the menu bar of the smaller screen: the panel has the size of steps 1 and 2 for that screen.
+5. **A close and an open.** Select a row in each tab, close the panel and open it again: each tab still selects the same row (M14).
+6. **Copy and paste.** Copy a command in the pane, paste it in Terminal (the panel closes), and open the panel again: the same update is selected.
+7. **The look.** Compare the panel with the prototype pictures in `docs/design/ui/mockups-2026-11-28/shots/` in the light and the dark look, and change "Appearance" in Settings: the panel follows it.
+8. **The menus and a click outside.** Open the more menu (the "…" button), then click outside the panel; do the same with the menu of "Open in Claude": the panel closes, and one click on the icon right after opens it once.
+
+List and selection (R799, R810):
+
+9. **Tabs.** Change tabs: each tab keeps its own selected row.
+10. **Scroll.** In a long list, a pane with 60 flaws, a repo with 24 folders and the Docker group, scroll each part: the action bar and the status line stay in view.
+11. **Hover.** Move the pointer over rows, buttons, links, a flaw row, a header link and "Release notes": each shows its hover fill or the pointer of a link.
+12. **Tooltips.** Hold the pointer over the "Update" pill ("Flare <version> is available"), the scan button ("Scan now (⌘R)"), the search button ("Search (/)") and the main button: each shows its tooltip.
+13. **Text selection.** Select and copy the pane title, a step and a command.
+14. **VoiceOver.** VoiceOver reads a row (its name and effort), the tabs with their counts, and the main button.
+
+The pane, Check again and Ignore (R808, R810):
+
+15. **Ignore and Undo.** Ignore an update and press "Undo" within 5 seconds: it comes back, selected. Ignore another one and let the note run out: the row at its place is selected.
+16. **Two Ignores.** In one tab, ignore two updates quickly, the second before the note of the first goes: say what is selected after each one (R810, point 15).
+17. **Show again.** In the Ignored list, press "Show again" on each row until the list is empty: the panel goes back to the updates (M5).
+18. **Fixed.** Update an app outside Flare, then press "Check again" on it: its row stays with "Fixed" until "Next", and "Next" selects the row at its place.
+19. **Fixed N flaws.** Before a "Check again" that fixes the update, press "Show all N flaws": say whether the flaws under "Fixed N flaws" show folded or unfolded (both can happen, by the order of the new output and the end of the check).
+20. **A fix that empties its tab.** Fix the last update of a tab and press "Check again": the panel stays on that tab with "Fixed" until "Next"; then say which tab shows (R810, points 8 and 22).
+21. **A held result over a scan.** Press "Check again" on an update that is not fixed, then start a scan with ⌘R that no longer lists the update (for example after you update it outside Flare): the result stays until you press "Next" or click a row, then the gone result shows (R810, point 8).
+22. **A result under a new ID, with no hold (if it occurs).** You cannot make this happen on purpose. If a check finds an update under a new ID while the panel is closed, the new row is selected and shows no result block (R810, point 21).
+23. **Ignore during a check.** Press "Check again" on the last update of a tab and ignore it before the check ends: the panel keeps that tab with "<tab> is empty" until the check ends, then shows another tab (R810, point 24).
+24. **The repo plan.** With Claude Desktop as the first editor, the header and the action bar both say "Open in Claude" and open the same link; open the editor menu and pick another editor; open a step far down: it scrolls into view.
+
+The Docker group (R811):
+
+25. **Entries.** Open the group: the main entry is open; open another entry: the first closes, and the opened entry scrolls into view.
+26. **A click on an entry.** In the Docker group, click a closed entry whose head is in view: the entry opens, and the pane does not jump.
+27. **A scan.** After a scan that changes the main entry, the pane does not scroll by itself.
+28. **The held main entry.** Press "Check again" in the bar of the group: the pane shows the main entry as its own update; click the group row: say whether the scroll place of the pane looks right.
+29. **The words of an entry.** Under an entry "No fix yet for …" the reason word is "Fix"; an entry whose fix is to read its advisory says "Read the advisory of the flaw below: it says which version fixes the flaw." over its flaws (B15).
+30. **Limits.** A fixed entry has no line "N images left" (R811, point 1), and an entry that is not the main entry has no prompt of its own (R811, point 7); say if you miss either.
+31. **Ignore an entry during a check.** Press "Check again" in the bar of the group, then press "Ignore" on another entry of the same group before the check ends: the group row stays selected, the tab does not change, and when the check ends its result shows at the top of the group pane (R810, point 23). Say what the pane shows while the check runs.
+
+Header and status line (R812):
+
+32. **The more menu.** The more menu shows "Settings…" (⌘,), "Ignored updates" (gray when nothing is ignored), "Update to Flare <version>…" only while an update is ready, and "Quit Flare" (⌘Q), with their key signs.
+33. **The lamp.** Compare the color and the words of the status line with the Health tab of Settings at the same time: green, warm or red, the same verdict, and "Checked <time>".
+34. **Reduce motion.** With Reduce motion on, start a scan while a message shows (for example "Notifications are off"): "Scanning…" shows above the message box.
+35. **Before the first scan.** At the first launch after a fresh install, look at the panel before the first scan starts: the lamp is red with "Flare needs attention" for a moment at most (R812, point 13).
+36. **Each message.** As each one comes, check the status line: old data, a failed scan, notifications off ("Turn on" or "Allow"), Docker off ("Launch Docker"), and the Chrome note ("Open Settings", then the drag helper).
+
+Keys and search (M22, R813):
+
+37. **The arrows.** One press of the down arrow moves one row, and the list scrolls to the selected row and does not scroll by itself.
+38. **Keys after a click.** Click a row, then press the down arrow and Return; click a button or a link in the pane, then press the down arrow: the keys still act on the list and the pane.
+39. **Keys after a text selection.** Select a word in the pane, then press the down arrow and Return: the next row of the list is selected, and Return runs its main button.
+40. **Return.** Select an update and press Return: the main button runs once (also "Open in Claude" and "Open <app>").
+41. **The tab keys.** Press 1, then 2, then 3: each key shows its tab.
+42. **⌘I after an Ignore.** Ignore an update, then press ⌘I: the update that the pane shows now is ignored too. Both marks are real: press "Show again" on both rows of the Ignored list after.
+43. **⌘K after an Ignore.** Ignore an update, then press ⌘K: "Check again" runs on the update that the pane shows now.
+44. **⌘Z after an Ignore.** Ignore an update, then press ⌘Z while the note shows: the update comes back.
+45. **⌘R.** With the panel open, press ⌘R: a scan starts.
+46. **⌘,.** With the more menu closed, press ⌘,: the Settings window opens once.
+47. **⌘Q.** With the more menu closed, press ⌘Q: Flare quits.
+48. **Escape.** Escape closes the search, then the Ignored list, then the panel; Escape in the search field closes only the search.
+49. **The search field.** `/` and ⌘F open the search with the focus in the field (its focus ring shows); while you type, 1 2 3 and ⌘Z type into the field; after a click on a result the field keeps the focus; when the search closes, 1 2 3, ⌘I and ⌘K work again.
+50. **Return in the search.** Type a letter and press Return at once: the main button of the first result runs once; type a query and press Escape: nothing opens.
+51. **⌘F with a query.** Press ⌘F while a query shows: the whole query is selected, so the next key replaces it.
+
+Notifications (M15):
+
+52. **An update.** Close the panel and click a Flare notification of one update: the panel opens on its tab with its row selected.
+53. **A Docker entry.** Click a notification of a Docker entry: the Docker group is selected, that entry is open and in view.
+54. **An entry in a group that shows.** Select the Docker group and open an entry near its top, then click a notification of an entry far down the group: that entry opens and is in view.
+55. **A gone update.** Click a notification of an update that you fixed since: its gone result ("Fixed" or "no proof") shows with no row selected, and "Next" goes on.
+56. **A fixed update and an all clear list.** Fix the only update of the list outside Flare and start a scan with ⌘R, so the list says that all is clear; then click an old notification of that update: the panel shows the tab of that update, and the pane shows its gone result ("Fixed" or "no proof") with "Next", with no row selected, at once and not only at a later open of the panel.
+57. **A tab.** Click a notification of several Urgent updates: the panel shows the Urgent tab.
+58. **"Open Flare".** Press "Open Flare" on the welcome window: the panel opens.
+59. **"Flare cannot see".** Click the notification "Flare cannot see": Settings opens on the Health tab.
+60. **While the panel shows.** With the search or the Ignored list open, click a notification of one update: the search or the Ignored list closes and the update shows.
+61. **The panel is open.** With the panel open and a row selected, click a notification of another update: say whether the panel shows that update on its tab after the click on the banner.
+62. **No old frame.** Select a row, close the panel, then click a notification of another update: from its first frame, the panel shows that update; no frame shows the row that was selected before.
+63. **An update you just ignored.** Ignore an update, then click its notification before the next scan: the Ignored list opens, and its row has "Show again".
+64. **An update put aside.** The panel has no button for "until tomorrow". In Terminal, make the short name `flare-engine` as `README.md` section 4, "The engine in a terminal", says (`alias flare-engine=/Applications/Flare.app/Contents/MacOS/flare-engine`), then run `flare-engine tomorrow --thing <ID> --until <time>` (the ID from `flare-engine last`, the time in RFC 3339, at most 48 hours ahead; type `yes`), then start a scan with ⌘R and click a notification of that update: only its tab shows, and its row does not show. Run `flare-engine tomorrow --thing <ID> --clear` after.
+65. **Flare not running.** Quit Flare and click a notification of one update: Flare starts, and once its first output shows, the update is selected.
+66. **Flare not running, and the update is fixed.** Fix the only update of the list outside Flare and start a scan with ⌘R, so the list says that all is clear. Quit Flare, then click the old notification of that update: Flare starts, and once its first output shows, the pane shows the gone result ("Fixed" or "no proof") with "Next" and with no row selected, in the tab that shows, at once and not only at a later open of the panel. (Item 56 is the same click while Flare runs.)
+
+If a step fails, run `/usr/bin/log show --last 5m --info --predicate 'process == "Flare"'` right after it and send the output to the agent.
+
 ## 5. Decisions that wait for the owner
 
 1. **Approve a convention change.** Task 21 added the agent access exception to `docs/conventions/inventory-stays-on-the-mac.md` (findings may go to the agent's model provider after the owner turns agent access on). It matches engine design section 12.2, but AGENTS.md says a convention changes only with the owner's approval.

@@ -148,7 +148,7 @@ make install
 
 This quits Flare (`killall Flare`) and waits about 5 seconds until it exits. Then it removes `/Applications/Flare.app`, copies `build/Flare.app` there with new files and opens it. It does not build: run `make app` (or `make notarize`) first. When `build/Flare.app` is missing or is not a valid signed build, it stops before it quits Flare or removes anything. When Flare does not quit, it stops and changes nothing.
 
-The same steps by hand: quit Flare (choose "Quit Flare" in the gear menu of the popover, press ⌘Q while the popover is open, or run `killall Flare`), then run:
+The same steps by hand: quit Flare (choose "Quit Flare" in the more menu (the "…" button) of the panel, press ⌘Q while the panel is open, or run `killall Flare`), then run:
 
 ```sh
 rm -rf /Applications/Flare.app
@@ -163,14 +163,14 @@ If macOS blocks the app, open it from System Settings, Privacy & Security.
 ### First steps in the app
 
 1. At the first launch, the welcome window opens while the first scan runs. Its pages say what Flare checks, let you choose the folders that hold your code, ask about notifications and offer to start Flare at login. The last page also has the agent access switch, which asks you before access goes on. You can skip each page, and "Back" goes to the page before. After it, Flare is in the menu bar. When the first launch is from the disk image, the welcome shows its Login page once more at the first launch from Applications, where start at login works.
-2. Open the Settings window with the gear in the popover ("Settings…", or ⌘,). It has six tabs, each a grouped form:
+2. Open the Settings window with the more menu (the "…" button) of the panel ("Settings…", or ⌘,). It has six tabs, each a grouped form:
    - **General:** the switch "Notifications" with the state of macOS notifications, the time of the daily summary, the switch "Scan when something changes" (on: Flare scans when the feed has new data, or when an app, a repo or Docker changes, and once a day; off: once a day and when you press Scan now), start at login, and "Appearance" ("System", "Light" or "Dark").
    - **Code Folders:** the folders that Flare scans for lock files and Dockerfiles, and the switch "Scan Git worktrees".
    - **Agent Access:** turn it on to let your local agent read the results, then pick your agent in "Connect an agent" to see its setup.
    - **Health:** the verdict ("Flare is working" or "Flare needs attention"), the last scan, the age of the vulnerability data, the feed (`Feed: ...`), the problems and anything that Flare could not check.
    - **Sources:** the data sources, their licenses and the NVD notice.
    - **About:** the version, the update controls of a release build and the contact link.
-3. macOS asks about notifications on the Notifications page of the welcome window, when you press "Turn On Notifications". No launch asks. While notifications are off, the popover shows "Notifications are off" with a button that asks macOS, or that opens System Settings when you said no to macOS before. Flare records a notification as sent only while macOS allows its notifications.
+3. macOS asks about notifications on the Notifications page of the welcome window, when you press "Turn On Notifications". No launch asks. While notifications are off, the panel shows "Notifications are off" with a button that asks macOS, or that opens System Settings when you said no to macOS before. Flare records a notification as sent only while macOS allows its notifications.
 
 ## 3. Agent access (MCP)
 

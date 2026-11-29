@@ -10,12 +10,13 @@ import Foundation
 
 /// The one step of a Docker entry whose fix is to read the advisory
 /// (`check_advisory`, R464 and R562), in place of the engine's step, which
-/// names the advisory by its ID or its link, which the popover's lists never
-/// show (R544). Without it the open entry of the group view would show no
-/// step at all and tell the person nothing to do (controller ruling on
-/// Task 5), so it points to the detail view of the entry, where the advisory
-/// and its link are.
-let dockerAdvisoryStep = "Read the advisory in Details: it says which version fixes the flaw."
+/// names the advisory by its ID or its link, which the lists never show
+/// (R544). Without it the open entry would show no step at all and tell the
+/// person nothing to do (controller ruling on Task 5). It points to the
+/// flaws of the open entry, which show under its fix in the panel, each row
+/// with its advisory (M18); the "Details" view that the old words named is
+/// gone (O1, B15).
+let dockerAdvisoryStep = "Read the advisory of the flaw below: it says which version fixes the flaw."
 
 /// dockerEntrySteps gives the steps of a Docker entry that the open entry of
 /// the group view shows: the visible steps (R544), and for an advisory to

@@ -4,25 +4,25 @@ import SwiftUI
 import os
 
 /// FlareApp is the menu bar app (app stages design, section 4, stage 1): the
-/// spark icon of the owner's design of 2026-11-08 and the popover of board
-/// D, read only.
+/// spark icon of the owner's design of 2026-11-08 and the two-part panel of
+/// the plan of 2026-11-28.
 @main
 struct FlareApp: App {
     // The delegate makes the notifier before the app finishes launching, so
     // a click on a notification that launches Flare finds its delegate.
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     // The model is made when the app starts, because the body reads it for
-    // the launch behavior of the welcome below. Its init gives the popover's
+    // the launch behavior of the welcome below. Its init gives the panel's
     // content and icon to the menu bar controller (R794), so the first scan
     // runs at launch and not at the first open.
     @StateObject private var model = AppModel()
 
-    // The popover is not a scene: Flare's own menu bar item and panel
+    // The panel is not a scene: Flare's own menu bar item and panel
     // (`AppDelegate.menuBar`) hold it, because no macOS has a public call
     // that opens a MenuBarExtra window from code (R794).
     var body: some Scene {
         // The Settings window opens only from a press of the person in Flare
-        // (the gear or ⌘,, "Learn more", a click on the notification "Flare
+        // (the more menu or ⌘,, "Learn more", a click on the notification "Flare
         // cannot see", "Add folders…" and the welcome window), always
         // through `SettingsFront.open`, which shows the Dock icon while the
         // window is open and brings it to the front (R765). The "Settings…"
@@ -41,7 +41,7 @@ struct FlareApp: App {
                 update: model.update
             )
             // The Health tab's "Scan now" goes through the same scheduler
-            // as the popover's, so one scan runs at a time.
+            // as the panel's, so one scan runs at a time.
             .environment(\.scanNow, ScanNowAction { [model] in model.scanNow() })
         }
         // With no MenuBarExtra scene (R794), SwiftUI shows the first scene at
@@ -76,22 +76,24 @@ struct FlareApp: App {
     }
 }
 
-/// PopoverContent is the content of the popover's panel, which the model
-/// gives to `AppDelegate.menuBar`. It observes the model, as the scene that
-/// held the popover before R794 did, so a change that the model tells
-/// draws the popover again.
+/// PopoverContent is the content of Flare's panel, the two-part panel
+/// (`PanelView`), which the model gives to `AppDelegate.menuBar`. It
+/// observes the model, as the scene that held the old popover before R794
+/// did, so a change that the model tells draws the panel again. The panel
+/// has a fixed size (`panelSize`, R803), so nothing here fits it to its
+/// content.
 struct PopoverContent: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        // The header says "Checked 2 min ago", and turns it warm when a
-        // safety scan was missed; the timeline redraws it each minute
-        // while the popover is open.
+        // The status line says "Checked 2 min ago", and turns warm when a
+        // safety scan was missed; the timeline redraws it each minute while
+        // the panel is open.
         TimelineView(.periodic(from: .now, by: 60)) { context in
             UpdateObserver(model: model.update) { ready in
                 NoCodeObserver(folders: model.folders, presenter: model.presenter) { noCode in
-                    PopoverView(
-                        presenter: model.presenter, router: model.router, now: context.date,
+                    PanelView(
+                        presenter: model.presenter, model: model.panel, now: context.date,
                         scanNow: model.scanNow,
                         notice: model.notice, chooser: model.chooser,
                         findClaude: { SystemClaudeDesktop().editor() },
@@ -115,12 +117,6 @@ struct PopoverContent: View {
             // (NSWorkspace); the render tests give a fixed source.
             .environment(\.iconSource, WorkspaceIcons())
         }
-        // The panel can keep its old height when the content gets
-        // shorter, with the content in its middle (R663, R665). The fit
-        // wraps all the content of the panel, because it compares the
-        // height that the whole content asks for with the whole content
-        // area of the panel.
-        .fitsPanelToContent()
     }
 }
 
@@ -134,7 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// first. The first reader makes it, and the static keeps it for the
     /// life of the app: the notification center keeps its delegate weak.
     static let notifier: SystemNotifier? = SystemNotifier.makeIfBundled()
-    /// Flare's own menu bar item and the popover's panel (R794), for the life
+    /// Flare's own menu bar item and its panel (R794), for the life
     /// of the app. It is static for the reason of `notifier`: the model gives
     /// it the content and the icon, and the notifier's click handler opens
     /// it. Its init makes no AppKit object, so either may come first.
@@ -146,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // lost. Reading the notifier makes it, and makes it the delegate.
         _ = Self.notifier
         // The stored appearance (R706) is applied before any window exists,
-        // so the popover and the Settings window never show in the other
+        // so the panel and the Settings window never show in the other
         // look first.
         AppearanceSetting.apply(AppearanceSetting.choice(in: DefaultsChoiceStore()), to: NSApp)
     }
@@ -176,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// scene: the welcome window, which is empty at a launch with no
     /// welcome, and which would show the welcome again after it closed in
     /// this session. Returning false asks AppKit to do nothing, which is
-    /// right for a menu bar app: the popover opens from the icon (R746).
+    /// right for a menu bar app: the panel opens from the icon (R746).
     /// This covers every reopen; a welcome window that closes itself when it
     /// has no content would cover only the launch with no welcome, and
     /// would flash.
@@ -215,10 +211,10 @@ struct WelcomeWindow: View {
         WelcomeView(
             model: model, presenter: app.presenter,
             openFlare: {
-                // The welcome ends first and the popover opens one pause
+                // The welcome ends first and the panel opens one pause
                 // later, so that a deactivation that the change to an
                 // accessory app causes comes before the open, not after it:
-                // the popover closes when Flare is not active (R775). The
+                // the panel closes when Flare is not active (R775). The
                 // show activates "regardless", because macOS can refuse the
                 // plain call for an accessory app (R748, R765, R794).
                 app.settings.front.endWelcome(thenOpen: { _ = AppDelegate.menuBar.show() })
@@ -228,7 +224,7 @@ struct WelcomeWindow: View {
                 app.settings.tab = .folders
                 // macOS can refuse to bring an app with no Dock icon
                 // forward, so the Settings window opens through the same
-                // front as from the popover, which makes Flare a regular app
+                // front as from the panel, which makes Flare a regular app
                 // while Settings is open (R765).
                 app.settings.front.open { openSettings() }
             })
@@ -288,8 +284,8 @@ private final class WelcomeFrontView: NSView {
     }
 }
 
-/// NoCodeObserver gives its content whether the popover's main view ends
-/// with the quiet row "Flare checks no code yet." (showsNoCodeRow, welcome
+/// NoCodeObserver gives its content whether the panel's list ends with the
+/// quiet row "Flare checks no code yet." (showsNoCodeRow, welcome
 /// design section 8). It observes the folders, and the presenter for the
 /// scan state, because AppModel does not publish their changes for this
 /// view. With no folders model (no engine in the bundle), the row never
@@ -332,10 +328,10 @@ struct UpdateObserver<Content: View>: View {
 @MainActor
 final class AppModel: ObservableObject {
     let presenter = Presenter()
-    /// The views opened on top of the popover's main view. The model keeps
-    /// them for the life of the app, so the popover opens where the person
-    /// left it.
-    let router = PopoverRouter()
+    /// The selection of each tab of the panel, its gone results and what
+    /// its list shows (R799). The model keeps it for the life of the app, so
+    /// the panel opens where the person left it (M14).
+    let panel = PanelModel()
     /// The teller decides when a scan may record its notifications as sent,
     /// and shows the banner of a scan that recorded. It keeps the switch
     /// "Notifications" of the General tab in the app's defaults (R669), and
@@ -347,8 +343,8 @@ final class AppModel: ObservableObject {
     /// plan design, section 4.5).
     let chooser = EditorChooser(environment: MacEditorEnvironment(), store: DefaultsChoiceStore())
     /// The tab of the Settings window, kept for the life of the app, so the
-    /// gear opens the tab that the person last saw, and the "Learn more" link
-    /// of the popover footer can open the Health tab.
+    /// more menu opens the tab that the person last saw, and "Learn more" of
+    /// the status zone of the panel can open the Health tab.
     let settings = SettingsNavigation()
     /// Start at login, through SMAppService.mainApp (ruling R197). It is off
     /// until the person turns it on in the General tab.
@@ -359,21 +355,21 @@ final class AppModel: ObservableObject {
     /// The Agent access tab of the Settings window (ruling R191); nil when
     /// the engine is missing, for the same reason.
     let agent: AgentModel?
-    /// Ignore and Undo of the popover's card (popover redesign, spec 4); nil
+    /// Ignore and Undo of the panel's action bar and note; nil
     /// when the engine is missing, because then no mark can be written.
     let ignore: IgnoreController?
-    /// The sentence that the popover shows in place of the lists when no
+    /// The sentence that the panel shows in place of the lists when no
     /// scan can run; nil when the engine is in the bundle.
     let notice: String?
     /// The check of one thing, on the scheduler (check again design, section
     /// 5); nil when the engine is missing.
     let check: CheckController?
-    /// "Launch Docker" of the bottom line: it opens Docker.app and checks
+    /// "Launch Docker" of the status zone: it opens Docker.app and checks
     /// the images when Docker answers (R761); nil when the engine is
     /// missing.
     let dockerLaunch: DockerLaunch?
     /// "Open Settings" of the Chrome note: it opens Full Disk Access and
-    /// checks the Mac area the next time the popover shows (R766); nil when
+    /// checks the Mac area the next time the panel shows (R766); nil when
     /// the engine is missing.
     let chromeAccess: ChromeAccessCheck?
     /// The update state (R678), driven by Sparkle in a release build. A local
@@ -433,31 +429,33 @@ final class AppModel: ObservableObject {
         // show a notification") and keeps an older footer in front as it is
         // (R735).
         teller.onHeldMissed = { [presenter] in presenter.summaryNotShown(cause: nil) }
-        // A click on a notification opens the popover at its thing (rulings
-        // R182 and R794). The model is made before the app finishes
+        // A click on a notification opens the panel at its thing (rulings
+        // R182, R794 and M15). The model is made before the app finishes
         // launching, before the menu bar item exists, and the notifier gives
         // a click that launched Flare as soon as this handler is set (R207).
-        // So the popover opens in a task after this turn of the main actor.
+        // So the panel opens in a task after this turn of the main actor.
         // A show before the item exists waits, and the install at the end of
         // the launch runs it. A show that finds no place for the panel in the
         // first 2 seconds after the install tries again for about 2 seconds,
         // because the new icon gets its place a short time after it is made,
         // and the click that launched Flare can come after the launch ends.
-        // A show that still finds no place opens nothing; the route stays and
-        // the next click on the icon shows the thing. This comes before the
+        // A show that still finds no place opens nothing; the request stays
+        // in the panel model and the next open of the panel shows the thing.
+        // The thing itself resolves at the next settle of the panel, once a
+        // scan output lists the rows (`settleAndShow`). This comes before the
         // engine check, so a click also opens a bundle without its engine,
-        // where the popover says what is wrong.
-        AppDelegate.notifier?.onOpen = { [router] target in
+        // where the panel says what is wrong.
+        AppDelegate.notifier?.onOpen = { [panel] target in
             // "Flare cannot see" opens the Health tab (ruling R703), and a
             // banner of several Urgent items or a summary with news opens a
-            // tab of the main view (ruling R788); the popover acts on both
-            // requests. An update opens Sparkle's window and not the
-            // popover, which would only cover it (R791).
+            // tab of the list (ruling R788); the panel acts on both requests.
+            // An update opens Sparkle's window and not the panel, which
+            // would only cover it (R791).
             switch target {
-            case .main: router.show(thing: nil)
-            case .thing(let id): router.show(thing: id)
-            case .tab(let tab): router.show(tab: tab)
-            case .health: router.openHealth()
+            case .main: panel.show(thing: nil)
+            case .thing(let id): panel.show(thing: id)
+            case .tab(let tab): panel.show(tab: tab)
+            case .health: panel.openHealth()
             case .update:
                 update.update()
                 return
@@ -522,8 +520,8 @@ final class AppModel: ObservableObject {
         // Only a scan that started after a mark was written applies it, so
         // the controller keeps the start of each scan of the scheduler.
         // A check does not turn the "Scan now" arrow of the header: its
-        // card says "Checking…", and a failed check could not clear the
-        // header (R673).
+        // action bar says "Checking…", and a failed check could not clear
+        // the header (R673).
         // The ignore controller needs the start of every scan (R547).
         scheduler.onScanStart = { [presenter, ignore] reasons in
             ignore.scanStarted()
@@ -544,11 +542,11 @@ final class AppModel: ObservableObject {
             Task { await eventWatch.reload() }
         }
         self.folders = folders
-        // The popover's quiet row needs the stored folders before the person
+        // The panel's quiet row needs the stored folders before the person
         // opens Settings, so the app reads them at launch. `flare-engine
         // settings` takes no lock, so the read never meets the first scan.
         Task { await folders.load() }
-        // The popover shows the result first; the banner follows. Only the
+        // The panel shows the result first; the banner follows. Only the
         // results of the scheduler's scans reach the teller: the output of
         // `last` below was shown when its scan ran (ruling R188).
         // The launch of Docker is made before the result handler, which
@@ -761,13 +759,13 @@ final class AppModel: ObservableObject {
         // A launch only reads the permission and never asks (welcome design,
         // section 4): a new person is asked on the Notifications page of the
         // welcome, a person of an older build was asked already, and after
-        // the welcome the popover's line "Notifications are off" asks when
+        // the welcome the panel's line "Notifications are off" asks when
         // the person wants. The first scan does not wait for the read: it
         // reads the gate as it stands and may record no notification.
         Task { [teller] in
             await teller.refreshPermission()
         }
-        // The popover's content observes the model (PopoverContent), so a
+        // The panel's content observes the model (PopoverContent), so a
         // change of the presenter also tells the model's observers, as it did
         // for the menu bar label before R794.
         presenterChanges = presenter.objectWillChange.sink { [weak self] _ in
@@ -777,10 +775,10 @@ final class AppModel: ObservableObject {
         // Flare runs, and a scan can be a day away (R593). So the app
         // reads it again when it becomes active (for example back from
         // System Settings after "Turn on") and when one of its windows
-        // becomes key, which the popover's panel does when it opens. Both
-        // are watched, because a click on the menu bar icon is not sure to
-        // make the app active; onAppear of the popover is not used, because
-        // the popover's panel keeps its views between opens (R794). The read
+        // becomes key, which the panel does when it opens. Both are
+        // watched, because a click on the menu bar icon is not sure to make
+        // the app active; onAppear of the panel's view is not used, because
+        // the panel keeps its views between opens (R794). The read
         // never asks, and it has the 10 second limit of ruling R210.
         for name in [NSApplication.didBecomeActiveNotification, NSWindow.didBecomeKeyNotification] {
             permissionObservers.append(
@@ -807,15 +805,15 @@ final class AppModel: ObservableObject {
     /// icon state, kept for the life of the app.
     private var iconChanges: AnyCancellable?
 
-    /// connectMenuBar gives the popover's content to Flare's own menu bar
+    /// connectMenuBar gives the panel's content to Flare's own menu bar
     /// item and keeps its icon with the presenter (R794). The init calls it
     /// last on both of its ends, so a bundle without its engine still has
-    /// the icon and the popover that says what is wrong.
+    /// the icon and the panel that says what is wrong.
     private func connectMenuBar() {
         AppDelegate.menuBar.setContent(PopoverContent(model: self))
         // Settings opens under the icon at every open (R795). It is set here
-        // and not passed by the popover, because the welcome window opens
-        // Settings with no popover.
+        // and not passed by the panel, because the welcome window opens
+        // Settings with no panel.
         settings.front.place = { AppDelegate.menuBar.topLeft(forWidth: $0) }
         // @Published gives the current state at once and each new state
         // before it is set, so the sink uses the value that it gets. The
@@ -863,7 +861,7 @@ final class AppModel: ObservableObject {
 /// SheetFolderPicker asks for code folders with the macOS open panel (ruling
 /// R191). The panel is a sheet on the window that asked for it, the Settings
 /// window or the welcome window: it takes the window's look, and it never
-/// blocks the popover or the rest of the app as an app-modal panel would.
+/// blocks Flare's panel or the rest of the app as an app-modal panel would.
 /// No test makes one; the tests use a fake.
 @MainActor
 struct SheetFolderPicker: FolderPicking {
@@ -889,8 +887,8 @@ struct SheetFolderPicker: FolderPicking {
         // The person pressed "Add folder…" in the Settings window, or
         // "Choose a folder…" in the welcome window, so that window is the key
         // window now. The check for NSPanel keeps the sheet off the
-        // popover's panel (an NSPanel, R794), should that panel be key: the
-        // popover closes when the sheet takes the focus, and the sheet would
+        // menu bar panel (an NSPanel, R794), should that panel be key: the
+        // panel closes when the sheet takes the focus, and the sheet would
         // go with it.
         if let window = NSApp.keyWindow, !(window is NSPanel) {
             let response = await panel.beginSheetModal(for: window)
@@ -910,7 +908,7 @@ struct SheetFolderPicker: FolderPicking {
 /// makeAccessAlert as a sheet on the window of the switch: the Settings
 /// window, or the welcome window, whose Done page has the same switch
 /// (rulings R191 and R779). Like the open panel, it never sits on the
-/// popover's panel and is never app-modal. No test makes one; the tests use
+/// menu bar panel and is never app-modal. No test makes one; the tests use
 /// a fake.
 @MainActor
 struct SheetAccessConfirmer: AccessConfirming {

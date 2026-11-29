@@ -15,8 +15,9 @@ import Testing
 /// exploited app first, and one High. The app has two steps, three flaws and
 /// the chips of the prototype, so the picture compares the layout and not
 /// the length of the words. One flaw is fixed in a version that the title
-/// does not name, so its row draws the fixed words.
-func sliceOutput() throws -> ScanOutput {
+/// does not name, so its row draws the fixed words. `extra` adds that many
+/// generic Urgent apps after the others, for a list that must scroll.
+func sliceOutput(extra: Int = 0) throws -> ScanOutput {
     func flaw(
         _ id: String, _ title: String, level: String, exploited: Bool = false, fixed: String = "157.0.1"
     ) -> [String: Any] {
@@ -45,7 +46,7 @@ func sliceOutput() throws -> ScanOutput {
         flaw("CVE-2026-21003", "Privilege escalation through the helper tool", level: "critical"),
         flaw("CVE-2026-21006", "Type confusion in the script engine", level: "high", fixed: "156.0.4"),
     ]
-    let things: [[String: Any]] = [
+    var things: [[String: Any]] = [
         browser,
         thing(
             "macos", kind: "macos", name: "macOS", location: "", reason: ("exploited", "Used in real attacks"),
@@ -65,6 +66,11 @@ func sliceOutput() throws -> ScanOutput {
             "app|mail", name: "Example Mail", when: "this_week", reason: ("security_fix", "Security fix"),
             effort: ("update", "Update, a few min"), title: "Update Example Mail to 9.1"),
     ]
+    things += (0..<extra).map { index in
+        thing(
+            "app|extra\(index)", name: "Example App \(index + 1)", reason: ("critical", "Critical flaw"),
+            effort: ("update", "Update, a few min"), title: "Update Example App \(index + 1)")
+    }
     let body: [String: Any] = [
         "schema": 4, "generated": "2026-11-28T09:39:00Z", "things": things,
         // The data has an age, as a real output has, so the lamp of the
@@ -88,4 +94,23 @@ func sliceOutput() throws -> ScanOutput {
     view.exists = { _ in true }
     try await renderPanel(view, name: "slice")
     #expect(model.selected[.urgent] == "app|browser")
+}
+
+// The panel at the least height and at the least width that `panelSize`
+// gives on a real screen (M20, B7): the list and the pane scroll inside the
+// height, and the action bar and the status zone stay in view. The list keeps
+// its 304 points (`PanelTheme.listWidth`) and the pane takes the rest.
+@MainActor
+@Test func thePanelDrawsAtTheSizesOfTheRule() async throws {
+    let output = try sliceOutput(extra: 14)
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    for (name, size) in [("short", CGSize(width: 780, height: 420)), ("narrow", CGSize(width: 692, height: 580))] {
+        let model = PanelModel()
+        var view = PanelView(presenter: presenter, model: model, now: now, scanNow: {})
+        view.exists = { _ in true }
+        try await renderPanel(view, name: name, size: size)
+        #expect(model.selected[.urgent] == "app|browser", "\(name)")
+    }
 }

@@ -210,7 +210,8 @@ private func editorChooser(_ names: [String]) -> EditorChooser {
 @discardableResult
 private func renderPlan(
     _ repo: [String: Any], name: String, chooser: EditorChooser? = nil, claude: EditorApp? = claudeDesktop,
-    start: PlanPaneStart? = nil, size: CGSize = PanelTheme.panelSize
+    start: PlanPaneStart? = nil, size: CGSize = PanelTheme.panelSize, ignore: IgnoreController? = nil,
+    checks: CheckController? = nil
 ) async throws -> Thing {
     let body: [String: Any] = [
         "schema": 4, "generated": "2026-11-28T09:39:00Z", "texts": planTexts, "things": [firstUpdate(), repo],
@@ -224,7 +225,8 @@ private func renderPlan(
     let thing = try #require(output.things.first { $0.kind == "repo" })
     model.select(thing.id, in: .urgent)
     var view = PanelView(
-        presenter: presenter, model: model, now: now, scanNow: {}, chooser: chooser, findClaude: { claude })
+        presenter: presenter, model: model, now: now, scanNow: {}, chooser: chooser, findClaude: { claude },
+        ignore: ignore, checks: checks)
     view.exists = { _ in true }
     try await renderPanel(view.environment(\.planPaneStart, start), name: name, size: size)
     return thing
@@ -239,6 +241,19 @@ private func renderPlan(
 @MainActor
 @Test func thePaneOfARepoWithAPlanRenders() async throws {
     try await renderPlan(planRepo([rootFolder(), deployFolder()]), name: "plan")
+}
+
+// The action bar at the least width that `panelSize` gives (692 points,
+// M20): "Ignore", "Check again" and the split "Open in Claude" with its menu,
+// in a pane of 388 points. The read of the bar is by eye.
+@MainActor
+@Test func theFullActionBarRendersAtTheLeastWidth() async throws {
+    let ignore = IgnoreController(
+        runner: FakeMarks(), store: DictStore(), calendar: Calendar(identifier: .gregorian), now: { walkStart },
+        sleep: { try await ManualSleep().sleep($0) }, scanNow: {})
+    try await renderPlan(
+        planRepo([rootFolder(), deployFolder()]), name: "plan-bar-narrow", size: CGSize(width: 692, height: 580),
+        ignore: ignore, checks: CheckController(checker: PanelResultChecker(.locked)))
 }
 
 // Steps 2, 3 and 4 open, with their folds open: the command and the form

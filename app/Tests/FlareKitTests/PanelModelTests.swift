@@ -290,9 +290,9 @@ func theIgnoredListGoesBackWhenItsLastRowLeaves(name: String, ignored: Bool, row
 
 // A notification that names a tab asks the panel for it, and the Ignored
 // list leaves, as the router dropped the views that were open (R788). The
-// rows of `showTabClearsTheStackAndAsksForTheTab` of the popover's router;
-// its last line, a click on one thing that clears the request, is
-// `show(thing:)`, which the switch task adds.
+// rows of `showTabClearsTheStackAndAsksForTheTab` of the popover's router:
+// a later click on one thing drops the tab request, and a tab request drops
+// a click on one thing that waits, so the last click wins.
 @MainActor
 @Test func showTabLeavesTheIgnoredListAndAsksForTheTab() {
     let model = PanelModel()
@@ -300,21 +300,126 @@ func theIgnoredListGoesBackWhenItsLastRowLeaves(name: String, ignored: Bool, row
     model.show(tab: .high)
     #expect(model.mode == .updates)
     #expect(model.requestedTab == .high)
+    model.show(thing: "app|chrome")
+    #expect(model.requestedTab == nil)
+    #expect(model.clicked == "app|chrome")
+    model.show(tab: .low)
+    #expect(model.clicked == nil)
+}
+
+/// ClickBefore is what the panel shows when a click on a notification comes.
+private enum ClickBefore: Sendable {
+    case list, ignoredList, search
+}
+
+/// ClickRow is one click on a notification (M15): the list of the panel
+/// (with the Docker group or not), what shows before the click, the ID that
+/// the click names (nil for none), the Urgent rows of later scans, and what
+/// the panel shows after the settle that resolves it and after each scan.
+private struct ClickRow: Sendable, CustomTestStringConvertible {
+    let name: String
+    var docker = false
+    var before = ClickBefore.list
+    let click: Thing.ID?
+    var later: [[String]] = []
+    let tab: UrgencyTab
+    let marked: Thing.ID?
+    let pane: String
+    /// The open entry of the Docker group, in words, for a Docker row.
+    var open: String? = nil
+
+    var testDescription: String { name }
+}
+
+/// unusedEntry is an entry of the Docker group of the fixture that is not
+/// its main entry, so its click must open it.
+private let unusedEntry = "docker|unused"
+
+// A click on a notification resolves at the next settle (M15, R799; the
+// rule of `settleAndShow`). These rows move the rules of the popover's
+// `aClickOnAThingOpensItsDetail`, `aClickWithNoThingOpensTheMainView`, and of
+// the card's `aClickedRowMovesTheCardAndCountsAsAStep`,
+// `aNewFirstThingShowsWhenThePersonDidNotStep` and
+// `aSteppedPositionStaysOnlyWhileTheThingIsInTheNewList`: the clicked update
+// is the person's choice in its own tab, a new result keeps it while it is
+// listed, and it shows its gone result when it leaves (M13).
+private let clickRows: [ClickRow] = [
+    ClickRow(
+        name: "a click on a thing selects it and shows its tab", click: "h2", tab: .high, marked: "h2", pane: "h2"),
+    ClickRow(
+        name: "a click on a Docker entry selects the group and opens the entry", docker: true, click: unusedEntry,
+        tab: .urgent, marked: "docker", pane: "docker", open: "entry \(unusedEntry)"),
+    ClickRow(
+        name: "a click on a gone thing shows the gone result with no row", click: "x", tab: .urgent, marked: nil,
+        pane: "gone x noProof next"),
+    ClickRow(
+        name: "a click with no thing shows the updates", before: .ignoredList, click: nil, tab: .urgent,
+        marked: "a", pane: "a"),
+    ClickRow(
+        name: "a click with no thing closes the search", before: .search, click: nil, tab: .urgent, marked: "a",
+        pane: "a"),
+    ClickRow(
+        name: "a new result keeps the clicked thing", click: "c", later: [["new", "a", "b", "c", "d"]], tab: .urgent,
+        marked: "c", pane: "c"),
+    ClickRow(
+        name: "the clicked thing that leaves shows its gone result", click: "c",
+        later: [["new", "a", "b", "c", "d"], ["new", "a", "b", "d"]], tab: .urgent, marked: nil,
+        pane: "gone c noProof next"),
+]
+
+@MainActor
+@Test(arguments: clickRows)
+fileprivate func eachNotificationClickResolvesAtTheNextSettle(row: ClickRow) async throws {
+    let walk = try PanelWalk(walkList() + (row.docker ? [try walkDocker()] : []))
+    if row.docker {
+        #expect(walk.presenter.dockerGroup("docker")?.main.id != unusedEntry, "the entry is not the main entry")
+    }
+    switch row.before {
+    case .list: break
+    case .ignoredList: walk.model.showIgnored()
+    case .search:
+        await walk.key(.search).value
+        walk.type("h")
+    }
+    walk.notify(row.click)
+    #expect(walk.model.mode == .updates, "\(row.name)")
+    #expect(walk.model.search == nil, "\(row.name)")
+    walk.settle()
+    for (minute, urgent) in row.later.enumerated() {
+        walk.scan(try walkOutput(walkList(urgent: urgent), minute: 50 + minute))
+        walk.settle()
+    }
+    #expect(walk.tab == row.tab, "\(row.name)")
+    #expect(walk.marked == row.marked, "\(row.name)")
+    #expect(walk.pane == row.pane, "\(row.name)")
+    if let open = row.open {
+        let words: String
+        switch walk.model.dockerState(of: "docker").open {
+        case .main: words = "main"
+        case .entry(let id): words = "entry \(id)"
+        case .none: words = "none"
+        }
+        #expect(words == open, "\(row.name)")
+    }
+    #expect(walk.stable, "\(row.name)")
 }
 
 // A click on the alert "Flare cannot see" asks for the Health tab, drops a
-// tab request of an earlier click and shows the updates behind Settings,
-// until the panel says that it took the request (R703, R765). The rows of
-// `aClickOnABlindAlertAsksForTheHealthPage` of the popover's router.
+// tab request and a click on one update of earlier clicks, and shows the
+// updates behind Settings, until the panel says that it took the request
+// (R703, R765). The rows of `aClickOnABlindAlertAsksForTheHealthPage` of the
+// popover's router.
 @MainActor
 @Test func aClickOnABlindAlertAsksThePanelForTheHealthPage() {
     let model = PanelModel()
     model.showIgnored()
     model.show(tab: .high)
     model.showIgnored()
+    model.show(thing: "app|chrome")
     model.openHealth()
     #expect(model.healthRequested)
     #expect(model.requestedTab == nil)
+    #expect(model.clicked == nil)
     #expect(model.mode == .updates)
     model.healthShown()
     #expect(!model.healthRequested)
@@ -530,8 +635,9 @@ private let dockerMovedRows: [UrgencyTab: [Thing.ID]] = [.urgent: ["a", "b"], .h
     // No press of today's pane keeps a state for a row that no tab selects:
     // the pane writes the state only for the selected group row, and the
     // `choose` that moves a selection away drops it. A call of `openEntry`
-    // for a row that no tab selects would make one (Task 9 must select the
-    // row first, M15); the drop of `settle` keeps such a state from coming
+    // for a row that no tab selects would make one (the click on a
+    // notification selects the row first, `settleAndShow`, M15); the drop
+    // of `settle` keeps such a state from coming
     // back when the row comes back.
     ("the state of a group row that is not selected goes when no tab lists the row",
      [.settle(dockerRows), .select("a", .urgent), .openIn("e3", "docker"), .settle([.urgent: ["a", "b"]]),

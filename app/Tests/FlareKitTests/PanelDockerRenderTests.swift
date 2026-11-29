@@ -394,6 +394,29 @@ private func withEntryFields(_ fields: [String: Any], on id: String, in json: [S
     try await renderPanel(rig.view(), name: "docker-main-far-down")
 }
 
+// A click on a notification of an entry opens it in the pane of the group
+// that shows already (M15, `settleAndShow`): the pane scrolls the entry into
+// sight, as the pane of a group that opens on that entry does. The pane
+// whose open entry changed must look as the pane that opened on it. The
+// click goes through the view's own trigger, so the request to scroll comes
+// from the click path, as in the app, and the pane takes it once.
+@MainActor
+@Test func anEntryThatAClickOpensInAShownPaneScrollsIntoSight() async throws {
+    let rig = try DockerRig(try dockerAdviceJSON())
+    #expect(try rig.group.main.id != "docker|unused")
+    let shown = await HostedPanel(rig.view())
+    let before = try await shown.pixels(.pane)
+    rig.model.show(thing: "docker|unused")
+    await shown.turns()
+    await eventually("the click resolves") { rig.model.clicked == nil }
+    #expect(rig.model.dockerState(of: "docker").open == .entry("docker|unused"))
+    let changed = try await shown.pixels(.pane)
+    #expect(rig.model.reveal == nil)
+    let opened = await HostedPanel(rig.view())
+    #expect(changed != before)
+    #expect(try await changed == opened.pixels(.pane))
+}
+
 // With Docker off the group says so in place of the FROM lines that Flare
 // cannot check, and the notes of the containers say "was running" (Part B
 // row 9); the line stays in view (hide-only-on-evidence).
@@ -663,7 +686,7 @@ fileprivate func anEntryCheckThatMovesTheGroupShowsItInItsNewTab(clicked: Bool) 
 // D12: "Ignore" in the action bar while the pane shows the held result of
 // the main entry, the last entry of the group. The group row is the model's
 // first row and no press of the pane claimed it: the hold comes from the
-// controller itself (as the hold of a notification click of Task 9 may).
+// controller itself.
 // The Ignore claims the group row (`panelRow(of:)`), so when the group
 // leaves the list the pane says that no entry is left, with "Next"; a failed
 // Ignore brings the group back, and the press itself, with no settle of the

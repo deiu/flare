@@ -193,11 +193,23 @@ struct Pane: View {
                 // order of R569 (R697, controller ruling 1). With no anchor
                 // the scroll moves only as far as it must, so an entry in
                 // sight stays put, as in the old group view. It runs once
-                // for each selection: a later `openEntry`, or a new main
-                // entry after a scan, does not scroll.
+                // for each selection; a new main entry after a scan does not
+                // scroll, and the open of a click scrolls below.
                 if let group, let open = dockerShownOpen(model.dockerState(of: id).open, in: group) {
                     proxy.scrollTo(DockerPane.entryID(open))
                 }
+            }
+            // A click on a notification of an entry opens it in the pane of
+            // the group, which may show already (M15, `settleAndShow`), so
+            // the click asks for a scroll (`PanelModel.reveal`), and the pane
+            // says when it has scrolled. The person's own toggle never asks:
+            // it scrolls by itself after the entry opens.
+            .onChange(of: model.reveal, initial: true) { _, reveal in
+                guard let reveal, reveal.row == id else { return }
+                if let group, let entry = dockerShownOpen(reveal.open, in: group) {
+                    proxy.scrollTo(DockerPane.entryID(entry))
+                }
+                model.revealed()
             }
         }
         // Each selection has its own scroll and its own view state (the open

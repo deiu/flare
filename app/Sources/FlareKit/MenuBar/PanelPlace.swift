@@ -18,14 +18,16 @@ public struct PanelScreen: Sendable, Equatable {
 /// panelOrigin gives the bottom left corner of the panel: centered under the
 /// icon, with its top edge 4 points under the icon. Only x is kept 4 points
 /// inside the visible frame of the screen of the icon; y is not clamped,
-/// because the panel hangs from the menu bar. The icon rectangle is in
-/// global screen coordinates, so only the frame of its own screen holds its
-/// center, and that screen is used. It gives nil when no screen holds the
-/// icon, so the caller does not put the panel at a place that no one can
-/// see.
+/// because the panel hangs from the menu bar, and `panelSize` keeps the
+/// height in the room under the icon, so the bottom goes under the Dock only
+/// at the least height (B7), and below the frame of the screen itself when
+/// less than 424 points are between the icon and the bottom of the screen.
+/// The icon rectangle is in global screen coordinates, so only the frame of
+/// its own screen holds its center, and that screen is used. It gives nil
+/// when no screen holds the icon, so the caller does not put the panel at a
+/// place that no one can see.
 public func panelOrigin(icon: CGRect, panelSize: CGSize, screens: [PanelScreen]) -> CGPoint? {
-    let center = CGPoint(x: icon.midX, y: icon.midY)
-    guard let screen = screens.first(where: { $0.frame.contains(center) }) else {
+    guard let screen = iconScreen(icon, in: screens) else {
         return nil
     }
     let margin: CGFloat = 4
@@ -33,4 +35,35 @@ public func panelOrigin(icon: CGRect, panelSize: CGSize, screens: [PanelScreen])
     let high = screen.visibleFrame.maxX - panelSize.width - margin
     let x = min(max(icon.midX - panelSize.width / 2, low), high)
     return CGPoint(x: x, y: icon.minY - panelSize.height - margin)
+}
+
+/// panelSize gives the size of the two-part panel on the screen of the icon
+/// (M20, B7, R803): 780 by 580 points, narrower when the visible frame is
+/// less than 788 wide, and lower when the room between the bottom of the icon
+/// and the bottom of the visible frame (the Dock) is less than 588, so the
+/// panel keeps 4 points to the icon and 4 to the Dock. It is never lower than
+/// 420, because below that the list and the pane show too little to use; then
+/// the top still hangs 4 points under the icon (`panelOrigin`), and the
+/// bottom may go under the Dock, or below the frame of the screen when less
+/// than 424 points are between the icon and the bottom of the screen (B7).
+/// The width comes first, so the x rule of `panelOrigin` always has room for
+/// the panel. It gives nil when no screen holds the icon, as `panelOrigin`
+/// does.
+public func panelSize(icon: CGRect, screens: [PanelScreen]) -> CGSize? {
+    guard let screen = iconScreen(icon, in: screens) else {
+        return nil
+    }
+    let margins: CGFloat = 8
+    let width = min(PanelTheme.panelWidth, screen.visibleFrame.width - margins)
+    let room = icon.minY - screen.visibleFrame.minY - margins
+    let height = max(PanelTheme.panelMinHeight, min(PanelTheme.panelHeight, room))
+    return CGSize(width: width, height: height)
+}
+
+/// iconScreen gives the screen whose whole frame holds the center of the
+/// icon, the one rule of the place and of the size. The icon rectangle is in
+/// global screen coordinates, so only the frame of its own screen holds it.
+private func iconScreen(_ icon: CGRect, in screens: [PanelScreen]) -> PanelScreen? {
+    let center = CGPoint(x: icon.midX, y: icon.midY)
+    return screens.first { $0.frame.contains(center) }
 }

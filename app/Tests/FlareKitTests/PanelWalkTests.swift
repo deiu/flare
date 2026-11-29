@@ -324,10 +324,18 @@ final class PanelWalk {
 
     // MARK: The presses, as the views call them
 
-    /// settle is the settle of `PanelView` at a change of the rows and at an
-    /// open.
+    /// settle is the settle of `PanelView` at a change of the rows, at an
+    /// open, at a click on a notification and at a change of the gate of the
+    /// click (`panelShowsGone`): it also resolves the click that waits
+    /// (`settleAndShow`).
     func settle() {
-        settlePanel(model, presenter: presenter)
+        settleAndShow(model: model, checks: checks, presenter: presenter)
+    }
+
+    /// notify is a click on a notification that names `id`, or no update for
+    /// nil (`PanelModel.show(thing:)`); the next settle resolves it.
+    func notify(_ id: Thing.ID?) {
+        model.show(thing: id)
     }
 
     /// click is a click on a row of the list.
@@ -2040,7 +2048,7 @@ func returnActsOnThePreviewInItsTab(path: String) async throws {
 }
 
 /// walkDocker is the Docker group of the fixture, in the Urgent tab.
-private func walkDocker() throws -> [String: Any] {
+func walkDocker() throws -> [String: Any] {
     let url = try #require(
         Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
     let json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
@@ -2356,5 +2364,444 @@ func aScanThatAddsAResultAboveKeepsThePreviewWithNoPick(order: String) async thr
     walk.settle()
     #expect(walk.marked == "docker")
     await walk.end(second, press)
+    #expect(walk.marked == "docker")
+}
+
+// MARK: The click on a notification (Task 9, M15)
+
+// A click on a notification is a step of the person, so it ends a held
+// result, as a click on the tab bar does (R810): the clicked update shows,
+// and the held result does not draw over it.
+@MainActor
+@Test func aClickWhileAHeldResultShowsEndsTheHold() async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    let check = walk.plan(.output(try walkOutput(walkList(), minute: 44)))
+    let press = try await walk.pressCheck()
+    await walk.end(check, press)
+    #expect(walk.checks.held != nil)
+    walk.notify("a")
+    walk.settle()
+    #expect(walk.checks.held == nil)
+    #expect(walk.marked == "a")
+    #expect(walk.pane == "a")
+    #expect(walk.stable)
+}
+
+// While a check that took its update off the list keeps the pane and the
+// tab, a click on an update of another tab moves the panel there: the click
+// chooses the tab, so the end of the check moves no tab, and its result is
+// not held. The gone result of the checked update waits in its own tab.
+@MainActor
+@Test func aClickWhileACheckKeepsThePaneShowsTheClickedUpdate() async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    let check = walk.plan(.output(try fixedC()))
+    let press = try await walk.pressCheck()
+    await walk.applied(check)
+    walk.settle()
+    #expect(walk.pane == "c checking")
+    walk.notify("h2")
+    walk.settle()
+    #expect(walk.tab == .high)
+    #expect(walk.pane == "h2")
+    await walk.end(check, press)
+    walk.settle()
+    #expect(walk.checks.held == nil)
+    #expect(walk.tab == .high)
+    #expect(walk.pane == "h2")
+    walk.showTab(.urgent)
+    #expect(walk.pane == "gone c fixed next")
+}
+
+// A click on the update whose check runs and took it off the list keeps
+// "Checking…" until the check ends (R810, point 4); then its gone result
+// shows, because the click ended the hold, as a click on the tab bar does.
+@MainActor
+@Test(arguments: [true, false])
+func aClickOnTheUpdateOfARunningCheckKeepsItUntilTheEnd(settleFirst: Bool) async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    let check = walk.plan(.output(try fixedC()))
+    let press = try await walk.pressCheck()
+    await walk.applied(check)
+    if settleFirst { walk.settle() }
+    walk.notify("c")
+    walk.settle()
+    #expect(walk.pane == "c checking", "settle first \(settleFirst)")
+    #expect(walk.marked == nil, "settle first \(settleFirst)")
+    await walk.end(check, press)
+    walk.settle()
+    #expect(walk.tab == .urgent, "settle first \(settleFirst)")
+    #expect(walk.pane == "gone c fixed next", "settle first \(settleFirst)")
+    walk.next()
+    #expect(walk.pane == "d", "settle first \(settleFirst)")
+}
+
+// A click on an update that is gone while a check keeps the pane of another
+// update in that tab shows the gone result that the person asked for: the
+// click ends the keep, as a click on a row does.
+@MainActor
+@Test func aClickOnAGoneUpdateWhileACheckKeepsThePaneShowsTheGoneResult() async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    let check = walk.plan(.output(try fixedC()))
+    let press = try await walk.pressCheck()
+    await walk.applied(check)
+    walk.settle()
+    #expect(walk.pane == "c checking")
+    walk.notify("x")
+    walk.settle()
+    #expect(walk.pane == "gone x noProof next")
+    await walk.end(check, press)
+    walk.settle()
+    #expect(walk.pane == "gone x noProof next")
+}
+
+// A click on a gone update in a tab that already shows the gone result of
+// another row keeps the place of that row: no row is selected then, and
+// "Next" goes back to where the person was, not to the first row.
+@MainActor
+@Test func nextAfterAClickOnAGoneUpdateGoesToThePlaceOfTheEarlierGoneResult() async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    walk.scan(try fixedC())
+    walk.settle()
+    #expect(walk.pane == "gone c fixed next")
+    walk.notify("x")
+    walk.settle()
+    #expect(walk.pane == "gone x noProof next")
+    walk.next()
+    #expect(walk.marked == "d")
+}
+
+// A click closes the search and leaves the Ignored list at once (R813), and
+// the clicked update shows in its tab.
+@MainActor
+@Test(arguments: ["search", "ignored list"])
+func aClickLeavesTheSearchAndTheIgnoredList(shown: String) async throws {
+    let walk = try PanelWalk(walkList())
+    if shown == "search" {
+        await walk.key(.search).value
+        walk.type("h")
+        #expect(walk.pane == "h1")
+    } else {
+        walk.model.showIgnored()
+    }
+    walk.notify("c")
+    walk.settle()
+    #expect(walk.model.search == nil, "\(shown)")
+    #expect(walk.model.mode == .updates, "\(shown)")
+    #expect(walk.tab == .urgent, "\(shown)")
+    #expect(walk.pane == "c", "\(shown)")
+}
+
+// A click that comes before the screen shows the results of a scan (a click
+// that launched Flare, an engine that needs an update) waits: "not listed"
+// would be a guess. The first output with rows resolves it.
+@MainActor
+@Test func aClickWaitsForAnOutputWithRows() async throws {
+    let walk = try PanelWalk(walkList())
+    walk.presenter.apply(.needsUpdate(schema: 9), now: walkStart.addingTimeInterval(600))
+    walk.notify("h2")
+    walk.settle()
+    #expect(walk.model.clicked == "h2")
+    walk.scan(try walkOutput(walkList(), minute: 50))
+    walk.settle()
+    #expect(walk.model.clicked == nil)
+    #expect(walk.tab == .high)
+    #expect(walk.pane == "h2")
+}
+
+// A click that waits for the results of a scan resolves as soon as the
+// screen shows them, also when no row changes: an all clear output after an
+// engine that needed an update changes the state and no row. The panel's
+// own triggers resolve it, so the click never acts much later, at an open
+// or at a scan that changes the rows.
+@MainActor
+@Test func aClickThatWaitsResolvesWhenAnAllClearOutputComes() async throws {
+    let walk = try PanelWalk(walkList())
+    walk.presenter.apply(.needsUpdate(schema: 9), now: walkStart.addingTimeInterval(600))
+    #expect(panelOutputRows(walk.presenter).values.allSatisfy { $0.isEmpty })
+    let host = await HostedPanel(
+        PanelView(presenter: walk.presenter, model: walk.model, now: walkStart, scanNow: {}, checks: walk.checks))
+    walk.notify("h2")
+    await host.turns()
+    #expect(walk.model.clicked == "h2")
+    walk.scan(try walkOutput([], minute: 50))
+    #expect(walk.presenter.screen.state == .allClear)
+    await host.turns()
+    await eventually("the click resolves") { walk.model.clicked == nil }
+    // The output after the update of the engine is a first output, which
+    // keeps no update of the outputs before it, so the app has no tab for
+    // h2: its gone result shows in the shown tab, the first one.
+    #expect(walk.tab == .urgent)
+    #expect(walk.marked == nil)
+    #expect(walk.pane == "gone h2 noProof next")
+}
+
+// A click on an update that the output lists only after the next scan shows
+// its gone result first; the scan that lists it in that tab selects it, as
+// the person's choice (R799, a gone thing that its tab lists again).
+@MainActor
+@Test func aClickOnAnUpdateThatTheNextScanListsSelectsItThen() async throws {
+    let walk = try PanelWalk(walkList())
+    walk.notify("n")
+    walk.settle()
+    #expect(walk.pane == "gone n noProof next")
+    #expect(walk.marked == nil)
+    walk.scan(try walkOutput(walkList(urgent: ["a", "n", "b", "c", "d"]), minute: 50))
+    walk.settle()
+    #expect(walk.marked == "n")
+    #expect(walk.pane == "n")
+}
+
+// Two clicks before the first resolves: the last one wins, also when it
+// names a tab and no update.
+@MainActor
+@Test func theLastOfTwoClicksWins() async throws {
+    let walk = try PanelWalk(walkList())
+    walk.notify("c")
+    walk.notify("h1")
+    walk.settle()
+    #expect(walk.tab == .high)
+    #expect(walk.pane == "h1")
+    walk.showTab(.urgent)
+    walk.notify("h2")
+    walk.model.show(tab: .urgent)
+    walk.settle()
+    #expect(walk.model.clicked == nil)
+    #expect(walk.tab == .urgent)
+}
+
+// A click on an update that the person ignored, before a scan applied the
+// mark, shows the Ignored list, where its row has "Show again": its gone
+// result would say that Flare has no proof of a fix.
+@MainActor
+@Test func aClickOnAnUpdateThatWaitsForItsIgnoreShowsTheIgnoredList() async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    try await walk.pressIgnore()
+    walk.notify("c")
+    walk.settle()
+    #expect(walk.model.mode == .ignored)
+}
+
+// MARK: The click on a notification of a Docker entry (M15, R811)
+
+// A click on an entry selects the group row, also over another row, and
+// opens that entry; the list marks the group row (R810, point 10).
+@MainActor
+@Test func aClickOnADockerEntryOpensItInTheGroup() async throws {
+    let walk = try PanelWalk(walkList() + [try walkDocker()], select: "a")
+    walk.notify("docker|unused")
+    walk.settle()
+    #expect(walk.marked == "docker")
+    #expect(walk.model.dockerState(of: "docker").open == .entry("docker|unused"))
+    #expect(walk.pane == "docker")
+}
+
+// A click on the main entry while its held result shows (the "Check again"
+// of the bar shows the main entry as its own update, R811 point 9) ends the
+// hold and shows the group with that entry open.
+@MainActor
+@Test func aClickOnTheHeldMainEntryShowsItInTheGroup() async throws {
+    let walk = try PanelWalk(walkList() + [try walkDocker()], select: "docker")
+    let group = try #require(walk.presenter.dockerGroup("docker"))
+    let check = walk.plan(.output(try walkOutput(walkList() + [try walkDocker()], minute: 44)))
+    let press = await walk.key(.checkAgain)
+    await walk.end(check, press)
+    #expect(walk.checks.held?.snapshot.id == group.main.id)
+    walk.notify(group.main.id)
+    walk.settle()
+    #expect(walk.checks.held == nil)
+    #expect(walk.marked == "docker")
+    #expect(walk.pane == "docker")
+    #expect(walk.model.dockerState(of: "docker").open == .entry(group.main.id))
+}
+
+// A click on an entry that the person ignored, before a scan applied the
+// mark, shows the Ignored list, as for any update; the group stays selected.
+@MainActor
+@Test func aClickOnAnIgnoredDockerEntryShowsTheIgnoredList() async throws {
+    let walk = try PanelWalk(walkList() + [try walkDocker()], select: "docker")
+    let entry = try #require(walk.presenter.thing("docker|unused"))
+    await walk.pressEntryIgnore(entry)
+    walk.notify(entry.id)
+    walk.settle()
+    #expect(walk.model.mode == .ignored)
+    #expect(walk.model.selected[.urgent] == "docker")
+}
+
+/// withoutEntry gives the Docker group of the fixture with no entry `id` in
+/// any of its sections, as after a scan that no longer finds it.
+private func withoutEntry(_ id: Thing.ID) throws -> [String: Any] {
+    func drop(_ value: Any) -> Any {
+        if let list = value as? [Any] {
+            return list.filter { ($0 as? [String: Any])?["id"] as? String != id }.map(drop)
+        }
+        if let object = value as? [String: Any] {
+            return object.mapValues(drop)
+        }
+        return value
+    }
+    var group = try walkDocker()
+    group["docker"] = drop(group["docker"] as Any)
+    return group
+}
+
+/// putAside is the day after the walks, the end of a mark "until tomorrow".
+private let putAside = "2026-11-29T09:00:00Z"
+
+/// withEntryPutAside gives the Docker group of the fixture with the entry
+/// `id` put aside until tomorrow, so the group lists it and does not show
+/// it.
+private func withEntryPutAside(_ id: Thing.ID) throws -> [String: Any] {
+    func mark(_ value: Any) -> Any {
+        if let list = value as? [Any] { return list.map(mark) }
+        if var object = value as? [String: Any] {
+            object = object.mapValues(mark)
+            if object["id"] as? String == id { object["tomorrow_until"] = putAside }
+            return object
+        }
+        return value
+    }
+    var group = try walkDocker()
+    group["docker"] = mark(group["docker"] as Any)
+    return group
+}
+
+// A click on an update that a scan dropped while another tab shows: its gone
+// result shows in the tab of the update as the app last saw it, not in the
+// shown tab.
+@MainActor
+@Test func aClickOnAGoneUpdateShowsItsResultInItsOwnTab() async throws {
+    let walk = try PanelWalk(walkList())
+    walk.scan(try walkOutput(walkList(high: ["h1"]), minute: 44))
+    walk.settle()
+    #expect(walk.tab == .urgent)
+    walk.notify("h2")
+    walk.settle()
+    #expect(walk.tab == .high)
+    #expect(walk.marked == nil)
+    #expect(walk.pane == "gone h2 noProof next")
+}
+
+// A click on an update that is put aside until tomorrow (the output lists it,
+// no tab shows it) shows its tab and selects nothing new: it did not leave,
+// so no gone result shows, and the panel never shows an update that was put
+// aside.
+@MainActor
+@Test func aClickOnAnUpdatePutAsideShowsOnlyItsTab() async throws {
+    var list = walkList()
+    let at = try #require(list.firstIndex { $0["id"] as? String == "h2" })
+    list[at]["tomorrow_until"] = putAside
+    let walk = try PanelWalk(list)
+    walk.notify("h2")
+    walk.settle()
+    #expect(walk.tab == .high)
+    #expect(walk.marked == "h1")
+    #expect(walk.pane == "h1")
+}
+
+// A click on an entry that is put aside until tomorrow selects the group,
+// which opens on its main entry: the pane never claims to show an entry that
+// it does not draw.
+@MainActor
+@Test func aClickOnADockerEntryPutAsideShowsTheGroupOnItsMainEntry() async throws {
+    let walk = try PanelWalk(walkList() + [try withEntryPutAside("docker|unused")], select: "a")
+    #expect(walk.presenter.dockerGroup("docker")?.entries.contains { $0.id == "docker|unused" } == false)
+    walk.notify("docker|unused")
+    walk.settle()
+    #expect(walk.marked == "docker")
+    #expect(walk.model.dockerState(of: "docker").open == .main)
+}
+
+// Only a click on a notification asks the pane to scroll to an entry: the
+// person's own toggle scrolls by itself after the entry opens, and a second
+// scroll could make the pane jump. A request that the pane did not take yet
+// goes when the person opens another entry or selects another row.
+@MainActor
+@Test func onlyAClickOnAnEntryAsksThePaneToScroll() async throws {
+    let walk = try PanelWalk(walkList() + [try walkDocker()], select: "docker")
+    let other = DockerViewState(open: .entry("docker|compose|db:1"))
+    pressDockerState(other, row: "docker", model: walk.model)
+    #expect(walk.model.reveal == nil)
+    walk.notify("docker|unused")
+    walk.settle()
+    #expect(walk.model.reveal == PanelModel.DockerReveal(row: "docker", open: .entry("docker|unused")))
+    pressDockerState(other, row: "docker", model: walk.model)
+    #expect(walk.model.reveal == nil)
+    walk.notify("docker|unused")
+    walk.settle()
+    walk.click("a")
+    #expect(walk.model.reveal == nil)
+}
+
+// The same click while the group row is selected already, with another
+// entry open: the pane opens on the main entry, and the entry that was open
+// closes, as the doc of the click says.
+@MainActor
+@Test func aClickOnADockerEntryPutAsideOpensTheMainEntryOfTheShownGroup() async throws {
+    let walk = try PanelWalk(walkList() + [try withEntryPutAside("docker|unused")], select: "docker")
+    let group = try #require(walk.presenter.dockerGroup("docker"))
+    #expect(group.main.id != "docker|compose|db:1")
+    pressDockerState(DockerViewState(open: .entry("docker|compose|db:1")), row: "docker", model: walk.model)
+    walk.notify("docker|unused")
+    walk.settle()
+    #expect(walk.marked == "docker")
+    #expect(walk.model.dockerState(of: "docker").open == .main)
+}
+
+// A click on an entry of a group that is put aside until tomorrow (the output
+// lists the group, no tab shows it) shows only the tab of the group: the
+// group did not leave, so a gone result ("Fixed" or "no proof") would be
+// false.
+@MainActor
+@Test func aClickOnAnEntryOfAGroupPutAsideShowsOnlyItsTab() async throws {
+    var group = try walkDocker()
+    group["tomorrow_until"] = putAside
+    let walk = try PanelWalk(walkList() + [group], select: "a")
+    let when = try #require(walk.presenter.thing("docker")).when
+    walk.notify("docker|unused")
+    walk.settle()
+    #expect(walk.tab == UrgencyTab.of(when: when))
+    #expect(walk.marked != "docker")
+    #expect(!walk.pane.hasPrefix("gone"))
+}
+
+// A click on an entry of a group whose every entry is put aside shows the
+// group pane "No Docker entry is left to show" in the tab of the group: the
+// group itself is not put aside, and its pane says why nothing shows.
+@MainActor
+@Test func aClickOnAnEntryOfAGroupWithNoEntryLeftShowsThatNoneIsLeft() async throws {
+    var group = try walkDocker()
+    func mark(_ value: Any) -> Any {
+        if let list = value as? [Any] { return list.map(mark) }
+        if var object = value as? [String: Any] {
+            object = object.mapValues(mark)
+            if object["kind"] as? String == "docker_entry" { object["tomorrow_until"] = putAside }
+            return object
+        }
+        return value
+    }
+    group["docker"] = mark(group["docker"] as Any)
+    let walk = try PanelWalk(walkList() + [group], select: "a")
+    #expect(walk.presenter.noDockerEntryLeft("docker"))
+    let when = try #require(walk.presenter.thing("docker")).when
+    walk.notify("docker|unused")
+    walk.settle()
+    #expect(walk.tab == UrgencyTab.of(when: when))
+    #expect(walk.pane.hasPrefix("none left"))
+}
+
+// A click on an entry that left the group shows the gone result of the
+// entry, with no row, in the tab of the entry as it was shown; "Next" goes
+// to the row at the place of the row that the tab selected.
+@MainActor
+@Test func aClickOnADockerEntryThatLeftShowsItsGoneResult() async throws {
+    let walk = try PanelWalk(walkList() + [try walkDocker()], select: "docker")
+    walk.scan(try walkOutput(walkList() + [try withoutEntry("docker|unused")], minute: 44))
+    walk.settle()
+    #expect(walk.presenter.dockerGroup("docker")?.entries.contains { $0.id == "docker|unused" } == false)
+    walk.notify("docker|unused")
+    walk.settle()
+    #expect(walk.marked == nil)
+    #expect(walk.pane.hasPrefix("gone docker|unused "))
+    walk.next()
     #expect(walk.marked == "docker")
 }
