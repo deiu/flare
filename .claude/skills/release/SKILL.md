@@ -62,6 +62,12 @@ missing part.
   (the record and the tags would be old, and the bucket would refuse the
   release only after two notarizations).
 - `make check` passes.
+- No line of `TODO.md` and no line of section 1 of `docs/DECISIONS.md` says
+  that `main` is not for a release (search both for "not for a release" and
+  "do not release"). Such a line means that `main` holds a change that waits
+  for the owner's live check. Show the owner the line; the release goes on
+  only when the owner says that the check has no open point, and the line is
+  removed first.
 - `make release-tool`, then `bin/flare-release check` (config, key file and
   its mode, the record; it sends no request).
 - `uv --version` works and `uv python find '>=3.10' --no-python-downloads`

@@ -73,9 +73,11 @@ does them)**:
 
 Run `/release` in Claude Code. It does the ten steps of spec 6 **(owner)**:
 
-1. Check this Mac: clean tree, branch `main`, `make check`, the tools, the
-   identity, the notary profile and the Sparkle key. One line for each missing
-   part, then stop.
+1. Check this Mac: clean tree, branch `main`, `make check`, no line of
+   `TODO.md` or of section 1 of `docs/DECISIONS.md` that says that `main` is
+   not for a release (a change that waits for the owner's live check), the
+   tools, the identity, the notary profile and the Sparkle key. One line for
+   each missing part, then stop.
 2. Read the last tag `v<x.y.z>` and propose the next version. The owner
    confirms the number. The first release is `0.1.0`.
 3. Write the notes from `git log` to `build/release/<version>/notes.txt`: one

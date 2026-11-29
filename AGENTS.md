@@ -6,7 +6,7 @@ their Mac, the dependencies in their code and their Docker images, how urgent
 each one is, and what to do. It has three parts: a Go pipeline that collects
 the sources and publishes a signed feed (built), a Go engine that syncs the
 feed, scans the Mac and matches on the Mac (built; live QA pending), and a Swift menu bar app
-(stages 1, 3 and 4 built, waiting for the owner's live check; in `app/`). Everything runs on the owner's Mac for now.
+(stages 1, 3 and 4 built, and the two-part panel in place of the popover since 2026-11-29, waiting for the owner's live check; in `app/`). Everything runs on the owner's Mac for now.
 
 ## How instructions are organized
 

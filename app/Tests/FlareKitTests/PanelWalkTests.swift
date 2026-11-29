@@ -885,6 +885,41 @@ private func fixedC(minute: Int = 44) throws -> ScanOutput {
     #expect(walk.pane == "gone a fixed next")
 }
 
+/// FirstRowStep is what the person does with the first row that the model
+/// selected at an open: nothing, a click on it, or a press in its pane.
+enum FirstRowStep: Sendable {
+    case none, click, copy
+}
+
+// R533 (2a) in the panel: a new more urgent update is never hidden behind a
+// row that the person did not choose. A scan that lists a new update above
+// the first row that the model selected at the open shows the new update,
+// with "Do this first"; a row that the person clicked or pressed on stays,
+// and the new update is the row above it.
+@MainActor
+@Test(arguments: [FirstRowStep.none, .click, .copy])
+func aNewFirstUpdateShowsUnlessThePersonChoseTheRow(step: FirstRowStep) throws {
+    let walk = try PanelWalk(walkList())
+    #expect(walk.marked == "a")
+    switch step {
+    case .none: break
+    case .click: walk.click("a")
+    case .copy: walk.copy()
+    }
+    walk.scan(try walkOutput(walkList(urgent: ["n", "a", "b", "c", "d"]), minute: 44))
+    walk.settle()
+    let want: Thing.ID = step == .none ? "n" : "a"
+    #expect(walk.tab == .urgent)
+    #expect(walk.marked == want)
+    #expect(walk.pane == want)
+    let pane = walk.sight.pane
+    let eyebrow = pane.row.flatMap { row in
+        paneEyebrow(tab: pane.tab, index: pane.rows.firstIndex(of: row), check: walk.checks.state(for: row))
+    }
+    #expect((eyebrow != nil) == (step == .none), "only the first row of the Urgent tab says \"Do this first\"")
+    #expect(walk.stable)
+}
+
 // MARK: The walks of R810
 
 // Walk (a): check, fixed, held, "Next", in both orders of the settle and the

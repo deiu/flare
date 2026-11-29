@@ -77,16 +77,16 @@ private let settleRows: [SettleRow] = [
         selected: [.urgent: "c", .high: "h1"], gone: [:]),
     SettleRow(
         name: "a selection of the model that left gives the row at its place",
-        steps: [.settle([.urgent: ["x"]]), .settle([.urgent: ["a", "x", "b"]]), .settle([.urgent: ["a", "b"]])],
+        steps: [.settle([.urgent: ["x", "a"]]), .settle([.urgent: ["a", "x", "b"]]), .settle([.urgent: ["a", "b"]])],
         selected: [.urgent: "b"], gone: [:]),
     SettleRow(
         name: "a selection of the model that left from the end gives the last row",
-        steps: [.settle([.urgent: ["d"]]), .settle(abcd), .settle([.urgent: ["a", "b"], .high: ["h1", "h2"]])],
+        steps: [.settle([.urgent: ["d", "a"]]), .settle(abcd), .settle([.urgent: ["a", "b"], .high: ["h1", "h2"]])],
         selected: [.urgent: "b", .high: "h1"], gone: [:]),
     SettleRow(
         name: "a selection that the model moved leaves again and moves again",
-        steps: [.settle([.urgent: ["x"]]), .settle([.urgent: ["a", "x", "b", "c"]]), .settle([.urgent: ["a", "b", "c"]]),
-                .settle([.urgent: ["a", "c"]])],
+        steps: [.settle([.urgent: ["x", "a"]]), .settle([.urgent: ["a", "x", "b", "c"]]),
+                .settle([.urgent: ["a", "b", "c"]]), .settle([.urgent: ["a", "c"]])],
         selected: [.urgent: "c"], gone: [:]),
     SettleRow(
         name: "a selection of the person that left becomes gone, with no selected row",
@@ -145,6 +145,32 @@ private let settleRows: [SettleRow] = [
         name: "a settle with the same rows changes nothing",
         steps: [.settle(abcd), .select("c", .urgent), .settle(abcd), .settle(abcd)],
         selected: [.urgent: "c", .high: "h1"], gone: [:]),
+    // A new update at the top of a tab shows when the person did not choose
+    // the row of the tab (R533, point 2a): only a new first row takes a
+    // selection, only one of the model, and only in its own tab. Some rows
+    // first move the selection of the model off the top with rows in
+    // another order, so a move to the first row would show.
+    SettleRow(
+        name: "a new first row takes a selection of the model",
+        steps: [.settle([.urgent: ["x"]]), .settle([.urgent: ["a", "x"]]), .settle([.urgent: ["b", "a", "x"]])],
+        selected: [.urgent: "b"], gone: [:]),
+    SettleRow(
+        name: "a new first row leaves a selection of the person",
+        steps: [.settle([.urgent: ["x"]]), .select("x", .urgent), .settle([.urgent: ["a", "x"]])],
+        selected: [.urgent: "x"], gone: [:]),
+    SettleRow(
+        name: "a new row that is not first leaves a selection of the model",
+        steps: [.settle([.urgent: ["x", "a"]]), .settle([.urgent: ["a", "x"]]), .settle([.urgent: ["a", "n", "x"]])],
+        selected: [.urgent: "x"], gone: [:]),
+    SettleRow(
+        name: "the same rows in another order leave a selection of the model",
+        steps: [.settle([.urgent: ["x", "a"]]), .settle([.urgent: ["a", "x"]])],
+        selected: [.urgent: "x"], gone: [:]),
+    SettleRow(
+        name: "a first row that is new in another tab leaves this tab",
+        steps: [.settle([.urgent: ["x", "u"], .high: ["h1"]]), .settle([.urgent: ["u", "x"], .high: ["h1"]]),
+                .settle([.urgent: ["u", "x"], .high: ["h0", "h1"]])],
+        selected: [.urgent: "x", .high: "h0"], gone: [:]),
     // "Next" is the only way out of a gone result, also with no row left
     // (R808): it clears the result and selects nothing, so the pane shows
     // the empty tab (`paneShown`).
@@ -236,6 +262,21 @@ private let pressStepRows: [SettleRow] = [
         name: "a failed Ignore that no settle saw leaves its update selected",
         steps: [.settle(abcd), .select("c", .urgent), .ignoreStarted("c"), .ignoreEnded("c", rows: abcd)],
         selected: [.urgent: "c", .high: "h1"], gone: [:]),
+    // While the write of an Ignore runs, its end decides the selection of
+    // the tab: a failed Ignore of the last row gives the row back as the
+    // person's choice (R810, point 15), also when a new row came above it.
+    // Once the record ended, the row is the model's like any other.
+    SettleRow(
+        name: "a new first row during a failed Ignore of the last row leaves the row to the end of the Ignore",
+        steps: [.settle([.urgent: ["c"]]), .claim("c"), .ignoreStarted("c"), .settle([.urgent: []]),
+                .settle([.urgent: ["c"]]), .settle([.urgent: ["m", "c"]]),
+                .ignoreEnded("c", rows: [.urgent: ["m", "c"]]), .settle([.urgent: ["m"]])],
+        selected: [:], gone: [.urgent: "c"]),
+    SettleRow(
+        name: "a new first row takes the row that came back after its Ignore ended",
+        steps: [.settle([.urgent: ["c"]]), .claim("c"), .ignoreStarted("c"), .settle([.urgent: []]),
+                .ignoreEnded("c", rows: [.urgent: []]), .settle([.urgent: ["c"]]), .settle([.urgent: ["m", "c"]])],
+        selected: [.urgent: "m"], gone: [:]),
     SettleRow(
         name: "the end of a failed Ignore keeps a row that the person clicked",
         steps: [.settle(abcd), .select("c", .urgent), .ignoreStarted("c"), .settle(abd), .select("a", .urgent),
@@ -342,7 +383,10 @@ private let unusedEntry = "docker|unused"
 // `aNewFirstThingShowsWhenThePersonDidNotStep` and
 // `aSteppedPositionStaysOnlyWhileTheThingIsInTheNewList`: the clicked update
 // is the person's choice in its own tab, a new result keeps it while it is
-// listed, and it shows its gone result when it leaves (M13).
+// listed, and it shows its gone result when it leaves (M13). The other half
+// of `aNewFirstThingShowsWhenThePersonDidNotStep`, a new first row that takes
+// a selection of the model (R533, point 2a), is in the settle table and in
+// `aNewFirstUpdateShowsUnlessThePersonChoseTheRow`.
 private let clickRows: [ClickRow] = [
     ClickRow(
         name: "a click on a thing selects it and shows its tab", click: "h2", tab: .high, marked: "h2", pane: "h2"),

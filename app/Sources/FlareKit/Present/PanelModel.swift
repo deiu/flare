@@ -624,14 +624,17 @@ import Foundation
     /// selection (`panelSelection`). The view calls it at each new screen and
     /// at each open, and each press calls it when it ends; a settle with the
     /// rows of the last one changes nothing, so an open keeps the selection
-    /// (M14). Per tab: a selection that is still listed stays; a tab with no
-    /// selection and no gone result gets its first row (O2); a selection of
-    /// the model that left gives the row at its old place, else the last
-    /// row; a selection that an Ignore took off gives the row at its place as
-    /// the person's choice (`ignoreStarted`); a selection of the person that
-    /// left becomes the gone result with no selected row (M13). A tab with no
-    /// rows has no selection, and keeps a gone result, so the pane can still
-    /// say what happened.
+    /// (M14). Per tab: a selection that is still listed stays, except that a
+    /// first row that the last rows of the tab did not hold takes a selection
+    /// of the model while no Ignore of the tab runs (R533, point 2a: a new
+    /// more urgent update is never hidden behind a row that the person did
+    /// not choose); a tab with no selection and no gone result gets its first
+    /// row (O2); a selection of the model that left gives the row at its old
+    /// place, else the last row; a selection that an Ignore took off gives
+    /// the row at its place as the person's choice (`ignoreStarted`); a
+    /// selection of the person that left becomes the gone result with no
+    /// selected row (M13). A tab with no rows has no selection, and keeps a
+    /// gone result, so the pane can still say what happened.
     ///
     /// A choice of the person follows its thing. A gone thing that its tab
     /// lists again is selected again: an engine that needs an update empties
@@ -661,7 +664,25 @@ import Foundation
             let list = lists[tab] ?? []
             defer { rows[tab] = list }
             if let id = selected[tab] {
-                if list.contains(id) { continue }
+                if list.contains(id) {
+                    // A new more urgent update is never hidden behind a row
+                    // that the person did not choose (R533, point 2a): a new
+                    // first row takes a selection of the model. A row of
+                    // the last rows that only moved up does not, so the row
+                    // that the model gave at the place of a row that left
+                    // stays. A selection of the person never moves. While the
+                    // write of an Ignore in the tab runs, its end decides
+                    // the selection: after a failed Ignore of the last row,
+                    // the settle gives the row back as the model's choice,
+                    // and `ignoreEnded` makes it the person's only while it
+                    // is still selected (R810, point 15).
+                    if chooser[tab] == .model, ignoring[tab] == nil, let first = list.first,
+                        rows[tab]?.contains(first) == false
+                    {
+                        choose(first, in: tab, by: .model)
+                    }
+                    continue
+                }
                 // An ID that the last rows did not hold has no known place;
                 // the first row is the place of a model's choice then.
                 let index = rows[tab]?.firstIndex(of: id) ?? 0
