@@ -62,7 +62,11 @@ struct Pane: View {
     /// (`EditorLists`). It lives above the identity of the selection, so a
     /// return to a repo does not ask macOS again.
     @Binding var editorLists: EditorLists
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.panelReduceMotion) private var renderReduceMotion
+
+    /// Reduce motion, or the stand-in of a render test (`panelReduceMotion`).
+    private var reduceMotion: Bool { renderReduceMotion ?? systemReduceMotion }
 
     private var shown: PaneShown { sight.shown }
     private var tab: UrgencyTab { sight.tab }
@@ -240,14 +244,11 @@ struct Pane: View {
         // A gone result always has "Next", its way out (R808). Its "Check
         // again" runs as from the old gone view, against the update as it
         // was shown, with no tab, so its result shows in this pane and is
-        // not held (R734, `pressGoneCheck`).
+        // not held (R734, `pressGoneCheck`). Its "Show again" runs through
+        // the press of the bar too (`pressBar`).
         ActionBar(
-            actions: bar(.gone(id)), press: press,
-            showAgain: {
-                guard let ignore, case .ignored(_, let item, _) = result else { return }
-                Task { await ignore.showAgain(item) }
-            },
-            keys: keys, row: panelSubmitKey(sight), submit: submit, answered: answered)
+            actions: bar(.gone(id)), press: press, keys: keys, row: panelSubmitKey(sight), submit: submit,
+            answered: answered)
     }
 
     // MARK: The note

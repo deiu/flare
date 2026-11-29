@@ -3,7 +3,7 @@ import Foundation
 // "Open Settings" of the Chrome note (owner, 2026-11-24; R766 to R769). The
 // last scan could not read Chrome's data folder, because macOS gives it only
 // to an app with Full Disk Access. A press opens that place of System
-// Settings. The popover closes when System Settings takes the focus, so the
+// Settings. The panel closes when System Settings takes the focus, so the
 // next time the panel shows is the first moment at which the person is back
 // in Flare. Then this controller asks the scheduler for one check of the Mac
 // area, the scan that "Check again" uses, and the Chrome extensions are part
@@ -15,9 +15,9 @@ import Foundation
 // When the check still cannot read the folder, the note comes back with its
 // button, and the launch scan of a reopened Flare checks again.
 //
-// It sits beside `DockerLaunch`, because it has the same shape: a press of
-// the bottom line acts outside Flare, then one check of one area clears the
-// line. It is not part of the presenter, because it opens System Settings
+// It sits beside `DockerLaunch`, because it has the same shape: a press on
+// a message of the status zone of the panel acts outside Flare, then one
+// check of one area clears the message. It is not part of the presenter, because it opens System Settings
 // and runs a check, and `Present/` holds what the views show. It needs no
 // timer: it acts only when the panel shows, never on a draw.
 

@@ -306,7 +306,8 @@ private struct DockerEntryBody: View {
     let ignore: (() -> Void)?
     let checkAgain: () -> Void
     @State private var showsAllFlaws = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.panelReduceMotion) private var renderReduceMotion
     /// Makes the group row the person's choice before "Show all N flaws"
     /// unfolds the flaws of the entry (`PanePress`, R810).
     @Environment(\.panePress) private var press
@@ -315,7 +316,7 @@ private struct DockerEntryBody: View {
         let fix = dockerEntryFix(entry)
         let buttons = panelActions(
             thing: entry, check: check, canIgnore: ignore != nil, canCheck: canCheck, end: .none,
-            reduceMotion: reduceMotion
+            reduceMotion: renderReduceMotion ?? systemReduceMotion
         ).left
         VStack(alignment: .leading, spacing: 12) {
             if let reason {

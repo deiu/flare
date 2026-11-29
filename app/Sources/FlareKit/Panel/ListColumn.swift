@@ -273,11 +273,9 @@ struct ListColumn<Footer: View>: View {
         }
     }
 
-    /// The header is lit while the Urgent tab has updates, as the
-    /// prototype's `.queue.lit`; the glow and the ember spark are only a
-    /// signal, and the count of the tab says the same in words.
+    /// The header is lit while the Urgent tab has updates (`panelTabLit`).
     private var lit: Bool {
-        presenter.screen.tabs[.urgent]?.isEmpty == false
+        panelTabLit(.urgent, tabs: presenter.screen.tabs)
     }
 
 }
@@ -405,7 +403,7 @@ private struct PanelTabBar: View {
             pressTab(tab, model: model, checks: checks, presenter: presenter)
         } label: {
             HStack(spacing: 6) {
-                if tab == .urgent && count > 0 {
+                if panelTabLit(tab, tabs: presenter.screen.tabs) {
                     Circle().fill(PanelTheme.attack).frame(width: 6, height: 6)
                 }
                 Text(tab.title)

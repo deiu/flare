@@ -5,8 +5,9 @@ import Foundation
 // up to three bars could stack at the bottom of the old popover: the note of
 // an Ignore, the line "Notifications are off" and the footer. R693 gave the
 // old popover one line with one message, the most serious one, and the order
-// below decides it; the status zone keeps that order and passes no note,
-// because the note of an Ignore shows above the action bar now (O6).
+// below decides it; the status zone keeps that order. The note of an Ignore,
+// first in the order of the old line, is not a message of the zone any more,
+// because it shows above the action bar now (O6).
 // "Docker was not running" is a message of its own near the end (controller
 // ruling of 2026-11-16 on R693), and R712 adds one note after it: the Chrome
 // folder that Flare cannot read. That note has "Open Settings" when the
@@ -16,8 +17,6 @@ import Foundation
 
 /// BottomMessage is the one message of the status zone.
 public enum BottomMessage: Equatable, Sendable {
-    /// The note of an Ignore, with Undo, for its 5 seconds (R550).
-    case ignored(IgnoreNote)
     /// An error of the last scan, or a notification that the person may
     /// have missed. `part` is where "Learn more" opens the Health tab.
     case error(words: String, part: HealthPart)
@@ -49,14 +48,14 @@ public enum BottomMessage: Equatable, Sendable {
     /// tab (R676): the part that an error, a warning or the Chrome note with
     /// no button names, and for Docker off with no Docker.app the group of
     /// the not checked list for Docker. A message with a button of its own
-    /// ("Launch Docker" and "Open Settings" among them), a line that waits,
-    /// or the note of an Ignore, has no link (R761, R766).
+    /// ("Launch Docker" and "Open Settings" among them), or a line that
+    /// waits, has no link (R761, R766).
     var learnMorePart: HealthPart? {
         switch self {
         case .error(_, let part), .data(_, let part), .notChecked(_, let part, .learnMore): part
         case .dockerOff(.learnMore): .notChecked(reason: Presenter.dockerNotRunning)
         case .dockerOff(.launch), .dockerOff(.starting), .notChecked(_, _, .openSettings),
-            .notChecked(_, _, .checking), .ignored, .notificationsOff:
+            .notChecked(_, _, .checking), .notificationsOff:
             nil
         }
     }
@@ -114,10 +113,10 @@ public enum ChromeAccess: Equatable, Sendable {
 }
 
 /// bottomMessage gives the message of the status zone, or nil when there is
-/// nothing to say, in the order of R693: the Ignore note, an error, old data
-/// or a failed part, "Notifications are off", then "Docker was not
-/// running", and last the note of the Chrome folder that Flare cannot read
-/// (R712). A message that can last for months (notifications off, Docker
+/// nothing to say, in the order of R693 with no note of an Ignore (O6): an
+/// error, old data or a failed part, "Notifications are off", then "Docker
+/// was not running", and last the note of the Chrome folder that Flare
+/// cannot read (R712). A message that can last for months (notifications off, Docker
 /// off, the Chrome note) comes late, so it never takes the line from a scan
 /// error or old data. "Notifications are off" and the Chrome note come only
 /// while the list column shows the updates (`mainView`, named after the old
@@ -143,15 +142,12 @@ public enum ChromeAccess: Equatable, Sendable {
 /// Chrome offer its words while the check runs, never the place of the line
 /// in the order.
 ///
-/// With a `notice` no scan can run, so nothing but the note shows: the
-/// notice is the one thing to say, and an Undo must stay in reach.
+/// With a `notice` no scan can run, so no message shows: the notice is the
+/// one thing to say.
 func bottomMessage(
-    note: IgnoreNote?, screen: Screen, mainView: Bool, notifications: MacNotificationsLine?,
+    screen: Screen, mainView: Bool, notifications: MacNotificationsLine?,
     notice: Bool, docker: DockerStart = .learnMore, chrome: ChromeAccess = .learnMore
 ) -> BottomMessage? {
-    if let note {
-        return .ignored(note)
-    }
     if notice {
         return nil
     }
@@ -208,12 +204,4 @@ enum BottomLineWords {
     static let chromeChecking = "Checking the Chrome extensions…"
     /// The button that opens Full Disk Access (owner, 2026-11-24).
     static let openSettings = "Open Settings"
-}
-
-/// messageLineLimit gives the most lines that the words of `message` take: two,
-/// except a failed Ignore, whose note gives the engine's reason in full
-/// (R550; ruling of the Task 3 review).
-func messageLineLimit(_ message: BottomMessage) -> Int? {
-    if case .ignored(let note) = message, note.undo == nil { return nil }
-    return 2
 }

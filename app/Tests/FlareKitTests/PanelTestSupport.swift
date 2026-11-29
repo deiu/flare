@@ -184,7 +184,7 @@ func zoneAlone(_ line: StatusLine) async throws -> (pixels: Data, height: CGFloa
     let width = PanelTheme.listWidth - 1
     let hosting = NSHostingView(
         rootView: StatusZone(
-            line: line, canLearnMore: false, act: { _ in }, openHealth: {}, reduceMotion: false,
+            line: line, act: { _ in }, openHealth: nil, reduceMotion: false,
             scanWordsAbove: false)
             .frame(width: width)
             .fixedSize(horizontal: false, vertical: true)

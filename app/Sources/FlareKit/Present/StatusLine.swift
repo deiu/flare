@@ -42,7 +42,7 @@ let statusScanningWords = "Scanning…"
 
 /// statusLine gives what the status zone shows, in this order:
 ///
-/// - `message`, the message of `bottomMessage(note: nil, ...)` (R801).
+/// - `message`, the message of `bottomMessage` (R801).
 /// - With a notice (the engine is missing) or an engine that needs an
 ///   update, the red lamp and "Flare needs attention" alone (B8): no scan
 ///   can help, and `bottomMessage` gives nil with a notice. These come before
@@ -131,12 +131,12 @@ struct StatusInputs {
     let now: Date
 
     /// line gives the status line for the values that the slot read: the
-    /// message of `bottomMessage` with no note (the note shows above the
-    /// action bar, O6), then `statusLine`, which asks for the verdict only
-    /// for the lamp.
+    /// message of `bottomMessage` (the note of an Ignore is not one: it shows
+    /// above the action bar, O6), then `statusLine`, which asks for the
+    /// verdict only for the lamp.
     func line(notifications: MacNotificationsLine?, dockerStarting: Bool, chromeChecking: Bool) -> StatusLine {
         let message = bottomMessage(
-            note: nil, screen: screen, mainView: mode == .updates, notifications: notifications, notice: notice,
+            screen: screen, mainView: mode == .updates, notifications: notifications, notice: notice,
             docker: DockerStart.of(canLaunch: canLaunchDocker, starting: dockerStarting),
             chrome: ChromeAccess.of(canOpen: canOpenChrome, checking: chromeChecking))
         return statusLine(
@@ -147,12 +147,12 @@ struct StatusInputs {
 
 /// MessageTone is the tone of the glyph of a message.
 enum MessageTone: Equatable {
-    /// Red: an error of the last scan, or an Ignore that failed.
+    /// Red: an error of the last scan.
     case error
     /// Warm: a warning that changes the results, Docker off, or the Chrome
     /// note.
     case warning
-    /// Quiet: notifications are off, or the note of an Ignore.
+    /// Quiet: notifications are off.
     case quiet
 }
 
@@ -160,7 +160,6 @@ extension BottomMessage {
     /// words gives the sentence of the message.
     var words: String {
         switch self {
-        case .ignored(let note): note.text
         case .error(let words, _), .data(let words, _), .notChecked(let words, _, _): words
         case .notificationsOff: NotificationsOff.sentence
         case .dockerOff(.starting): BottomLineWords.dockerStarting
@@ -174,8 +173,6 @@ extension BottomMessage {
     /// quiet, because they are no problem of the results.
     var glyph: (symbol: String, tone: MessageTone) {
         switch self {
-        case .ignored(let note):
-            note.undo == nil ? ("exclamationmark.circle", .error) : ("eye.slash", .quiet)
         case .error: ("exclamationmark.circle", .error)
         case .data, .dockerOff, .notChecked: ("exclamationmark.triangle", .warning)
         case .notificationsOff: ("bell.slash", .quiet)
@@ -194,9 +191,6 @@ enum StatusAction: Equatable {
     case launchDocker
     /// "Open Settings": opens Full Disk Access (R766).
     case openSettings
-    /// "Undo" of the note of an Ignore. The status zone never gets the note,
-    /// which shows above the action bar (O6); the case keeps the rule whole.
-    case undo(Thing.ID)
 
     /// The words of the button.
     var words: String {
@@ -205,7 +199,6 @@ enum StatusAction: Equatable {
         case .notifications(let off): off.button
         case .launchDocker: BottomLineWords.launchDocker
         case .openSettings: BottomLineWords.openSettings
-        case .undo: "Undo"
         }
     }
 
@@ -218,7 +211,6 @@ enum StatusAction: Equatable {
         case .launchDocker: "Open Docker, then check the Docker images when it runs"
         case .openSettings:
             "Open Full Disk Access in System Settings, then check the Chrome extensions when you come back"
-        case .undo: "Show it again in its tab"
         }
     }
 }
@@ -230,7 +222,6 @@ enum StatusAction: Equatable {
 /// with no Settings window.
 func statusAction(_ message: BottomMessage, canLearnMore: Bool) -> StatusAction? {
     switch message {
-    case .ignored(let note): return note.undo.map { .undo($0) }
     case .notificationsOff(let off): return .notifications(off)
     case .dockerOff(.launch): return .launchDocker
     case .notChecked(_, _, .openSettings): return .openSettings

@@ -183,10 +183,13 @@ private struct ScanButton: View {
 }
 
 extension EnvironmentValues {
-    /// panelReduceMotion stands in for Reduce motion in the scan button and
-    /// the status zone, for a render test only: SwiftUI gives no way to set
-    /// Reduce motion, and a render of a scan with Reduce motion must show the
-    /// still ring and the line "Scanning…" above a message.
+    /// panelReduceMotion stands in for Reduce motion in the scan button, the
+    /// status zone and the pane (the tile of the first scan, the ring of a
+    /// check in the action bar and under a Docker entry), for a test only:
+    /// SwiftUI gives no way to set Reduce motion, and a render of a scan with
+    /// Reduce motion must show the still ring and the line "Scanning…" above
+    /// a message, and a test of the pane must not depend on the setting of
+    /// the Mac that runs it.
     @Entry var panelReduceMotion: Bool? = nil
 }
 

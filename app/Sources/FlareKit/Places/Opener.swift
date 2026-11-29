@@ -195,7 +195,7 @@ public enum Copied {
                 // their other form (ruling R728).
                 for command in step.cooldownCommands {
                     if let line = commandLine(folder: planFolder.folder, command: command) {
-                        lines.append("   To keep the cooldown of \(step.cooldownDays) days, run instead: " + line)
+                        lines.append("   \(planCooldownWords(days: step.cooldownDays)), run instead: " + line)
                     }
                 }
                 for note in step.notes {

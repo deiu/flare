@@ -348,9 +348,10 @@ final class PanelWalk {
         pressTab(tab, model: model, checks: checks, presenter: presenter)
     }
 
-    /// close is a close of the panel and the next open.
+    /// closeAndOpen is a close of the panel (`leavePanel`, as `PanelView`
+    /// runs it) and the next open.
     func closeAndOpen() {
-        checks.clear()
+        leavePanel(model: model, checks: checks)
         settle()
     }
 
@@ -413,6 +414,30 @@ final class PanelWalk {
     func next() {
         pressBar(
             .next, pane: sight.pane, model: model, checks: checks, ignore: ignore, presenter: presenter, now: walkStart)
+    }
+
+    /// clickMain is a click on the main button of the bar that the pane
+    /// draws (`paneBar`), as `ActionBar.run` runs it: the press of that
+    /// button with the effect of an end button, which counts in
+    /// `endPresses`. It gives nil when the bar has no main button.
+    func clickMain() -> Task<Void, Never>? {
+        let sight = sight
+        guard let main = bar(sight).main else { return nil }
+        return pressBar(
+            PanelBarPress(main: main), pane: sight.pane, model: model, checks: checks, ignore: ignore,
+            presenter: presenter, now: walkStart, effect: { self.endPresses += 1 })
+    }
+
+    /// barButtons are the left buttons of the bar that the pane draws
+    /// (`paneBar`), for every pane: also a gone result.
+    var barButtons: [PanelLeftButton] { bar(sight).left }
+
+    /// showAgainOfGone is "Show again" of the gone pane, a press of the bar
+    /// as `ActionBar` runs it.
+    func showAgainOfGone() async {
+        await pressBar(
+            .showAgain, pane: sight.pane, model: model, checks: checks, ignore: ignore, presenter: presenter,
+            now: walkStart)?.value
     }
 
     /// undo is "Undo" of the note.
@@ -1705,6 +1730,111 @@ func theUnfoldedFlawsStayInTheKeptPane(fixed: Bool) async throws {
     await walk.key(.mainButton).value
     #expect(walk.pane == "d")
     #expect(walk.stable)
+}
+
+// The main button of the pane that keeps the update of its running check
+// acts on that update, as on the update itself: R810, point 13, takes away
+// only "Ignore" and the "Check again" of the entries. A click on the button
+// and Return each run the effect of the end button once, and neither changes
+// a selection. The update was fixed, or it moved to the High tab, where the
+// settle follows the person's selection.
+@MainActor
+@Test(arguments: ["fixed", "moved"])
+func theMainButtonOfTheKeptUpdateActsOnIt(after: String) async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    let output =
+        after == "fixed"
+        ? try fixedC()
+        : try walkOutput(walkList(urgent: ["a", "b", "d"]) + [walkThing("c", when: "this_week")], minute: 44)
+    let check = walk.plan(.output(output))
+    let press = try await walk.pressCheck()
+    await walk.applied(check)
+    walk.settle()
+    #expect(walk.pane == "c checking", "\(after)")
+    let selected = walk.model.selected
+    let gone = walk.model.gone.mapValues(\.id)
+    #expect(PanelCommand.mainButton.isEnabled(walk.keys), "\(after)")
+    await walk.clickMain()?.value
+    #expect(walk.endPresses == 1, "\(after)")
+    await walk.key(.mainButton).value
+    #expect(walk.endPresses == 2, "\(after)")
+    #expect(walk.pane == "c checking", "\(after)")
+    #expect(walk.model.selected == selected, "\(after)")
+    #expect(walk.model.gone.mapValues(\.id) == gone, "\(after)")
+    await walk.end(check, press)
+    walk.settle()
+    #expect(walk.pane == (after == "fixed" ? "c fixed next" : "c box"), "\(after)")
+}
+
+// R810, point 12: the move of the shown tab after a check is a tab choice,
+// so it also ends the kept tab of another check that the person started in
+// the same tab and that still runs. Else the panel shows the tab of the
+// press until that other check ends. The check of b starts first, then a
+// click on c ends its kept pane, and the check of c moves c to the High tab
+// with no held result (the panel closed and opened while it ran).
+@MainActor
+@Test func aTabMoveAfterACheckEndsTheKeptTabOfAnotherCheck() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    let moved = { (minute: Int) in
+        try walkOutput(walkList(urgent: ["a", "b", "d"]) + [walkThing("c", when: "this_week")], minute: minute)
+    }
+    let other = walk.plan(.output(try moved(45)))
+    let second = try await walk.pressCheck()
+    walk.click("c")
+    let check = walk.plan(.output(try moved(44)))
+    let press = try await walk.pressCheck()
+    walk.closeAndOpen()
+    await walk.applied(check)
+    walk.settle()
+    await walk.end(check, press)
+    #expect(walk.checks.held == nil)
+    #expect(walk.tab == .high)
+    #expect(walk.pane == "c box")
+    await walk.end(other, second)
+    walk.settle()
+    #expect(walk.tab == .high)
+}
+
+// "Show again" of the gone result of an update that a scan ignored is a
+// press of the bar, as each button of the bar (R810): it asks the update
+// back, so the gone result says that it shows again after the next scan and
+// offers "Show again" no more, and the selection stays.
+@MainActor
+@Test func showAgainOfAGoneResultAsksTheUpdateBack() async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    let ignored: [String: Any] = [
+        "id": "c", "place": "mac", "kind": "app", "name": "Example c", "location": "/Applications/c.app",
+        "when": "today", "ignored_at": "2026-11-28T09:41:00Z", "by_agent": false,
+    ]
+    walk.scan(try walkOutput(walkList(urgent: ["a", "b", "d"]), minute: 42, extra: ["ignored": [ignored]]))
+    walk.settle()
+    #expect(walk.pane == "gone c ignored next")
+    #expect(walk.barButtons == [.showAgain])
+    await walk.showAgainOfGone()
+    walk.settle()
+    #expect(walk.presenter.askedBack == ["c"])
+    #expect(walk.barButtons == [])
+    #expect(walk.pane == "gone c ignored next")
+}
+
+// A leave of the panel closes the search as Escape does (R813, point 2), so
+// the next open shows the tab and its selection as they were before the
+// search, and never the old words hours later. The Ignored list stays open
+// over a leave.
+@MainActor
+@Test func aLeaveClosesTheSearchAndKeepsTheIgnoredList() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.search).value
+    walk.type("h2")
+    #expect(walk.pane == "h2")
+    walk.closeAndOpen()
+    #expect(!walk.sight.searchShows)
+    #expect(walk.tab == .urgent)
+    #expect(walk.marked == "b")
+    #expect(walk.pane == "b")
+    walk.model.showIgnored()
+    walk.closeAndOpen()
+    #expect(walk.model.mode == .ignored)
 }
 
 // ⌘I ignores the update of the pane and no other row: the row at its place

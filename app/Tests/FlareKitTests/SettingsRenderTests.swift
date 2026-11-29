@@ -1038,7 +1038,7 @@ func theHealthTabScrollsToThePartThatTheNavigationNames(part: String) async thro
     // The link of the bottom line names the part; Docker off is its own
     // message there (controller ruling of 2026-11-16 on R693).
     let message = bottomMessage(
-        note: nil, screen: presenter.screen, mainView: true, notifications: .allowed, notice: false)
+        screen: presenter.screen, mainView: true, notifications: .allowed, notice: false)
     let linked = try #require(message?.learnMorePart)
     #expect(linked == want)
     // Each window is kept until the end of the test: a host keeps no

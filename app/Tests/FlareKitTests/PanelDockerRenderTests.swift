@@ -661,6 +661,31 @@ fileprivate func anEntryCheckThatMovesTheGroupShowsItInItsNewTab(clicked: Bool) 
     #expect(walk.pane == "docker fixed", "clicked \(clicked)")
 }
 
+// The move of the shown tab after the check of an entry is a tab choice
+// (R810, point 12), so it also ends the kept tab of another check that the
+// person started in the same tab and that still runs: the panel shows the
+// group in the High tab when the check of its entry ends, not when the other
+// check ends.
+@MainActor
+@Test func anEntryCheckThatMovesTheGroupEndsTheKeptTabOfAnotherCheck() async throws {
+    let json = try keepingOnly(movesKeep, in: try dockerJSON())
+    let walk = PanelWalk(try decodeScanOutput(JSONSerialization.data(withJSONObject: json)), select: "app|notes")
+    let main = try #require(walk.presenter.dockerGroup("docker")?.main)
+    let fixed = try afterFix(of: main.id, name: main.name, in: json)
+    let other = walk.plan(.output(fixed))
+    let second = try await walk.pressCheck()
+    walk.click("docker")
+    let check = walk.plan(.output(fixed))
+    let press = await walk.pressEntryCheck(main)
+    await walk.applied(check)
+    walk.settle()
+    await walk.end(check, press)
+    walk.settle()
+    #expect(walk.model.selected[.high] == "docker")
+    #expect(walk.tab == .high)
+    await walk.end(other, second)
+}
+
 // D11: the Ignore of the last entry of a group row that the model selected:
 // the pane says that no entry is left, with "Next", and Undo selects the
 // group row again.

@@ -108,7 +108,8 @@ public struct PanelView: View {
         // small view observes it and draws the panel again when a result or
         // the held result changes. The panel leaving clears the results
         // (R674); onDisappear would not say it, because the panel keeps its
-        // views between opens (R794).
+        // views between opens (R794). The leave also closes the search
+        // (`leavePanel`).
         Group {
             if let checks {
                 PanelCheckObserver(checks: checks) { content }
@@ -118,7 +119,7 @@ public struct PanelView: View {
         }
         .onPanelLeave(
             {
-                checks?.clear()
+                leavePanel(model: model, checks: checks)
                 panelOpen(false)
             },
             onEnter: {
@@ -129,10 +130,10 @@ public struct PanelView: View {
                 // A show after "Open Settings" is the person's return from
                 // System Settings, so the one check of the Mac area runs
                 // here, never on a draw (R768). Only a shown output may
-                // close the helper (R773).
+                // close the helper (R773): the screen shows an output in
+                // the states where a gone result may show too.
                 chromeAccess?.panelShown(
-                    reasons: presenter.screen.notCheckedReasons,
-                    outputShown: presenter.screen.state == .allClear || presenter.screen.state == .things)
+                    reasons: presenter.screen.notCheckedReasons, outputShown: panelShowsGone(presenter.screen.state))
                 // An open keeps the selection (M14); a settle with the rows
                 // of the last one changes nothing. A click on a notification
                 // that opened the panel resolves here (M15).
@@ -223,12 +224,11 @@ public struct PanelView: View {
                         screen: screen, mode: model.mode, notice: notice != nil,
                         canLaunchDocker: dockerLaunch != nil && dockerApp != nil, canOpenChrome: chromeAccess != nil,
                         output: presenter.output, now: now),
-                    canLearnMore: settings != nil, act: statusAct,
-                    openHealth: {
-                        // As "Learn more", the line opens Settings only when
-                        // the panel has its navigation (stage 1, M17).
-                        if settings != nil { showHealth(at: .top) }
-                    })
+                    act: statusAct,
+                    // The line and "Learn more" open Settings only when the
+                    // panel has its navigation (stage 1, M17): with none,
+                    // the zone gets no open, and the line is plain words.
+                    openHealth: settings == nil ? nil : { showHealth(at: .top) })
             )
             .frame(width: PanelTheme.listWidth)
             Pane(
@@ -299,10 +299,6 @@ public struct PanelView: View {
             if let dockerApp { dockerLaunch?.launch(app: dockerApp) }
         case .openSettings: chromeAccess?.openSettings()
         case .learnMore(let part): showHealth(at: part)
-        case .undo:
-            // The note of an Ignore never shows in the status zone; its
-            // Undo is above the action bar (O6).
-            break
         }
     }
 

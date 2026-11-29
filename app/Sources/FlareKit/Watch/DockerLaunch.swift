@@ -1,10 +1,11 @@
 import Foundation
 
-// "Launch Docker" of the bottom line (owner, 2026-11-24; R761 to R764). The
+// "Launch Docker" of the message "Docker was not running" in the status
+// zone of the panel (owner, 2026-11-24; R761 to R764). The
 // last scan found Docker off, so Flare did not check the images. A press
 // opens Docker.app, and this controller waits until Docker answers, then
 // asks the scheduler for one check of the Docker area, the scan that "Check
-// again" uses, so the line clears with no full scan.
+// again" uses, so the message clears with no full scan.
 //
 // It sits beside the event watch because it watches Docker in the same way:
 // it runs `flare-engine docker-events` and reads its `ready` line. It is not
@@ -31,7 +32,7 @@ public final class DockerLaunch: ObservableObject {
     nonisolated static let timeout: Duration = .seconds(120)
 
     /// True from the press until Docker answered and its check ended, the
-    /// wait gave up, or a scan showed the images checked. The bottom line
+    /// wait gave up, or a scan showed the images checked. The status zone
     /// shows "Starting Docker…" with no button while it is true (R761).
     @Published public private(set) var starting = false
 
@@ -85,7 +86,7 @@ public final class DockerLaunch: ObservableObject {
         }
     }
 
-    /// resultShown is called with each scan result that the popover shows.
+    /// resultShown is called with each scan result that the panel shows.
     /// A result whose output has the images checked ends the wait with no
     /// check of its own: a full scan, or Docker started by other means,
     /// already did the work (R761). The check of this controller gives such

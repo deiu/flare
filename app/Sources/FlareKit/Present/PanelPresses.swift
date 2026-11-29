@@ -195,7 +195,8 @@ func settleAndShow(model: PanelModel, checks: CheckController?, presenter: Prese
 /// rule of the check itself finds it (`checkOutcome`, R474), so
 /// `CheckController` needs no accessor. When no result is held, of this check
 /// or of another one, and the person's selection followed the update to
-/// another tab, the shown tab moves with it (`panelTabAfterPress`).
+/// another tab, the shown tab moves with it (`panelTabAfterPress`), as a tab
+/// choice (`tabChosen`).
 @MainActor
 func pressCheckAgain(
     _ target: PanelCheckTarget, model: PanelModel, checks: CheckController, presenter: Presenter
@@ -234,6 +235,9 @@ func pressCheckAgain(
     if let tab = panelTabAfterPress(
         run: run, held: checks.held != nil, mode: model.mode, followedTo: model.followed(row, from: target.tab))
     {
+        // The move is a tab choice (R810, point 12), so another check that
+        // still runs no longer keeps the tab of the press over it.
+        model.tabChosen()
         presenter.chooseTab(tab)
     }
 }
@@ -367,6 +371,19 @@ func pressEscape(keys: PanelKeyState, model: PanelModel) {
     }
 }
 
+/// leavePanel is what the panel does when it stops being key or closes
+/// (`onPanelLeave` of `PanelView`): it forgets every check result that ended,
+/// also the held one (`CheckController.clear`, R674),
+/// and it closes the search as Escape does (`closeSearch`, R813, point 2),
+/// with no commit of the preview, so the next open, maybe hours later, shows
+/// the tab and its selection as they were before the search, and not the old
+/// words. The Ignored list and the selection of each tab stay (M14).
+@MainActor
+func leavePanel(model: PanelModel, checks: CheckController?) {
+    checks?.clear()
+    model.closeSearch()
+}
+
 /// PanelKeyEffects are the effects of the keys of the root that only a view
 /// has: the focus of the search field, a scan, the Settings window and the
 /// quit of the app. A test passes the effects that it watches.
@@ -408,10 +425,10 @@ func pressKey(
 }
 
 /// PanelBarPress is a press of the action bar: "Ignore", "Check again",
-/// "Next", or the end button (the open button, "Open in Claude", "Copy
-/// prompt"), whose effect only the bar has.
+/// "Show again" of a gone result, "Next", or the end button (the open
+/// button, "Open in Claude", "Copy prompt"), whose effect only the bar has.
 enum PanelBarPress: Equatable {
-    case ignore, checkAgain, next, end
+    case ignore, checkAgain, showAgain, next, end
 
     /// The press of the main button `main`.
     init(main: PanelMainButton) {
@@ -441,14 +458,16 @@ enum PanelBarPress: Equatable {
 /// preview of the search commits it first (`commitPreview`). "Ignore" acts
 /// only on the update of the pane (`pressIgnore`); "Check again" runs the
 /// check of the update (`pressCheckAgain`), or of a gone result
-/// (`pressGoneCheck`); "Next" ends a held result (`pressHeldNext`) or a gone
+/// (`pressGoneCheck`); "Show again" of an ignored gone result removes the
+/// marks of its item; "Next" ends a held result (`pressHeldNext`) or a gone
 /// result (`moveOn`), also of a Docker group with no entry left; the end
-/// button makes the row the person's choice (`pressPane`) and runs `effect`
-/// (it opens or copies). A press that does not fit what the pane shows does
+/// button, on the update of the pane or on the update that the pane keeps
+/// while its check runs, makes the row the person's choice (`pressPane`) and
+/// runs `effect` (it opens or copies). A press that does not fit what the pane shows does
 /// nothing. It does not decide what the bar offers: the bar draws only the
 /// buttons of `paneBar`, and a key of the bar is off without its button
 /// (`PanelKeyState.bar`). It gives the task of a press that waits for a
-/// controller (Ignore, Check again), else nil.
+/// controller (Ignore, Check again, Show again), else nil.
 @MainActor
 @discardableResult
 func pressBar(
@@ -473,13 +492,25 @@ func pressBar(
     case (.checkAgain, .gone(let id)):
         guard let checks else { return nil }
         return Task { await pressGoneCheck(id, tab: pane.tab, model: model, checks: checks, presenter: presenter) }
+    case (.showAgain, .gone(let id)):
+        // "Show again" of an ignored update that a scan took off its tab
+        // removes the marks of the item that the output lists as ignored,
+        // as the old gone view did (R734). It selects no row, so the settle
+        // of the view at the next screen is enough for it.
+        guard let ignore, case .ignored(_, let item, _) = presenter.paneGoneResult(id, checks: checks) else {
+            return nil
+        }
+        return Task { await ignore.showAgain(item) }
     case (.next, .update):
         guard let checks else { return nil }
         commit()
         pressHeldNext(model: model, checks: checks, presenter: presenter)
     case (.next, .gone), (.next, .noDockerEntryLeft):
         model.moveOn(tab: pane.tab)
-    case (.end, .update):
+    case (.end, _) where pane.shown.thing != nil:
+        // The end button acts on the update of the pane, also on the update
+        // that the pane keeps while its check runs: the bar draws it there by
+        // the same rule (`PaneShown.thing`, R810, point 13).
         pressPane(pane: pane, model: model, checks: checks, presenter: presenter, effect)
     default:
         break
@@ -726,6 +757,8 @@ func pressEntryCheck(
     if let next = panelTabAfterPress(
         run: run, held: checks.held != nil, mode: model.mode, followedTo: model.followed(row, from: tab))
     {
+        // A tab choice, as after the check of the bar (`pressCheckAgain`).
+        model.tabChosen()
         presenter.chooseTab(next)
     }
 }

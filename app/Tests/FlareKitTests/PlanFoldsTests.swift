@@ -169,6 +169,17 @@ func theClosingLineLeavesOutScanNow(name: String, closing: String, want: String)
     #expect(planClosingWords(closing) == want, "\(name)")
 }
 
+// The pane and the copied prompt name the cooldown form of a step's
+// commands with the same words (R728), which hold the days of the
+// Dependabot file. A cooldown can be one day.
+@Test(arguments: [
+    ("a cooldown of two weeks", 14, "To keep the cooldown of 14 days"),
+    ("a cooldown of one day", 1, "To keep the cooldown of 1 day"),
+])
+func theCooldownWordsNameTheDays(name: String, days: Int, want: String) {
+    #expect(planCooldownWords(days: days) == want, "\(name)")
+}
+
 // "Dependabot" moves into the menu of the editor button (R698), after the
 // other editors. The menu shows when it holds anything, also with only the
 // Dependabot link, so a repo with one editor keeps the way to Dependabot.

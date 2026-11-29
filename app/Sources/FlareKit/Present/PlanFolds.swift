@@ -38,6 +38,14 @@ struct PlanStepFolds: Equatable {
     }
 }
 
+/// planCooldownWords gives the words that name the other form of the
+/// commands of a step, the form that keeps the cooldown of the repo for
+/// `days` days (R728). The pane puts them over those commands, and the
+/// copied prompt puts them before each of them, so both say the same.
+func planCooldownWords(days: Int) -> String {
+    "To keep the cooldown of \(days) \(days == 1 ? "day" : "days")"
+}
+
 /// planNoteSplit splits the notes of a step into the ones that stay open and
 /// the ones that fold under one row (R698). A note about a malicious package
 /// (every note of a remove step) and the note to rotate the secrets stay

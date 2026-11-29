@@ -13,15 +13,18 @@ import SwiftUI
 /// StatusZone draws one `StatusLine`.
 struct StatusZone: View {
     let line: StatusLine
-    /// True when the panel can open Settings, so a message offers "Learn
-    /// more" (`statusAction`).
-    let canLearnMore: Bool
     /// Does what the button of a message says. It gets the action that the
     /// person saw, so a state that changes between the draw and the click
     /// cannot change what the button does.
     let act: (StatusAction) -> Void
-    /// Opens the Health tab at its top, for a click on the line.
-    let openHealth: () -> Void
+    /// Opens the Health tab at its top, for a click on the line, or nil when
+    /// the panel has no Settings. It is the one value that says whether the
+    /// panel can open Settings, for the line and for "Learn more"
+    /// (`statusAction`), so the two never differ.
+    let openHealth: (() -> Void)?
+
+    /// True when the panel can open Settings (`openHealth`).
+    private var canLearnMore: Bool { openHealth != nil }
     /// Reduce motion, as the slot read it: the ring of the scan words
     /// stands still then.
     let reduceMotion: Bool
@@ -76,11 +79,11 @@ struct StatusZone: View {
     /// lineButton is the line of 40 points: a button of 28 points whose
     /// hover fill starts 6 points before the lamp, as the prototype's
     /// `.state`, so the lamp sits 14 points from the edge. With no Settings
-    /// (`canLearnMore` false) the line is plain words: no hover, no tooltip
-    /// and no press, because it would open nothing.
+    /// (no `openHealth`) the line is plain words: no hover, no tooltip and
+    /// no press, because it would open nothing.
     @ViewBuilder
     private func lineButton(help: String, @ViewBuilder content: () -> some View) -> some View {
-        if canLearnMore {
+        if let openHealth {
             Button(action: openHealth) {
                 HoverLine(content: content(), hovers: true)
             }
@@ -217,9 +220,10 @@ struct StatusZoneSlot: View {
     let dockerLaunch: DockerLaunch?
     let chromeAccess: ChromeAccessCheck?
     let inputs: StatusInputs
-    let canLearnMore: Bool
     let act: (StatusAction) -> Void
-    let openHealth: () -> Void
+    /// Opens the Health tab, or nil when the panel has no Settings
+    /// (`StatusZone.openHealth`).
+    let openHealth: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.panelReduceMotion) private var renderReduceMotion
 
@@ -234,7 +238,7 @@ struct StatusZoneSlot: View {
                     let line = inputs.line(
                         notifications: notifications, dockerStarting: starting, chromeChecking: checking)
                     StatusZone(
-                        line: line, canLearnMore: canLearnMore, act: act, openHealth: openHealth,
+                        line: line, act: act, openHealth: openHealth,
                         reduceMotion: reduceMotion,
                         scanWordsAbove: statusScanWordsAbove(
                             line: line, scanning: inputs.screen.scanning, reduceMotion: reduceMotion))

@@ -458,7 +458,7 @@ private struct PaneStepBody: View {
                 // repo come under the commands, with a label that says that
                 // they are the other form: the person runs one form, not
                 // both (R728).
-                label("To keep the cooldown of \(step.cooldownDays) days:")
+                label(planCooldownWords(days: step.cooldownDays) + ":")
                 ForEach(Array(zip(step.cooldownCommands, cooldownLines).enumerated()), id: \.offset) { _, pair in
                     CommandBox(command: pair.0, copy: pair.1, lineChars: planCommandLineChars)
                 }

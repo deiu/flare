@@ -184,12 +184,13 @@ private struct StateTile: View {
 /// finish, or with Reduce motion on (R784).
 struct FirstScanPane: View {
     let screen: Screen
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @Environment(\.panelReduceMotion) private var renderReduceMotion
 
     var body: some View {
         let words = firstScanMessage(screen)
         RestBlock(title: words.title, line: words.line) {
-            if firstScanTileTurns(screen, reduceMotion: reduceMotion) {
+            if firstScanTileTurns(screen, reduceMotion: renderReduceMotion ?? systemReduceMotion) {
                 ScanRing(size: 40, lineWidth: 3)
                     .frame(width: 48, height: 48)
             } else {

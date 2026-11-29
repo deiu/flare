@@ -28,7 +28,6 @@ struct ActionBar: View {
     /// Runs a press of the bar on what the pane shows (`pressBar`), with the
     /// effect of an end button, which only the bar has.
     let press: (PanelBarPress, () -> Void) -> Void
-    let showAgain: () -> Void
     /// The key state of the panel, to which the bar adds its own buttons.
     let keys: PanelKeyState
     /// The key of the pane of the bar (`panelSubmitKey`): its row, or the
@@ -49,13 +48,11 @@ struct ActionBar: View {
 
     init(
         actions: PanelActions, prompt: Thing? = nil, press: @escaping (PanelBarPress, () -> Void) -> Void,
-        showAgain: @escaping () -> Void = {}, keys: PanelKeyState, row: PanelSubmitKey?, submit: PanelSubmit?,
-        answered: @escaping (Int) -> Void
+        keys: PanelKeyState, row: PanelSubmitKey?, submit: PanelSubmit?, answered: @escaping (Int) -> Void
     ) {
         self.actions = actions
         self.prompt = prompt
         self.press = press
-        self.showAgain = showAgain
         self.keys = keys
         self.row = row
         self.submit = submit
@@ -123,7 +120,7 @@ struct ActionBar: View {
             .frame(height: 30)
             .accessibilityElement(children: .combine)
         case .showAgain:
-            GhostButton(words: CheckWords.showAgain, symbol: "eye", action: showAgain)
+            GhostButton(words: CheckWords.showAgain, symbol: "eye") { run(.showAgain) }
                 .help("Stop ignoring this item")
         }
     }

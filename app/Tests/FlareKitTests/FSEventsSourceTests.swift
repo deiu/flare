@@ -95,6 +95,10 @@ struct FSEventsSourceTests {
         let list = WatchList(
             appFolders: [], codeFolders: [root], exclude: [], skipNames: ["node_modules"],
             codeNames: ["package-lock.json"], dataFolder: "/nonexistent/flare-data")
-        #expect(classify(event, in: list) == .code)
+        // The flags are in the message, because this test failed once in a
+        // full run (2026-11-30) and passed alone: the first event of the
+        // path was then one that `classify` does not count, and only its
+        // flags can say which.
+        #expect(classify(event, in: list) == .code, "flags \(event.flags.rawValue)")
     }
 }

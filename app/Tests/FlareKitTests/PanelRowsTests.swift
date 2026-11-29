@@ -436,6 +436,19 @@ func theHeaderOffersOnlyWhatCanWork(
     #expect(panelHeaderOffer(state: state, notice: notice, ignoredCount: ignoredCount) == want, "\(name)")
 }
 
+// Only the Urgent tab is lit, and only while it has updates: its dot in the
+// tab bar and the light of the header are one signal, so neither shows for
+// an empty Urgent tab or for the updates of another tab.
+@Test(arguments: [
+    ("the Urgent tab with updates is lit", UrgencyTab.urgent, [UrgencyTab.urgent: ["a"]], true),
+    ("an empty Urgent tab is not lit", .urgent, [.urgent: [], .high: ["h"]], false),
+    ("an Urgent tab with no rows at all is not lit", .urgent, [:], false),
+    ("another tab with updates is not lit", .high, [.urgent: ["a"], .high: ["h"]], false),
+] as [(String, UrgencyTab, [UrgencyTab: [Thing.ID]], Bool)])
+func onlyTheUrgentTabWithUpdatesIsLit(name: String, tab: UrgencyTab, tabs: [UrgencyTab: [Thing.ID]], want: Bool) {
+    #expect(panelTabLit(tab, tabs: tabs) == want, "\(name)")
+}
+
 // MARK: The pane of one update (Task 3)
 
 /// paneThing makes a thing from the base fields of an app, with `fields`

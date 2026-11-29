@@ -282,6 +282,15 @@ struct PanelHeaderOffer: Equatable {
     let ignored: Bool
 }
 
+/// panelTabLit says whether `tab` is lit: only the Urgent tab, and only
+/// while it has updates (`tabs`, the rows of each tab). The Urgent tab of the
+/// tab bar then has its red dot, and the header, which asks for the Urgent
+/// tab, is lit (the prototype's `.queue.lit`: the glow and the ember spark).
+/// Both are only a signal; the count of the tab says the same in words.
+func panelTabLit(_ tab: UrgencyTab, tabs: [UrgencyTab: [Thing.ID]]) -> Bool {
+    tab == .urgent && tabs[tab]?.isEmpty == false
+}
+
 /// panelHeaderOffer gives the buttons of the header. With a notice no scan
 /// can run, so there is neither (Part B row 1, as the old header had no
 /// "Scan now" then). The search shows only while the scan lists updates: the
@@ -1017,7 +1026,8 @@ func panelActions(
 
 extension Presenter {
     /// paneBar gives the action bar of what the pane shows (`shown`): of one
-    /// update by `panelActions` with what the pane offers (`paneOffer`) and
+    /// update (`PaneShown.thing`, also the update that the pane keeps while
+    /// its check runs) by `panelActions` with what the pane offers (`paneOffer`) and
     /// the check that it shows (`panelShownCheck`), of a gone result by
     /// `goneActions`, of a Docker group with no entry left by
     /// `noDockerEntryActions`, and none for the rest. The pane draws it and
@@ -1029,20 +1039,21 @@ extension Presenter {
         _ shown: PaneShown, held: HeldCard?, checks: CheckController?, canIgnore: Bool,
         end: (Thing, ShownDockerGroup?) -> CardEndButton, reduceMotion: Bool, now: Date
     ) -> PanelActions {
-        switch shown {
-        case .update(let thing), .checking(let thing):
+        if let thing = shown.thing {
             let offer = paneOffer(for: shown, canIgnore: canIgnore, canCheck: checks != nil)
             let group = paneDockerGroup(thing, kept: offer.kept, now: now)
             let check = panelShownCheck(thing: thing, groupMain: group?.main, held: held) { checks?.state(for: $0) }
             return panelActions(
                 thing: thing, check: check, offer: offer, end: end(thing, group), reduceMotion: reduceMotion)
+        }
+        switch shown {
         case .gone(let id):
             return goneActions(
                 paneGoneResult(id, checks: checks), canShowAgain: canIgnore, canCheck: checks != nil,
                 reduceMotion: reduceMotion)
         case .noDockerEntryLeft(_, let gone):
             return noDockerEntryActions(gone: gone)
-        case .empty, .notice, .firstScan, .needsUpdate, .allClear, .nothing:
+        case .update, .checking, .empty, .notice, .firstScan, .needsUpdate, .allClear, .nothing:
             return PanelActions(left: [], main: nil)
         }
     }
@@ -1263,16 +1274,17 @@ struct SmallNoteLook: Equatable {
     /// (R550).
     let failed: Bool
     /// The most lines of the words, or nil for no limit: a failed Ignore
-    /// gives the engine's reason in full (`messageLineLimit`, R550).
+    /// gives the engine's reason in full (R550; ruling of the Task 3
+    /// review), and a done ignore takes two lines at most.
     let lineLimit: Int?
 }
 
 /// smallNote gives the small note of `note`, the note of the bottom line of
-/// today (R550): a note with Undo is a done ignore, and a note with no Undo
-/// says that Flare did not do what the person asked.
+/// the old popover (R550): a note with Undo is a done ignore, and a note
+/// with no Undo says that Flare did not do what the person asked.
 func smallNote(_ note: IgnoreNote) -> SmallNoteLook {
-    SmallNoteLook(
-        text: note.text, undo: note.undo, failed: note.undo == nil, lineLimit: messageLineLimit(.ignored(note)))
+    let failed = note.undo == nil
+    return SmallNoteLook(text: note.text, undo: note.undo, failed: failed, lineLimit: failed ? nil : 2)
 }
 
 // MARK: What the pane shows
@@ -1389,6 +1401,18 @@ enum PaneShown {
     /// Nothing: the results of a scan list rows, and no row is selected
     /// yet (the moment before the first settle).
     case nothing
+
+    /// thing is the update of a pane of one update: the selected update, or
+    /// the update that the pane keeps while its check runs; nil for every
+    /// other pane. The bar of the pane (`Presenter.paneBar`) and the press
+    /// of its main button (`pressBar`) both read it, so the bar never draws
+    /// a main button that its press does not run (R810, point 13).
+    var thing: Thing? {
+        switch self {
+        case .update(let thing), .checking(let thing): thing
+        default: nil
+        }
+    }
 }
 
 /// paneShown gives what the pane of `tab` shows, in this order: the notice

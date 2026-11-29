@@ -397,8 +397,9 @@ import Foundation
     }
 
     /// closeSearch hides the search field and forgets its query and its
-    /// pick: Escape, the search button, a tab choice (`pressTab`), and the
-    /// first press that acts on the preview (`commitPreview`). Nothing else
+    /// pick: Escape, the search button, a tab choice (`pressTab`), the
+    /// first press that acts on the preview (`commitPreview`), and a leave
+    /// of the panel (`leavePanel`). Nothing else
     /// changes, because browsing the results changed nothing else.
     func closeSearch() {
         search = nil

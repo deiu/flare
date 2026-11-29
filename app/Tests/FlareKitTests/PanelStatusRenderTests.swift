@@ -303,17 +303,20 @@ private final class QuietHelper: AccessHelping {
     // that runs, so the pane differs only when it draws the ring. The ring
     // turns, so the test asks only for a difference, never for a stored
     // picture. With Reduce motion on, the tile stands still on purpose
-    // (`firstScanTileTurns`), and a test cannot set Reduce motion for this
-    // pane, so the compare runs only on a Mac that has it off.
+    // (`firstScanTileTurns`), so the running pane is the still pane. The
+    // test sets Reduce motion through the stand-in of the pane
+    // (`panelReduceMotion`), so it does not depend on the setting of the Mac.
     let idle = Presenter()
     idle.applySaved(.noSavedScan, now: now)
     #expect(idle.screen.state == .firstScan && !idle.screen.scanning)
-    if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-        for scheme in [ColorScheme.dark, .light] {
-            let running = await HostedPanel(panel(presenter, now: now), scheme: scheme)
-            let still = await HostedPanel(panel(idle, now: now), scheme: scheme)
-            #expect(
-                try await running.pixels(.pane) != still.pixels(.pane), "the first scan pane shows no ring in \(scheme)")
+    for scheme in [ColorScheme.dark, .light] {
+        for reduceMotion in [false, true] {
+            let running = await HostedPanel(
+                panel(presenter, now: now).environment(\.panelReduceMotion, reduceMotion), scheme: scheme)
+            let still = await HostedPanel(
+                panel(idle, now: now).environment(\.panelReduceMotion, reduceMotion), scheme: scheme)
+            let same = try await running.pixels(.pane) == still.pixels(.pane)
+            #expect(same == reduceMotion, "the ring of the first scan pane, Reduce motion \(reduceMotion), \(scheme)")
         }
     }
 
