@@ -482,8 +482,7 @@ private struct UpdateContent: View {
     /// opens the place with it, as the main part of the button would (with
     /// the prompt of R750 for Claude Desktop), and makes the list again, so
     /// the chosen editor leads. The repo path is the key, because the thing
-    /// ID of a repo holds the same path. It is the press of the old detail
-    /// view, whose copy goes in the delete task.
+    /// ID of a repo holds the same path.
     private func pick(_ app: EditorApp) {
         guard let place = repoPlace(for: thing, open: folding.openIndex(thing.plan)) else {
             return

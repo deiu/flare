@@ -1,7 +1,8 @@
 import Foundation
 
-// The short words and the signs of a popover row (popover redesign, sections
-// 5 and 6). The card and the detail view keep the engine's full words.
+// The short words and the signs of the list of the panel (popover redesign,
+// sections 5 and 6): the short effort of a row and the reason sign of a
+// group. The pane keeps the engine's full words.
 
 /// shortEffort gives the short word of an effort for a row. A code that this
 /// app does not know shows the engine's words, so a newer engine still reads.
@@ -52,7 +53,7 @@ struct ReasonSign: Equatable {
         case "critical": return ReasonSign(words: "Critical", code: code)
         // A critical flaw only in dev dependencies (ruling R668): the
         // owner's words. It keeps the critical sign, and its own code puts
-        // it in its own group of the whole list.
+        // it in its own group of the list.
         case "critical_dev": return ReasonSign(words: "Critical (deps)", code: code)
         case "out_of_support": return ReasonSign(words: "No support", code: code)
         case "security_fix": return ReasonSign(words: "Fix", code: code)
@@ -103,8 +104,8 @@ private func containsWord(_ text: String, _ word: String) -> Bool {
     return false
 }
 
-/// detailSubtitle gives the line under the title of the detail view, or nil
-/// for none: the name and the place of the thing. A repo gives its path
+/// detailSubtitle gives the line under the title of the pane (the name is
+/// that of the old detail view), or nil for none: the name and the place of the thing. A repo gives its path
 /// only: its title is already its name (rowTitle), and the view must not say
 /// the name twice (ruling R172). A repo with no path gives nil, because an
 /// empty line would only add height.

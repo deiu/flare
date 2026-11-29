@@ -1,16 +1,20 @@
 import Foundation
 
-// The one line at the bottom of the popover (redesign proposal 5.2, R693).
-// Before it, up to three bars could stack there: the note of an Ignore, the
-// line "Notifications are off" and the footer. Now the popover has one line
-// with one message, the most serious one, and the order below decides it.
+// The one message at the bottom of the panel (redesign proposal 5.2, R693),
+// which the status zone shows (`statusLine`, StatusLine.swift). Before R693,
+// up to three bars could stack at the bottom of the old popover: the note of
+// an Ignore, the line "Notifications are off" and the footer. R693 gave the
+// old popover one line with one message, the most serious one, and the order
+// below decides it; the status zone keeps that order and passes no note,
+// because the note of an Ignore shows above the action bar now (O6).
 // "Docker was not running" is a message of its own near the end (controller
 // ruling of 2026-11-16 on R693), and R712 adds one note after it: the Chrome
 // folder that Flare cannot read. That note has "Open Settings" when the
-// popover can open Full Disk Access (owner, 2026-11-24; R766).
+// panel can open Full Disk Access (owner, 2026-11-24; R766). The names still
+// say "bottom line", the line of the old popover.
 // The rule holds no view code, so a test reads it without drawing.
 
-/// BottomMessage is the one message of the bottom line.
+/// BottomMessage is the one message of the status zone.
 public enum BottomMessage: Equatable, Sendable {
     /// The note of an Ignore, with Undo, for its 5 seconds (R550).
     case ignored(IgnoreNote)
@@ -36,7 +40,7 @@ public enum BottomMessage: Equatable, Sendable {
     /// outside Flare: the Chrome data folder that macOS keeps Flare out of
     /// (R709, R712). `part` is where "Learn more" opens the Health tab.
     /// `access` says what the line offers: "Open Settings", which opens Full
-    /// Disk Access, when the popover can do that, no button while the check
+    /// Disk Access, when the panel can do that, no button while the check
     /// after the person's return runs, else "Learn more" (owner,
     /// 2026-11-24; R766).
     case notChecked(words: String, part: HealthPart, access: ChromeAccess)
@@ -61,7 +65,7 @@ public enum BottomMessage: Equatable, Sendable {
 /// DockerStart is what the line "Docker was not running" offers (owner,
 /// 2026-11-24; R761).
 public enum DockerStart: Equatable, Sendable {
-    /// Docker.app is not on this Mac, or the popover has no way to start it:
+    /// Docker.app is not on this Mac, or the panel has no way to start it:
     /// "Learn more" opens the Docker group of the Health tab, as before. A
     /// Mac with Colima or another Docker has no Docker.app, and Flare does
     /// not know how that Docker starts.
@@ -75,9 +79,9 @@ public enum DockerStart: Equatable, Sendable {
     case starting
 
     /// of gives the offer when Docker.app can be launched (`canLaunch`:
-    /// the popover found Docker.app and has a launch controller) and when a
+    /// the panel found Docker.app and has a launch controller) and when a
     /// launch waits for Docker (`starting`). A wait wins, so the line never
-    /// shows a live button while Docker starts. A popover with no
+    /// shows a live button while Docker starts. A panel with no
     /// controller (a bundle with no engine, most tests) keeps "Learn more",
     /// so a button that could do nothing never shows.
     static func of(canLaunch: Bool, starting: Bool) -> DockerStart {
@@ -88,18 +92,18 @@ public enum DockerStart: Equatable, Sendable {
 
 /// ChromeAccess is what the Chrome note offers (owner, 2026-11-24; R766).
 public enum ChromeAccess: Equatable, Sendable {
-    /// The popover has no way to open System Settings and check again (no
+    /// The panel has no way to open System Settings and check again (no
     /// controller: a bundle with no engine, most tests): "Learn more" opens
     /// the Chrome group of the Health tab, as before.
     case learnMore
     /// "Open Settings" opens Full Disk Access in System Settings, and the
-    /// next time the popover shows, Flare checks the Mac area once.
+    /// next time the panel shows, Flare checks the Mac area once.
     case openSettings
     /// That check runs (`ChromeAccessCheck.checking`). The line says so and
     /// has no button, as the line of a Docker that starts (R761).
     case checking
 
-    /// of gives the offer when the popover can open the settings
+    /// of gives the offer when the panel can open the settings
     /// (`canOpen`: it has a controller) and when the check runs
     /// (`checking`). A check wins, so the line never shows a live button
     /// while it runs.
@@ -109,17 +113,17 @@ public enum ChromeAccess: Equatable, Sendable {
     }
 }
 
-/// bottomMessage gives the message of the bottom line, or nil when there is
+/// bottomMessage gives the message of the status zone, or nil when there is
 /// nothing to say, in the order of R693: the Ignore note, an error, old data
 /// or a failed part, "Notifications are off", then "Docker was not
 /// running", and last the note of the Chrome folder that Flare cannot read
 /// (R712). A message that can last for months (notifications off, Docker
 /// off, the Chrome note) comes late, so it never takes the line from a scan
 /// error or old data. "Notifications are off" and the Chrome note come only
-/// in the main view (`mainView`), because a list or a detail view is about
-/// one part of the results. A ready update is not here: it has its own line
-/// at the top of the main view (`UpdateLine`, R791), so no message of this
-/// order can hide it.
+/// while the list column shows the updates (`mainView`, named after the old
+/// main view; not the Ignored list, M17), because the Ignored list is about one part of the
+/// results. A ready update is not here: it has its own "Update" pill in the
+/// header of the list (O5, R791), so no message of this order can hide it.
 ///
 /// Docker off shows in every view, as it did when it was a warning. It comes
 /// after "Notifications are off", because Docker is off on

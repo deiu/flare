@@ -1,11 +1,10 @@
 import AppKit
 import SwiftUI
 
-// The popover lets go of a held check card when its panel stops being key or
-// closes. The popover's panel keeps its views between opens (R794), so
-// onDisappear does not say that the popover closed (FlareApp, the
-// notification permission read). The window notifications that PanelFit
-// uses for the same panel do.
+// The panel lets go of a held check result when it stops being key or
+// closes. The panel keeps its views between opens (R794), so onDisappear
+// does not say that the panel closed (FlareApp, the notification permission
+// read). The notifications of its window do.
 
 extension View {
     /// onPanelLeave calls `action` when the panel that holds this view

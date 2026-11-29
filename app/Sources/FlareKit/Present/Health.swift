@@ -1,8 +1,8 @@
 import Foundation
 
 // The Health page (app stages 3 and 4 plan, Task 18; ruling R196): what the
-// last scan output says about the scan itself. The popover footer shows one
-// warning at most, and error lines alone give none, because the owner's Mac
+// last scan output says about the scan itself. The status zone of the panel
+// shows one warning at most, and error lines alone give none, because the owner's Mac
 // always has one (R73); this page shows all of it. Since the redesign (R701)
 // the tab starts with a verdict, then the facts, then one row per kind of
 // problem and per reason of not checked inputs, each opening to its raw
@@ -82,15 +82,15 @@ public struct HealthPage: Sendable, Equatable {
     /// has finished: `last` has not answered, or it failed.
     static let noResultWords = "Flare has no scan result to show yet."
     /// The words when the engine output has a schema that this app cannot
-    /// read, as the popover says them.
+    /// read, as the panel says them.
     static let updateWords = "Flare needs an update. This app cannot read the results of its engine."
     /// The feed line for a feed in a folder on this Mac (ruling R317). The
     /// engine gives the word "folder" and never the path.
     static let folderFeedWords = "Feed: a folder on this Mac"
     /// The age line of a feed that has expired before it is old by age
     /// (ruling R318). The words say "outdated", not "expired", by the
-    /// owner's choice (R358). The popover footer says the same without the
-    /// period.
+    /// owner's choice (R358). The status zone of the panel says the same
+    /// without the period.
     static let expiredWords = "The vulnerability data is outdated."
 }
 
@@ -190,9 +190,10 @@ public enum HealthPart: Hashable, Sendable {
     case notChecked(reason: String)
 }
 
-/// footerPart is the part of the Health tab that the footer line of the
-/// popover is about, where its "Learn more" link opens the tab (R676). A
-/// footer error shows first in the footer; its row is in "Problems", right
+/// footerPart is the part of the Health tab that the message of the status
+/// zone is about, where its "Learn more" link opens the tab (R676). The name
+/// says "footer", the line of the old popover. A footer error shows first in
+/// the zone; its row is in "Problems", right
 /// under the verdict that counts it and the three facts, so the tab opens
 /// at the top, where the verdict says that something is wrong. Else the
 /// warning names its part. With neither, the tab opens at the top.
@@ -220,9 +221,9 @@ func shownPart(_ part: HealthPart, on page: HealthPage) -> HealthPart {
 /// showsClearLine tells whether the Health tab may say "Flare checked
 /// everything that it can check." It needs a clean page, and also no news
 /// that the page does not know: a later scan that failed, or a notification
-/// that Flare could not show (the popover's footer error, which "Learn more"
-/// sits next to), and old data (dataIsOld). A clean scan on old data could
-/// miss what the new data knows.
+/// that Flare could not show (the footer error in the status zone of the
+/// panel, which "Learn more" sits next to), and old data (dataIsOld). A
+/// clean scan on old data could miss what the new data knows.
 func showsClearLine(page: HealthPage, footerError: String?, now: Date) -> Bool {
     page.isClear && footerError == nil && !dataIsOld(page, now: now)
 }
@@ -231,8 +232,8 @@ func showsClearLine(page: HealthPage, footerError: String?, now: Date) -> Bool {
 /// footer limit (feedAge, ruling R263), or past the signed end that its
 /// publisher gave it (feed hosting design, section 5.3; ruling R318). The
 /// age line, the light and the causes all ask this one question, and so
-/// does the popover footer (Presenter), so the two places agree on when the
-/// data is old, as R263 requires.
+/// does the status zone of the panel (Presenter), so the two places agree on
+/// when the data is old, as R263 requires.
 func dataIsOld(_ page: HealthPage, now: Date) -> Bool {
     dataIsOld(feedGenerated: page.feedGenerated, feedExpires: page.feedExpires, now: now)
 }
@@ -264,7 +265,7 @@ func feedLine(_ page: HealthPage) -> String? {
 }
 
 /// noOutputWords says, before an output, only what Flare knows, as the
-/// popover's firstScanMessage does (ruling R170): the engine writes a
+/// panel's firstScanMessage does (ruling R170): the engine writes a
 /// schema that this app cannot read, the engine said that no scan has
 /// finished on this Mac, or Flare does not know yet.
 func noOutputWords(_ screen: Screen) -> String {
@@ -274,7 +275,7 @@ func noOutputWords(_ screen: Screen) -> String {
     return screen.noSavedScan ? HealthPage.noScanWords : HealthPage.noResultWords
 }
 
-/// areaName gives the name of a scan area in the words of the popover. An
+/// areaName gives the name of a scan area in the words of the panel. An
 /// area that a later engine adds shows by its code, so a failure is never
 /// hidden for want of a name.
 func areaName(_ area: String) -> String {
@@ -533,7 +534,7 @@ enum HealthProblemKind: Equatable {
     case partFailed(area: String)
     /// The error lines of the last scan.
     case errors(count: Int)
-    /// The error of a later scan that the popover's bottom line shows: a
+    /// The error of a later scan that the status zone of the panel shows: a
     /// scan that failed, met the lock, or could not show a notification.
     case lastScanFailed
 }

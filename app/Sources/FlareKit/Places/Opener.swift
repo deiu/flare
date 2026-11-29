@@ -7,7 +7,7 @@ import Foundation
 // an agent (main design 6.1): it opens an app or copies text, and the person
 // presses Return. The text builders are plain functions, so the tests check
 // them without opening anything. With Claude Desktop, the editor button of a
-// repo and "Open in Claude" on its card, or on the card of a Homebrew tool, a
+// repo and "Open in Claude" in the action bar of a repo, a Homebrew tool, a
 // runtime, an extension, an image or a Docker entry (or the Docker group,
 // through its main entry), open a link that fills the prompt of "Copy
 // prompt" into Claude Desktop's Code tab (rulings R732, R750, R760 and
@@ -68,8 +68,8 @@ extension PromptPlanFolder {
     public var sameIn: [String] { [] }
 }
 
-/// FixPromptAction is what the generic prompt needs of one action of the
-/// detail view. fixPromptActions maps a Thing to it as the view shows it,
+/// FixPromptAction is what the generic prompt needs of one action of a
+/// thing. fixPromptActions maps a Thing to it as the pane shows it,
 /// so the prompt builder takes plain text and a test can call it with no
 /// scan.
 public struct FixPromptAction: Equatable, Sendable {
@@ -139,9 +139,9 @@ public enum Copied {
     /// with the Flare tools reads the plan with flare_repo_plan; any other
     /// agent gets the plan as text: each folder, each step title, its
     /// commands as cd lines, its notes, its optional checks as cd lines, its
-    /// packages and its override snippet, in the order of the detail view. The opening names only the
-    /// repo, because a plan can have many folders and the body names each
-    /// one. The words of the first sentence are the spec's (section 4.0),
+    /// packages and its override snippet, in the order of the plan. The
+    /// opening names only the repo, because a plan can have many folders and
+    /// the body names each one. The words of the first sentence are the spec's (section 4.0),
     /// and so is the sentence before the last. The last sentence asks the
     /// agent to show each command and to run it only when the person agrees
     /// (agreeLine, ruling R750), because the prompt can start a Claude Code
@@ -264,8 +264,8 @@ public enum Copied {
     /// flare_update; ten tell it what the fix is about.
     static let fixPromptFlaws = 10
 
-    /// fixPrompt gives the generic prompt of "Copy prompt" under the fix of
-    /// the detail view, for every thing that has no repo fix plan (ruling
+    /// fixPrompt gives the generic prompt of "Copy prompt" in the action bar,
+    /// for every thing that has no repo fix plan (ruling
     /// R666), except an app, macOS and Safari (copiesFixPrompt, R736). An
     /// agent with the Flare tools reads the update with flare_update; any
     /// other agent gets the fix as the view shows it: each
@@ -394,7 +394,7 @@ public enum Copied {
     ///
     /// It is nil when canNameInLink is false for the ID and `folder`, the
     /// agent folder that the link opens, so the prompt and the check of the
-    /// card never disagree.
+    /// action bar never disagree.
     static func claudeCodeUpdatePrompt(thingID: String, folder: String) -> String? {
         guard canNameInLink(thingID: thingID, folder: folder) else {
             return nil
@@ -535,8 +535,8 @@ public enum Opener {
     }
 }
 
-/// EditorOpen is what the editor button of a repo, or "Open in Claude" on
-/// a card, opens (rulings R732, R750, R760 and R787).
+/// EditorOpen is what the editor button of a repo, or "Open in Claude" in
+/// the action bar, opens (rulings R732, R750, R760 and R787).
 enum EditorOpen: Equatable {
     /// The folder, with the editor, as for every editor.
     case folder(String)
@@ -547,16 +547,16 @@ enum EditorOpen: Equatable {
 }
 
 /// claudeOpenWords is the tooltip of a press that opens the Claude link in a
-/// repo: the main part of "Open in Claude" on the card of a repo, and the
-/// editor button with Claude Desktop (ruling R750). The link holds the full prompt of "Copy
+/// repo: the main part of "Open in Claude" in the action bar of a repo, and
+/// the editor button with Claude Desktop (ruling R750). The link holds the full prompt of "Copy
 /// prompt" with the plan, or, for a plan too long for the link, the short
 /// one that asks the Flare tools for the plan, so the words say only that
 /// the prompt is about the fix plan, which is true for both.
 let claudeOpenWords = "Open the repo in Claude Code with a prompt about the fix plan. "
     + "Claude sends nothing until you press Return."
 
-/// claudeAgentFolderOpenWords is the tooltip of "Open in Claude" on every card
-/// whose link opens the agent folder: a Homebrew tool, a runtime (ruling
+/// claudeAgentFolderOpenWords is the tooltip of "Open in Claude" in every
+/// action bar whose link opens the agent folder: a Homebrew tool, a runtime (ruling
 /// R760), an extension, an image, a Docker entry and the Docker group (ruling
 /// R787). It says that Claude Code opens in an empty Flare folder, because a
 /// person who expects a project folder must not be surprised. It says "the
@@ -656,7 +656,7 @@ struct WorkspacePlaces: PlaceOpening {
     }
 
     /// Naming the app sends the link to Claude Desktop (the editor that the
-    /// person chose, or the one that the card found), and not to another app
+    /// person chose, or the one that the panel found), and not to another app
     /// that claims `claude:`.
     func openLink(_ link: URL, with app: EditorApp) async throws {
         let config = NSWorkspace.OpenConfiguration()

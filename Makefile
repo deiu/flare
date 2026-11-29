@@ -169,7 +169,8 @@ test-swift:
 	cd app && swift test
 
 # The pictures of the homepage, drawn by the render tests with test data into
-# site/images/. It writes files in the repo and nothing else.
+# site/images/ (only agent.png until stage 4 of the plan of the two-part
+# panel, B17). It writes files in the repo and nothing else.
 site-images:
 	cd app && FLARE_WRITE_SITE_IMAGES=1 swift test --filter writeTheSiteImages
 

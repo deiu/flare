@@ -105,7 +105,7 @@ struct ReasonBox: View {
 }
 
 /// PaneNotCheckedLine is the not checked line of a reason: a crossed eye, as
-/// today's detail view, the fixed title and the engine's sentence of its
+/// in the old detail view, the fixed title and the engine's sentence of its
 /// code. Its list may be missing items, so it shows where the person reads
 /// why the update is listed: in the reason box, and in an open Docker entry
 /// (`dockerEntryReason`).

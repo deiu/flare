@@ -13,8 +13,8 @@ import Foundation
 /// R188), so it takes only the result of a scan that this app ran.
 @MainActor
 public final class Teller: ObservableObject {
-    /// The permission as macOS said it at the last read. The main view shows
-    /// "Notifications are off" from it (Task 10) while the switch is on
+    /// The permission as macOS said it at the last read. The status zone of
+    /// the panel shows "Notifications are off" from it (Task 10) while the switch is on
     /// (R669). A read that timed out does not change it, because macOS
     /// said nothing then.
     @Published public private(set) var permission: NotifyPermission
@@ -25,8 +25,8 @@ public final class Teller: ObservableObject {
 
     /// switchOn is Flare's own switch "Notifications" of the General tab
     /// (R669). Off acts as a macOS "no": the gate gives false, so no scan
-    /// records and no summary or alert runs, and the popover line does not
-    /// show, because the person chose the quiet.
+    /// records and no summary or alert runs, and the line of the panel does
+    /// not show, because the person chose the quiet.
     @Published public private(set) var switchOn: Bool
 
     /// permissionLimit is how long the gate waits for macOS to say the
@@ -116,9 +116,9 @@ public final class Teller: ObservableObject {
     /// refreshPermission reads the permission again and keeps it, and never
     /// asks. The person can change it in System Settings while Flare runs,
     /// and a scan can be a day away (R593), so the app calls this when
-    /// it becomes active or one of its windows (the popover) becomes key.
+    /// it becomes active or one of its windows (the panel) becomes key.
     /// Then the line "Notifications are off" is true when the person looks
-    /// (Task 10). It never asks, because it runs each time the popover
+    /// (Task 10). It never asks, because it runs each time the panel
     /// opens. A read with no answer within `limit` keeps the known
     /// permission (ruling R210).
     public func refreshPermission() async {
@@ -127,7 +127,7 @@ public final class Teller: ObservableObject {
     }
 
     /// setSwitch saves Flare's own switch and tells the observers, so the
-    /// popover line follows at once. A set to the same value does nothing,
+    /// line of the panel follows at once. A set to the same value does nothing,
     /// so a redraw never tells the observers. It never asks macOS itself;
     /// turnOn does, when macOS has never asked.
     /// The due findings that no scan recorded while it was off alert at the
@@ -143,7 +143,7 @@ public final class Teller: ObservableObject {
     /// keep sets the permission only when it changed. A published value
     /// tells its observers at each set, also with the same value, and the
     /// permission is read before each scan, for the summary and each time a
-    /// window of Flare becomes key; the popover redraws only on a change.
+    /// window of Flare becomes key; the panel redraws only on a change.
     private func keep(_ now: NotifyPermission) {
         if permission != now {
             permission = now
@@ -211,7 +211,7 @@ public final class Teller: ObservableObject {
         // macOS puts a notification only in the Notification Center list
         // while the display sleeps, as in a maintenance wake. The display is
         // read after the permission, because the read can take up to
-        // `limit`. The permission stays as macOS said it, so the popover
+        // `limit`. The permission stays as macOS said it, so the panel
         // does not say "Notifications are off" because the display slept.
         guard display?.isAwake ?? true else {
             heldForDisplay = true

@@ -1,9 +1,9 @@
 import SwiftUI
 
 // "How to fix" in the pane (prototype `.sec` with `.steps` and `.cmd`): the
-// fix of `paneFix`, which is the main action with all its steps, as the
-// detail view shows them (the pane is the detail view of the panel, and
-// `visibleSteps` was the filter of the old card only), and its commands in
+// fix of `paneFix`, which is the main action with all its steps, as the old
+// detail view showed them (the pane took its place, and `visibleSteps` was
+// the filter of the old card only), and its commands in
 // the command box; then "Other fixes", each with its own title, steps and
 // commands; then "Flare never runs a command." under the commands. The pane
 // has no "Copy prompt" here: the action bar has the one of the pane (B5,

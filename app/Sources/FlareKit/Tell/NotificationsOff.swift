@@ -1,15 +1,15 @@
 import Foundation
 
-// The line "Notifications are off" of the main view and what its button does
+// The line "Notifications are off" of the panel and what its button does
 // (app stages 3 and 4 plan, Task 10; ruling R198). With ruling R180, a scan
 // records only when Flare may show its notifications, so a person who said
 // no would otherwise get no word that Flare stays quiet. A person who turned
 // Flare's own switch off chose the quiet, so the line does not show then
 // (R669).
 
-/// NotificationsOff is the line that the main view shows when Flare may not
-/// show its notifications, while the switch "Notifications" is on (R669),
-/// named by its button.
+/// NotificationsOff is the line that the status zone of the panel shows when
+/// Flare may not show its notifications, while the switch "Notifications"
+/// is on (R669), named by its button.
 public enum NotificationsOff: Sendable, Equatable {
     /// macOS has not asked the person yet: "Allow" asks. This is also the
     /// state when the read at launch got no answer within its limit, so the
@@ -68,8 +68,8 @@ public enum NotificationSetting {
 }
 
 /// MacNotificationsLine is what Flare says about the macOS permission, for
-/// the switch row of the General tab and for the popover (R669). The
-/// popover shows only `needed`, with the words of R198; the switch row shows
+/// the switch row of the General tab and for the panel (R669). The
+/// panel shows only `needed`, with the words of R198; the switch row shows
 /// all three: `allowed`, `needed` and `temporary` (R790). There is no line while the person has turned Flare's own switch
 /// off: then Flare is quiet by choice, and a reminder to allow macOS
 /// notifications would nag.

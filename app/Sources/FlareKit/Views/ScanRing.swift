@@ -3,7 +3,7 @@ import SwiftUI
 /// ScanRing is the look of a scan that runs: a thin ring in the soft color
 /// with a quarter arc in the accent color, which turns once in 0.8 seconds
 /// (owner, 2026-11-24, ruling R784). It is drawn with shapes and takes its
-/// colors from Theme, so it shows on the light and the dark popover, as the
+/// colors from Theme, so it shows in the light and the dark scheme, as the
 /// system spinner did before (R706, R784).
 ///
 /// The angle comes from the clock of a TimelineView and not from a

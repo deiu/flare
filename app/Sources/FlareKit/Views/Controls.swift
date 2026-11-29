@@ -1,11 +1,12 @@
 import SwiftUI
 
-// The small controls that the views of the popover, Settings and the new
-// panel use: the command block with its Copy button, the button that shows
-// the rest of a capped list, the copied state of a copy button, "Scan now"
-// in words and the flow layout of the chips. They sit apart from the
-// popover's view files, so that they stay when those files go (two-part
-// panel plan, Task 0b).
+// The small controls that Settings and the panel use: the command block of
+// Settings with its Copy button and the button that shows the rest of a
+// capped block, the copied state of a copy button (Settings and the panel),
+// "Scan now" in words (the Health tab) and the flow layout of the chips (the
+// pane). `CopiedFlag` is the one that Settings and the panel share now; the
+// command block and the flow layout were shared with the views of the old
+// popover too, and stayed here when those views went.
 
 /// CodeBlock is a command or a snippet in a mono block whose text can be
 /// selected, with a "Copy" button. The block shows `text`; Copy puts
@@ -37,12 +38,12 @@ struct CodeBlock: View {
 
     /// isLong says whether `text` takes more than four lines in the block.
     /// It counts characters and line ends and does not measure the drawn
-    /// text, so the cap is the same in the popover and in ImageRenderer,
-    /// which draws once and never sees a measured state. The block is about
-    /// 29 mono characters wide in the 360 point popover, so 120 characters
-    /// always wrap to more than four lines; a shorter text that wraps to five
-    /// shows in full, which costs a line and never hides text without a
-    /// button.
+    /// text, so the cap is the same in a window and in ImageRenderer, which
+    /// draws once and never sees a measured state. The cap was set for the
+    /// block of the old popover, about 29 mono characters wide, so 120
+    /// characters always wrap to more than four lines there; a shorter text
+    /// that wraps to five shows in full, which costs a line and never hides
+    /// text without a button.
     static func isLong(_ text: String) -> Bool {
         text.split(separator: "\n", omittingEmptySubsequences: false).count > lines || text.count > 120
     }
@@ -184,7 +185,7 @@ struct ScanNowButton: View {
                         Color.clear
                         if scanning {
                             // The ring takes the colors of Theme, so it shows
-                            // on the light and the dark popover (R706, R784).
+                            // in the light and the dark scheme (R706, R784).
                             // With Reduce motion it stands still.
                             ScanRing(turning: !reduceMotion)
                         }

@@ -43,12 +43,10 @@ private let dependabotPage = URL(string: "https://github.com/example/web/securit
 // The buttons under the title of a repo (repo fix plan design, section 4.0):
 // "Open in <Editor>" opens the folder that is open in the plan, or the repo
 // with no plan; the first editor is the main button and the others are the
-// menu; no editor hides the button. "Copy prompt" needs a plan to hold, and
-// a repo path with a control character, which a terminal takes as a key,
-// gives no prompt (ruling R291). Only a repo gets the buttons.
+// menu; no editor hides the button. Only a repo gets the buttons.
 @Test(arguments: [
     "a repo with a plan", "the second folder is open", "a repo with no plan", "no editor",
-    "an open folder that a new scan removed", "a repo path with a control character", "an app",
+    "an open folder that a new scan removed", "an app",
 ])
 func theRepoButtonsActOnTheOpenFolder(name: String) throws {
     let planned = try repoThing()
@@ -60,28 +58,24 @@ func theRepoButtonsActOnTheOpenFolder(name: String) throws {
     case "a repo with a plan":
         thing = planned
         want = RepoActions(
-            folder: "/r/web", editor: cursor, otherEditors: [zed], copiesPrompt: true, dependabot: dependabotPage)
+            folder: "/r/web", editor: cursor, otherEditors: [zed], dependabot: dependabotPage)
     case "the second folder is open":
         thing = planned
         open = 1
         want = RepoActions(
-            folder: "/r/web/deploy", editor: cursor, otherEditors: [zed], copiesPrompt: true, dependabot: dependabotPage)
+            folder: "/r/web/deploy", editor: cursor, otherEditors: [zed], dependabot: dependabotPage)
     case "a repo with no plan":
         thing = try repoThing(plan: false, dependabot: false)
-        want = RepoActions(folder: "/r/web", editor: cursor, otherEditors: [zed], copiesPrompt: false, dependabot: nil)
+        want = RepoActions(folder: "/r/web", editor: cursor, otherEditors: [zed], dependabot: nil)
     case "no editor":
         thing = planned
         editors = []
-        want = RepoActions(folder: "/r/web", editor: nil, otherEditors: [], copiesPrompt: true, dependabot: dependabotPage)
+        want = RepoActions(folder: "/r/web", editor: nil, otherEditors: [], dependabot: dependabotPage)
     case "an open folder that a new scan removed":
         thing = planned
         open = 5
         want = RepoActions(
-            folder: "/r/web", editor: cursor, otherEditors: [zed], copiesPrompt: true, dependabot: dependabotPage)
-    case "a repo path with a control character":
-        thing = try repoThing(id: #"repo|/r/w\u001b[201~eb"#)
-        want = RepoActions(
-            folder: "/r/web", editor: cursor, otherEditors: [zed], copiesPrompt: false, dependabot: dependabotPage)
+            folder: "/r/web", editor: cursor, otherEditors: [zed], dependabot: dependabotPage)
     default:
         thing = try repoThing(kind: "app")
         want = nil

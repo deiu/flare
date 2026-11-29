@@ -12,8 +12,9 @@ import Sparkle
 /// checks the main thread at run time in place of a compile-time proof.
 @MainActor
 final class SparkleUpdater: NSObject, UpdateDriving {
-    /// The model that shows the popover line. It is weak because the model
-    /// owns this driver; FlareApp sets it right after it makes the model.
+    /// The model that shows the "Update" pill of the panel. It is weak
+    /// because the model owns this driver; FlareApp sets it right after it
+    /// makes the model.
     weak var model: UpdateModel?
 
     // Optional only because the controller needs `self` as its delegate, and

@@ -1,6 +1,6 @@
 import Foundation
 
-// Ignore, Undo and Show again in the popover (popover redesign, spec 4.1 and
+// Ignore, Undo and Show again in the panel (popover redesign, spec 4.1 and
 // 4.3; rulings R538, R547 and R550). An Ignore acts at once in the app: the
 // entry that hides the thing is stored before the engine answers, and the
 // engine then writes the marks. A Show again or an Undo stores its entry
@@ -10,8 +10,9 @@ import Foundation
 // because the next scan applies the marks (spec 4.3, which R594 changes: with
 // no 4 hour timer, that scan can be a day away).
 
-/// IgnoreNote is the short note above the footer (R550): "<name> ignored"
-/// with Undo, or a failure with the engine's reason and no Undo.
+/// IgnoreNote is the short note above the action bar of the pane (R550,
+/// O6): "<name> ignored" with Undo, or a failure with the engine's reason
+/// and no Undo.
 public struct IgnoreNote: Equatable, Sendable {
     /// The words of the note.
     public let text: String

@@ -1,10 +1,11 @@
 import Foundation
 
-// The rules of the whole list of a tab and of the list of ignored things
-// (popover redesign, spec 3.6 and 4.1; rulings R549 and R552). They hold no
-// view code.
+// The rules of the list of a tab and of the list of ignored things (popover
+// redesign, spec 3.6 and 4.1; rulings R549 and R552), which the list column
+// of the panel shows. The names say "whole list", the old view that had
+// these rules first. They hold no view code.
 
-/// ReasonGroup is one group of the whole list: the things of a tab that
+/// ReasonGroup is one group of the list of a tab: the things of a tab that
 /// share one sign (R552).
 struct ReasonGroup: Equatable {
     let sign: ReasonSign
@@ -45,13 +46,13 @@ struct IgnoredRow: Equatable, Identifiable {
     let pending: Bool
 }
 
-/// ignoredRows gives the ignored things of one tab, or of every tab with a
-/// nil `tab`, most urgent tab first (R549). The rows are those of the output
-/// and the pending entries that hide their thing, the output first within a
-/// tab. An entry that asks its thing back (Show again or Undo, not applied
-/// yet) takes it out, also when the output still lists it, and a thing that
-/// both name shows once, as the output has it.
-func ignoredRows(output: [IgnoredThing], pending: [PendingIgnore], tab: UrgencyTab?) -> [IgnoredRow] {
+/// ignoredRows gives the ignored things of every tab, most urgent tab first
+/// (R549), for the Ignored list of the panel. The rows are those of the
+/// output and the pending entries that hide their thing, the output first
+/// within a tab. An entry that asks its thing back (Show again or Undo, not
+/// applied yet) takes it out, also when the output still lists it, and a
+/// thing that both name shows once, as the output has it.
+func ignoredRows(output: [IgnoredThing], pending: [PendingIgnore]) -> [IgnoredRow] {
     let askedBack = Set(pending.filter(\.state.asksBack).map(\.thingID))
     let fromOutput = output.filter { !askedBack.contains($0.id) }
     let listed = Set(fromOutput.map(\.id))
@@ -66,9 +67,6 @@ func ignoredRows(output: [IgnoredThing], pending: [PendingIgnore], tab: UrgencyT
             IgnoredRow(
                 id: entry.thingID, name: entry.name, kind: entry.kind, location: entry.location, when: entry.when,
                 byAgent: false, pending: true))
-    }
-    if let tab {
-        return rows.filter { UrgencyTab.of(when: $0.when) == tab }
     }
     // Filtering once per tab, in tab order, keeps the order inside a tab.
     return UrgencyTab.allCases.flatMap { tab in rows.filter { UrgencyTab.of(when: $0.when) == tab } }

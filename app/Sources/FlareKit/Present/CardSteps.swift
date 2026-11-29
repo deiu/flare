@@ -1,12 +1,11 @@
 import Foundation
 
-// The small decisions of the card of the main view that are not its details
-// block (CardDetails.swift): which steps the views other than the detail
-// view may show, the button at the end of the card, and the words of the
-// card label and of the link under "Then" (spec 3.4 and 3.5, ruling R543).
-// The card shows no step and no command since R749; the group view still
-// shows the steps of a Docker entry. They hold no view code, so a test reads
-// them without drawing.
+// The small decisions of the pane that the old card of the main view made
+// and that the pane keeps: which steps of a Docker entry show, the prompt
+// that the pane copies, the main button of its action bar, and the label
+// over its title (spec 3.4, O2). Their names still say "card", because the
+// pane took them over from the card whole. They hold no view code, so a test
+// reads them without drawing.
 
 /// The one step of a Docker entry whose fix is to read the advisory
 /// (`check_advisory`, R464 and R562), in place of the engine's step, which
@@ -19,7 +18,7 @@ import Foundation
 let dockerAdvisoryStep = "Read the advisory of the flaw below: it says which version fixes the flaw."
 
 /// dockerEntrySteps gives the steps of a Docker entry that the open entry of
-/// the group view shows: the visible steps (R544), and for an advisory to
+/// the Docker pane shows: the visible steps (R544), and for an advisory to
 /// read the one plain step dockerAdvisoryStep.
 func dockerEntrySteps(_ entry: Thing) -> [String] {
     entry.action.type == "check_advisory" ? [dockerAdvisoryStep] : visibleSteps(entry)
@@ -27,44 +26,43 @@ func dockerEntrySteps(_ entry: Thing) -> [String] {
 
 private func showsSteps(_ thing: Thing) -> Bool { thing.action.type != "check_advisory" }
 
-/// isVisibleStep says whether a step, or a fix title on the card (R749), may
-/// show in a view that is not the detail view: the main view never shows a
-/// vulnerability ID (spec 2), so a text that names a flaw of the thing or
-/// holds a link is left out (R544).
+/// isVisibleStep says whether a step of a Docker entry may show in the open
+/// entry of the Docker pane. The old main view never showed a vulnerability
+/// ID (spec 2), and the steps of an entry keep that rule, so a text that
+/// names a flaw of the thing or holds a link is left out (R544); the flaws
+/// under the entry show the IDs.
 func isVisibleStep(_ text: String, _ thing: Thing) -> Bool {
     !text.contains("://") && !thing.flawList.map(\.id).filter { !$0.isEmpty }.contains(where: text.contains)
 }
 
-/// visibleSteps gives the action steps of a thing that the group view
-/// shows: none for a `check_advisory` action, whose step names the advisory,
+/// visibleSteps gives the action steps of a thing that the open entry of the
+/// Docker pane shows: none for a `check_advisory` action, whose step names the advisory,
 /// and none that name a flaw or hold a link (ruling R544).
 func visibleSteps(_ thing: Thing) -> [String] {
     showsSteps(thing) ? thing.action.steps.filter { isVisibleStep($0, thing) } : []
 }
 
-/// showsIgnore says whether the card of a thing has an Ignore button. The
-/// Docker group has none (ruling R571): an Ignore of the group would hide
-/// every entry at once, and the engine refuses it. Ignore acts on one entry,
-/// in the group view.
+/// showsIgnore says whether the action bar of a thing has an Ignore button.
+/// The Docker group has none (ruling R571, M2): an Ignore of the group would
+/// hide every entry at once, and the engine refuses it. Ignore acts on one
+/// entry, in the Docker pane.
 func showsIgnore(_ thing: Thing) -> Bool {
     thing.kind != dockerGroupKind
 }
 
-/// cardPromptThing gives the thing whose prompt the card copies. The card of
-/// the Docker group says the words and the details of the group's main
-/// entry (R571, R749), so it copies the prompt of that entry, which the entry's
-/// own detail view gives too (owner, 2026-11-17). Every other card copies
-/// the prompt of its own thing. With no main entry the group stays, and it
-/// has no prompt.
+/// cardPromptThing gives the thing whose prompt the action bar copies. The
+/// pane of the Docker group shows the reason and the fix of the group's main
+/// entry first (R571, R749), so the bar copies the prompt of that entry
+/// (owner, 2026-11-17). Every other pane copies the prompt of its own thing.
+/// With no main entry the group stays, and it has no prompt.
 func cardPromptThing(_ thing: Thing, groupMain: Thing?) -> Thing {
     thing.kind == dockerGroupKind ? groupMain ?? thing : thing
 }
 
-/// cardCopiesPrompt says whether the card of `thing` has "Copy prompt"
-/// (owner, 2026-11-12). The card gives the prompt that the detail view of
-/// the thing gives: the repo plan prompt for a repo with a fix plan, else the
-/// generic prompt (ruling R666). The Docker group has neither, because its
-/// entries are its updates; its card passes its main entry here
+/// cardCopiesPrompt says whether the action bar of `thing` has "Copy prompt"
+/// (owner, 2026-11-12): the repo plan prompt for a repo with a fix plan, else
+/// the generic prompt (ruling R666). The Docker group has neither, because
+/// its entries are its updates; its pane passes its main entry here
 /// (cardPromptThing). An app, macOS and Safari have neither (R736). It is
 /// true exactly when cardPrompt is not nil.
 func cardCopiesPrompt(_ thing: Thing) -> Bool {
@@ -72,8 +70,8 @@ func cardCopiesPrompt(_ thing: Thing) -> Bool {
         ? Copied.canCopyPrompt(thingID: thing.id, repoName: thing.name) : copiesFixPrompt(thing)
 }
 
-/// cardPrompt gives the text of "Copy prompt" on the card of `thing`, or nil
-/// when the card has no such button (cardCopiesPrompt). It is the full
+/// cardPrompt gives the text of "Copy prompt" in the action bar of `thing`,
+/// or nil when the bar has no such button (cardCopiesPrompt). It is the full
 /// prompt that the Claude link holds when it fits (claudeCodeOpen, ruling
 /// R750), so "Copy prompt" and "Open in Claude" give the same text.
 func cardPrompt(for thing: Thing) -> String? {
@@ -81,9 +79,10 @@ func cardPrompt(for thing: Thing) -> String? {
         ? Copied.agentPrompt(thingID: thing.id, repoName: thing.name, plan: thing.plan) : fixPrompt(for: thing)
 }
 
-/// CardOpenWords are the fixed words of the open button of the card (rulings
-/// R736 and R737). The card is narrow and an app name can be long, so the
-/// button never names the app; its tooltip does (CardEndButton.help).
+/// CardOpenWords are the fixed words of the open button of the action bar
+/// (rulings R736 and R737). The old card was narrow and an app name can be
+/// long, so the button never names the app; its tooltip does
+/// (CardEndButton.help).
 enum CardOpenWords: Equatable {
     /// An app whose update is not waiting for a relaunch.
     case openApp
@@ -106,8 +105,8 @@ enum CardOpenWords: Equatable {
     }
 }
 
-/// CardEndButton is the button at the right end of the button row of the
-/// card (rulings R736, R737, R750, R760 and R787).
+/// CardEndButton is the main button of the action bar, at its right end
+/// (rulings R736, R737, R750, R760 and R787).
 enum CardEndButton: Equatable {
     /// Opens the app, the App Store or Software Update, where the person
     /// does the update.
@@ -127,7 +126,8 @@ enum CardEndButton: Equatable {
     case none
 
     /// The tooltip of the button. An app's names the app, with the verb of
-    /// the detail view's open button, because the words of the card do not.
+    /// the old detail view's open button, because the words of the button do
+    /// not.
     var help: String? {
         switch self {
         case .open(_, .softwareUpdate): "Open Software Update in System Settings"
@@ -155,24 +155,24 @@ enum CardEndButton: Equatable {
     }
 }
 
-/// cardEndButton gives the button at the right end of the card of `thing`
-/// (ruling R736, owner, 2026-11-18). The update of an app, of macOS and of
-/// Safari is done in the app, in the App Store (R737) or in Software Update,
-/// so a prompt for an agent does not help there, and the card opens the
-/// place of the update instead, as the detail view's open button does
-/// (openTarget). Every other card copies the prompt of `prompt`, the thing
-/// whose prompt the card copies (cardPromptThing: the main entry for the
+/// cardEndButton gives the main button of the action bar of `thing` (ruling
+/// R736, owner, 2026-11-18). The update of an app, of macOS and of Safari is
+/// done in the app, in the App Store (R737) or in Software Update, so a
+/// prompt for an agent does not help there, and the bar opens the place of
+/// the update instead, as the old detail view's open button did
+/// (openTarget). Every other bar copies the prompt of `prompt`, the thing
+/// whose prompt the bar copies (cardPromptThing: the main entry for the
 /// Docker group). It gets "Open in Claude" when `claude`, Claude Desktop as
-/// the popover found it, is not nil, `prompt` has a link place (a repo, a
+/// the panel found it, is not nil, `prompt` has a link place (a repo, a
 /// Homebrew tool, a runtime, an extension, an image or a Docker entry,
 /// claudeLinkPlace) and a link can open its folder (claudeLinkFolder: the
 /// repo, or the agent folder under `home`; rulings R750, R760 and R787).
 /// The link is decided on `prompt` and not on `thing`, because the press
-/// opens the prompt of `prompt` (claudeCardPress in CardButtons), so the
-/// button and the press always agree; that is how the Docker group card
-/// gets the link of its main entry. The open button stays on `thing`. The
-/// check reads only the path; the press makes the agent folder. With no
-/// Claude Desktop, or a folder that a link may not open, the card keeps
+/// opens the prompt of `prompt` (`claudeCardPress`), so the
+/// button and the press always agree; that is how the pane of the Docker
+/// group gets the link of its main entry. The open button stays on `thing`.
+/// The check reads only the path; the press makes the agent folder. With no
+/// Claude Desktop, or a folder that a link may not open, the bar keeps
 /// "Copy prompt". A Docker group with no main entry and an app whose bundle
 /// is gone have neither: they have no prompt (cardCopiesPrompt). `exists` is
 /// the file check of openTarget. `home` is the home folder of the person, a
@@ -199,28 +199,12 @@ func cardEndButton(
     return .copyPrompt
 }
 
-/// cardLabel gives the small label over the title of the card (spec 3.4):
-/// "Do this first" only for the first thing of the Urgent tab, because only
-/// that one is the most urgent thing of all; else the tab's name. The card of
-/// the Docker group says "Docker images" in place of the tab's name, after
-/// "Do this first" when it is the first Urgent thing (R697), because its
-/// title names one entry of the group.
-func cardLabel(tab: UrgencyTab, index: Int, isGroup: Bool = false) -> String {
-    let first = tab == .urgent && index == 0
-    guard isGroup else { return first ? "Do this first" : tab.title }
-    return first ? "Do this first · Docker images" : "Docker images"
-}
-
-/// isDockerCard says whether a card shows the Docker group: the group, or an
-/// entry of it that a check from the group card holds (R674). No other card
-/// shows an entry.
-func isDockerCard(_ thing: Thing) -> Bool {
-    thing.kind == dockerGroupKind || thing.kind == "docker_entry"
-}
-
-/// thenLinkWords gives the words of the link under "Then" (ruling R543).
-/// With no thing after the rows the link still shows, as "See the whole
-/// list ›", because the whole list is also where the ignored things are.
-func thenLinkWords(moreAfter: Int) -> String {
-    moreAfter == 0 ? "See the whole list ›" : "\(moreAfter) more after these ›"
+/// cardLabel gives the small label over the title of the pane (spec 3.4,
+/// O2): "Do this first" only for the first update of the Urgent tab, because
+/// only that one is the most urgent thing of all; else none. The tab name
+/// and the "Docker images" label of the old card went with the card, because
+/// the tab bar of the panel names the tab and the pane of the Docker group
+/// names the group.
+func cardLabel(tab: UrgencyTab, index: Int) -> String? {
+    tab == .urgent && index == 0 ? "Do this first" : nil
 }

@@ -117,9 +117,7 @@ private func keepingOnly(_ ids: Set<String>, in json: [String: Any]) throws -> [
 /// command), of a Compose base file (R707: one command for each project
 /// file, and no command with a step in words) and of a very long image name.
 /// The tag to move is the main entry, unless `main` names another entry to
-/// put first in the engine's order. It is a copy of the helper of the old
-/// render tests (`RenderTests.swift`), which goes with them in the delete
-/// task.
+/// put first in the engine's order.
 private func dockerAdviceJSON(main: String? = nil) throws -> [String: Any] {
     var json = try dockerJSON()
     var things = try #require(json["things"] as? [[String: Any]])
@@ -597,7 +595,7 @@ fileprivate func showAgainUndoesOrRemovesTheMarksOfTheRow(name: String, row kind
 }
 
 // "Check again" in the action bar checks the main entry and holds its
-// result with the tab of the press (R674, the rule of the card): the pane
+// result with the tab of the press (R674, the rule of the old card): the pane
 // then shows the main entry's own pane with that result, until a click or a
 // tab change. Not fixed (the output is the same), and fixed (the entry left).
 @MainActor

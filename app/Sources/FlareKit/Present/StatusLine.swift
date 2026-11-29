@@ -2,8 +2,8 @@ import Foundation
 
 // The status zone at the bottom of the list column of the two-part panel
 // (plan of the two-part panel, Task 7; M17, B8, B18, R801). It takes the
-// place of the one line at the bottom of the popover and of the time of the
-// last scan in its header (O4). The order of `bottomMessage` stays: the first
+// place of the one line at the bottom of the old popover and of the time of
+// the last scan in its header (O4). The order of `bottomMessage` stays: the first
 // message that is not the note of an Ignore shows in a box that grows with
 // the sentence, with its button under it; the note itself shows above the
 // action bar (O6). With no message the zone is one line: the scan words while
@@ -36,8 +36,8 @@ enum StatusTone: Equatable {
     case quiet
 }
 
-/// The words of the status line while a scan runs: the words of the old
-/// "Scan now" button while it scanned (`ScanNowIconButton`).
+/// The words of the status line while a scan runs: the words of "Scan now"
+/// while it scans (`ScanNowButton` of the Health tab).
 let statusScanningWords = "Scanning…"
 
 /// statusLine gives what the status zone shows, in this order:
@@ -157,8 +157,7 @@ enum MessageTone: Equatable {
 }
 
 extension BottomMessage {
-    /// words gives the sentence of the message. The old `BottomLineView`
-    /// keeps its own copy of these words until the delete task of the plan.
+    /// words gives the sentence of the message.
     var words: String {
         switch self {
         case .ignored(let note): note.text
@@ -172,8 +171,7 @@ extension BottomMessage {
     /// glyph gives the SF Symbol of the message and its tone. Only an error
     /// is red; a warning, Docker off and the Chrome note are warm, because
     /// the results miss a part until the person acts (R712); the others are
-    /// quiet, because they are no problem of the results. The old
-    /// `BottomLineView` keeps its own copy until the delete task.
+    /// quiet, because they are no problem of the results.
     var glyph: (symbol: String, tone: MessageTone) {
         switch self {
         case .ignored(let note):
@@ -211,8 +209,8 @@ enum StatusAction: Equatable {
         }
     }
 
-    /// The tooltip of the button, which says where it goes: today's
-    /// tooltips of the bottom line.
+    /// The tooltip of the button, which says where it goes: the tooltips of
+    /// the bottom line of the old popover.
     var help: String {
         switch self {
         case .learnMore: "Open the Health page in Settings"
@@ -229,8 +227,7 @@ enum StatusAction: Equatable {
 /// while Docker starts or the Chrome check runs, because a press would ask
 /// what the wait answers (R761, R766), and "Learn more" only when the panel
 /// can open Settings (`canLearnMore`), as the old bottom line had no link
-/// with no Settings window. The old `BottomLineView` decides the same in its
-/// own copy until the delete task.
+/// with no Settings window.
 func statusAction(_ message: BottomMessage, canLearnMore: Bool) -> StatusAction? {
     switch message {
     case .ignored(let note): return note.undo.map { .undo($0) }

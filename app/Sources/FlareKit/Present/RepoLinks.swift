@@ -1,10 +1,10 @@
 import Foundation
 
-// What the buttons of a repo (repo fix plan design, section 4.0) and "Open
-// in Claude" on the card act on (rulings R732, R750, R760 and R787).
-// Views/RepoButtons.swift draws the buttons. What each button acts on is
-// decided by plain functions here, so a table test checks it without
-// drawing anything.
+// What the editor button of a repo (repo fix plan design, section 4.0) and
+// "Open in Claude" in the action bar act on (rulings R732, R750, R760 and
+// R787). The header of the pane and the action bar draw the buttons. What
+// each button acts on is decided by plain functions here, so a table test
+// checks it without drawing anything.
 
 /// RepoPlace is the folder that "Open in <Editor>" opens.
 struct RepoPlace: Hashable {
@@ -19,15 +19,7 @@ struct RepoActions: Equatable {
     let editor: EditorApp?
     /// The editors of the menu, in the order of the editor list.
     let otherEditors: [EditorApp]
-    /// True shows "Copy prompt". The prompt itself is made only on a press,
-    /// because a plan can hold hundreds of packages and the view draws often.
-    let copiesPrompt: Bool
     let dependabot: URL?
-
-    /// hasButtons says whether the row has any button to show.
-    var hasButtons: Bool {
-        editor != nil || copiesPrompt || dependabot != nil
-    }
 }
 
 /// openPlanFolder gives the folder of the plan whose steps show. A new scan
@@ -51,18 +43,15 @@ func repoPlace(for thing: Thing, open: Int) -> RepoPlace? {
 
 /// repoActions gives what the buttons of a repo act on, or nil for any other
 /// kind. `editors` is the editor list of the place, the best first; `open`
-/// is the index of the folder that is open in the plan. A repo with no plan
-/// gets no "Copy prompt" here, because this prompt would promise a plan that
-/// it does not hold; it gets the generic prompt under its fix instead
-/// (copiesFixPrompt, ruling R666). A repo whose path holds a control
-/// character gets neither, because each prompt names it (ruling R291).
+/// is the index of the folder that is open in the plan. The prompt is not
+/// part of it: "Copy prompt" is only in the action bar now (B5), which
+/// decides it with cardEndButton.
 func repoActions(for thing: Thing, editors: [EditorApp], open: Int) -> RepoActions? {
     guard let place = repoPlace(for: thing, open: open) else {
         return nil
     }
     return RepoActions(
         folder: place.folder, editor: editors.first, otherEditors: Array(editors.dropFirst()),
-        copiesPrompt: !thing.plan.isEmpty && Copied.canCopyPrompt(thingID: thing.id, repoName: thing.name),
         dependabot: thing.dependabotURL)
 }
 
@@ -70,12 +59,11 @@ func repoActions(for thing: Thing, editors: [EditorApp], open: Int) -> RepoActio
 /// R732 and R750). `folder` is the place of the button (repoPlace), which
 /// every editor opens, and which Claude Desktop opens when no link can be
 /// made. Claude Desktop gets claudeCodeOpen, the one decision that "Open in
-/// Claude" on the card makes too, so the two never differ for a repo. Only a
-/// repo has this button (repoActions), so only a repo gets the link here: the
-/// detail view of every other kind keeps "Copy prompt" under its fix, and
-/// the link of a card that is not a repo opens the agent folder of Flare,
-/// not a place of the detail view (rulings R760 and R787). It makes the
-/// prompt, so a view calls it only on a press.
+/// Claude" in the action bar makes too, so the two never differ for a repo.
+/// Only a repo has this button (repoActions), so only a repo gets the link
+/// here. Every other kind has "Copy prompt" only in the action bar (B5), and
+/// its "Open in Claude" there opens the agent folder of Flare (rulings R760
+/// and R787). It makes the prompt, so a view calls it only on a press.
 func editorOpen(for thing: Thing, folder: String, editor: EditorApp) -> EditorOpen {
     editor.id == SystemClaudeDesktop.bundleID && thing.kind == "repo"
         ? claudeCodeOpen(for: thing, fallback: folder) : .folder(folder)
@@ -133,7 +121,7 @@ func claudeAgentFolder(home: String) -> String {
 /// repo opens its own folder, and a Homebrew tool, a runtime, an extension,
 /// an image and a Docker entry open the agent folder. An app, macOS and
 /// Safari keep their open button (R736). The Docker group gets no place: its
-/// card asks with its main entry (cardPromptThing), and a group with no main
+/// action bar asks with its main entry (cardPromptThing), and a group with no main
 /// entry has no prompt.
 func claudeLinkPlace(_ thing: Thing) -> ClaudeLinkPlace? {
     switch thing.kind {
@@ -151,7 +139,7 @@ func claudeLinkPlace(_ thing: Thing) -> ClaudeLinkPlace? {
 /// the repo, or the agent folder under `home` (claudeAgentFolder). `home` is
 /// the home folder of the person, a parameter so that a test passes a fixed
 /// path and never reads the real one. It makes no prompt and checks only the
-/// path, never the disk, so the card asks it on a draw.
+/// path, never the disk, so the action bar asks it on a draw.
 func claudeLinkFolder(for thing: Thing, home: String) -> String? {
     guard let place = claudeLinkPlace(thing) else {
         return nil
@@ -173,7 +161,8 @@ func claudeLinkFolder(for thing: Thing, home: String) -> String? {
 /// that cannot be made. The link of a repo opens in the repo folder and not in
 /// the open plan folder, because the prompt holds the whole plan, whose
 /// folders are under the repo (ruling R732). `fallback` is the place of the
-/// press: the editor button passes the open plan folder; the card passes nil,
+/// press: the editor button passes the open plan folder; the action bar
+/// passes nil,
 /// and the fallback is then the link folder (the repo, or the agent folder).
 /// The prompt is made here, so a view calls it only on a press.
 func claudeCodeOpen(for thing: Thing, fallback: String? = nil, home: String = NSHomeDirectory()) -> EditorOpen {
@@ -194,8 +183,8 @@ func claudeCodeOpen(for thing: Thing, fallback: String? = nil, home: String = NS
     return .folder(fallback)
 }
 
-/// ClaudePress is what a press of "Open in Claude" on the card does (ruling
-/// R760).
+/// ClaudePress is what a press of "Open in Claude" in the action bar does
+/// (ruling R760).
 enum ClaudePress: Equatable {
     /// Open the link or the folder with Claude Desktop (Opener.perform).
     case open(EditorOpen)
@@ -203,20 +192,20 @@ enum ClaudePress: Equatable {
     /// the agent folder could not be made, so no open would work.
     case copy(String)
     /// Nothing: the thing has no prompt, or its agent folder is a path that a
-    /// link may not open; the card then has no such button.
+    /// link may not open; the action bar then has no such button.
     case nothing
 }
 
-/// claudeCardPress gives what a press of "Open in Claude" on the card of
-/// `thing` does (rulings R750, R760 and R787). `thing` is the thing whose
-/// prompt the card copies (cardPromptThing): for the Docker group its main
+/// claudeCardPress gives what a press of "Open in Claude" in the action bar
+/// of `thing` does (rulings R750, R760 and R787). `thing` is the thing whose
+/// prompt the bar copies (cardPromptThing): for the Docker group its main
 /// entry. For every kind of the agent folder it first makes the agent folder
 /// (claudeAgentFolder) through `folders`, so the folder is made on a press and
 /// never on a draw; Flare never writes a file into it, never empties it and
 /// never deletes it. When the folder cannot be made, the press copies the full
 /// prompt (cardPrompt) and opens nothing, so the person still has the prompt.
 /// An agent folder that a link may not open (claudeLinkFolder is nil) gives
-/// nothing and makes no folder: the card shows "Copy prompt" then, so no press
+/// nothing and makes no folder: the bar shows "Copy prompt" then, so no press
 /// reaches here. A repo makes no folder: its link opens the repo. Every other
 /// press is claudeCodeOpen, with the link folder as the fallback.
 func claudeCardPress(

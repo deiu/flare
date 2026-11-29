@@ -81,7 +81,7 @@ public enum UpdateWords {
     public static let automatic = "Check for updates automatically"
 }
 
-/// UpdateModel holds the state that the popover and the About tab show.
+/// UpdateModel holds the state that the panel and the About tab show.
 @MainActor
 public final class UpdateModel: ObservableObject {
     private let driver: (any UpdateDriving)?

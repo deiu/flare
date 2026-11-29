@@ -1,10 +1,10 @@
 import Foundation
 
-// The words of the rows of the Docker group view (R697): the second line of
-// an entry row, and the one row of the images that Flare cannot check. The
+// The words of the rows of the Docker pane (R697): the second line of an
+// entry row, and the one row of the images that Flare cannot check. The
 // words of the entries themselves stay in DockerWords.swift, which the Docker
 // pull advice owns; this file only joins them for a row. It also decides
-// which entry of the view shows open, and where the result of a check of an
+// which entry of the pane shows open, and where the result of a check of an
 // entry that left shows.
 
 /// dockerRowContext gives the parts of the second line of the row of entry
@@ -56,10 +56,10 @@ func notCheckedRowWords(_ lines: [DockerFrom]) -> String {
 }
 
 /// dockerShownOpen gives the entry that shows open: the group's main entry at
-/// the start, which is the entry of the card that opened the view
+/// the start, whose reason the reason box at the top of the pane shows
 /// (controller ruling on Task 5, which changes R697's first entry of the
-/// first section), so "Details" on the card opens the entry it named;
-/// an entry that the person opened while it is in the group; the main
+/// first section; the old card named that entry too, and its "Details"
+/// opened it); an entry that the person opened while it is in the group; the main
 /// entry again when the opened one left (an ignore, a fix); and none
 /// when the person closed it.
 func dockerShownOpen(_ open: DockerViewState.Open, in group: ShownDockerGroup) -> Thing.ID? {
@@ -70,10 +70,10 @@ func dockerShownOpen(_ open: DockerViewState.Open, in group: ShownDockerGroup) -
     }
 }
 
-/// dockerLostResult gives the result of a check from the group view whose
-/// entry left the group: it is fixed, or it left the list. Its row and the
-/// result under it are gone then, so the view shows the result at its
-/// top, and the press is never answered by nothing. Any other result
+/// dockerLostResult gives the result of a check of an entry in the Docker
+/// pane whose entry left the group: it is fixed, or it left the list. Its
+/// row and the result under it are gone then, so the pane shows the result
+/// at its top (`paneTopResult`), and the press is never answered by nothing. Any other result
 /// shows under its entry, and a check that runs shows in its button.
 func dockerLostResult(checked: Thing?, in group: ShownDockerGroup, state: CheckState?) -> CheckState? {
     guard let checked, let state, state.endsTheCard, !group.entries.contains(where: { $0.id == checked.id }) else {
@@ -82,11 +82,12 @@ func dockerLostResult(checked: Thing?, in group: ShownDockerGroup, state: CheckS
     return state
 }
 
-/// DockerViewState is the state of the Docker group view (R697) that lives
-/// in the router, so that the view keeps it across Back.
+/// DockerViewState is the state of the pane of the Docker group (R697). It
+/// lives in `PanelModel` and not in the view, because a click on a
+/// notification opens an entry (`PanelModel.revealEntry`, M15).
 public struct DockerViewState {
-    /// Which entry is open: the group's main entry, the one that the card
-    /// shows (R697, controller ruling 1), an entry that the person opened,
+    /// Which entry is open: the group's main entry, whose reason the reason
+    /// box of the pane shows (R697, controller ruling 1), an entry that the person opened,
     /// or none after the person closed the open one.
     public enum Open: Equatable {
         case main

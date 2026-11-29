@@ -27,8 +27,9 @@ func panelTone(of thing: Thing) -> PanelTone {
 }
 
 /// panelTone gives the tone of a reason code, or of `not_sure`, for a
-/// heading that has only the code. It is the mapping of ReasonColor, which
-/// the old views keep until the delete task.
+/// heading that has only the code: red only for an attack, apricot only for
+/// a critical flaw, and calm for every other code, a doubt too, so that a
+/// color always means one thing (R690, O7).
 func panelTone(code: String) -> PanelTone {
     switch code {
     case "exploited", "malicious": .attack
@@ -45,15 +46,13 @@ func panelTone(of group: ReasonGroup) -> PanelTone {
 }
 
 /// paneEyebrow gives the small label over the title of the pane, or nil for
-/// none. Only the first row of the Urgent tab has one, "Do this first"
-/// (O2), because only that update is the most urgent of all; the card of
-/// another tab named its tab, which the tab bar of the panel already shows.
-/// A selected thing that the tab does not list (`index` nil) is no first
-/// row, so it has none, and neither has a result that ends the update
-/// (`CheckState.endsTheCard`): a fixed update is not the thing to do first.
-/// `check` is the check that the pane shows (`panelShownCheck`).
+/// none: the label of `cardLabel`, "Do this first" only on the first row of
+/// the Urgent tab (O2). A selected thing that the tab does not list (`index`
+/// nil) is no first row, so it has none, and neither has a result that ends
+/// the update (`CheckState.endsTheCard`): a fixed update is not the thing to
+/// do first. `check` is the check that the pane shows (`panelShownCheck`).
 func paneEyebrow(tab: UrgencyTab, index: Int?, check: CheckState?) -> String? {
-    guard check?.endsTheCard != true, let index, tab == .urgent, index == 0 else { return nil }
+    guard check?.endsTheCard != true, let index else { return nil }
     return cardLabel(tab: tab, index: index)
 }
 
@@ -209,8 +208,7 @@ func panelProgress(tab: UrgencyTab, progress: UrgentProgress?) -> UrgentProgress
 
 extension UrgentProgress {
     /// The words of the progress line: "N of M fixed", with "· K ignored"
-    /// when K is more than 0 (R548). The old `UrgentProgressLine` keeps its
-    /// own copy until the delete task removes it.
+    /// when K is more than 0 (R548).
     var words: String {
         let fixed = "\(self.fixed) of \(total) fixed"
         return ignoredToday > 0 ? "\(fixed) · \(ignoredToday) ignored" : fixed
@@ -301,8 +299,8 @@ func panelHeaderOffer(state: Screen.State, notice: Bool, ignoredCount: Int) -> P
 /// name of its tab, and "by your agent" when the agent ignored it (M11, the
 /// line of today's list of every tab). A pending row has no agent. The
 /// ignored entries of the Docker group pane leave out the tab (`tab` false),
-/// as the old group view does (`IgnoredSection` with `showTab` false), so
-/// such a row can have no second line ("").
+/// because the pane names the group and not a tab, so such a row can have
+/// no second line ("").
 func ignoredRowNote(_ row: IgnoredRow, tab: Bool = true) -> String {
     var parts: [String] = []
     if tab { parts.append(UrgencyTab.of(when: row.when).title) }
@@ -312,8 +310,8 @@ func ignoredRowNote(_ row: IgnoredRow, tab: Bool = true) -> String {
 
 /// ignoredLinkCount gives the count of the row "Ignored N" at the end of the
 /// list, or nil when nothing is ignored and the row does not show: an empty
-/// Ignored list has nothing to show again (R549, as the whole list and the
-/// empty tab block of today).
+/// Ignored list has nothing to show again (R549, as the old whole list and
+/// the old empty tab block did).
 func ignoredLinkCount(_ ignoredCount: Int) -> Int? {
     ignoredCount > 0 ? ignoredCount : nil
 }
@@ -388,10 +386,8 @@ struct PaneLink: Equatable {
 /// as "Open Dependabot on GitHub" (`editorMenuItems`, R698), so it gets no
 /// link of its own. Until the list is loaded the pane cannot tell a repo with
 /// no editor from one whose list is coming, so it shows no link that would
-/// then move into the menu. This is the rule of `RepoButtons.dependabotLink`
-/// in `Views/RepoButtons.swift`, whose copy goes in the delete task. Every
-/// link opens only a web page that `webLink` let through when the output was
-/// read.
+/// then move into the menu. Every link opens only a web page that `webLink`
+/// let through when the output was read.
 func paneLinks(_ thing: Thing, editor: EditorApp? = nil, editorsLoaded: Bool = true) -> [PaneLink] {
     var links: [PaneLink] = []
     if let notes = releaseNotesLink(for: thing) {
@@ -405,9 +401,7 @@ func paneLinks(_ thing: Thing, editor: EditorApp? = nil, editorsLoaded: Bool = t
 
 /// editorMenuWords gives the words of the arrow of the editor button, which
 /// has no words of its own: the VoiceOver label (the short form) and the
-/// tooltip, after what its menu holds (`editorMenuItems`). It is the rule of
-/// `EditorButton.menuWords` in `Views/RepoButtons.swift`, whose copy goes in
-/// the delete task.
+/// tooltip, after what its menu holds (`editorMenuItems`).
 func editorMenuWords(_ items: [EditorMenuItem]) -> (label: String, help: String) {
     let hasEditors = items.contains { if case .editor = $0 { true } else { false } }
     let hasDependabot = items.contains { if case .dependabot = $0 { true } else { false } }
@@ -438,7 +432,7 @@ struct PaneReason: Equatable {
 
 /// PaneNotChecked is the line of a thing whose place Flare did not check in
 /// this scan: its list may be missing items, so the box says so, with the
-/// engine's sentence of the code (the words of today's detail view).
+/// engine's sentence of the code (the words of the old detail view).
 struct PaneNotChecked: Equatable {
     static let title = "Not checked in the last scan"
     /// The engine's sentence of the not checked code, or nil.
@@ -502,17 +496,17 @@ struct PaneFix: Equatable {
 /// paneFix gives the fix of `thing` as the pane shows it.
 ///
 /// The main fix is the action of the thing: its steps, all of them as the
-/// detail view shows them, and its command, or the commands of a Docker entry
+/// old detail view showed them, and its command, or the commands of a Docker entry
 /// with their folders (`dockerCommands`, R562). Its title shows only when the
 /// title of the pane (`rowTitle`) does not already say it, which is the case
 /// of a repo, whose title is its name (R172).
 ///
 /// "Other fixes" are the other actions of the thing (`otherActions`), each
-/// with its title, steps and command, for every kind: today's detail view
-/// lists them only for a repo, but the card of a Homebrew group or of a
-/// runtime with an update in another major names them (`cardFixTitles`,
-/// R749), and the card is gone in the panel, so the pane is their place now
-/// (inventory Part A, `card-fixes-*`, R807). The copied prompt
+/// with its title, steps and command, for every kind: the old detail view
+/// listed them only for a repo, but the old card of a Homebrew group or of a
+/// runtime with an update in another major named them (R749), and the card
+/// is gone, so the pane is their place now (inventory Part A,
+/// `card-fixes-*`, R807). The copied prompt
 /// (`fixPromptActions`) holds the other fixes only for a repo, as today
 /// (R666), because an agent that gets the other fix of a runtime could
 /// apply the update to another major version by itself; so for the
@@ -564,8 +558,8 @@ let paneCommandLineChars = 52
 /// more. Only a long command shows its first lines and "Show the full
 /// command"; any other shows whole, also when it wraps to more lines, so the
 /// box never hides text without a button. It counts and never measures, so
-/// it is the same on every draw (R662). `CodeBlock.isLong` keeps the cap of
-/// the narrow popover for the old views and Settings.
+/// it is the same on every draw (R662). `CodeBlock.isLong` keeps its own cap
+/// for the narrower boxes of Settings.
 func paneCommandIsLong(_ command: String, lineChars: Int = paneCommandLineChars) -> Bool {
     let lines = command.split(separator: "\n", omittingEmptySubsequences: false)
     return lines.reduce(0) { $0 + max(1, ($1.count + lineChars - 1) / lineChars) } > paneCommandLines
@@ -615,8 +609,8 @@ enum PaneBody: Equatable {
 }
 
 /// paneBody gives the body of the pane of `thing`. A repo with a fix plan
-/// (`showsPlan`) shows its plan in place of its action, as the detail view
-/// of today does (repo fix plan design, section 4.0); its other actions are
+/// (`showsPlan`) shows its plan in place of its action, as the old detail
+/// view did (repo fix plan design, section 4.0); its other actions are
 /// steps of the plan already, so they get no "Other fixes". A repo from an
 /// older engine with no plan, and every other kind, shows `paneFix`, with
 /// "Other fixes" (R807). The line "Flare never runs a command." closes the
@@ -653,11 +647,9 @@ struct PlanPackagesShown: Equatable {
     let moreWords: String?
 }
 
-/// The packages that an open step shows before "Show all N packages". It is
-/// the number of `PlanStepView.packagesShown` in `Views/PlanViews.swift`
-/// (mockup 4.1, controller ruling on Task 6 of the repo plan build), whose
-/// copy goes in the delete task. The prototype of 2026-11-28 shows 6; the
-/// rule of today stays (R797).
+/// The packages that an open step shows before "Show all N packages" (mockup
+/// 4.1, controller ruling on Task 6 of the repo plan build). The prototype of
+/// 2026-11-28 shows 6; the number of the old plan view stays (R797).
 let planPackagesFolded = 4
 
 /// planPackagesShown gives the packages of an open step of `total` packages:
@@ -667,9 +659,8 @@ let planPackagesFolded = 4
 /// again. A malicious package never waits behind the button
 /// (hide-only-on-evidence): the step shows at least its first `malicious`
 /// packages, the count of `planMaliciousEnd`, so a step of 5 malicious
-/// packages shows 5. This changes the rule of today, which always showed 4
-/// (R698, R809); the rule of `PlanStepView.packages`, whose copy goes in the
-/// delete task, keeps 4.
+/// packages shows 5. This changes the rule of the old plan view, which
+/// always showed 4 (R698, R809).
 func planPackagesShown(total: Int, malicious: Int = 0, showAll: Bool) -> PlanPackagesShown {
     let folded = max(planPackagesFolded, malicious)
     if showAll || total <= folded {
@@ -694,9 +685,7 @@ func planMaliciousEnd(_ malicious: [Bool]) -> Int {
 /// (repo fix plan design, section 4.0). So with an editor (`opens`) the
 /// tooltip names the file and the line to look at, and never promises to
 /// open at the line; with no editor the words are plain text, and the
-/// tooltip only names the place. It is the rule of
-/// `PlanPackageRow.manifestLink` in `Views/PlanViews.swift`, whose copy goes
-/// in the delete task.
+/// tooltip only names the place.
 func manifestHelp(_ package: PlanPackage, opens: Bool) -> String {
     let file = (package.manifest as NSString).lastPathComponent
     if opens {
@@ -707,7 +696,7 @@ func manifestHelp(_ package: PlanPackage, opens: Bool) -> String {
 
 /// PaneUpdated is the box of the flaws that stay open: the box of a thing
 /// that was updated and still has flaws, which the pane shows with no check
-/// too (Part B row 22), as the card did, and the box of a "partly" or "not
+/// too (Part B row 22), as the old card did, and the box of a "partly" or "not
 /// fixed" result of "Check again" (Part B row 21). It holds the note (the
 /// note of `updateNote`, or for a sure result with no update, the headline of
 /// the red box), and the flaws that stay open, at most `stillThereShown` of
@@ -742,13 +731,13 @@ struct PaneFlawLine: Equatable {
 /// only when the thing was not updated (it has no `updated_at` or no
 /// version); an updated thing always has the box, whatever its flaws,
 /// because it is on the list. Its flaws are those that a "not fixed" check
-/// would list (`flawsStillThere`), with the count of the card: the length of
-/// the flaw list, else the count of flaws.
+/// would list (`flawsStillThere`), with the count that the old card used:
+/// the length of the flaw list, else the count of flaws.
 ///
 /// For a "partly" or a "not fixed" result, `thing` is the thing as the output
-/// after the check has it, and the box is the one that the old card drew
-/// (`CheckResultView`): the updated box of `updateNote` when it gives one (an
-/// update, or flaws in doubt, which give the calm look), else the red box
+/// after the check has it, and the box is the updated box of `updateNote`
+/// when it gives one (an update, or flaws in doubt, which give the calm
+/// look), else the red box
 /// with the headline of the result, `CheckWords.partly` or
 /// `CheckWords.notFixed`. Every other outcome has no box. A thing with no flaw
 /// list shows the headline only, with no "more".
@@ -889,8 +878,7 @@ func flawMark(_ flaw: Flaw) -> FlawMark {
 /// flawTooltip gives the tooltip of a flaw row: what the row may cut or leave
 /// out, the full title and the fix in words (`flawFixWords`, which names the
 /// browser of a host browser's flaw), and the address of the advisory, so
-/// the person sees where the row goes. The old flaw row keeps its own copy
-/// until the delete task.
+/// the person sees where the row goes.
 func flawTooltip(_ flaw: Flaw) -> String {
     var lines = [flaw.title, flawFixWords(flaw)]
     if let link = webLink(flaw.url) { lines.append(link.absoluteString) }
@@ -916,8 +904,8 @@ enum PanelLeftButton: Equatable {
 /// PanelMainButton is the main button at the right of the action bar, with
 /// the sign of Return (M7, R798).
 enum PanelMainButton: Equatable {
-    /// The end button of the card (`cardEndButton`, B4, B5): open, "Open in
-    /// Claude" or "Copy prompt". Never `.none`, which gives no main button.
+    /// The end button (`cardEndButton`, B4, B5; its name keeps the word of
+    /// the old card): open, "Open in Claude" or "Copy prompt". Never `.none`, which gives no main button.
     case end(CardEndButton)
     /// "Next" (`CheckWords.next`): after a result that ends the update, or
     /// on a gone result.
@@ -987,14 +975,14 @@ extension Presenter {
 }
 
 /// panelActions gives the action bar of the pane of `thing`, whose shown
-/// check is `check` (`panelShownCheck`). The left buttons follow the card
-/// of today: "Ignore" only when it may be offered (`canIgnore`, which the
+/// check is `check` (`panelShownCheck`). The left buttons follow the rules
+/// of the old card: "Ignore" only when it may be offered (`canIgnore`, which the
 /// pane takes from `paneOffer`), for a thing that has one (`showsIgnore`: not
 /// the Docker group, M2), "Check
 /// again" only with a check controller (`canCheck`), and neither after a
 /// fixed or a left-list result, which are only snapshots (`offersCardActions`,
 /// R538). The main button is "Next" after such a result (R674), else the end
-/// button `end` of the card, and none for `.none` (Part B row 38).
+/// button `end` (`cardEndButton`), and none for `.none` (Part B row 38).
 func panelActions(
     thing: Thing, check: CheckState?, canIgnore: Bool, canCheck: Bool, end: CardEndButton, reduceMotion: Bool,
     kept: Bool = false
@@ -1107,23 +1095,22 @@ func panelShowsGone(_ state: Screen.State) -> Bool {
 /// panelShownCheck gives the check result that the pane of `thing` shows.
 /// `state` is `CheckController.state(for:)`.
 ///
-/// - A held result shows by the ID of its snapshot, as on the card.
+/// - A held result shows by the ID of its snapshot, as on the old card.
 /// - The Docker group shows the state of its main entry (a check of the
-///   group runs on it, R674) only while it runs, through the gate of the
-///   card (`shownCheck`): its state is the state of one entry, and a done
+///   group runs on it, R674) only while it runs, through the gate that the
+///   old card used (`shownCheck`): its state is the state of one entry, and a done
 ///   state of an entry shows under that entry in the group's pane
 ///   (`dockerEntryResult`), as in the old group view.
 /// - Any other thing shows its own state while its check runs, and a done
 ///   state that does not end the update ("partly", "not fixed", "could not
-///   check"), as the old detail view did, which the pane replaces
-///   (`PopoverView`, `DetailView(check:)`). So a result that the person
-///   left during the check, or after it ("Next" of a held result, a click on
-///   another row), shows again when the update is selected. A done state
-///   that ends the update shows only when held, because its bar would be
-///   only "Next" with nothing to dismiss.
-///
-/// The card's rule (`cardContext` in the old `PopoverView`) keeps its copy
-/// until the delete task.
+///   check"), as the old detail view did, which the pane replaces. So a
+///   result that the person left during the check, or after it ("Next" of a
+///   held result, a click on another row), shows again when the update is
+///   selected. A done state that ends the update shows only when held,
+///   because its bar would be only "Next" with nothing to dismiss. The old
+///   card showed such a thing only while its check ran; the pane takes the
+///   place of both the old card and the old detail view, so it takes the
+///   rule of the old detail view (R808).
 func panelShownCheck(
     thing: Thing, groupMain: Thing?, held: HeldCard?, state: (Thing.ID) -> CheckState?
 ) -> CheckState? {
@@ -1198,16 +1185,16 @@ enum PaneResult: Equatable {
 }
 
 /// paneResult gives the result block at the top of the pane of `thing`, or
-/// nil for none, the switch of today's `CheckResultView` for a done check:
-/// "Fixed", "no longer on the list" and "could not check" with the count of
+/// nil for none, the switch of the old result view of the card for a done
+/// check: "Fixed", "no longer on the list" and "could not check" with the count of
 /// Docker images that still need action (`CheckWords.imagesLeft`), and the
 /// box of the flaws that stay open for "partly" and "not fixed"
 /// (`paneUpdated`). With no result, and while the check runs, it is the
-/// updated box of a thing that was updated, as the card showed it with no
-/// press; a running check shows in the action bar ("Checking…",
-/// `CheckAgainLook.checkingWords`). This changes the old rule of
-/// `CheckResultView`, whose card showed "Checking <name>…"
-/// (`CheckWords.checking`) in place of the box while the check ran (R808):
+/// updated box of a thing that was updated, as the old card showed it with
+/// no press; a running check shows in the action bar ("Checking…",
+/// `CheckAgainLook.checkingWords`). This changes the old rule of that
+/// result view, whose card showed "Checking <name>…" in place of the box
+/// while the check ran (R808):
 /// the bar says it now, so the box keeps its place. The result
 /// replaces the updated box, so a fixed snapshot of an updated app never
 /// also says that its flaws are still open. `thing` is the thing that the
@@ -1231,7 +1218,7 @@ func paneResult(check: CheckState?, thing: Thing, now: Date) -> PaneResult? {
 }
 
 /// paneGone gives the result blocks of a gone result (R734, Part B row 18),
-/// with the words of today's gone view: "Fixed" with what the fix removed
+/// with the words of the old gone view: "Fixed" with what the fix removed
 /// and when (`CheckWords.fixedCount`, with `checkedAgo` of the done time,
 /// none for a row of a dry scan), the ignored line and, after "Show again",
 /// "Flare shows it again after the next scan.", and the no proof lines. A
@@ -1282,8 +1269,7 @@ struct SmallNoteLook: Equatable {
 
 /// smallNote gives the small note of `note`, the note of the bottom line of
 /// today (R550): a note with Undo is a done ignore, and a note with no Undo
-/// says that Flare did not do what the person asked. The old
-/// `BottomLineView` keeps its own copy of this look until the delete task.
+/// says that Flare did not do what the person asked.
 func smallNote(_ note: IgnoreNote) -> SmallNoteLook {
     SmallNoteLook(
         text: note.text, undo: note.undo, failed: note.undo == nil, lineLimit: messageLineLimit(.ignored(note)))
@@ -1572,8 +1558,7 @@ extension Presenter {
     /// askedBack gives the IDs of the things that the person asked back with
     /// Undo or "Show again" while their marks are not yet removed
     /// (`PendingIgnore.State.asksBack`): a gone result of such a thing says
-    /// "Flare shows it again after the next scan." (`goneResult`). The old
-    /// `PopoverView` keeps its own copy until the delete task.
+    /// "Flare shows it again after the next scan." (`goneResult`).
     var askedBack: Set<Thing.ID> {
         Set(pendingIgnores.filter(\.state.asksBack).map(\.thingID))
     }
@@ -1726,8 +1711,7 @@ func paneTopResult(
 /// notCheckedCopyText gives what Copy gives for the pull command of a FROM
 /// line that Flare cannot check, or nil for no Copy: the command as it is,
 /// and nil with a control character, because a terminal takes a pasted
-/// control character as a key (R291). It is the rule of the old
-/// `NotCheckedLine`, whose copy goes in the delete task.
+/// control character as a key (R291).
 func notCheckedCopyText(_ from: DockerFrom) -> String? {
     from.command.isEmpty || Copied.holdsControl(from.command) ? nil : from.command
 }
@@ -1741,17 +1725,15 @@ struct DockerRepoTitles: Equatable {
 
 /// dockerRepoTitles gives the headings of `repo`: "Dockerfiles · <repo>" and
 /// "Built on this Mac · <repo>", with the name of the repo, else its path, so
-/// a row needs only its line (R697, controller ruling 3). It is the rule of
-/// the old `DockerGroupView.repoBlock`, whose copy goes in the delete task.
+/// a row needs only its line (R697, controller ruling 3).
 func dockerRepoTitles(_ repo: DockerRepo) -> DockerRepoTitles {
     let name = repo.name.isEmpty ? repo.location : repo.name
     return DockerRepoTitles(
         dockerfiles: "\(DockerSection.dockerfiles.title) · \(name)", built: "\(DockerSection.built.title) · \(name)")
 }
 
-/// The words of the pane of a Docker group with no entry left to show, the
-/// words of the old popover's group view (Part B row 25), whose copy goes in
-/// the delete task.
+/// The words of the pane of a Docker group with no entry left to show (Part
+/// B row 25), the words of the old group view.
 enum NoDockerEntryWords {
     static let title = "No Docker entry is left to show"
     static let line = "Entries that you ignored are in the Ignored list."
@@ -1778,6 +1760,6 @@ extension Presenter {
     /// of every tab of the Ignored list (`ignoredRows`) that are Docker
     /// entries.
     var dockerIgnoredRows: [IgnoredRow] {
-        ignoredRows(output: screen.ignored, pending: pendingIgnores, tab: nil).filter { $0.kind == "docker_entry" }
+        ignoredRows(output: screen.ignored, pending: pendingIgnores).filter { $0.kind == "docker_entry" }
     }
 }

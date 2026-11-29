@@ -29,7 +29,7 @@ public protocol ScanRequesting: AnyObject {
 }
 
 /// CheckRequesting is the part of the scheduler that a check of one thing
-/// uses. A protocol, so that the tests of the card can give a fake.
+/// uses. A protocol, so that the tests of the checks can give a fake.
 @MainActor
 public protocol CheckRequesting: AnyObject {
     /// check scans `area` and gives the result of the run that answers this
@@ -63,13 +63,13 @@ public final class Scheduler: ScanRequesting, CheckRequesting {
     /// onScanStart is called when a scan starts, on the main actor, for
     /// every scan the scheduler runs, with the reasons of that scan. The
     /// header shows that a scan runs from this call until `onResult`, but
-    /// not for a check, whose card says "Checking…" (R673); the pending
+    /// not for a check, whose action bar says "Checking…" (R673); the pending
     /// ignores need the start of every scan, a check too (R547).
     public var onScanStart: (Set<ScanReason>) -> Void = { _ in }
 
     /// safetyInterval is the time from the start of a scan to the next
-    /// safety scan (R593). The header counts a scan as missed from it, so
-    /// both rules read the same value (R594).
+    /// safety scan (R593). The status line counts a scan as missed from it
+    /// (`scanIsOverdue`), so both rules read the same value (R594).
     nonisolated public static let safetyInterval: Duration = .seconds(24 * 3600)
 
     /// quietTime is the time with no new event after which a burst of events
@@ -409,9 +409,9 @@ public final class Scheduler: ScanRequesting, CheckRequesting {
         let result = await runner.scan(record: record, area: area)
         switch result {
         case _ where area != nil:
-            // The person waits on the card of a check and can press again,
+            // The person waits in the pane of a check and can press again,
             // so a locked check is not tried again, and the result of a
-            // check shows only on its card: it changes neither the retry
+            // check shows only in its pane: it changes neither the retry
             // state nor `lastScanFailed`, which the full scans keep (R673).
             break
         case .locked:
@@ -473,7 +473,7 @@ public final class Scheduler: ScanRequesting, CheckRequesting {
         // between the waiters and the pending scan. The waiters are taken
         // only now, so a scanResult call made while afterResult ran gets
         // this result and does not wait for the next scan. They go on after
-        // onResult, so the popover already shows the result. The waiters of
+        // onResult, so the panel already shows the result. The waiters of
         // scanResult never get a check's result: they wait for the full scan
         // that they asked for.
         if area == nil {

@@ -157,6 +157,29 @@ func theNotificationsMessageRenders(permission: NotifyPermission, name: String) 
     try await renderPanel(panel(presenter, now: now, teller: teller), name: "status-\(name)")
 }
 
+// The status zone shows "Notifications are off" from the state of the
+// teller, which `StatusZoneSlot` observes (R198): the zone with a "no" of
+// macOS differs from the zone with notifications allowed, and when macOS
+// allows them while the panel shows, the zone becomes the allowed zone
+// with no new panel. The rule of the line itself is in `StatusLineTests`;
+// this test is the path from the teller to the zone.
+@MainActor
+@Test func theZoneFollowsTheNotificationsOfTheTeller() async throws {
+    let (presenter, now) = shown(try statusOutput())
+    let zone = PanelRegion.statusZone(height: 120)
+    let allowed = try await HostedPanel(panel(presenter, now: now, teller: await tellerWith(.allowed))).pixels(zone)
+
+    let notifier = FakeNotifier(.denied)
+    let teller = Teller(notifier: notifier, clock: TestClock())
+    await teller.refreshPermission()
+    let hosted = await HostedPanel(panel(presenter, now: now, teller: teller))
+    #expect(try await hosted.pixels(zone) != allowed, "the zone does not say that notifications are off")
+
+    notifier.current = .allowed
+    await teller.refreshPermission()
+    #expect(try await hosted.pixels(zone) == allowed, "the zone did not follow the teller")
+}
+
 /// HangingDocker stands in for `flare-engine docker-events` that prints
 /// nothing until its task is cancelled, so a launch waits.
 private final class HangingDocker: DockerEventStreaming {
@@ -273,6 +296,26 @@ private final class QuietHelper: AccessHelping {
     presenter.applySaved(.noSavedScan, now: now)
     presenter.scanStarted()
     try await renderPanel(panel(presenter, now: now), name: "first-scan")
+
+    // The ring takes the place of the still tile while the first scan runs
+    // (R784), in both schemes. The pane holds only the tile and the words
+    // of `firstScanMessage`, which are the same with and without a scan
+    // that runs, so the pane differs only when it draws the ring. The ring
+    // turns, so the test asks only for a difference, never for a stored
+    // picture. With Reduce motion on, the tile stands still on purpose
+    // (`firstScanTileTurns`), and a test cannot set Reduce motion for this
+    // pane, so the compare runs only on a Mac that has it off.
+    let idle = Presenter()
+    idle.applySaved(.noSavedScan, now: now)
+    #expect(idle.screen.state == .firstScan && !idle.screen.scanning)
+    if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        for scheme in [ColorScheme.dark, .light] {
+            let running = await HostedPanel(panel(presenter, now: now), scheme: scheme)
+            let still = await HostedPanel(panel(idle, now: now), scheme: scheme)
+            #expect(
+                try await running.pixels(.pane) != still.pixels(.pane), "the first scan pane shows no ring in \(scheme)")
+        }
+    }
 
     let failed = Presenter()
     failed.applySaved(.noSavedScan, now: now)

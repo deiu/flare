@@ -1,21 +1,19 @@
 import Foundation
 
-// What the detail view shows of the fix of a thing, and what its generic
-// "Copy prompt" copies (ruling R666): the plan or the action blocks, the
-// other actions, the text of each Copy and the prompt. The card asks the
-// same rules (cardDetails, cardCopiesPrompt and cardPrompt), so the card and
-// the detail view agree. They read only the thing, so a table test checks
-// them without drawing anything.
+// What the pane shows of the fix of a thing, and what its "Copy prompt"
+// copies (ruling R666): the plan or the action blocks, the other actions,
+// the text of each Copy and the prompt. The prompt of the action bar
+// (`cardCopiesPrompt`, `cardPrompt`) asks the same rules, so the bar and the
+// fix agree. They read only the thing, so a table test checks them without
+// drawing anything.
 
-/// showsPlan says whether the detail view shows the fix plan in place of
-/// the action block (repo fix plan design, section 4.0): only for a repo
-/// with a plan. A repo from an older engine has no plan and keeps its
-/// action blocks (with the generic prompt under them, R666); a plan on
-/// any other kind is not a repo plan, so it is
-/// not shown. The card of the main view asks it too (cardDetails,
-/// cardCopiesPrompt and cardPrompt), so the
-/// card and the detail view never disagree on what a plan is; it reads
-/// only the thing, so it needs no actor.
+/// showsPlan says whether the pane shows the fix plan in place of "How to
+/// fix" (repo fix plan design, section 4.0): only for a repo with a plan. A
+/// repo from an older engine has no plan and keeps its action blocks; a plan
+/// on any other kind is not a repo plan, so it is not shown. The prompt of
+/// the action bar asks it too (`cardCopiesPrompt` and `cardPrompt`), so the
+/// prompt and the pane never disagree on what a plan is; it reads only the
+/// thing, so it needs no actor.
 func showsPlan(_ thing: Thing) -> Bool {
     thing.kind == "repo" && !thing.plan.isEmpty
 }
@@ -40,16 +38,16 @@ func actionCopyText(_ action: Action) -> String? {
     return action.command
 }
 
-/// copiesFixPrompt says whether the detail view of `thing` shows the generic
-/// "Copy prompt" under its fix (ruling R666). A repo with a fix plan has its
-/// own prompt under the title, and the Docker group has its own view, so
-/// neither gets it. An app, macOS and Safari get none (ruling R736, owner,
+/// copiesFixPrompt says whether the action bar of `thing` copies the generic
+/// prompt (ruling R666): `cardCopiesPrompt` asks it for every thing that is
+/// not a repo with a fix plan, which copies its plan prompt. The Docker
+/// group gets none, because its bar asks with its main entry
+/// (cardPromptThing). An app, macOS and Safari get none (ruling R736, owner,
 /// 2026-11-18): the person does their update in the app or in Software
-/// Update, so no step is for an agent, and the open button under the title
-/// is the way to act. A thing whose ID or name holds a control character gets
+/// Update, so no step is for an agent, and the open button of the bar is the
+/// way to act. A thing whose ID or name holds a control character gets
 /// none, because the prompt names both (ruling R291); fixPrompt is nil then
-/// too, so the button never copies nothing. The card asks this rule too
-/// (cardCopiesPrompt), so the card and the detail view agree.
+/// too, so the button never copies nothing.
 func copiesFixPrompt(_ thing: Thing) -> Bool {
     thing.kind != dockerGroupKind && !updatesInAnApp.contains(thing.kind) && !showsPlan(thing)
         && Copied.canCopyPrompt(thingID: thing.id, repoName: thing.name)
@@ -59,11 +57,11 @@ func copiesFixPrompt(_ thing: Thing) -> Bool {
 /// step for an agent (ruling R736).
 private let updatesInAnApp: Set<String> = ["app", "macos", "safari"]
 
-/// fixPromptActions gives the actions that the detail view shows under "How
-/// to fix" and "Other fixes", with the text of each Copy button, as
-/// ActionBlock draws them. A Docker entry with commands gives the copy line
-/// of each one, with its folder (ruling R562), and not the command of its
-/// action, which is the first of them. Any other action gives the text of
+/// fixPromptActions gives the actions that the prompt names under "How to
+/// fix" and "Other fixes", with the text of each Copy button of the pane. A
+/// Docker entry with commands gives the copy line of each one, with its
+/// folder (ruling R562), and not the command of its action, which is the
+/// first of them. Any other action gives the text of
 /// its one Copy button. A command with no Copy button (a control character,
 /// R291) gives no line.
 func fixPromptActions(of thing: Thing) -> [FixPromptAction] {

@@ -2,16 +2,16 @@ import AppKit
 import CoreServices
 import Foundation
 
-// The small decisions of the detail view and its flaw list (stage 1 polish
+// The small decisions of the pane and its flaw list (stage 1 polish
 // plan, Task 3; redesign, R696 and R698): which open button a thing gets,
 // the count chips, how a fixed version reads, the words of a package of the
 // fix plan and which links may open. They are plain
 // functions, so a table test checks each branch and the views only call
 // them. The engine has made every rule that decides urgency; these only
-// choose words and buttons.
+// choose words and buttons. The file name keeps the old detail view, which
+// made these decisions first.
 
-/// OpenTarget is what the open button of the detail view and of the card
-/// (R736) opens. Opening an app, the App Store or System Settings is not a
+/// OpenTarget is what the open button of the action bar (R736) opens. Opening an app, the App Store or System Settings is not a
 /// fix command, so the app may do it (owner, stage 1 polish, point 3).
 enum OpenTarget: Equatable {
     /// The app bundle at `url`, with the words of its button.
@@ -163,8 +163,9 @@ func openTarget(for thing: Thing, exists: (String) -> Bool) -> OpenTarget? {
 }
 
 /// waitsForRelaunch says whether an app runs with its update waiting for a
-/// relaunch. The open button of the detail view and the one of the card
-/// (R736) both ask it, so their verbs never disagree.
+/// relaunch. The words of the open button of the action bar (cardEndButton)
+/// and the label of its target (openTarget) both ask it, so they never
+/// disagree (R736).
 func waitsForRelaunch(_ thing: Thing) -> Bool {
     thing.effort.code == "relaunch"
 }
@@ -186,10 +187,11 @@ struct CountChip: Equatable {
 /// countChips gives the chips of the counts: the number of flaws, then the
 /// flaws used in real attacks, likely to be used soon, critical and high,
 /// each only when it is above 0 (R696). The levels under high are not
-/// urgent, so the detail view leaves them to the flaw rows. The full flaw
-/// page asks for `lower`: its header already has the number of flaws, so
-/// its chips leave the total out and add one chip for the medium, low and
-/// not rated flaws, so its chips still account for every flaw (mockup 3.4).
+/// urgent, so a list without `lower` leaves them to the flaw rows. The flaw
+/// list of the pane asks for `lower`, as the old full flaw page did: its
+/// heading already has the number of flaws, so its chips leave the total
+/// out and add one chip for the medium, low and not rated flaws, so its
+/// chips still account for every flaw (mockup 3.4).
 /// A thing from an older engine has no counts; it still has the number of
 /// critical flaws, so the chips say that much and nothing it does not know,
 /// and no "lower" chip.

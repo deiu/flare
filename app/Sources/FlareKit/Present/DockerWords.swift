@@ -40,15 +40,6 @@ func dockerSummaryLine(_ s: DockerSummary, dockerOff: Bool = false) -> String {
     return parts.joined(separator: " · ")
 }
 
-/// dockerRowLine gives the second line of the group row in the whole list:
-/// the summary line, or the title of the main entry when every count is 0
-/// (a group of only no-fix or other images), so the row never shows an
-/// empty line.
-func dockerRowLine(_ group: ShownDockerGroup) -> String {
-    let summary = dockerSummaryLine(group.sections.summary, dockerOff: group.sections.dockerOff)
-    return summary.isEmpty ? group.main.action.title : summary
-}
-
 /// counted gives "1 repo" or "2 repos". Every noun of the line takes a
 /// plain "s".
 private func counted(_ n: Int, _ noun: String) -> String {
@@ -84,7 +75,7 @@ func dockerCommands(of thing: Thing) -> [DockerCommandLine] {
     }
 }
 
-/// DockerSection is one section of the group view, in the order of the view
+/// DockerSection is one section of the Docker pane, in the order of the pane
 /// (ruling R569).
 enum DockerSection: Equatable {
     case dockerfiles, containers, built, noFix, other, unused
@@ -107,9 +98,9 @@ enum DockerSection: Equatable {
     }
 }
 
-/// dockerSections gives the sections of the group view that have something
+/// dockerSections gives the sections of the Docker pane that have something
 /// to show, in the order of ruling R569. With Docker off the engine lists no
-/// FROM line as not checked, and the view says that Docker is not running.
+/// FROM line as not checked, and the pane says that Docker is not running.
 func dockerSections(_ group: DockerGroup) -> [DockerSection] {
     var sections: [DockerSection] = []
     if !group.repos.isEmpty { sections.append(.dockerfiles) }
@@ -126,7 +117,7 @@ func dockerSections(_ group: DockerGroup) -> [DockerSection] {
     return sections
 }
 
-/// dockerEntryNotes gives the quiet lines under an entry of the group view:
+/// dockerEntryNotes gives the quiet lines under an entry of the Docker pane:
 /// a build stage that is not shipped, a Compose line that no container
 /// runs, the containers of the entry, and the other entries that use its
 /// images, named by their words (`among` holds the entries that show; an ID

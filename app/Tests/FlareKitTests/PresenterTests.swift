@@ -3,8 +3,8 @@ import Testing
 
 @testable import FlareKit
 
-// The presenter turns scan results into the lists, the icon and the footer of
-// the popover (app stages design, stage 1). Outputs are small JSON strings, so
+// The presenter turns scan results into the lists, the icon and the footer
+// message of the panel (app stages design, stage 1). Outputs are small JSON strings, so
 // each test shows only the fields that it is about.
 
 private let now = Date(timeIntervalSince1970: 1_793_000_000)
@@ -152,7 +152,7 @@ private func tabOutput(_ tabs: [[String]]) throws -> ScanOutput {
     return try output(things: zip(words, tabs).flatMap { when, ids in ids.map { thingJSON($0, when: when) } })
 }
 
-// Ruling R542 and Review Focus 4: the popover opens on the most urgent tab
+// Ruling R542 and Review Focus 4: the panel opens on the most urgent tab
 // with things; the person's choice holds until a result brings a thing ID
 // that the tab did not have to a tab more urgent than the shown one. The
 // comparison is per tab, so a thing that moves up from a less urgent tab is
@@ -275,20 +275,18 @@ func aPendingIgnoreLeavesTheTabsTheCountAndTheIcon(row: PendingRow) throws {
 }
 
 // An Ignore is not a scan result: the tab stays, also when its last thing
-// leaves, and the scan state and the footer stay (rulings R542 and R547). A
-// stepped card whose thing the person ignores stays at its place and shows
-// the thing after it.
+// leaves, and the scan state and the footer stay (rulings R542 and R547).
+// The row that the panel selects after an Ignore is the rule of
+// `PanelModel` ("after Ignore the row at the same place is selected" in
+// `PanelModelTests`).
 @MainActor
-@Test func anIgnoreKeepsTheTabTheScanStateAndTheCardPlace() throws {
+@Test func anIgnoreKeepsTheTabAndTheScanState() throws {
     let presenter = shown(try output(things: [
         thingJSON("a"), thingJSON("b"), thingJSON("c"), thingJSON("h", when: "this_week"),
     ]))
-    presenter.stepCard(.next)
     presenter.apply(.failed("boom"), now: now)
     presenter.scanStarted()
     presenter.setPending([pendingEntry("b", .toWrite)])
-    #expect(presenter.stepper(for: .urgent).current == "c")
-    #expect(presenter.stepper(for: .urgent).position == "2 of 2")
     presenter.setPending([pendingEntry("a", .toWrite), pendingEntry("b", .toWrite), pendingEntry("c", .written(at: now))])
     #expect(presenter.shownTab == .urgent)
     #expect(presenter.screen.state == .things)
@@ -478,7 +476,7 @@ func aPartThatThePageDoesNotShowGivesTheTop(
 }
 
 // A failed scan says so in one short line, because the bottom line of the
-// popover has room for one, and its raw text goes to the Health tab, where
+// old popover had room for one, and its raw text goes to the Health tab, where
 // "Learn more" opens (R693). A locked scan says what happens in its own
 // words and has no raw text. The raw text stays with the line through every
 // later step that keeps the line: an Ignore, a check and a missed
@@ -797,7 +795,7 @@ func theProgressCountsTheEntriesOfTheGroup(name: String, pending: [String], want
     #expect(presenter.progress == want, "\(name)")
 }
 
-// The card and the row of the group must not count the flaws, containers
+// The pane and the row of the group must not count the flaws, containers
 // or images of an entry that the person just ignored, nor take its words.
 // With nothing pending, the app's count is the engine's.
 @MainActor

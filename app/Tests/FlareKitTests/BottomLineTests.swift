@@ -1,19 +1,17 @@
-import AppKit
 import Foundation
-import SwiftUI
 import Testing
 
 @testable import FlareKit
 
-// The one line at the bottom of the popover (redesign proposal 5.2). A
-// message that lasts for months ("Notifications are off")
-// must never take the line from a scan error or old data, and the note of
-// an Ignore takes it only while the note lasts: when the note goes, the
-// function runs again with no note and the status comes back. "Docker was
-// not running" comes after "Notifications are off" (controller ruling of
-// 2026-11-16 on R693), and the note of the Chrome folder that Flare cannot
-// read is the lowest of all (R712), with "Open Settings" when the popover can
-// open Full Disk Access (R766).
+// The one message of the bottom line (redesign proposal 5.2), which the
+// status zone of the panel shows (M17). A message that lasts for months
+// ("Notifications are off") must never take the line from a scan error or
+// old data, and the note of an Ignore comes first only while the note lasts:
+// when the note goes, the function runs again with no note and the status
+// comes back. "Docker was not running" comes after "Notifications are off"
+// (controller ruling of 2026-11-16 on R693), and the note of the Chrome
+// folder that Flare cannot read is the lowest of all (R712), with "Open
+// Settings" when the panel can open Full Disk Access (R766).
 
 /// screen gives a screen with the footer error, the data warning and the
 /// not checked reasons that a row asks for.
@@ -49,8 +47,8 @@ private func kind(_ message: BottomMessage?) -> BottomLineKind? {
     }
 }
 
-// The ready update has its own line at the top of the main view (R791), so
-// the bottom line shows the next message of the order, or none.
+// The ready update has its own "Update" pill in the header of the list (O5,
+// R791), so the status zone shows the next message of the order, or none.
 @Test func theBottomLineHasNoUpdateMessage() {
     let alone = bottomMessage(
         note: nil, screen: screen(error: false, oldData: false), mainView: true,
@@ -70,7 +68,7 @@ private let chrome: Set<String> = ["browser_data_not_readable"]
 /// cannot read.
 private let dockerAndChrome: Set<String> = ["docker_not_running", "browser_data_not_readable"]
 
-// The columns: the note, an error, old data, the main view, a
+// The columns: the note, an error, old data, the list of updates (`mainView`), a
 // notice, notifications off, the reasons of the not checked inputs, and the
 // message that wins. The Chrome folder that Flare cannot read is in every
 // row but the last two, so each row proves that its note does not win
@@ -135,7 +133,7 @@ func bottomLineShowsTheMostSeriousMessage(
     #expect(line == .notificationsOff(.allow))
 }
 
-// The Docker line offers "Launch Docker" only when the popover found
+// The Docker line offers "Launch Docker" only when the panel found
 // Docker.app and can launch it, and nothing while a launch waits, so it
 // never shows a live button during the wait (owner, 2026-11-24; R761).
 @Test(arguments: [
@@ -170,7 +168,7 @@ func eachDockerOfferKeepsItsPlaceAndOnlyLearnMoreLinks(offer: DockerStart, link:
     #expect(notificationsOff == .notificationsOff(.turnOn))
 }
 
-// The Chrome note offers "Open Settings" only when the popover has the
+// The Chrome note offers "Open Settings" only when the panel has the
 // controller that opens Full Disk Access, and nothing while the check after
 // the person's return runs (owner, 2026-11-24; R766).
 @Test(arguments: [
@@ -211,47 +209,6 @@ func eachChromeOfferKeepsItsPlaceAndOnlyLearnMoreLinks(offer: ChromeAccess, word
         note: nil, screen: screen(error: false, oldData: false, notChecked: ["folder_not_readable"]), mainView: true,
         notifications: .allowed, notice: false, chrome: offer)
     #expect(otherReason == nil)
-}
-
-// The popover gives the line back when the note of an Ignore goes after its
-// 5 seconds (R550, R693): the line observes the ignore controller, so the
-// popover loses the note's line with no other change to redraw it. A
-// popover that kept the old drawing stayed 40 points too tall, with the
-// note in place, until the next scan.
-@MainActor
-@Test func thePopoverGivesTheLineBackWhenTheNoteGoes() async throws {
-    let output = try smallOutput()
-    let presenter = Presenter()
-    let now = output.generated.addingTimeInterval(120)
-    presenter.apply(.output(output), now: now)
-    let sleep = ManualSleep()
-    let ignore = IgnoreController(
-        runner: FakeMarks(), store: DictStore(), calendar: Calendar(identifier: .gregorian), now: { now },
-        sleep: { try await sleep.sleep($0) }, scanNow: {})
-    let thing = try #require(try decodeScanOutput(Data(contentsOf: engineOutputFixture())).things.first)
-    let popover = { PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, ignore: ignore) }
-    let hosting = NSHostingView(rootView: popover())
-    let quiet = hosting.fittingSize.height
-    await ignore.ignore(thing)
-    #expect(ignore.note != nil)
-    await layoutTurns(hosting)
-    #expect(hosting.fittingSize.height >= quiet + BottomLineView.minHeight)
-    for _ in 0..<1_000 where sleep.durations.isEmpty { await Task.yield() }
-    sleep.wake(0)
-    for _ in 0..<1_000 where ignore.note != nil { await Task.yield() }
-    #expect(ignore.note == nil)
-    await layoutTurns(hosting)
-    #expect(hosting.fittingSize.height == quiet)
-}
-
-/// layoutTurns lays the view out and gives the queued tasks their turns,
-/// with no sleep, so a change of an observed object reaches the drawing.
-@MainActor
-private func layoutTurns(_ hosting: NSView) async {
-    for _ in 0..<200 {
-        hosting.layoutSubtreeIfNeeded()
-        await Task.yield()
-    }
 }
 
 // A failed Ignore gives the engine's reason in full (R550), so its note has

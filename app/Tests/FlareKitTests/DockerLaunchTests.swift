@@ -109,7 +109,7 @@ private final class Rig {
             sleep: { try await clock.sleep(for: $0) })
     }
 
-    /// The offer of the Docker line for a popover that found Docker.app.
+    /// The offer of the Docker line for a panel that found Docker.app.
     var offer: DockerStart { .of(canLaunch: true, starting: launch.starting) }
 }
 
@@ -253,51 +253,10 @@ private func outputWithDockerOff() throws -> ScanOutput {
     return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
 }
 
-// The popover offers "Launch Docker" only when its look-up on enter found
-// Docker.app, shows the waiting line with no button as soon as the
-// controller waits, and gives the button back when the wait ends (R761).
-// A test process has no accessibility tree to press, so the wait starts
-// through the controller, and the test compares pictures of the bottom
-// line of one hosted popover.
-@MainActor
-@Test func thePopoverFollowsTheLookUpAndTheWait() async throws {
-    let output = try outputWithDockerOff()
-    let now = output.generated.addingTimeInterval(120)
-    let presenter = Presenter()
-    presenter.apply(.output(output), now: now)
-    let rig = Rig([.hangs])
-    var lookUps = 0
-
-    let noDockerApp = try await HostedPopover(
-        PopoverView(
-            presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, findDocker: { nil },
-            dockerLaunch: rig.launch))
-    let popover = try await HostedPopover(
-        PopoverView(
-            presenter: presenter, router: PopoverRouter(), now: now, scanNow: {},
-            findDocker: {
-                lookUps += 1
-                return dockerApp
-            }, dockerLaunch: rig.launch))
-    #expect(lookUps >= 1, "the popover did not look for Docker.app when it showed")
-    let launch = try await popover.bottomLine()
-    #expect(try await noDockerApp.bottomLine() != launch, "the line is the same with no Docker.app")
-
-    rig.launch.launch(app: dockerApp)
-    let starting = try await popover.bottomLine()
-    #expect(starting != launch, "the line did not change when the wait began")
-
-    await rig.clock.waitForSleepers(1)
-    rig.clock.advance(by: DockerLaunch.timeout)
-    await eventually("the end of the wait") { !rig.launch.starting }
-    #expect(try await popover.bottomLine() == launch, "the button did not come back")
-}
-
 // The panel offers "Launch Docker" in its status zone only when its look-up
 // on enter found Docker.app, shows the waiting words with no button as soon
 // as the controller waits, and gives the button back when the wait ends
-// (R761). It replaces `thePopoverFollowsTheLookUpAndTheWait`, which goes with
-// the old popover. The wait starts through the controller, and the test
+// (R761). The wait starts through the controller, and the test
 // compares pictures of the bottom band of the list column, where the zone
 // is; the box of the button is less than 120 points high.
 @MainActor
@@ -333,45 +292,4 @@ private func outputWithDockerOff() throws -> ScanOutput {
     rig.clock.advance(by: DockerLaunch.timeout)
     await eventually("the end of the wait") { !rig.launch.starting }
     #expect(try await panel.pixels(zone) == launch, "the button did not come back")
-}
-
-/// HostedPopover holds a popover in a window that is never shown, so its
-/// `onAppear` runs, and draws its bottom line.
-@MainActor
-final class HostedPopover {
-    let hosting: NSHostingView<PopoverView>
-    let window: NSWindow
-
-    init(_ view: PopoverView) async throws {
-        hosting = NSHostingView(rootView: view)
-        hosting.appearance = NSAppearance(named: .darkAqua)
-        window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: popoverWidth, height: 400), styleMask: [.borderless],
-            backing: .buffered, defer: false)
-        window.contentView = hosting
-        await turns()
-    }
-
-    /// turns lays the view out and gives the queued tasks their turns, with
-    /// no sleep, so a change of an observed object reaches the drawing.
-    func turns() async {
-        for _ in 0..<200 {
-            hosting.layoutSubtreeIfNeeded()
-            window.setContentSize(hosting.fittingSize)
-            await Task.yield()
-        }
-    }
-
-    /// bottomLine gives the pixels of the bottom line, the lowest
-    /// `BottomLineView.minHeight` points of the popover.
-    func bottomLine() async throws -> Data {
-        await turns()
-        let bounds = hosting.bounds
-        let height = BottomLineView.minHeight
-        let y = hosting.isFlipped ? bounds.maxY - height : bounds.minY
-        let rect = NSRect(x: bounds.minX, y: y, width: bounds.width, height: height)
-        let rep = try #require(hosting.bitmapImageRepForCachingDisplay(in: rect))
-        hosting.cacheDisplay(in: rect, to: rep)
-        return try #require(rep.tiffRepresentation)
-    }
 }

@@ -131,6 +131,39 @@ private func renderPane(
     }
 }
 
+// The fixed words of a flaw row show whole or not at all (controller ruling
+// on R696): with an ID so long that they do not fit, the row draws exactly
+// as the row of a flaw that has no fixed words, so no row ends in a cut
+// stub; with a short ID they fit and show. "2.0" is the version of the
+// title, so a flaw fixed in 2.0 has no fixed words (`flawFixedWords`). The
+// list draws at the width of the pane's content, as in the panel.
+@MainActor
+@Test func aFlawRowShowsItsFixedWordsWholeOrNotAtAll() async throws {
+    /// row draws the flaws section of an update whose one flaw has the ID
+    /// `id`, the level `level` and the fixed version `fixed`.
+    func row(_ id: String, level: String, likely: Bool = false, fixed: String) async throws -> Data {
+        let thing = try JSONDecoder().decode(Thing.self, from: JSONSerialization.data(withJSONObject: paneThing([
+            "id": "app|notes", "name": "Example Notes", "location": "/Applications/Example Notes.app",
+            "action": ["type": "update_app", "title": "Update Example Notes to 2.0", "steps": []],
+            "flaws": 1, "critical": 1,
+            "counts": ["exploited": 0, "likely": 0, "critical": 1, "high": 0, "medium": 0, "low": 0, "unknown": 0],
+            "flaw_list": [["id": id, "title": "Example flaw", "level": level, "likely": likely, "fixed": fixed]],
+        ])))
+        let list = FlawList(thing: thing, heading: "Fixes 1 flaw", showsAll: false, showAll: {}, fold: {})
+        let width = PanelTheme.panelWidth - PanelTheme.listWidth
+        let hosted = await HostedPanel(
+            list.padding(.horizontal, 24).background(PanelTheme.ink1), size: CGSize(width: width, height: 120))
+        return try #require(try await hosted.image().tiffRepresentation)
+    }
+    let long = "GHSA-x2m4-9fq7-w3hv-an-advisory-id-far-longer-than-any-real-one"
+    let dropped = try await row(long, level: "critical", likely: true, fixed: "1.9.4")
+    let none = try await row(long, level: "critical", likely: true, fixed: "2.0")
+    #expect(dropped == none, "the fixed words of a row with no room still show")
+    let short = try await row("CVE-1", level: "high", fixed: "1.9.4")
+    let shortNone = try await row("CVE-1", level: "high", fixed: "2.0")
+    #expect(short != shortNone, "the fixed words of a row with room do not show")
+}
+
 // A host browser: the note under the chips, the effort "Check for an update",
 // and flaw rows with no fixed words, because their fix is a Chrome version
 // that the note names (Part B row 15).

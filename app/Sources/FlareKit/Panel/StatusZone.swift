@@ -211,7 +211,7 @@ private struct TextButton: View {
 /// be, so each is read only when it is given. Each level hands the next one
 /// the value that it read, never a closure that reads it: SwiftUI skips the
 /// body of a view whose stored values did not change, and a closure that
-/// reads looks the same each time (the reason of the old `BottomLineSlot`).
+/// reads looks the same each time.
 struct StatusZoneSlot: View {
     let teller: Teller?
     let dockerLaunch: DockerLaunch?
@@ -245,9 +245,9 @@ struct StatusZoneSlot: View {
 }
 
 /// PanelValueReader gives its content one value of an object that it
-/// observes, or `fallback` when there is no object. The old popover has its
-/// own readers (`DockerStartReader`, `ChromeAccessReader`), which go with it
-/// in the delete task.
+/// observes, or `fallback` when there is no object. The object is optional
+/// and a property wrapper cannot be, so the reader observes it only when it
+/// is given, and hands the content the value, never a closure.
 struct PanelValueReader<Object: ObservableObject, Value, Content: View>: View {
     let object: Object?
     let fallback: Value

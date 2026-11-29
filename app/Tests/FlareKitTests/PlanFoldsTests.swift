@@ -153,7 +153,7 @@ func noNoteIsLostByAFold(kind: String, notes: [String], hasCommand: Bool) throws
     #expect(split.folded == notes.filter { split.folded.contains($0) }, "\(kind) \(notes)")
 }
 
-// "Check again" sits at the top of the detail view, so the closing line
+// "Check again" sits in the action bar of the pane, so the closing line
 // of a folder leaves out "and press Scan now" (R698), as the MCP layer
 // replaces it (R657). A line of another form keeps its words.
 @Test(arguments: [
@@ -191,7 +191,7 @@ func theEditorMenuHoldsDependabot(name: String) {
     default:
         (others, dependabot, want) = ([], nil, [])
     }
-    let actions = RepoActions(folder: "/r/web", editor: cursor, otherEditors: others, copiesPrompt: true, dependabot: dependabot)
+    let actions = RepoActions(folder: "/r/web", editor: cursor, otherEditors: others, dependabot: dependabot)
     #expect(editorMenuItems(actions) == want, "\(name)")
 }
 
@@ -231,62 +231,11 @@ func aFoldedStepSaysHowMuchItHolds(name: String, packages: Int, commands: Int, n
     #expect(planStepCountWords(step) == want, "\(name)")
 }
 
-// A folder that opens shows its steps as they first show (R698), not with
-// the folds of the folder that closed: the open folder has one place in the
-// view, and without an identity of its own the second folder took the "Show
-// all" of the first one's step 1 (review of R742). The test clicks the
-// button as a person does, because the state is the view's own.
-@MainActor
-@Test func aFolderThatOpensDoesNotTakeTheFoldsOfTheFolderThatClosed() async throws {
-    let packages = (1...5).map { #"{"name": "p\#($0)", "from": "1.0.0", "to": "1.0.1"}"# }
-    func folderJSON(_ name: String) -> String {
-        """
-        {"folder": "/r/\(name)", "relative": "\(name)", "tool": "npm", "lock_file": "package-lock.json", "closing": "",
-         "steps": [{"kind": "other", "title": "Change the packages", "commands": [], "notes": [],
-                    "packages": [\(packages.joined(separator: ","))]}]}
-        """
-    }
-    let json = """
-        {"id": "repo|/r", "place": "code", "kind": "repo", "name": "r", "location": "/r", "when": "today",
-         "reason": {"code": "critical", "label": "Critical flaw"}, "not_sure": false,
-         "effort": {"code": "update", "label": "Update"}, "action": {"type": "bump_dependency", "title": "Update r"},
-         "flaws": 5, "critical": 1, "plan": [\(folderJSON("a")), \(folderJSON("b"))]}
-        """
-    let thing = try JSONDecoder().decode(Thing.self, from: Data(json.utf8))
-
-    let model = FoldingModel()
-    let window = FoldingWindow(thing: thing, model: model)
-    defer { window.close() }
-    let start = await window.height(until: { $0 > 0 })
-    // The button "Show all 5 packages" is the last line of folder a: under
-    // it are the bottom space of the open step (12 points), a rule, the row
-    // of folder b (36 points) and the bottom space of the plan (12 points).
-    // A window point counts from the bottom, so the middle of the button is
-    // at about 75 points.
-    window.click(at: NSPoint(x: 80, y: 75))
-    let allShown = await window.height(until: { $0 != start })
-    #expect(allShown != start, "the click did not show all the packages")
-    #expect(model.folding == PlanFolding(), "the click opened folder b")
-
-    model.folding.select(1)
-    #expect(await window.height(until: { $0 == start }) == start, "folder b shows all its packages at once")
-}
-
 /// FoldingModel holds the open folder of the plan, so the test can open
 /// another folder as a click on its row does.
 @MainActor
 private final class FoldingModel: ObservableObject {
     @Published var folding = PlanFolding()
-}
-
-private struct FoldingPlan: View {
-    let thing: Thing
-    @ObservedObject var model: FoldingModel
-
-    var body: some View {
-        PlanSection(thing: thing, folding: $model.folding)
-            .frame(width: popoverWidth)
-    }
 }
 
 /// FoldingWindow shows a plan in a window that takes clicks. A SwiftUI
@@ -297,10 +246,6 @@ private struct FoldingPlan: View {
 private final class FoldingWindow {
     private let hosting: NSHostingView<AnyView>
     private let window: NSWindow
-
-    convenience init(thing: Thing, model: FoldingModel) {
-        self.init(FoldingPlan(thing: thing, model: model), width: popoverWidth)
-    }
 
     init(_ view: some View, width: CGFloat) {
         hosting = NSHostingView(rootView: AnyView(view))
@@ -422,11 +367,12 @@ func onlyARemoveStepIsTheStepOfTheMaliciousPackages(kind: String, want: Bool) th
     #expect(planStepRemoves(try step(kind)) == want, "\(kind)")
 }
 
-// The same as aFolderThatOpensDoesNotTakeTheFoldsOfTheFolderThatClosed, on
-// the plan of the two-part panel at the width of its pane (the old test goes
-// with the old plan view in the delete task). The open folder heads the plan
-// in one place of the view, so only its own identity keeps a folder that
-// opens from taking the folds of the folder that closed.
+// A folder that opens shows its steps as they first show (R698), not with
+// the folds of the folder that closed: the open folder heads the plan of the
+// pane in one place of the view, so only its own identity keeps a folder
+// that opens from taking the folds of the folder that closed (review of
+// R742). The test clicks the button as a person does, because the state is
+// the view's own, on the plan at the width of the pane.
 @MainActor
 @Test func aFolderOfThePaneThatOpensDoesNotTakeTheFoldsOfTheFolderThatClosed() async throws {
     let packages = (1...5).map { #"{"name": "example-package-\#($0)", "from": "1.0.0", "to": "1.0.1"}"# }

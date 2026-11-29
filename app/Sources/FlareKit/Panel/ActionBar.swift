@@ -9,7 +9,8 @@ import SwiftUI
 // the visible buttons, and each key is off while its button does not show
 // (`PanelKeyState.bar`). `Presenter.paneBar` decides which buttons show; the
 // bar only draws them and runs the press it is given. The main button is the end
-// button of the card (`cardEndButton`, B4, B5): the open button with its
+// button (`cardEndButton`, B4, B5; the name keeps the word of the old card):
+// the open button with its
 // short fixed words (R736), "Open in Claude" with "Copy prompt" in its menu
 // (R760, R787), or "Copy prompt"; or "Next". No button runs a command: the
 // open button only opens an app, the App Store or System Settings, "Open in
@@ -214,7 +215,7 @@ struct ActionBar: View {
     }
 
     /// openInClaude makes the prompt, the link and the agent folder only on
-    /// the press (`claudeCardPress`), as the card does (R760, R787). The
+    /// the press (`claudeCardPress`), as the old card did (R760, R787). The
     /// fallback of a link that macOS cannot open is the folder of the link
     /// in Claude Desktop (`Opener.perform`); an agent folder that cannot be
     /// made gives the copy of the prompt.

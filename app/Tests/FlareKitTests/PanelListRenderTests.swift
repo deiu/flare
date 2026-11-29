@@ -244,7 +244,7 @@ private func shown(_ output: ScanOutput) -> (Presenter, Date) {
     let model = PanelModel()
     model.showIgnored()
     try await renderPanel(panel(presenter, model: model, now: now, ignore: ignore), name: "list-ignored")
-    let rows = ignoredRows(output: presenter.screen.ignored, pending: presenter.pendingIgnores, tab: nil)
+    let rows = ignoredRows(output: presenter.screen.ignored, pending: presenter.pendingIgnores)
     // Most urgent tab first (R549): the two Urgent rows, then the High one.
     #expect(rows.map(\.pending) == [false, true, false])
     #expect(model.mode == .ignored)
@@ -259,6 +259,13 @@ private func shown(_ output: ScanOutput) -> (Presenter, Date) {
 
 // A very long name is cut at its end, and the effort stays whole, also an
 // effort of a newer engine that the app shows in the engine's words.
+//
+// The row has no column of a fixed width: the effort takes its own width
+// (`fixedSize`) before the name (`layoutPriority`), so every word of
+// `shortEffort` fits whatever the name (R691). So for each known effort the
+// right end of a row whose name is far too long, as wide as the effort
+// words, draws exactly as the right end of a row with a short name. A cut
+// effort would end in "…" and draw other pixels there.
 @MainActor
 @Test func aLongNameIsCutAndTheEffortStaysWhole() async throws {
     let (presenter, now) = shown(
@@ -269,4 +276,66 @@ private func shown(_ output: ScanOutput) -> (Presenter, Date) {
             listThing("app|short", name: "Example Notes"),
         ]))
     try await renderPanel(panel(presenter, now: now), name: "row-long")
+
+    // The row has the width that the list column gives it: the column less
+    // its edge line and the padding of 8 points at each side.
+    let size = CGSize(width: PanelTheme.listWidth - 17, height: 36)
+    /// end draws the row of an app named `name` with the effort `words`
+    /// and gives the pixels of its right end, which is `width` points wide
+    /// and ends at the padding of the row.
+    func end(name: String, words: String, width: CGFloat) async throws -> Data {
+        let thing = try JSONDecoder().decode(
+            Thing.self, from: JSONSerialization.data(withJSONObject: listThing("app|row", name: name)))
+        let row = UpdateRow(thing: thing, end: .effort(words), selected: false, select: {})
+        let hosted = await HostedPanel(row.background(PanelTheme.ink0), size: size)
+        let rect = CGRect(x: size.width - 8 - width, y: 0, width: width, height: size.height)
+        return try #require(try await hosted.image(of: rect).tiffRepresentation)
+    }
+    let efforts = [
+        "relaunch", "update", "restart", "one_command", "code_change", "rebuild", "no_fix", "app_store", "download",
+        "check_update", "check_advisory", "pull", "remove", "move_tag", "wait_rebuild",
+    ]
+    for code in efforts {
+        let label = try JSONDecoder().decode(CodedLabel.self, from: Data(#"{"code":"\#(code)","label":"x"}"#.utf8))
+        let words = shortEffort(label)
+        // The width of the words, plus 4 points, which stays inside the
+        // gap of 10 points between the name and the effort, so the cut
+        // name never reaches the strip.
+        let measure = NSHostingView(rootView: Text(words).font(PanelTheme.font(.caption)).fixedSize())
+        let width = measure.fittingSize.width.rounded(.up) + 4
+        let long = try await end(
+            name: "Example Application With A Very Long Name That Cannot Fit In One Row", words: words, width: width)
+        let short = try await end(name: "Example", words: words, width: width)
+        #expect(long == short, "the effort \(words) is cut beside a long name")
+    }
+}
+
+/// SquareIcons is a fixed icon source for the icon test: a plain square of
+/// one color for every thing, so a draw with it differs from a draw of the
+/// glyph tiles wherever a view reads the source.
+private struct SquareIcons: IconSource {
+    func icon(for thing: Thing) -> NSImage? {
+        NSImage(size: NSSize(width: 64, height: 64), flipped: false) { rect in
+            NSColor(red: 0.4, green: 0.75, blue: 0.85, alpha: 1).setFill()
+            rect.fill()
+            return true
+        }
+    }
+}
+
+// The rows of the list and the header of the pane draw the icon of the
+// icon source (spec 5.1, R546): the app gives `WorkspaceIcons`, and the
+// default has no icons, so a test draws glyph tiles. The two draws below
+// differ only by the source, so the list column and the top band of the pane
+// must each differ, or that part did not read the source.
+@MainActor
+@Test func theRowsAndThePaneHeaderDrawTheIconOfTheSource() async throws {
+    let (presenter, now) = shown(
+        try listOutput([listThing("app|notes", name: "Example Notes", reason: ("critical", "Critical flaw"))]))
+    let glyphs = await HostedPanel(panel(presenter, now: now))
+    let icons = await HostedPanel(panel(presenter, now: now).environment(\.iconSource, SquareIcons()))
+    #expect(try await icons.pixels(.list) != glyphs.pixels(.list), "the row did not draw the icon of the source")
+    #expect(
+        try await icons.pixels(.paneTop) != glyphs.pixels(.paneTop),
+        "the header of the pane did not draw the icon of the source")
 }

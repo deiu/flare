@@ -62,12 +62,12 @@ public enum NotificationKind: String, Sendable {
 
 /// NotificationTarget is where a click on a notification goes.
 public enum NotificationTarget: Equatable, Sendable {
-    /// The main view of the popover.
+    /// The list of updates of the panel (`PanelModel.show(thing: nil)`).
     case main
-    /// The detail view of one thing.
+    /// The pane of one update (`PanelModel.show(thing:)`).
     case thing(Thing.ID)
-    /// The main view on one tab: a banner of several Urgent items, or a
-    /// summary with more news than one item.
+    /// The list of updates on one tab: a banner of several Urgent items, or
+    /// a summary with more news than one item.
     case tab(UrgencyTab)
     /// The Health tab of the Settings window.
     case health
@@ -85,11 +85,11 @@ public struct NotificationLook: Equatable, Sendable {
         self.banner = banner
     }
 
-    /// Every kind comes as a banner, except a summary while the popover is
-    /// open, because the popover already shows what the summary says. It
+    /// Every kind comes as a banner, except a summary while the panel is
+    /// open, because the panel already shows what the summary says. It
     /// stays in Notification Center in both cases. An update keeps its
-    /// banner while the popover is open, because the popover does not say
-    /// it in every view.
+    /// banner while the panel is open, because the panel does not say it in
+    /// every view.
     public static func of(_ kind: NotificationKind, panelOpen: Bool) -> NotificationLook {
         NotificationLook(banner: !(kind == .summary && panelOpen))
     }
@@ -107,11 +107,11 @@ public struct NotificationContent: Sendable, Equatable {
     public let title: String
     /// The text under the title.
     public let body: String
-    /// The thing that a click opens; nil is the tab below, or the main
-    /// view, or the Health page for the kind `health`.
+    /// The thing that a click opens; nil is the tab below, or the list of
+    /// updates, or the Health page for the kind `health`.
     public let thingID: Thing.ID?
-    /// The tab of the main view that a click opens when no thing is named;
-    /// nil is the main view as the person left it.
+    /// The tab of the list that a click opens when no thing is named; nil is
+    /// the list as the person left it.
     public let tab: UrgencyTab?
     /// What the notification is, for its banner and click.
     public let kind: NotificationKind
@@ -156,7 +156,7 @@ extension NotificationTarget {
 
     /// Reads the target from the userInfo of a clicked notification. A
     /// missing or unknown kind, and a tab that this build does not know, is
-    /// the main view, so a notification of another build still opens
+    /// the list of updates, so a notification of another build still opens
     /// something.
     init(userInfo: [AnyHashable: Any]) {
         let kind = userInfo[Self.kindKey] as? String

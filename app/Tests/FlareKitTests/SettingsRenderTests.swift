@@ -163,24 +163,6 @@ func theGeneralTabIsAGroupedForm(scheme: ColorScheme) async throws {
     #expect(document.frame.height > scroll.contentView.bounds.height + 50)
 }
 
-// The gear of the Settings window sits in the popover header (Task 14). The
-// header must still hold "Checked" and the age next to the "Scan now" arrow
-// at the ages that a person sees most, with a scan at least once a day:
-// minutes, a few hours, and the longest words, 23 hours (owner, stage 1
-// polish). A person reads the PNG files for the word; the test asserts the
-// size.
-@MainActor
-@Test(arguments: [(2_700.0, "header-45-min"), (10_800.0, "header-3-hours"), (82_800.0, "header-23-hours")] as [(Double, String)])
-func theHeaderKeepsCheckedNextToTheGear(age: Double, name: String) throws {
-    let presenter = Presenter()
-    let output = try smallOutput()
-    let now = output.generated.addingTimeInterval(age)
-    presenter.apply(.output(output), now: now)
-    let view = PopoverView(presenter: presenter, router: PopoverRouter(), now: now, scanNow: {})
-    let size = try renderSettings(view.frame(width: popoverWidth), name: name)
-    #expect(size.width == popoverWidth)
-}
-
 // The Code folders tab (Task 16): two folders, no folder with its line, and
 // a change that the engine refused, with the reason and the terminal command
 // (ruling R189). The model reads the fake engine before the draw, so the PNG
@@ -760,24 +742,6 @@ private func healthPresenter(_ output: String) throws -> (Presenter, Date) {
         presenter.scanStarted()
     }
     return (presenter, now)
-}
-
-// The bottom line of the popover has "Learn more" next to its words (Task
-// 18; ruling R193). A failed scan with a long raw text says only "The last
-// scan failed.", and the raw text is in the Health tab (R693).
-@MainActor
-@Test func theFooterKeepsLearnMoreNextToALongError() throws {
-    let presenter = Presenter()
-    let output = try smallOutput()
-    let now = output.generated.addingTimeInterval(5 * 60)
-    presenter.apply(.output(output), now: now)
-    presenter.apply(
-        .failed("The engine stopped with exit code 1: the feed signature does not match the key in the app."),
-        now: now)
-    let view = PopoverView(
-        presenter: presenter, router: PopoverRouter(), now: now, scanNow: {}, settings: SettingsNavigation())
-    let size = try renderSettings(view.frame(width: popoverWidth), name: "footer-learn-more-long-error")
-    #expect(size.width == popoverWidth)
 }
 
 /// healthOutput is a scan with no things, on the feed time `feed`, with

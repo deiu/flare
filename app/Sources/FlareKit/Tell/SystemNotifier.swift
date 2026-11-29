@@ -25,9 +25,9 @@ public final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenter
         let target: NotificationTarget
     }
 
-    /// True while the popover is open. The app sets it from the popover's
+    /// True while the panel is open. The app sets it from the panel's
     /// appear and leave, because a summary that comes while the person looks
-    /// at the popover shows there and needs no banner (ruling R703).
+    /// at the panel shows there and needs no banner (ruling R703).
     public var panelOpen = false
 
     /// Called with the target of a clicked notification. Setting it gives it
@@ -142,7 +142,7 @@ public final class SystemNotifier: NSObject, Notifying, UNUserNotificationCenter
 
     /// Flare is a menu bar app and is often the active app; without this,
     /// macOS would hide its notifications then. A summary that comes while
-    /// the popover is open goes to the list only (ruling R703).
+    /// the panel is open goes to the list only (ruling R703).
     public nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {

@@ -1,8 +1,8 @@
 import Foundation
 
 // The folds of the fix plan of a repo (redesign proposal 5.6, mockup 4.1,
-// R698). A real plan folder is 1,800 points high in a popover that shows
-// about 600, so a step is one row until it opens, a package is one line, and
+// R698). A real plan folder is 1,800 points high in a pane that shows less
+// than 580, so a step is one row until it opens, a package is one line, and
 // the notes that the person needs only when a fix did not work fold under one
 // row. The content does not change: every command, note and package is one
 // click away, and "Copy prompt" copies the whole plan (owner). The rules are
@@ -77,7 +77,7 @@ func planNoteSplit(_ step: PlanStep) -> (open: [String], folded: [String]) {
 let rotateSecretsNote = "Rotate the secrets on this Mac, because install scripts can already have run."
 
 /// planClosingWords gives the closing line of a plan folder with no "and
-/// press Scan now": the detail view has "Check again" in its top, so the line
+/// press Scan now": the action bar of the pane has "Check again", so the line
 /// says only to test and commit (R698), as the MCP layer changes the same
 /// phrase for an agent (R657). Only the engine's form of the line changes
 /// (internal/things/plan.go, closing); any other text keeps its words,
@@ -288,12 +288,6 @@ func planHeadingCountWords(_ plan: [PlanFolder]) -> String? {
 func planFolderWords(_ folder: PlanFolder, repoName: String) -> String {
     let name = folder.relative.isEmpty ? repoName : folder.relative
     return folder.tool.isEmpty ? name : "\(name) · \(folder.tool)"
-}
-
-/// planHeadingWords is the heading of the open folder: "Fix plan · web ·
-/// npm" (mockup 4.1).
-func planHeadingWords(_ folder: PlanFolder, repoName: String) -> String {
-    "Fix plan · \(planFolderWords(folder, repoName: repoName))"
 }
 
 /// planStepVoiceOverLabel is what VoiceOver says for the row of a step: its

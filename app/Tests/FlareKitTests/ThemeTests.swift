@@ -78,8 +78,8 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
 // words on a faint fill of their own color; the main button puts its words
 // on the accent, also on its lighter form under the pointer. A glyph tile puts its glyph on a faint fill of its tint.
 // Not held to 3 to 1: the separator lines (`border`, `divider`,
-// `cardBorder`), which only part the popover and whose dark forms are about
-// 1.2 to 1 too, the grounds and fills themselves, and the level square of a
+// `cardBorder`), which only part the parts of a window and whose dark forms
+// are about 1.2 to 1 too, the grounds and fills themselves, and the level square of a
 // flaw, whose level word stands next to it.
 @MainActor
 @Test func theLightPaletteMeetsTheContrastOfItsUse() throws {
@@ -125,7 +125,7 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
             try check(name, color, on: groundName, layers, 3)
         }
     }
-    // A pill (TagPill) and the box of a failed check put their words on 10
+    // A pill and the box of a failed check put their words on 10
     // to 14 % of their own color; a glyph tile and the all clear tile put
     // their glyph on 14 % of its tint.
     for (name, color) in [("urgent", Theme.urgent), ("apricot", Theme.apricot), ("muted", Theme.muted)] {

@@ -1,17 +1,17 @@
 import SwiftUI
 
-// The pane of an empty tab (Part B row 40; M21, R804): today's calm block
-// with its ways out, in the prototype's `.rest` look, centered in the pane.
-// The title is the tab's (`UrgencyTab.emptyTitle`), the line is today's, and
-// the rows go to the nearest tab with updates (`emptyTabLink`) and to the
-// Ignored list (`ignoredLinkCount`), as today's `EmptyTabBlock` does. The
-// Docker group with no entry left to show has the same block, with the words
-// of the old group view (`NoDockerEntryWords`) and the row to the Ignored
-// list, where its entries are. The states with no list (M21, R804) have
-// their blocks here too, in the same look: the first scan, a first scan that
-// could not finish, the notice of a bundle with no engine, an engine that
-// needs an update, and all clear. `paneShown` says which one shows; each
-// takes today's words from its rule in `Present/`.
+// The pane of an empty tab (Part B row 40; M21, R804): today's calm block with
+// its ways out, in the prototype's `.rest` look, centered in the pane. The
+// title is the tab's (`UrgencyTab.emptyTitle`), the line is today's, and the
+// rows go to the nearest tab with updates (`emptyTabLink`) and to the Ignored
+// list (`ignoredLinkCount`), as the empty tab block of the old popover did.
+// The Docker group with no entry left to show has the same block, with the
+// words of the old group view (`NoDockerEntryWords`) and the row to the
+// Ignored list, where its entries are. The states with no list (M21, R804)
+// have their blocks here too, in the same look: the first scan, a first scan
+// that could not finish, the notice of a bundle with no engine, an engine that
+// needs an update, and all clear. `paneShown` says which one shows; each takes
+// today's words from its rule in `Present/`.
 
 /// CalmPane is the pane of an empty tab, or of a Docker group with no entry
 /// left to show.

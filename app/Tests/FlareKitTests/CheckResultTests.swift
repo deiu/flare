@@ -194,7 +194,6 @@ private func checkOutcomeFollowsTheOutputAfterTheCheck(row: Row) throws {
 }
 
 @Test func checkWordsSayWhatTheSpecSays() {
-    #expect(CheckWords.checking("Arc") == "Checking Arc…")
     #expect(CheckWords.fixed("Arc") == "Fixed. Arc has no known flaws now.")
     #expect(CheckWords.partly(fixed: 3, of: 5, still: 2) == "3 of 5 flaws fixed. 2 are still there:")
     #expect(CheckWords.notFixed(count: 5) == "None of the 5 flaws is fixed yet.")

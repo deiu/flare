@@ -8,9 +8,7 @@ import SwiftUI
 // stands for and exists only while that button shows; the note of an Ignore
 // holds ⌘Z; the root holds the others. `isEnabled` is the one rule of where
 // a key works: a key that fires in the wrong place acts on something that the
-// person does not see. The old popover keeps its own keys (`PopoverCommand`)
-// until the delete task; ⌘R, ⌘, and ⌘Q are written here a second time,
-// because that file must not change before then.
+// person does not see.
 
 /// PanelCommand is one key of the panel.
 public enum PanelCommand: CaseIterable, Sendable {

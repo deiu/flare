@@ -13,7 +13,7 @@ import SwiftUI
 
 /// SmallNoteSlot draws the note of the ignore controller, if one shows. It
 /// observes the controller itself, so the note goes after its time with no
-/// other change of the panel (the old `thePopoverGivesTheLineBackWhenTheNoteGoes`).
+/// other change of the panel (`theNoteGoesAfterItsTime`).
 /// ⌘Z is a hidden button of the note (Task 8): it runs the Undo of the note,
 /// and it is there only while the note shows its Undo (`PanelKeyState.note`).
 struct SmallNoteSlot: View {

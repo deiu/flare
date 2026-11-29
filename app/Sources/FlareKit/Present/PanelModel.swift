@@ -610,9 +610,9 @@ import Foundation
     /// undone selects `id` in `tab` again after an Undo of its Ignore, when
     /// the tab lists it (`rows`): the person undid the ignore of the update
     /// that the pane showed, and the selection had moved on to the row at its
-    /// place. An update of another tab does not move the person there, as in
-    /// the old popover's `undo` (R550). The Undo of an entry of the Docker
-    /// group passes the group row (`Presenter.panelRow(of:)`).
+    /// place. An update of another tab does not move the person there
+    /// (R550). The Undo of an entry of the Docker group passes the group row
+    /// (`Presenter.panelRow(of:)`).
     func undone(_ id: Thing.ID, in tab: UrgencyTab, rows: [Thing.ID]) {
         guard rows.contains(id) else { return }
         select(id, in: tab)

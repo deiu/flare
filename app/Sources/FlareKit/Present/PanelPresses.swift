@@ -40,7 +40,7 @@ struct PanelCheckTarget {
 }
 
 /// panelCheckTarget gives the target of a press of "Check again" on `thing`,
-/// as the card ran it: the check of the Docker group runs on its main entry,
+/// as the old card ran it: the check of the Docker group runs on its main entry,
 /// with the time of the part of the output that showed that entry (R674).
 func panelCheckTarget(
     thing: Thing, row: Thing.ID, tab: UrgencyTab, group: ShownDockerGroup?, output: ScanOutput?
@@ -269,7 +269,7 @@ func panelTabAfterPress(
 /// pressTab is a click on a tab of the tab bar, the keys 1, 2 and 3, a click
 /// on the way out of an empty tab, a notification that names a tab, or the
 /// commit of a preview of the search: a step of the person, so it ends a held
-/// check result, as the tab bar of the popover does, and no running check
+/// check result, as the tab bar of the old popover did, and no running check
 /// keeps its tab any more (`PanelModel.tabChosen`). It closes the search and
 /// leaves the Ignored list, as a tab does in the prototype (`tab()`): the
 /// person asks for the list of that tab.
@@ -526,7 +526,7 @@ func pressHeldNext(model: PanelModel, checks: CheckController, presenter: Presen
 /// pressRow is a click on a row of the list, a step of up or down, or the
 /// commit of a preview: the person's choice (M13). Every click, also on the
 /// row that shows, is a step, so it ends a held check result first, as a
-/// step of the card did (R674). A click on a row is also a choice of its
+/// step of the old card did (R674). A click on a row is also a choice of its
 /// tab: when a held result or a running check kept the panel on a tab that
 /// the presenter left (a new thing came to a more urgent tab, R542, or a fix
 /// emptied the tab), that tab becomes the person's tab choice (`tabChosen`,
@@ -690,7 +690,7 @@ func pressDockerState(_ state: DockerViewState, row: Thing.ID, model: PanelModel
 /// no tab and no group, so no result is held and the list row (the group)
 /// stays the selection, and its state is keyed by the entry, which the entry
 /// shows under its buttons (`dockerEntryResult`). The group's own "Check
-/// again" in the action bar is the press of the card (`pressCheckAgain`,
+/// again" in the action bar is the press of the old card (`pressCheckAgain`,
 /// which passes the group, so the controller checks the main entry). The
 /// group row becomes the person's choice and the view state of the pane
 /// keeps the entry first (`DockerViewState.checked`), because the app applies

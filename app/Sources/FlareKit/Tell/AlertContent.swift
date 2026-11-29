@@ -12,18 +12,18 @@ import Foundation
 /// (ruling R69), so the app adds no grouping of its own.
 ///
 /// A click opens the one thing of a banner of one card, else the Urgent
-/// tab, where the cards of the new items are, else the main view when the
-/// banner holds a reminder or "Flare cannot see", which are not new Urgent
-/// items (spec Part 2, point 3).
+/// tab, where the rows of the new items are, else the list of updates of
+/// the panel when the banner holds a reminder or "Flare cannot see", which
+/// are not new Urgent items (spec Part 2, point 3).
 public func scanNotification(_ output: ScanOutput) -> NotificationContent? {
     guard let banner = output.banner else { return nil }
     let things = output.notifications.map { thing(for: $0.findingKeys, key: $0.key, in: output.allThings) }
-    // A banner of one card whose alerts all name one thing opens its
-    // detail. Two new flaws of one thing are one card. The Docker group is
-    // one card too, but the flaws of two of its entries open two entries,
-    // so no one detail is the place. A count of 2 or more says "<N> new
-    // urgent items", also for one alert whose keys are in two things, and
-    // one detail would show only one of them.
+    // A banner of one card whose alerts all name one thing opens the pane
+    // of that thing. Two new flaws of one thing are one card. The Docker
+    // group is one card too, but the flaws of two of its entries open two
+    // entries, so no one pane is the place. A count of 2 or more says "<N>
+    // new urgent items", also for one alert whose keys are in two things,
+    // and one pane would show only one of them.
     let one: Thing.ID? =
         banner.count == 1 ? things.first.flatMap { first in things.allSatisfy { $0 == first } ? first : nil } : nil
     let allNew = !output.notifications.contains { $0.reminder || $0.vulnID == blindVulnID }
@@ -58,8 +58,8 @@ private let blindVulnID = "flare:blind"
 /// A click opens the thing of one new item. Other news opens the tab of the
 /// news: High, or Urgent when an item is Urgent (an Urgent finding with no
 /// fix does not alert, so the summary tells it, ruling R789). A summary with
-/// no new item, the weekly reminder, opens the main view (spec Part 2b,
-/// point 4).
+/// no new item, the weekly reminder, opens the list of updates (spec Part
+/// 2b, point 4).
 public func summaryNotification(_ summary: SummaryOutput, things: [Thing]) -> NotificationContent? {
     guard summary.due, let banner = summary.banner else { return nil }
     // The thing comes from the new items and never from the banner count:
@@ -97,7 +97,7 @@ public func blindNotification(days: Int) -> NotificationContent {
 /// thing gives the first thing, in engine order, that shares a finding key
 /// with an alert (ruling R182). The engine output has no thing ID on a
 /// notification. An alert with no keys has no thing, and its click opens
-/// the Urgent tab or the main view (scanNotification); the engine's blind
+/// the Urgent tab or the list of updates (scanNotification); the engine's blind
 /// alert is a health notice, and its click opens the Health page (ruling
 /// R703).
 ///

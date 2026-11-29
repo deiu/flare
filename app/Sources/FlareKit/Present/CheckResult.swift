@@ -134,10 +134,6 @@ public func updateNote(_ thing: Thing, outcome: CheckOutcome?, now: Date) -> Upd
 public enum CheckWords {
     public static let next = "Next"
 
-    public static func checking(_ name: String) -> String {
-        "Checking \(name)…"
-    }
-
     public static func fixed(_ name: String) -> String {
         "Fixed. \(name) has no known flaws now."
     }
@@ -201,13 +197,13 @@ public enum CheckWords {
         "and \(count) more"
     }
 
-    // The words of the gone view (R734): the item of an open view that a
-    // scan no longer lists.
+    // The words of the gone result of the pane (R734): the update that the
+    // person selected and that a scan no longer lists.
 
     /// The name of an item that the app never saw listed.
     public static let unknownName = "This item"
 
-    /// The line under "Fixed" in the gone view: what the fix removed and
+    /// The line under "Fixed" in the gone result: what the fix removed and
     /// when. `ago` is `checkedAgo` of the done time, nil for a row of a dry
     /// scan (R723); with neither a count nor a time there is no line.
     public static func fixedCount(_ count: FixedCount?, ago: String?) -> String? {
@@ -238,11 +234,12 @@ public enum CheckWords {
     public static let checkAgain = "Check again"
 }
 
-/// CheckAgainLook is how an arrow button shows while its work runs: the
-/// arrow of "Check again", and since R713 the arrow of "Scan now" in the
-/// header. `turns` puts a ring in place of the arrow. Nothing turns with
-/// Reduce motion on, so then the arrow stands still and the button says `words` ("Checking…" for a check, "Scanning…"
-/// for a scan) (R674).
+/// CheckAgainLook is how "Check again" shows while its check runs. `turns`
+/// says whether the ring of the action bar turns: nothing turns with Reduce
+/// motion on (R674). `words` is "Checking…" only with Reduce motion on, as
+/// the old arrow button said it in place of the ring; the action bar of the
+/// panel shows `checkingWords` beside the ring in both cases, so only the
+/// tests read `words` now.
 struct CheckAgainLook: Equatable {
     let turns: Bool
     let words: String?
@@ -251,10 +248,10 @@ struct CheckAgainLook: Equatable {
     /// them beside the ring, so both places say the same.
     static let checkingWords = "Checking…"
 
-    static func of(checking: Bool, reduceMotion: Bool, words: String = checkingWords) -> CheckAgainLook {
+    static func of(checking: Bool, reduceMotion: Bool) -> CheckAgainLook {
         guard checking else { return CheckAgainLook(turns: false, words: nil) }
         return reduceMotion
-            ? CheckAgainLook(turns: false, words: words) : CheckAgainLook(turns: true, words: nil)
+            ? CheckAgainLook(turns: false, words: checkingWords) : CheckAgainLook(turns: true, words: nil)
     }
 }
 
@@ -287,8 +284,9 @@ extension CheckState {
         if case .checking = self { true } else { false }
     }
 
-    /// True for a result whose card has nothing left to fix, so the card
-    /// shows no fix steps under it.
+    /// True for a result whose update has nothing left to fix, so the pane
+    /// shows no reason box and no fix (`paneParts`). The name keeps the
+    /// old card.
     var endsTheCard: Bool {
         switch self {
         case .done(.fixed, _, _), .done(.leftList, _, _): true
@@ -297,18 +295,20 @@ extension CheckState {
     }
 }
 
-/// shownCheck gives the result that a card shows: the state of the card that
-/// is held, or of a check that runs. A finished result of a card that is not
-/// held shows nothing, so after "Next" the entry that the group card
-/// shows next never wears the result of the entry that was checked (R674).
+/// shownCheck gives the result that the pane shows through the gate of the
+/// old card: the state of a held result, or of a check that runs. A
+/// finished result that is not held shows nothing, so the pane of the Docker
+/// group never wears the result of the main entry that was checked once the
+/// hold ends (R674); that result shows under its entry
+/// (`dockerEntryResult`).
 func shownCheck(_ state: CheckState?, held: Bool) -> CheckState? {
     guard let state else { return nil }
     return held || state.isChecking ? state : nil
 }
 
-/// offersCardActions says whether a card shows "Ignore" and "Check again".
-/// A fixed card and one that left the list are only snapshots, and no saved
-/// thing backs an Ignore or a check of them (R538).
+/// offersCardActions says whether the action bar shows "Ignore" and "Check
+/// again". A fixed result and one that left the list are only snapshots,
+/// and no saved thing backs an Ignore or a check of them (R538).
 func offersCardActions(_ state: CheckState?) -> Bool {
     state?.endsTheCard != true
 }

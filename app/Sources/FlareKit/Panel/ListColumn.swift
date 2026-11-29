@@ -92,7 +92,7 @@ struct ListColumn<Footer: View>: View {
             case .none:
                 Spacer(minLength: 0)
             case .ignored:
-                let rows = ignoredRows(output: presenter.screen.ignored, pending: presenter.pendingIgnores, tab: nil)
+                let rows = ignoredRows(output: presenter.screen.ignored, pending: presenter.pendingIgnores)
                 IgnoredBackRow(count: presenter.ignoredCount, back: model.showUpdates)
                 IgnoredList(rows: rows, showAgain: showAgainAction)
                     // Only a change of the count leaves, so a list that opens
@@ -264,9 +264,8 @@ struct ListColumn<Footer: View>: View {
     }
 
     /// "Show again" of a row of the Ignored list: Undo for an entry that no
-    /// scan has applied, else a remove of the marks, as the old popover's
-    /// `showAgainAction`. Nil with no controller, so the button does not
-    /// show.
+    /// scan has applied, else a remove of the marks. Nil with no controller,
+    /// so the button does not show.
     private var showAgainAction: ((IgnoredRow) -> Void)? {
         guard let ignore else { return nil }
         return { row in
@@ -293,7 +292,8 @@ private struct FixedLatelyLine: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            KindTile(kind: row.kind, name: row.name, size: 24)
+            GlyphTile(kind: row.kind, name: row.name, size: 24)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text(row.name)
                     .font(PanelTheme.font(.body, .medium))
@@ -317,28 +317,6 @@ private struct FixedLatelyLine: View {
         .padding(.vertical, 7)
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// KindTile is the glyph tile of a kind of thing (`Glyph.of`), the tile
-/// that `GlyphTile` draws for a thing, for a row that has only a kind and a
-/// name.
-private struct KindTile: View {
-    let kind: String
-    let name: String
-    let size: CGFloat
-
-    var body: some View {
-        let glyph = Glyph.of(kind: kind, name: name)
-        RoundedRectangle(cornerRadius: size / 4, style: .continuous)
-            .fill(glyph.tint.opacity(0.14))
-            .frame(width: size, height: size)
-            .overlay {
-                Image(systemName: glyph.symbol)
-                    .font(.system(size: size * 0.5, weight: .regular))
-                    .foregroundStyle(glyph.tint)
-            }
-            .accessibilityHidden(true)
     }
 }
 
@@ -422,7 +400,7 @@ private struct PanelTabBar: View {
         let isShown = shown == tab
         return Button {
             // A tab change is a step of the person, so it ends a held check
-            // result, as the tab bar of the popover does, and it closes the
+            // result, as the tab bar of the old popover did, and it closes the
             // search, as in the prototype (`pressTab`).
             pressTab(tab, model: model, checks: checks, presenter: presenter)
         } label: {

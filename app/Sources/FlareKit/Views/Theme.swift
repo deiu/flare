@@ -14,9 +14,6 @@ import SwiftUI
 // scheme of the view, which follows the appearance of its window, so no view
 // picks a color by appearance.
 
-/// popoverWidth is the width of the popover in points (plan task 6).
-public let popoverWidth: CGFloat = 360
-
 enum Theme {
     // The grounds. In the light form the popover is a near white `surface`
     // and a code block or the tab bar a light gray `ground`, as in a native

@@ -98,7 +98,7 @@ public struct EngineRunner: ScanRunning, SummaryRunning {
     /// The check of one area (R672, R673): the engine scans only that area
     /// and merges it into the saved scan, so the other areas keep what the
     /// last full scan saw. It has no `--background`, because the person waits
-    /// on the card for its result. The area follows these arguments.
+    /// in the pane for its result. The area follows these arguments.
     static let checkArguments = ["scan", "--format", "json", "--areas"]
 
     /// The flag that makes the engine merge a one-area scan into the saved
@@ -586,8 +586,8 @@ extension EngineRunner: SettingsRunning {
 }
 
 /// MarkRunning ignores a thing and shows it again (popover redesign, R538).
-/// The popover takes this protocol and not the runner, so its tests run no
-/// child process.
+/// IgnoreController takes this protocol and not the runner, so its tests
+/// run no child process.
 public protocol MarkRunning: Sendable {
     /// ignore marks the whole thing with `mark --app --thing <id> --reason
     /// <text>` and one `--seen <key>` for each finding key in `seen`, the

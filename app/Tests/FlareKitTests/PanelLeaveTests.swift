@@ -6,11 +6,11 @@ import Testing
 @testable import FlareKit
 
 // onPanelLeave tells a view that its panel stopped being key or closes.
-// The helpers are copies of those of PanelFitTests, because a test panel
-// whose hosting view does not size it serves both.
+// The helpers make a test panel whose hosting view does not size it, as the
+// panel of the app.
 
 /// Rows is the content of the test panel: a number of rows that the test
-/// changes, as a scan changes the things of the popover.
+/// changes, as a scan changes the things of the panel.
 @MainActor
 private final class Rows: ObservableObject {
     @Published var count: Int
@@ -55,11 +55,10 @@ private func turns(_ hosting: NSView) async {
     }
 }
 
-// The popover lets go of a held check card when its panel stops being key or
-// closes. onDisappear is not used, because the popover's panel keeps its
-// views between opens (FlareApp). No unit test makes the panel of the real
-// popover, so the window notifications are posted on a panel that hosts the
-// view.
+// The panel lets go of a held check result when it stops being key or
+// closes. onDisappear is not used, because the panel keeps its views between
+// opens (FlareApp). No unit test makes the real panel, so the window
+// notifications are posted on a panel that hosts the view.
 @MainActor
 @Test(arguments: [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification])
 func thePopoverLetsGoWhenItsPanelLeaves(name: Notification.Name) async throws {

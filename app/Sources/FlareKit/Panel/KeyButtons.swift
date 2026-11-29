@@ -1,13 +1,13 @@
 import SwiftUI
 
 // The hidden buttons of the keys of the panel (plan of the two-part panel,
-// Task 8), as the old popover's `keyButtons`: SwiftUI gives a key to a
-// button with `keyboardShortcut`, and the button works only while it is in
-// the view tree and enabled. So each control puts the buttons of its own keys
-// beside it (`PanelCommand.owner`): the root the keys of the list and of the
-// app, the action bar Return, ⌘I and ⌘K, and the note of an Ignore ⌘Z. A
-// button is off where its key must not act (`PanelCommand.isEnabled`), and
-// VoiceOver skips it: the visible buttons say the same.
+// Task 8): SwiftUI gives a key to a button with `keyboardShortcut`, and the
+// button works only while it is in the view tree and enabled. So each control
+// puts the buttons of its own keys beside it (`PanelCommand.owner`): the root
+// the keys of the list and of the app, the action bar Return, ⌘I and ⌘K, and
+// the note of an Ignore ⌘Z. A button is off where its key must not act
+// (`PanelCommand.isEnabled`), and VoiceOver skips it: the visible buttons say
+// the same.
 
 /// KeyButtons are the hidden buttons of the keys of `owner`, each of which
 /// runs `perform` with its command while `state` enables it.

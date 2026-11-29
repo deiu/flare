@@ -11,9 +11,8 @@ import SwiftUI
 // as today, and its context menu has "Attack report" and "Copy ID". After
 // "Show all N flaws", "Show the first 5" folds the list again.
 //
-// The rows are lazy, as those of the old full flaw list (`FlawListView`): a
-// real browser has hundreds of flaws, and the pane's scroll view builds only
-// the rows that come into view.
+// The rows are lazy: a real browser has hundreds of flaws, and the pane's
+// scroll view builds only the rows that come into view.
 
 /// FlawList is the flaws section of one update, or nothing with no flaw.
 struct FlawList: View {

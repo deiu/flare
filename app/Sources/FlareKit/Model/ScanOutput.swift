@@ -125,8 +125,9 @@ extension ScanOutput {
     /// Every thing of the output that the app can find by its ID: the
     /// things of the main list, then the entries of the Docker group. An
     /// entry is a thing of its own (ruling R553) that the output holds only
-    /// inside the group (R568), and its detail view, its Ignore and the
-    /// click on a notification of its flaws all find it by its ID.
+    /// inside the group (R568), and its open entry in the Docker pane, its
+    /// Ignore and the click on a notification of its flaws all find it by
+    /// its ID.
     public var allThings: [Thing] {
         things + things.flatMap { $0.docker?.entries ?? [] }
     }
@@ -266,7 +267,7 @@ public struct Thing: Decodable, Sendable, Identifiable {
     /// (omitempty); "" also reads as nil only as a defense, so an empty code
     /// never shows as a reason.
     public let notChecked: String?
-    /// The flaws of the thing by level, for the detail view; nil from an
+    /// The flaws of the thing by level, for the pane; nil from an
     /// engine older than the stage 1 polish, which wrote only `flaws` and
     /// `critical`.
     public let counts: FlawCounts?
@@ -548,10 +549,10 @@ public struct FlawCounts: Decodable, Sendable, Equatable {
 }
 
 /// Flaw is one flaw of a thing, in the words that the engine gives for the
-/// detail view.
+/// flaws of the pane.
 public struct Flaw: Decodable, Sendable, Identifiable {
-    /// The vulnerability ID. Only the flaw rows of the detail view and its
-    /// full list show it (ruling of the stage 1 polish plan).
+    /// The vulnerability ID. Only the flaw rows of the pane show it (ruling
+    /// of the stage 1 polish plan).
     public let id: String
     public let title: String
     /// critical, high, medium, low or unknown; a level that a later engine

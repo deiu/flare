@@ -125,24 +125,19 @@ func anEmptyTabLinksToTheNearestTabWithThings(name: String, shown: UrgencyTab, c
     #expect(emptyTabLink(from: shown, tabs: tabs) == want, "\(name)")
 }
 
-// Spec 3.4: the label is "Do this first" only for the first thing of the
-// Urgent tab; a stepped card or another tab says the tab's name.
+// Spec 3.4 and O2: the label over the pane is "Do this first" only for the
+// first update of the Urgent tab, because only that one is the most urgent
+// of all. Every other row has none: the tab name of the old card and its
+// "Docker images" went with the card, and the tab bar names the tab. The
+// Docker group follows the same rule as any other row.
 @Test(arguments: [
-    ("the first Urgent thing", UrgencyTab.urgent, 0, "Do this first"),
-    ("a stepped Urgent card", .urgent, 1, "Urgent"),
-    ("the first High thing", .high, 0, "High"),
-    ("a stepped Low card", .low, 3, "Low"),
-] as [(String, UrgencyTab, Int, String)])
-func theCardSaysDoThisFirstOnlyOnTheFirstUrgentThing(name: String, tab: UrgencyTab, index: Int, want: String) {
+    ("the first Urgent thing", UrgencyTab.urgent, 0, "Do this first" as String?),
+    ("the second Urgent thing", .urgent, 1, nil),
+    ("the first High thing", .high, 0, nil),
+    ("a later Low thing", .low, 3, nil),
+] as [(String, UrgencyTab, Int, String?)])
+func theCardSaysDoThisFirstOnlyOnTheFirstUrgentThing(name: String, tab: UrgencyTab, index: Int, want: String?) {
     #expect(cardLabel(tab: tab, index: index) == want, "\(name)")
-}
-
-// Ruling R543: the link under "Then" counts the things after its rows, and
-// with none it still opens the whole list, so the list and the ignored
-// things stay in reach. The words are the contract (spec 3.5).
-@Test(arguments: [(0, "See the whole list ›"), (1, "1 more after these ›"), (5, "5 more after these ›")])
-func theLinkUnderThenCountsTheThingsAfterItsRows(moreAfter: Int, want: String) {
-    #expect(thenLinkWords(moreAfter: moreAfter) == want)
 }
 
 private func listThing(_ id: String, code: String, label: String, notSure: Bool = false) throws -> Thing {
@@ -155,7 +150,7 @@ private func listThing(_ id: String, code: String, label: String, notSure: Bool 
     return try JSONDecoder().decode(Thing.self, from: Data(json.utf8))
 }
 
-// Ruling R552: the whole list groups the things of a tab by the sign of their
+// Ruling R552: the list of a tab groups the things of a tab by the sign of their
 // reason, in the order in which each group first appears. A thing in doubt
 // goes to the "Not sure" group, whatever its reason code, and a code that
 // this app does not know makes a group of its own, titled with the engine's
@@ -192,11 +187,11 @@ private func pendingIgnore(_ id: String, when: String, _ state: PendingIgnore.St
         pressedAt: Date(timeIntervalSince1970: 0), findingKeys: [], state: state)
 }
 
-// The ignored rows of a tab are the output's rows of that `when` and the
-// pending entries that hide their thing; an entry that asks a thing back
-// leaves it out, also when the output still lists it. With no tab the rows
-// of every tab come most urgent tab first (ruling R549).
-@Test func ignoredRowsOfATab() throws {
+// The ignored rows are the output's rows and the pending entries that hide
+// their thing, most urgent tab first (ruling R549), the output first within
+// a tab; an entry that asks a thing back leaves it out, also when the output
+// still lists it, and a row keeps whether the agent ignored it.
+@Test func theIgnoredRowsComeMostUrgentTabFirst() throws {
     let output = [
         try ignoredThing("low1", when: "later"), try ignoredThing("urgent1", when: "today", byAgent: true),
         try ignoredThing("high1", when: "this_week"), try ignoredThing("urgent2", when: "today"),
@@ -205,12 +200,10 @@ private func pendingIgnore(_ id: String, when: String, _ state: PendingIgnore.St
         pendingIgnore("urgent3", when: "today", .toWrite), pendingIgnore("high2", when: "this_week", .written(at: Date())),
         pendingIgnore("urgent2", when: "today", .toRemove), pendingIgnore("gone", when: "today", .removed(at: Date())),
     ]
-    let urgent = ignoredRows(output: output, pending: pending, tab: .urgent)
-    #expect(urgent.map(\.id) == ["urgent1", "urgent3"])
-    #expect(urgent.map(\.pending) == [false, true])
-    #expect(urgent.map(\.byAgent) == [true, false])
-    #expect(ignoredRows(output: output, pending: pending, tab: .low).map(\.id) == ["low1"])
-    #expect(ignoredRows(output: output, pending: pending, tab: nil).map(\.id) == ["urgent1", "urgent3", "high1", "high2", "low1"])
+    let rows = ignoredRows(output: output, pending: pending)
+    #expect(rows.map(\.id) == ["urgent1", "urgent3", "high1", "high2", "low1"])
+    #expect(rows.map(\.pending) == [false, true, false, true, false])
+    #expect(rows.map(\.byAgent) == [true, false, false, false, false])
 }
 
 
@@ -249,7 +242,7 @@ private func dockerEntryJSON(
 }
 
 /// shownGroup gives the group that `sections` (the JSON keys of a Docker
-/// group) makes, as the main view shows it with nothing pending.
+/// group) makes, as the panel shows it with nothing pending.
 private func shownGroup(_ sections: [String: Any]) throws -> ShownDockerGroup {
     let group = try JSONDecoder().decode(DockerGroup.self, from: JSONSerialization.data(withJSONObject: sections))
     return try #require(shownDockerGroup(group, hidden: [], now: Date()))
@@ -296,28 +289,10 @@ private func shownGroup(_ sections: [String: Any]) throws -> ShownDockerGroup {
     #expect(words.hasPrefix("2 ") && words != notCheckedRowWords(one.notChecked))
 }
 
-// The label of the card (spec 3.4): "Do this first" for the first Urgent
-// thing, else the tab's name. The card of the Docker group says "Docker
-// images" in place of the tab's name, after "Do this first" when it is the
-// first Urgent thing (R697), because its title names one entry. The held
-// card of a check from the group shows an entry and says the same.
-@Test(arguments: [
-    ("the first Urgent thing", UrgencyTab.urgent, 0, "app", "Do this first"),
-    ("the second Urgent thing", .urgent, 1, "app", "Urgent"),
-    ("the first High thing", .high, 0, "app", "High"),
-    ("the Docker group in the High tab", .high, 0, "docker", "Docker images"),
-    ("a stepped Urgent group", .urgent, 2, "docker", "Docker images"),
-    ("the Docker group as the first Urgent thing", .urgent, 0, "docker", "Do this first · Docker images"),
-    ("a held entry of the group", .urgent, 0, "docker_entry", "Do this first · Docker images"),
-] as [(String, UrgencyTab, Int, String, String)])
-func theCardLabelNamesTheDockerGroup(name: String, tab: UrgencyTab, index: Int, kind: String, want: String) throws {
-    let card = try thing(kind: kind, name: "x", title: "y")
-    #expect(cardLabel(tab: tab, index: index, isGroup: isDockerCard(card)) == want, "\(name)")
-}
-
-// The group is one row that opens the group view, and its Ignore would
-// hide every entry at once; the engine refuses it (exit 64). So the card of
-// the group has no Ignore button, and an entry or any other thing has one.
+// The group is one row that opens the Docker pane, and its Ignore would
+// hide every entry at once; the engine refuses it (exit 64). So the action
+// bar of the group has no Ignore button, and an entry or any other thing
+// has one.
 @Test(arguments: [("docker", false), ("docker_entry", true), ("app", true), ("repo", true)])
 func theGroupCardHasNoIgnore(kind: String, want: Bool) throws {
     #expect(showsIgnore(try thing(kind: kind, name: "x", title: "y")) == want)
@@ -354,7 +329,7 @@ func aDockerCommandCopiesWithItsFolder(folder: String, command: String, want: St
     #expect(group.keeping { _ in true }.notChecked.map(\.ref) == ["node:22", "redis:7"])
 }
 
-// R569: the sections of the group view, in order, each only when it has an
+// R569: the sections of the Docker pane, in order, each only when it has an
 // entry; the line of Docker not running comes in place of the list of lines
 // that Flare cannot check.
 @MainActor
@@ -411,7 +386,7 @@ private func dockerEntryThing(
     return try JSONDecoder().decode(Thing.self, from: JSONSerialization.data(withJSONObject: fields))
 }
 
-// The group view draws the steps of an entry (the unused note, the advice
+// The Docker pane draws the steps of an entry (the unused note, the advice
 // of a package with no fix), but never a step that names a flaw or links.
 // An advisory to read (`check_advisory`) has no visible step at all, because
 // the engine's step names the advisory by its ID or its link, and the entry
@@ -448,9 +423,9 @@ private func dockerEntryThing(
     #expect(dockerEntryNotes(glibc, among: shown.entries.filter { $0.id != "docker|compose|db:1" }) == [])
 }
 
-// The card gives the prompt that the detail view of its thing gives (owner,
-// 2026-11-12): the repo plan prompt for a repo with a plan, the generic one
-// for every other thing, and none for the Docker group or an app (R736). The
+// The action bar gives the prompt of its thing (owner, 2026-11-12): the
+// repo plan prompt for a repo with a plan, the generic one for every other
+// thing, and none for the Docker group or an app (R736). The
 // button shows exactly when there is a prompt to copy.
 @Test(arguments: [
     ("an app", "app", nil),
@@ -479,7 +454,7 @@ func theCardCopiesThePromptOfItsDetailView(name: String, which: String, tool: St
 }
 
 /// openThing is a thing of `kind` at `location` with the effort `effort`,
-/// for the rule of the card's open button. The app path is one that no Mac
+/// for the rule of the open button of the action bar. The app path is one that no Mac
 /// has; the tests give `exists`.
 private func openThing(kind: String, location: String = "", effort: String = "update") throws -> Thing {
     let fields: [String: Any] = [
@@ -491,7 +466,7 @@ private func openThing(kind: String, location: String = "", effort: String = "up
     return try JSONDecoder().decode(Thing.self, from: JSONSerialization.data(withJSONObject: fields))
 }
 
-// The card of an app, macOS and Safari opens the place of the update in
+// The action bar of an app, macOS and Safari opens the place of the update in
 // place of "Copy prompt", because the person does that update in the app or
 // in Software Update (R736). Its words never name the app, and its tooltip
 // does. An app from the App Store opens the App Store, where its update is
@@ -567,8 +542,9 @@ func theCardOpensTheAppInPlaceOfThePrompt(name: String, row: String, exists: Boo
         #expect(button.help?.contains("Example Thing") == true, "\(name)")
         #expect(button.spokenLabel?.contains("Example Thing") == true, "\(name)")
     case .open(_, .appStore(let label, _)):
-        // The tooltip and VoiceOver say the label of the detail view's
-        // button, never the one of Software Update.
+        // The tooltip and VoiceOver say the label of the target (the words
+        // of the old detail view's button), never the one of Software
+        // Update.
         #expect(button.help == label, "\(name)")
         #expect(button.spokenLabel == label, "\(name)")
     case .open(_, .softwareUpdate):
@@ -585,9 +561,10 @@ func theCardOpensTheAppInPlaceOfThePrompt(name: String, row: String, exists: Boo
     }
 }
 
-// The card of the Docker group says the words of its main entry, so its
-// "Copy prompt" copies the prompt of that entry (owner, 2026-11-17); with no
-// main entry the group has no prompt. Every other card keeps its own thing.
+// The pane of the Docker group shows the reason and the fix of its main
+// entry first, so its "Copy prompt" copies the prompt of that entry (owner,
+// 2026-11-17); with no main entry the group has no prompt. Every other pane
+// keeps its own thing.
 @Test func theDockerGroupCardCopiesThePromptOfItsMainEntry() throws {
     let group = try repoThing(kind: "docker", plan: false)
     let entry = try repoThing(kind: "docker_entry", plan: false, id: "docker|image|web")

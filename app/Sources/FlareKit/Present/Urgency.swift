@@ -1,12 +1,11 @@
 import Foundation
 
-// The rules of the three tabs of the main view (popover redesign, spec 3.2
-// to 3.5): which tab a thing goes to and which tab shows (ruling R542), the
-// "Then" rows under the card (R543) and the progress line of the Urgent tab
-// (R548). They hold no view code, and the presenter gives them the time and
+// The rules of the three tabs of the panel (popover redesign, spec 3.2 to
+// 3.5): which tab a thing goes to and which tab shows (ruling R542) and the
+// progress line of the Urgent tab (R548). They hold no view code, and the presenter gives them the time and
 // the calendar, so a test can set both.
 
-/// UrgencyTab is one tab of the main view. Its order is the order of
+/// UrgencyTab is one tab of the list of updates. Its order is the order of
 /// urgency, most urgent first. The name is not `Tab`, which SwiftUI has.
 public enum UrgencyTab: String, CaseIterable, Sendable {
     case urgent, high, low
@@ -35,7 +34,7 @@ public enum UrgencyTab: String, CaseIterable, Sendable {
 }
 
 /// tabAfterResult gives the person's tab choice that holds after a new scan
-/// result, or nil when the result clears it and the main view shows the most
+/// result, or nil when the result clears it and the panel shows the most
 /// urgent tab with things (ruling R542). The choice clears only when a tab
 /// more urgent than the chosen one has a thing ID that it did not have in
 /// `old`, so a new more urgent thing is never hidden behind a tab that the
@@ -54,26 +53,6 @@ func tabAfterResult(
         }
     }
     return chosen
-}
-
-/// CardWindow is what shows under the card of a tab (spec 3.5, ruling R543):
-/// the things of "Then", which are the 3 after the card, and the count of
-/// the things after those rows, for "N more after these ›". At 0 the link
-/// says "See the whole list ›", so the whole list stays in reach.
-struct CardWindow: Equatable {
-    let then: [Thing.ID]
-    let moreAfter: Int
-
-    /// The owner chose 3 rows under the card (spec 3.5).
-    static let thenRows = 3
-
-    /// of gives the window of the card at `index` of `ids`. An index that
-    /// is not in the list (an empty tab) gives no rows.
-    static func of(ids: [Thing.ID], index: Int) -> CardWindow {
-        guard ids.indices.contains(index) else { return CardWindow(then: [], moreAfter: 0) }
-        let after = ids[(index + 1)...]
-        return CardWindow(then: Array(after.prefix(thenRows)), moreAfter: max(0, after.count - thenRows))
-    }
 }
 
 /// UrgentProgress is the progress line of the Urgent tab: "N of M fixed",

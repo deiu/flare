@@ -21,10 +21,11 @@ struct FlareButtonStyle: ButtonStyle {
     let look: Look
     let size: Size
     /// True for a button of one glyph, which has no space at its sides and
-    /// a width of its own (IconButton).
+    /// a width of its own (the glyph buttons of the folder list in
+    /// Settings, `ListBarButton`).
     let iconOnly: Bool
     /// False for a control that shows progress while it is disabled (the
-    /// ring of "Scan now" and of "Check again"): it is disabled for
+    /// ring of "Scan now" in the Health tab): it is disabled for
     /// the pointer and for VoiceOver but keeps its full opacity, so the
     /// progress stays readable.
     let dimsWhenDisabled: Bool
@@ -88,11 +89,9 @@ extension FlareButtonStyle.Look {
 // under the pointer, so the person sees what a click would hit. One rule
 // decides the fill (ButtonFill.of) and one modifier draws it (HoverFill), for
 // the buttons of FlareButtonStyle and for the buttons that draw their own
-// label in the plain style of SwiftUI: links, chevrons, the tabs, the gear
-// and the soft buttons of Settings. The fill is a background, so it never
+// label in the plain style of SwiftUI: the links, the rows and the soft
+// buttons of Settings. The fill is a background, so it never
 // changes the size of a button, and it never shows on a disabled button.
-// The rows of a list (ThingRow, WayOutRow, the Docker entry) had their own
-// hover before this rule, with the same `Theme.hover`, and keep it.
 
 /// HoverLook is the kind of fill of a button: the three looks of
 /// FlareButtonStyle, and `row`, for a tab or a link that spans a row, which
@@ -165,7 +164,7 @@ struct HoverFill: ViewModifier {
             .onHover { hovering = $0 }
             // macOS sends no hover event to a disabled view and no exit to a
             // panel that closed, so a button that was disabled under the
-            // pointer (Scan now during its scan) or a popover that closed
+            // pointer (Scan now during its scan) or a window that closed
             // over a button would keep the fill after the pointer left.
             // Each of these drops it; the next move over the button
             // lights it again.
@@ -210,67 +209,6 @@ extension View {
     /// hoverFill with its own corners, for one part of a split button.
     func hoverFill(_ look: HoverLook, corners: RectangleCornerRadii) -> some View {
         modifier(HoverFill(look: look, corners: corners))
-    }
-}
-
-/// IconButton is a glyph button: 28 by 28 points (24 by 24 inside a row, as
-/// in an open entry of the Docker group view, R697), with a tooltip that is
-/// also its VoiceOver label, because an icon has no words. While `spinning`
-/// the accent ring (`ScanRing`) takes the place of the glyph (owner,
-/// 2026-11-17 and 2026-11-24: a turning arrow does not read as work in
-/// progress; R784), and with Reduce
-/// motion on the glyph stands still and the button says `busyWords` in words
-/// (R674); then the button is as wide as its words.
-///
-/// The card's buttons take the neutral look. The header's "Scan now" is
-/// `plain`: it draws the glyph as the gear next to it draws its own (13
-/// points, muted, no fill until the pointer is on it, R733), so the two read
-/// as a pair and neither is louder
-/// than the other (R713).
-struct IconButton: View {
-    let symbol: String
-    let help: String
-    var spinning = false
-    var enabled = true
-    var plain = false
-    /// The words that stand in for the turn with Reduce motion on: what the
-    /// running work is, such as "Checking…" or "Scanning…".
-    var busyWords = "Checking…"
-    /// `.inRow` makes it 24 by 24 points, inside a row (proposal 4.3).
-    var size: FlareButtonStyle.Size = .regular
-    let action: () -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var look: CheckAgainLook { .of(checking: spinning, reduceMotion: reduceMotion, words: busyWords) }
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                // The ring exists only while the work runs, so it never
-                // turns out of sight. It takes the colors of Theme, so it
-                // follows the color scheme (R706, R784).
-                if look.turns {
-                    ScanRing()
-                } else {
-                    Image(systemName: symbol)
-                        .font(.system(size: plain ? 13 : 12, weight: .medium))
-                }
-                if let words = look.words {
-                    Text(words)
-                }
-            }
-            // The plain look of the style draws in the soft color of words;
-            // the gear's glyph is muted, so a plain glyph takes that color.
-            // A neutral button keeps the color of FlareButtonStyle.
-            .foregroundStyle(plain ? AnyShapeStyle(Theme.muted) : AnyShapeStyle(.foreground))
-            .frame(minWidth: size.height)
-        }
-        .buttonStyle(
-            FlareButtonStyle(plain ? .plain : .neutral, size: size, iconOnly: look.words == nil, dimsWhenDisabled: !spinning))
-        .disabled(!enabled)
-        .help(help)
-        .accessibilityLabel(help)
     }
 }
 

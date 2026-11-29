@@ -2,7 +2,7 @@ import Foundation
 
 /// ResultSteps says which steps the app takes with the result of a scan
 /// (R673). A full scan takes the steps of every scan before the check; a
-/// check of one area takes fewer, because it scanned one area and its card
+/// check of one area takes fewer, because it scanned one area and its pane
 /// shows its result.
 public struct ResultSteps: Equatable {
     /// Save the reasons of the scan with its time for the Health tab
@@ -10,7 +10,7 @@ public struct ResultSteps: Equatable {
     /// the last full scan (check again design, section 6).
     public var saveReasons: Bool
     /// Give the result to the presenter and to the teller. A failed or
-    /// locked check shows only on its card, so the footer keeps the last
+    /// locked check shows only in its pane, so the footer keeps the last
     /// full scan.
     public var present: Bool
     /// Give the result to the blind watch. A check says nothing about
@@ -53,7 +53,7 @@ public struct ResultSteps: Equatable {
 
     /// showsScanning says whether the header shows that a scan with
     /// `reasons` runs (its "Scan now" button shows a ring, R713): for every scan but
-    /// a check, whose card says "Checking…", so a failed check cannot leave
+    /// a check, whose action bar says "Checking…", so a failed check cannot leave
     /// the header's arrow turning (R673).
     public static func showsScanning(_ reasons: Set<ScanReason>) -> Bool {
         !isCheck(reasons)

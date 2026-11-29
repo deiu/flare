@@ -78,10 +78,9 @@ struct FlareApp: App {
 
 /// PopoverContent is the content of Flare's panel, the two-part panel
 /// (`PanelView`), which the model gives to `AppDelegate.menuBar`. It
-/// observes the model, as the scene that held the old popover before R794
-/// did, so a change that the model tells draws the panel again. The panel
-/// has a fixed size (`panelSize`, R803), so nothing here fits it to its
-/// content.
+/// observes the model, so a change that the model tells draws the panel
+/// again. The panel has a fixed size (`panelSize`, R803), so nothing here
+/// fits it to its content.
 struct PopoverContent: View {
     @ObservedObject var model: AppModel
 
@@ -572,7 +571,7 @@ final class AppModel: ObservableObject {
         scheduler.onResult = { [weak scheduler, presenter, teller, blind, eventWatch, folders, dockerLaunch] result, recorded, reasons in
             // A check does only the steps of R673: it never saves the reason
             // record, never reaches the blind or the event watch, and a
-            // failed or locked one shows only on its card.
+            // failed or locked one shows only in its pane.
             let steps = ResultSteps.of(result, reasons: reasons)
             // The reasons are saved with the scan's time before the screen
             // changes, so the Health tab never shows the new scan with the

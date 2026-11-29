@@ -1,8 +1,8 @@
 import SwiftUI
 
-// The icon tile of a thing, its severity marker and its reason label (app
-// stages design, section 4, stage 1: icon tiles; board D). The glyphs are
-// generic SF Symbols in their outline form, never brand logos.
+// The icon tile of a thing and the symbol of its reason (app stages design,
+// section 4, stage 1: icon tiles; board D). The glyphs are generic SF
+// Symbols in their outline form, never brand logos.
 
 /// Glyph is the one generic glyph of a thing kind.
 enum Glyph: Equatable, Sendable {
@@ -61,14 +61,27 @@ enum Glyph: Equatable, Sendable {
     }
 }
 
-/// GlyphTile is the rounded tile with the glyph of a thing and no marker.
-/// ThingTile and ThingIcon both draw it, so the two never drift apart.
+/// GlyphTile is the rounded tile with the glyph of a kind of thing and no
+/// marker. ThingIcon draws it for a thing, and the "Fixed lately" rows of the
+/// panel draw it for a done thing, which has only a kind and a name, so the
+/// two tiles never drift apart.
 struct GlyphTile: View {
-    let thing: Thing
+    let kind: String
+    let name: String
     let size: CGFloat
 
+    init(thing: Thing, size: CGFloat) {
+        self.init(kind: thing.kind, name: thing.name, size: size)
+    }
+
+    init(kind: String, name: String, size: CGFloat) {
+        self.kind = kind
+        self.name = name
+        self.size = size
+    }
+
     var body: some View {
-        let glyph = Glyph.of(kind: thing.kind, name: thing.name)
+        let glyph = Glyph.of(kind: kind, name: name)
         RoundedRectangle(cornerRadius: size / 4, style: .continuous)
             .fill(glyph.tint.opacity(0.14))
             .frame(width: size, height: size)
@@ -77,60 +90,6 @@ struct GlyphTile: View {
                     .font(.system(size: size * 0.5, weight: .regular))
                     .foregroundStyle(glyph.tint)
             }
-    }
-}
-
-/// ThingTile is the rounded tile with the glyph of a thing and its severity
-/// marker in the lower right corner, as on board D.
-struct ThingTile: View {
-    let thing: Thing
-    /// The side of the tile: 36 in the detail header (board D).
-    let size: CGFloat
-
-    var body: some View {
-        GlyphTile(thing: thing, size: size)
-            .overlay(alignment: .bottomTrailing) {
-                SeverityMarker(notSure: thing.notSure, side: size >= 36 ? 10 : 9, behind: Theme.surface)
-                    .offset(x: 3, y: 3)
-            }
-    }
-}
-
-/// SeverityMarker is the small square that reads without color: filled when
-/// the match is certain, dashed when Flare is not sure (board D, README).
-struct SeverityMarker: View {
-    let notSure: Bool
-    let side: CGFloat
-    let behind: Color
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 2, style: .continuous)
-        ZStack {
-            // The outline in the color behind the tile, 2 points wide.
-            shape.fill(behind).frame(width: side + 4, height: side + 4)
-            if notSure {
-                shape.fill(behind)
-                    .overlay(shape.strokeBorder(Theme.notSure, style: StrokeStyle(lineWidth: 1.5, dash: [2, 1.5])))
-                    .frame(width: side, height: side)
-            } else {
-                shape.fill(Theme.urgent).frame(width: side, height: side)
-            }
-        }
-    }
-}
-
-/// ReasonColor gives the color of a reason code. Warm red is only for an
-/// attack (exploited or malicious), apricot only for a critical flaw, and
-/// every other reason, a doubt too, is plain, so that a color always means
-/// one thing (R690). A code that this app does not know gets the plain color,
-/// so its words still show.
-enum ReasonColor {
-    static func of(_ code: String) -> Color {
-        switch code {
-        case "exploited", "malicious": Theme.urgent
-        case "critical", "critical_dev": Theme.apricot
-        default: Theme.soft
-        }
     }
 }
 

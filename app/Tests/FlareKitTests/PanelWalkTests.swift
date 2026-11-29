@@ -424,7 +424,7 @@ final class PanelWalk {
     /// Undo of a pending row.
     func showAgain(_ id: Thing.ID) async throws {
         let row = try #require(
-            ignoredRows(output: presenter.output?.ignored ?? [], pending: ignore.entries, tab: nil).first {
+            ignoredRows(output: presenter.output?.ignored ?? [], pending: ignore.entries).first {
                 $0.id == id
             })
         await pressShowAgain(row, ignore: ignore, presenter: presenter)

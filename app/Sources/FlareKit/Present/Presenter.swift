@@ -1,10 +1,10 @@
 import Foundation
 
-// The presenter turns scan results into what the popover shows (app stages
+// The presenter turns scan results into what the panel shows (app stages
 // design, section 4, stage 1). It holds no view code and never reads the
 // clock: the caller gives `now`, so a test can set any time.
 
-/// Screen is everything that the popover and the menu bar icon need.
+/// Screen is everything that the panel and the menu bar icon need.
 public struct Screen: Sendable, Equatable {
     public enum State: Sendable, Equatable {
         /// No scan has given a result yet.
@@ -33,8 +33,8 @@ public struct Screen: Sendable, Equatable {
     public var footerWarningPart: HealthPart?
     public var footerError: String?
     /// The raw text of a failed scan, which the Health tab shows; nil for
-    /// every other footer error. The bottom line of the popover has room for
-    /// one short sentence, so a failed scan says only that it failed
+    /// every other footer error. The bottom line of the old popover had room
+    /// for one short sentence, so a failed scan says only that it failed
     /// (`Presenter.scanFailedLine`), and "Learn more" opens the Health tab,
     /// which has this text (R693). It travels with `footerError`: each step
     /// that keeps the error keeps it, and each that sets another clears it.
@@ -58,7 +58,7 @@ public struct Screen: Sendable, Equatable {
     public var scanning: Bool
     /// True when `flare-engine last` said that no scan has finished on this
     /// Mac. Only then is the first scan of the app really the first, and
-    /// the main view may say "for the first time"; while `last` has not
+    /// the panel may say "for the first time"; while `last` has not
     /// answered, or after it failed, Flare does not know (ruling R170).
     public var noSavedScan: Bool
     /// True when a scan after the shown output gave no output: it failed or
@@ -112,7 +112,7 @@ public enum IconState: Sendable, Equatable {
 @MainActor public final class Presenter: ObservableObject {
     @Published public private(set) var screen = Screen.initial
     @Published public private(set) var output: ScanOutput?
-    /// The tab that the main view shows: the person's choice while it holds
+    /// The tab that the panel shows: the person's choice while it holds
     /// (ruling R542), else the most urgent tab with things. It is decided at
     /// each scan result and at each choice, and never by a pending ignore,
     /// so an Ignore or an Undo does not move the person to another tab: a
@@ -123,12 +123,8 @@ public enum IconState: Sendable, Equatable {
     /// first result holds over that result, and an unreadable output
     /// (`.needsUpdate`) clears it.
     private var chosenTab: UrgencyTab?
-    /// Which thing the card of each tab shows (ruling R543). Each is made
-    /// again with each output and keeps the shown thing by the rule of
-    /// R533 (2a).
-    @Published private var steppers: [UrgencyTab: NextUpStepper] = [:]
     /// The items that an output dropped, as the output before showed them,
-    /// so the gone view of an open detail can name the item, say whether a
+    /// so the gone result of the pane can name the item, say whether a
     /// later scan fixed it and check it again (R734). Each new output keeps
     /// this up to date, so it changes only with `output`, which is published.
     private var departed: [Thing.ID: ShownThing] = [:]
@@ -159,40 +155,11 @@ public enum IconState: Sendable, Equatable {
         self.calendar = calendar
     }
 
-    /// stepper gives which thing the card of `tab` shows.
-    func stepper(for tab: UrgencyTab) -> NextUpStepper {
-        steppers[tab] ?? NextUpStepper(ids: [])
-    }
-
     /// chooseTab shows `tab` because the person chose it. The choice holds
     /// until a result brings a new thing to a more urgent tab (ruling R542).
     func chooseTab(_ tab: UrgencyTab) {
         chosenTab = tab
         shownTab = tab
-    }
-
-    /// stepCard moves the card of the shown tab one thing back or forward.
-    func stepCard(_ direction: NextUpStepper.Direction) {
-        steppers[shownTab, default: NextUpStepper(ids: [])].step(direction)
-    }
-
-    /// showOnCard moves the card to a thing that the person clicked in
-    /// "Then" or in the whole list of a tab, which counts as a step (ruling
-    /// R543). A thing of another tab shows that tab, as a choice of the
-    /// person, so the card can show it at all.
-    func showOnCard(_ id: Thing.ID) {
-        guard let tab = UrgencyTab.allCases.first(where: { screen.tabs[$0]?.contains(id) == true }) else { return }
-        steppers[tab, default: NextUpStepper(ids: [])].select(id)
-        if tab != shownTab {
-            chooseTab(tab)
-        }
-    }
-
-    /// cardWindow gives the "Then" rows of the shown tab and the count after
-    /// them (ruling R543).
-    var cardWindow: CardWindow {
-        let stepper = stepper(for: shownTab)
-        return CardWindow.of(ids: stepper.ids, index: stepper.index)
     }
 
     /// progress gives the progress line of the Urgent tab, or nil when it
@@ -239,17 +206,11 @@ public enum IconState: Sendable, Equatable {
         next.noSavedScan = screen.noSavedScan
         next.laterScanGaveNoOutput = screen.laterScanGaveNoOutput
         screen = next
-        // An Ignore of the shown thing moves the card to the thing after it,
-        // in the same place, and does not send a stepped card back to the
-        // first thing.
-        for tab in UrgencyTab.allCases {
-            steppers[tab] = stepper(for: tab).rebased(on: next.tabs[tab] ?? [])
-        }
     }
 
     /// showResult puts the screen of a new result in place: the tab choice
     /// holds or clears by the rule of R542, against the tabs of the screen
-    /// before, and each tab's card keeps its thing by the rule of R533 (2a).
+    /// before.
     /// `first` is true when the presenter had no output before this result.
     /// Its tabs before were empty, so every thing would count as new and
     /// clear a choice; the only choice then is the tab that a click on a
@@ -262,9 +223,6 @@ public enum IconState: Sendable, Equatable {
             chosenTab = tabAfterResult(chosen: chosenTab, old: old, new: next.tabs)
         }
         shownTab = chosenTab ?? UrgencyTab.allCases.first { next.tabs[$0]?.isEmpty == false } ?? .urgent
-        for tab in UrgencyTab.allCases {
-            steppers[tab] = NextUpStepper(ids: next.tabs[tab] ?? [], keeping: steppers[tab]?.keptThing)
-        }
     }
 
     /// scanStarted shows that a scan runs. It keeps the last answer on
@@ -312,12 +270,11 @@ public enum IconState: Sendable, Equatable {
         case .needsUpdate:
             output = nil
             resultTime = nil
-            // The kept items stay: the router keeps an open detail through
-            // this result, and the next output that the app can read decides
-            // its gone view as before (R734).
+            // The kept items stay: the panel keeps the selection of the
+            // person through this result (`PanelModel`), and the next output
+            // that the app can read decides its gone result as before (R734).
             screen = Screen.initial
             screen.state = .needsUpdate
-            steppers = [:]
             // The next output that the app can read is a first result again,
             // which keeps a choice; a choice of the screen that is gone must
             // not hold over it and hide a new Urgent thing (R542).
@@ -385,15 +342,15 @@ public enum IconState: Sendable, Equatable {
     public func notificationFailed() {
         if let cause = screen.footerError {
             // A scan that recorded but gave no output: its cause stays in
-            // front, because it says what to fix, and the main view cannot
-            // show the new problem yet.
+            // front, because it says what to fix, and the panel cannot show
+            // the new problem yet.
             screen.footerError = Self.withCause(cause, Self.mayHaveMissedLine)
         } else if screen.state == .needsUpdate {
-            // The main view already says that Flare needs an update, and
+            // The panel already says that Flare needs an update, and
             // until then Flare cannot show what is new.
             screen.footerError = Self.mayHaveMissedLine
         } else {
-            // A post that failed after an output: the main view shows the
+            // A post that failed after an output: the panel shows the
             // problem that the notification was about.
             screen.footerError = Self.notShownLine
         }
@@ -452,7 +409,7 @@ public enum IconState: Sendable, Equatable {
     }
 
     /// dockerGroups gives the shown group of each group thing among `things`,
-    /// by ID, for the rows and the card, which take the words of the entries
+    /// by ID, for the rows of the list, which take the words of the entries
     /// that show and not the engine's words for the whole group (R571).
     func dockerGroups(of things: [Thing]) -> [Thing.ID: ShownDockerGroup] {
         var groups: [Thing.ID: ShownDockerGroup] = [:]
@@ -464,7 +421,7 @@ public enum IconState: Sendable, Equatable {
 
     /// shownGroup gives the shown group of a group thing, or nil for any
     /// other thing. The screen uses the same time as the tabs, the time of
-    /// the result, so the group view and its row agree.
+    /// the result, so the Docker pane and its row agree.
     private static func shownGroup(_ thing: Thing, pending: [PendingIgnore], now: Date) -> ShownDockerGroup? {
         guard thing.kind == dockerGroupKind, let docker = thing.docker else { return nil }
         let hidden = Set(pending.filter(\.state.hidesThing).map(\.thingID))

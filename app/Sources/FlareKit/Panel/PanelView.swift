@@ -5,9 +5,7 @@ import SwiftUI
 // prototype of 2026-11-28 in docs/design/ui/mockups-2026-11-28/). The list
 // of updates is on the left and the fix of the selected update on the right;
 // nothing ever replaces the list. It is the content of Flare's panel
-// (`PopoverContent` in FlareApp.swift) since the switch task of the plan;
-// its init takes the parameters of the old PopoverView, with a PanelModel in
-// place of the router (B3), so the switch swapped one type.
+// (`PopoverContent` in FlareApp.swift).
 
 /// PanelView is everything that the menu bar icon opens in the two-part
 /// panel.
@@ -42,8 +40,9 @@ public struct PanelView: View {
     let popover: (any PopoverControl)?
     /// Opens the window of the app's Settings scene (R193).
     @Environment(\.openSettings) private var openSettings
-    /// SwiftUI's dismiss, which an open of Settings calls as the popover
-    /// does (R765); `popover` closes Flare's own panel.
+    /// SwiftUI's dismiss, which an open of Settings passes to
+    /// `SettingsFront.open`, as the old popover did (R765); `popover` closes
+    /// Flare's own panel.
     @Environment(\.dismiss) private var dismiss
     /// The file check of the open button of the action bar (openTarget,
     /// R736). A render test gives its own, because the apps of its output
@@ -67,9 +66,10 @@ public struct PanelView: View {
     @State private var submit: PanelSubmit?
     @State private var submitTokens = 0
 
-    /// Makes the panel. The parameters are those of PopoverView (B3), and
-    /// mean what they mean there, with `model` in place of its router: the
-    /// selection of each tab and its gone result (R799).
+    /// Makes the panel. `model` is the selection of each tab and its gone
+    /// result (R799), which the app keeps for its whole life (M14); the
+    /// other parameters are the state and the actions of the app that the
+    /// panel shows and runs.
     public init(
         presenter: Presenter, model: PanelModel, now: Date, scanNow: @escaping () -> Void,
         notice: String? = nil, chooser: EditorChooser? = nil, findClaude: (() -> EditorApp?)? = nil,
@@ -106,7 +106,7 @@ public struct PanelView: View {
     public var body: some View {
         // The controller is optional and a property wrapper cannot be, so a
         // small view observes it and draws the panel again when a result or
-        // the held card changes. The panel leaving clears the results
+        // the held result changes. The panel leaving clears the results
         // (R674); onDisappear would not say it, because the panel keeps its
         // views between opens (R794).
         Group {
@@ -143,9 +143,8 @@ public struct PanelView: View {
         // click opens may be made after the request, so the first check
         // reads it too (R703). The open waits until the panel shows, at most
         // about 1 second, so that it closes the panel; else the panel would
-        // open later on top of Settings (R765). It is the handler of the old
-        // popover, which goes with it in the delete task; stage 2 shows the
-        // status view here in place of Settings (O3).
+        // open later on top of Settings (R765). Stage 2 shows the status
+        // view here in place of Settings (O3).
         .onChange(of: model.healthRequested, initial: true) { _, requested in
             guard requested else { return }
             model.healthShown()
@@ -309,8 +308,8 @@ public struct PanelView: View {
 
     /// showFolders opens the Settings window on the Folders tab, for "Add
     /// folders…" of the no-code row. The tab is set first, so the window
-    /// opens on it; it comes to the front as the popover's `showFolders`
-    /// does (R765).
+    /// opens on it; it comes to the front through `SettingsFront.open`
+    /// (R765).
     private func showFolders() {
         settings?.tab = .folders
         openSettingsInFront()
@@ -319,7 +318,7 @@ public struct PanelView: View {
     /// showHealth opens the Settings window on the Health tab at `part`, for
     /// "Learn more" of a message and a click on the status line (stage 1,
     /// M17). The tab is set first, so the window opens on it and not on the
-    /// tab that the person saw last. It is the popover's `showHealth`.
+    /// tab that the person saw last. The old popover had the same function.
     private func showHealth(at part: HealthPart) {
         settings?.tab = .health
         presentSettings(at: part)
@@ -356,8 +355,7 @@ public struct PanelView: View {
 
 /// PanelCheckObserver draws its content again when the check controller
 /// changes, because the panel's controller is optional and a property
-/// wrapper cannot be. The root and the pane use it. PopoverView has its own
-/// private copy, which goes with it in the delete task.
+/// wrapper cannot be. The root and the pane use it.
 struct PanelCheckObserver<Content: View>: View {
     @ObservedObject var checks: CheckController
     @ViewBuilder let content: () -> Content

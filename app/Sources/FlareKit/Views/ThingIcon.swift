@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-// The icon of a thing in a row (popover redesign, section 6; R546). The app
+// The icon of a thing in a row of the list and in the header of the pane
+// (popover redesign, section 6; R546). The app
 // reads icons only from this Mac, never from the network.
 
 /// IconTarget says where the icon of a thing comes from on this Mac.
@@ -75,7 +76,8 @@ extension EnvironmentValues {
 }
 
 /// ThingIcon is the icon of a thing: the image of the source, else the glyph
-/// tile with no severity marker (the row signs carry the doubt).
+/// tile with no severity marker (the "Not sure" group of the list and the
+/// dashed tile of the pane header carry the doubt).
 struct ThingIcon: View {
     let thing: Thing
     let size: CGFloat

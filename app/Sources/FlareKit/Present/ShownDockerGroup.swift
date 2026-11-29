@@ -1,11 +1,11 @@
 import Foundation
 
-// The Docker group as the main view shows it (Docker group design, section
+// The Docker group as the panel shows it (Docker group design, section
 // 4; ruling R571). The engine gives one group thing whose time word, words
 // and counts cover every entry (R568). An Ignore acts on one entry, and a
 // pending ignore hides that entry at once, before a scan applies the marks
 // (R547), so the app takes the group apart again: the row's tab, the words
-// of its card and its counts come only from the entries that still show.
+// of its pane and its counts come only from the entries that still show.
 
 /// The kind of the group thing of the Docker images (ruling R568). It holds
 /// every finding key of its entries, so a lookup by key skips it and finds
@@ -15,14 +15,14 @@ let dockerGroupKind = "docker"
 /// ShownDockerGroup is the Docker group without the entries that a pending
 /// ignore hides or that are put aside with "Tomorrow" until a later time.
 public struct ShownDockerGroup: Sendable {
-    /// The entries that show, in the order of the group view (ruling R569).
+    /// The entries that show, in the order of the Docker pane (ruling R569).
     public let entries: [Thing]
     /// The sections of the group with only the entries that show, and the
     /// summary counted over them; the FROM lines that Flare cannot check
     /// stay as the engine gave them, each line once, and so does the Docker
     /// not running state.
     public let sections: DockerGroup
-    /// The entry whose words the row and the card take: the first entry of
+    /// The entry whose words the row and the pane take: the first entry of
     /// the engine's order that shows (R568, as the controller changed it on
     /// Task 8), so with nothing pending it is the engine's main entry.
     public let main: Thing
@@ -39,7 +39,7 @@ public struct ShownDockerGroup: Sendable {
     }
 }
 
-/// shownDockerGroup gives the group as the main view shows it at `now`, or
+/// shownDockerGroup gives the group as the panel shows it at `now`, or
 /// nil when no entry shows, and the row then hides (ruling R571). `hidden`
 /// holds the IDs of the entries that a pending ignore hides.
 func shownDockerGroup(_ group: DockerGroup, hidden: Set<Thing.ID>, now: Date) -> ShownDockerGroup? {

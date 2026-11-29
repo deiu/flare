@@ -1,13 +1,14 @@
 import Foundation
 
-// What the popover says when the detail view or the flaw list of an item is
-// open and a new scan no longer lists the item (owner, 2026-11-17; R734,
-// which extends R674). "Fixed" needs a done row, as for "Check again";
+// What the pane says when the update that the person selected is no longer
+// listed by a new scan (owner, 2026-11-17; R734, which extends R674): the
+// gone result (`GonePane.swift`). The old popover said it when its detail
+// view or its flaw list was open. "Fixed" needs a done row, as for "Check again";
 // an ignored item says so and offers "Show again"; any other gone item says
 // that Flare has no proof, and never the word "fixed" (hide-only-on-evidence).
 
 /// ShownThing is an item as the last output that listed it showed it, kept
-/// by the presenter after a scan drops it, so the gone view can name the
+/// by the presenter after a scan drops it, so the gone result can name the
 /// item and check it again (R734).
 public struct ShownThing: Sendable {
     /// The item as the person last saw it.
@@ -33,7 +34,7 @@ func proofIDs(_ thing: Thing) -> [Thing.ID] {
 }
 
 /// FixedCount is what the line under "Fixed" counts. The flaw count of the
-/// item as the person saw it comes first, because the detail view showed that
+/// item as the person saw it comes first, because the pane showed that
 /// number; with no such item the engine's finding count is the only count,
 /// and it says "findings", because one flaw in two copies of a package is two
 /// findings (R734).
@@ -42,7 +43,7 @@ public enum FixedCount: Equatable, Sendable {
     case findings(Int)
 }
 
-/// GoneResult is what the gone view shows for one item.
+/// GoneResult is what the gone result of the pane shows for one item.
 public enum GoneResult: Equatable, Sendable {
     /// A "Check again" of this item ended with a done row (R674).
     case checkFixed(name: String)
@@ -62,7 +63,7 @@ public enum GoneResult: Equatable, Sendable {
     case noProof(name: String, checkable: Bool, check: CheckState?)
 }
 
-/// goneResult decides what the gone view of the item `id` says (R734).
+/// goneResult decides what the gone result of the item `id` says (R734).
 ///
 /// A check that ended for the item keeps its own result, because it is the
 /// newest word on the item (R674), unless an output listed the item again
@@ -135,8 +136,8 @@ private func proof(id: Thing.ID, shown: ShownThing?, output: ScanOutput?) -> [Do
     return newest
 }
 
-/// departedThings gives the items that the presenter keeps for the gone view
-/// after `new` replaces `old`: each item of `old` that `new` does not list,
+/// departedThings gives the items that the presenter keeps for the gone
+/// result after `new` replaces `old`: each item of `old` that `new` does not list,
 /// as `old` showed it, and each item kept before that `new` still does not
 /// list. An item that `new` lists again leaves the list. Each kept item takes
 /// the done rows of `new` that prove its fix (`ShownThing.proof`). At most
@@ -164,6 +165,6 @@ func departedThings(
 }
 
 /// The most items that the presenter keeps after a scan drops them (builder,
-/// R734). The gone view needs only the items of the open views, and a person
-/// rarely sees more than a few items leave between two looks.
+/// R734). The gone result needs only the items that the panel showed, and a
+/// person rarely sees more than a few items leave between two looks.
 let departedLimit = 100
