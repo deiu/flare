@@ -260,3 +260,39 @@ func planCopyLines(_ folder: PlanFolder, of lines: KeyPath<PlanStep, [String]> =
         step[keyPath: lines].map { Copied.commandLine(folder: folder.folder, command: $0) }
     }
 }
+
+/// EditorLists keeps the editor list of each place of a repo while the
+/// panel shows. `EditorChooser.editors` asks Launch Services and Spotlight on
+/// the main thread, and the pane makes its view state again for each
+/// selected update, so with the keys up and down the person passes many
+/// repos in a second; each place is read once. A pick of an editor clears
+/// every list, because `EditorChooser.remember` also keeps the pick as the
+/// last choice, which leads the list of every place. An open of the panel
+/// clears every list too, because the person can install or remove an
+/// editor while the panel is closed.
+struct EditorLists {
+    /// The key of one list: the folder that the button opens and the repo
+    /// whose remembered choice leads.
+    private struct Key: Hashable {
+        let folder: String
+        let repo: String
+    }
+
+    private var lists: [Key: [EditorApp]] = [:]
+
+    /// editors gives the list of `folder` in `repo`, read with `read` only
+    /// when no list of that place is kept.
+    mutating func editors(folder: String, repo: String, read: (String, String) -> [EditorApp]) -> [EditorApp] {
+        let key = Key(folder: folder, repo: repo)
+        if let kept = lists[key] { return kept }
+        let list = read(folder, repo)
+        lists[key] = list
+        return list
+    }
+
+    /// clear forgets every list: at a pick of an editor and at an open of
+    /// the panel.
+    mutating func clear() {
+        lists = [:]
+    }
+}

@@ -276,7 +276,7 @@ func panelList(mode: PanelModel.Mode, screen: Screen, notice: Bool, rows: [Thing
 /// PanelHeaderOffer is what the header of the list offers besides the mark,
 /// the "Update" pill and the more menu, which show in every state.
 struct PanelHeaderOffer: Equatable {
-    /// The search button (Task 8 wires it).
+    /// The search button, and the search field and its keys.
     let search: Bool
     /// The scan button: the arrow, or the ring while a scan runs.
     let scan: Bool
@@ -334,7 +334,7 @@ extension Presenter {
     /// panelRows gives the flat row order of every tab, the order of the
     /// groups: with no held result, the rows that `PanelModel.settle` takes;
     /// with one, the rows that the list draws, for the place of the held row
-    /// (`pressHeldNext`) and for the keys up and down (Task 8).
+    /// (`pressHeldNext`).
     func panelRows(held: HeldCard?, presses: [Thing.ID: PanelPress]) -> [UrgencyTab: [Thing.ID]] {
         Dictionary(
             uniqueKeysWithValues: UrgencyTab.allCases.map { tab in
@@ -1027,6 +1027,48 @@ func panelActions(
         reduceMotion: reduceMotion, kept: offer.kept)
 }
 
+extension Presenter {
+    /// paneBar gives the action bar of what the pane shows (`shown`): of one
+    /// update by `panelActions` with what the pane offers (`paneOffer`) and
+    /// the check that it shows (`panelShownCheck`), of a gone result by
+    /// `goneActions`, of a Docker group with no entry left by
+    /// `noDockerEntryActions`, and none for the rest. The pane draws it and
+    /// the keys of the bar read it (`PanelKeyState.bar`), so the two never
+    /// differ. `end` gives the end button of an update and its Docker group
+    /// (`cardEndButton`, which needs the file check and Claude Desktop of the
+    /// view).
+    func paneBar(
+        _ shown: PaneShown, held: HeldCard?, checks: CheckController?, canIgnore: Bool,
+        end: (Thing, ShownDockerGroup?) -> CardEndButton, reduceMotion: Bool, now: Date
+    ) -> PanelActions {
+        switch shown {
+        case .update(let thing), .checking(let thing):
+            let offer = paneOffer(for: shown, canIgnore: canIgnore, canCheck: checks != nil)
+            let group = paneDockerGroup(thing, kept: offer.kept, now: now)
+            let check = panelShownCheck(thing: thing, groupMain: group?.main, held: held) { checks?.state(for: $0) }
+            return panelActions(
+                thing: thing, check: check, offer: offer, end: end(thing, group), reduceMotion: reduceMotion)
+        case .gone(let id):
+            return goneActions(
+                paneGoneResult(id, checks: checks), canShowAgain: canIgnore, canCheck: checks != nil,
+                reduceMotion: reduceMotion)
+        case .noDockerEntryLeft(_, let gone):
+            return noDockerEntryActions(gone: gone)
+        case .empty, .notice, .firstScan, .needsUpdate, .allClear, .nothing:
+            return PanelActions(left: [], main: nil)
+        }
+    }
+
+    /// paneGoneResult gives the gone result of `id` as the gone pane shows
+    /// it: against the update as it was shown, and with the state of its
+    /// own check.
+    func paneGoneResult(_ id: Thing.ID, checks: CheckController?) -> GoneResult {
+        goneResult(
+            id: id, shown: lastShown(id), output: output, askedBack: askedBack, check: checks?.state(for: id),
+            checkDecidedAt: checks?.decidedAt(for: id))
+    }
+}
+
 /// goneActions gives the action bar of a gone result (R734, M13). An ignored
 /// update offers "Show again" until the person pressed it (`askedBack`),
 /// with an ignore controller; an update with no proof offers "Check again"
@@ -1249,6 +1291,85 @@ func smallNote(_ note: IgnoreNote) -> SmallNoteLook {
 
 // MARK: What the pane shows
 
+/// PanelSight is what the panel shows at one moment
+/// (`Presenter.panelSight`): what the list column draws, what the pane
+/// shows, and the state of the keys of the root. `PanelView` draws it and the
+/// keys read it at a press, and the walks of the tests read the same, so a
+/// key acts on what the person sees.
+struct PanelSight {
+    /// What the list column shows (`panelList`).
+    let list: PanelList
+    /// What the header offers (`panelHeaderOffer`).
+    let offer: PanelHeaderOffer
+    /// The search field shows (`panelSearchShows`).
+    let searchShows: Bool
+    /// What the list shows for the search (`panelSearchList`): `.off`
+    /// while the field does not show.
+    let search: PanelSearchList
+    /// The tab of the list (`panelTab`).
+    let tab: UrgencyTab
+    /// The tab that the tab bar raises: the tab of the list, and none while
+    /// the results of a search, or its words of no match, show, because
+    /// they come from every tab (the prototype raises no tab then).
+    let raisedTab: UrgencyTab?
+    /// The groups of the tab, with a held row at its place.
+    let groups: [ReasonGroup]
+    /// The rows of the groups, in their order.
+    let rows: [Thing.ID]
+    /// The row that the list marks: the preview while results show, else
+    /// the selection of the tab (`panelSelection`).
+    let selection: Thing.ID?
+    /// What the pane shows, and for which tab and row.
+    let pane: PaneSight
+    /// The rows of up and down (`panelKeyRows`).
+    let keyRows: [PanelKeyRow]
+    /// The place of the gone result that the pane shows in its tab, from
+    /// which up and down go on (`panelStep`), or nil.
+    let gone: Int?
+    /// The key state of the root (`panelKeyState`); the action bar and the
+    /// note add their parts (`PanelKeyState.bar`, `note`).
+    let keys: PanelKeyState
+}
+
+/// PaneSight is what the pane shows, with the tab, the rows and the held
+/// result that its presses act on. While the search previews a result, it is
+/// that update in its own tab as the output lists it, with no held result,
+/// and `preview` names it, so the first press that acts commits it first
+/// (`commitPreview`).
+struct PaneSight {
+    /// The tab of the pane: the tab of the list, or the tab of the preview.
+    let tab: UrgencyTab
+    /// The rows of that tab, for the place of the shown row
+    /// (`paneEyebrow`).
+    let rows: [Thing.ID]
+    /// The row that the list marks for the pane, the group row for the
+    /// Docker group, or nil.
+    let selection: Thing.ID?
+    /// The held result that the pane may show, nil for a preview.
+    let held: HeldCard?
+    /// What the pane shows.
+    let shown: PaneShown
+    /// The result of the search that the pane previews, or nil.
+    let preview: PanelKeyRow?
+
+    /// row is the row that a press of the pane acts on and makes the
+    /// person's choice: for a pane of an update, `row(showing:)`; else the
+    /// marked row, or nil.
+    var row: Thing.ID? {
+        switch shown {
+        case .update(let thing), .checking(let thing): row(showing: thing)
+        default: selection
+        }
+    }
+
+    /// row(showing:) is the row of a pane that shows `thing`: the marked row
+    /// (the group row for the Docker group), else the update itself, which
+    /// the pane keeps while its check runs with no row of the list marked.
+    func row(showing thing: Thing) -> Thing.ID {
+        selection ?? thing.id
+    }
+}
+
 /// PaneShown is what the pane of a tab shows.
 enum PaneShown {
     /// The selected update, as `mainCard` gives it.
@@ -1354,6 +1475,74 @@ extension Presenter {
             gone: model.gone[tab]?.id, state: screen.state, rows: rows,
             checking: kept.flatMap { $0.shown ?? lastShown($0.row)?.thing },
             noDockerEntry: noDockerEntryLeft, notice: notice)
+    }
+
+    /// panelSight gives what the panel shows now, from the model, the held
+    /// result, the notice and the focus of the search field: the list column
+    /// (`panelList`, `panelHeaderOffer`, the search, the tab of `panelTab`
+    /// with its groups and rows, a held row at its place, and the row that
+    /// the list marks), the pane, and the key state of the root. With no
+    /// search, or an empty query, the list and the pane are those of the tab
+    /// (`panelSelection`, `paneShown`). While results show, the list marks
+    /// the preview (`panelPreview`) and the pane shows that update in its tab
+    /// as the output lists it, with no held result and no kept pane, which
+    /// show again when the search closes (B10). With no match the pane shows
+    /// nothing and has no bar, so no key of the bar acts. `PanelView` draws
+    /// it, and the walks of the tests read it.
+    func panelSight(model: PanelModel, held: HeldCard?, notice: Bool, searchFocused: Bool = false) -> PanelSight {
+        let tab = panelTab(held: held, shown: shownTab, kept: model.keptTab)
+        let groups = panelGroups(of: tab, held: held, presses: model.presses)
+        let rows = groups.flatMap(\.ids)
+        let list = panelList(mode: model.mode, screen: screen, notice: notice, rows: rows)
+        let offer = panelHeaderOffer(state: screen.state, notice: notice, ignoredCount: ignoredCount)
+        let searchShows = panelSearchShows(search: model.search?.query, list: list, offer: offer)
+        let search = searchShows ? panelSearchList(model.search?.query) : .off
+        let pane: PaneSight
+        switch search {
+        case .off:
+            let selection = panelSelection(
+                tab: tab, selected: model.selected[tab], held: held, state: screen.state, rows: rows,
+                kept: panelKept(in: tab, model: model)?.row)
+            pane = PaneSight(
+                tab: tab, rows: rows, selection: selection, held: held,
+                shown: paneShown(tab: tab, selection: selection, rows: rows, held: held, model: model, notice: notice),
+                preview: nil)
+        case .results:
+            pane = panePreview(panelPreview(model.search?.pick, in: search), tab: tab, notice: notice)
+        case .noMatch:
+            pane = PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: .nothing, preview: nil)
+        }
+        let keyRows = panelKeyRows(list: list, search: search, tab: tab, rows: rows)
+        var gone: Int?
+        switch pane.shown {
+        case .gone, .noDockerEntryLeft(_, gone: true): gone = model.gone[tab]?.index
+        default: gone = nil
+        }
+        // The list under the Ignored list, which a tab key would show.
+        let under = panelList(mode: .updates, screen: screen, notice: notice, rows: rows)
+        let keys = panelKeyState(
+            list: list, under: under, offer: offer, keyRows: keyRows, searchShows: searchShows,
+            searchFocused: searchFocused, scanning: screen.scanning, notice: notice, mode: model.mode)
+        let raised: UrgencyTab?
+        if case .off = search { raised = tab } else { raised = nil }
+        return PanelSight(
+            list: list, offer: offer, searchShows: searchShows, search: search, tab: tab, raisedTab: raised,
+            groups: groups, rows: rows, selection: pane.selection, pane: pane, keyRows: keyRows, gone: gone, keys: keys)
+    }
+
+    /// panePreview gives the pane of the result `preview` of the search: the
+    /// update in its own tab as the output lists it, with no held result
+    /// and no gone result, or nothing when no result is previewed.
+    private func panePreview(_ preview: PanelKeyRow?, tab: UrgencyTab, notice: Bool) -> PaneSight {
+        guard let preview else {
+            return PaneSight(tab: tab, rows: [], selection: nil, held: nil, shown: .nothing, preview: nil)
+        }
+        let rows = panelGroups(of: preview.tab, held: nil, presses: [:]).flatMap(\.ids)
+        let shown = FlareKit.paneShown(
+            tab: preview.tab, selection: preview.id,
+            thing: mainCard(held: nil, stepperCurrent: preview.id, thing: thing)?.thing, gone: nil,
+            state: screen.state, rows: rows, noDockerEntry: noDockerEntryLeft, notice: notice)
+        return PaneSight(tab: preview.tab, rows: rows, selection: preview.id, held: nil, shown: shown, preview: preview)
     }
 
     /// panelKept gives the run of a "Check again" that still runs and whose

@@ -454,7 +454,7 @@ Where each state of inventory Part B goes:
 
 ### Stage 1 close
 
-The main session runs the review pass of `AGENTS.md` ("Conventions") on the whole stage. The rulings R796 to R812 and item 72 of section 4 of `docs/DECISIONS.md` exist already; a decision that the build adds becomes a new ruling after R806, and item 72 names it.
+The main session runs the review pass of `AGENTS.md` ("Conventions") on the whole stage. The rulings R796 to R813 and item 72 of section 4 of `docs/DECISIONS.md` exist already; a decision that the build adds becomes a new ruling after R806, and item 72 names it.
 
 ## Stage 2: the status view and the new look
 

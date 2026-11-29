@@ -27,13 +27,10 @@ import SwiftUI
 struct Pane: View {
     @ObservedObject var presenter: Presenter
     @ObservedObject var model: PanelModel
-    /// The tab of the list (`panelTab`) and its flat row order, the same
-    /// that the list column draws.
-    let tab: UrgencyTab
-    let rows: [Thing.ID]
-    /// The selected row (`panelSelection`), the same that the list marks.
-    let selection: Thing.ID?
-    let held: HeldCard?
+    /// What the pane shows (`PanelSight.pane`): the update of the row that
+    /// the list marks in its tab, or the preview of the search in the tab of
+    /// the result, with the held result that it may show.
+    let sight: PaneSight
     /// The time of the updated box ("Updated to <version> <time>") and of a
     /// gone result; a render test fixes it.
     let now: Date
@@ -54,14 +51,22 @@ struct Pane: View {
     let notice: String?
     /// True when the all clear block speaks of the Mac only (R746).
     let noCodeFolders: Bool
+    /// The key state of the panel; the action bar and the note add their
+    /// own buttons to it (Task 8).
+    let keys: PanelKeyState
+    /// The open request of Return in the focused search field, which the
+    /// action bar of its pane answers (`ActionBar`), and the answer.
+    let submit: PanelSubmit?
+    let answered: (Int) -> Void
+    /// The editor list of each place of a repo while the panel shows
+    /// (`EditorLists`). It lives above the identity of the selection, so a
+    /// return to a repo does not ask macOS again.
+    @Binding var editorLists: EditorLists
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var shown: PaneShown {
-        // A held result shows its thing as `mainCard` gives it: the
-        // snapshot of a fixed update, which the output no longer lists.
-        presenter.paneShown(
-            tab: tab, selection: selection, rows: rows, held: held, model: model, notice: notice != nil)
-    }
+    private var shown: PaneShown { sight.shown }
+    private var tab: UrgencyTab { sight.tab }
+    private var held: HeldCard? { sight.held }
 
     var body: some View {
         // The pane reads the state of a check that is not held (the check
@@ -85,16 +90,18 @@ struct Pane: View {
                 updatePane(thing, offer: offer(shown))
             case .gone(let id):
                 gonePane(id)
-            case .noDockerEntryLeft(_, let gone):
+            case .noDockerEntryLeft:
                 // Every entry of the group is ignored or put aside; they are
                 // in the Ignored list, and "Next" goes on when the row left.
                 CalmPane(
                     title: NoDockerEntryWords.title, line: NoDockerEntryWords.line,
                     ignored: ignoredLinkCount(presenter.ignoredCount), openIgnored: model.showIgnored)
                 note
-                let actions = noDockerEntryActions(gone: gone)
+                let actions = bar(shown)
                 if !actions.isEmpty {
-                    ActionBar(actions: actions, next: { model.moveOn(tab: tab) })
+                    ActionBar(
+                        actions: actions, press: press, keys: keys, row: panelSubmitKey(sight), submit: submit,
+                        answered: answered)
                 }
             case .empty(let empty):
                 let tabs = presenter.screen.tabs
@@ -129,6 +136,26 @@ struct Pane: View {
         presenter.paneOffer(for: shown, canIgnore: ignore != nil, canCheck: checks != nil)
     }
 
+    /// bar gives the action bar of `shown` (`Presenter.paneBar`), the one
+    /// rule that the bar draws and its keys read.
+    private func bar(_ shown: PaneShown) -> PanelActions {
+        presenter.paneBar(
+            shown, held: held, checks: checks, canIgnore: ignore != nil,
+            end: { thing, group in
+                cardEndButton(
+                    for: thing, prompt: cardPromptThing(thing, groupMain: group?.main), exists: exists, claude: claude)
+            }, reduceMotion: reduceMotion, now: now)
+    }
+
+    /// press runs a press of the action bar on what the pane shows
+    /// (`pressBar`), the function that the keys of the bar run too, with the
+    /// effect of an end button.
+    private func press(_ press: PanelBarPress, _ effect: () -> Void) {
+        pressBar(
+            press, pane: sight, model: model, checks: checks, ignore: ignore, presenter: presenter, now: now,
+            effect: effect)
+    }
+
     /// updatePane is the pane of one update, with what it may offer
     /// (`offer`). The update that the pane keeps while its check runs
     /// (`PaneOffer.kept`, `PaneShown.checking`) shows its group as it was
@@ -137,7 +164,7 @@ struct Pane: View {
         let group = presenter.paneDockerGroup(thing, kept: offer.kept, now: now)
         let check = panelShownCheck(thing: thing, groupMain: group?.main, held: held) { checks?.state(for: $0) }
         let parts = paneParts(check: check, flaws: thing.flaws)
-        let id = selection ?? thing.id
+        let id = sight.row(showing: thing)
         let result = paneTopResult(
             check: check, thing: thing, group: group, docker: model.dockerState(of: id),
             state: { checks?.state(for: $0) }, now: now)
@@ -148,12 +175,12 @@ struct Pane: View {
             ScrollView {
                 UpdateContent(
                     presenter: presenter, model: model, thing: thing, row: id, tab: tab, group: group,
-                    eyebrow: paneEyebrow(tab: tab, index: rows.firstIndex(of: id), check: check),
+                    eyebrow: paneEyebrow(tab: tab, index: sight.rows.firstIndex(of: id), check: check),
                     result: result, parts: parts, now: now, chooser: chooser, checks: checks,
                     // The entries of the Docker group offer "Ignore" and
                     // "Check again" by the same rule as the bar.
                     ignore: offer.ignore ? ignore : nil, entryCheck: offer.entryCheck,
-                    reveal: { proxy.scrollTo($0) }
+                    editorLists: $editorLists, reveal: { proxy.scrollTo($0) }
                 )
                 .padding(.top, 22)
                 .padding(.horizontal, 24)
@@ -177,37 +204,17 @@ struct Pane: View {
         // plan folder, the editor list), so neither comes back on another
         // update, nor later on this one.
         .id(id)
-        .environment(\.panePress, panePress(id))
+        .environment(\.panePress, panePress)
         note
         let prompt = cardPromptThing(thing, groupMain: group?.main)
-        let actions = panelActions(
-            thing: thing, check: check, offer: offer,
-            end: cardEndButton(for: thing, prompt: prompt, exists: exists, claude: claude), reduceMotion: reduceMotion)
+        let actions = bar(shown)
         if !actions.isEmpty {
             ActionBar(
-                actions: actions, prompt: prompt,
-                ignore: {
-                    guard let ignore else { return }
-                    Task {
-                        await pressIgnore(
-                            thing, tab: tab, model: model, checks: checks, ignore: ignore, presenter: presenter)
-                    }
-                },
-                checkAgain: {
-                    guard let checks else { return }
-                    let target = panelCheckTarget(
-                        thing: thing, row: id, tab: tab, group: group, output: presenter.output)
-                    Task { await pressCheckAgain(target, model: model, checks: checks, presenter: presenter) }
-                },
-                next: {
-                    guard let checks else { return }
-                    pressHeldNext(model: model, checks: checks, presenter: presenter)
-                }
-            )
-            // Each update has its own bar, so the "Copied" of one update
-            // never shows on the next.
-            .id(thing.id)
-            .environment(\.panePress, panePress(id))
+                actions: actions, prompt: prompt, press: press, keys: keys, row: panelSubmitKey(sight), submit: submit,
+                answered: answered)
+                // Each update has its own bar, so the "Copied" of one update
+                // never shows on the next.
+                .id(thing.id)
         }
     }
 
@@ -215,33 +222,27 @@ struct Pane: View {
 
     @ViewBuilder private func gonePane(_ id: Thing.ID) -> some View {
         let kept = presenter.lastShown(id)
-        let result = goneResult(
-            id: id, shown: kept, output: presenter.output, askedBack: presenter.askedBack, check: checks?.state(for: id),
-            checkDecidedAt: checks?.decidedAt(for: id))
+        let result = presenter.paneGoneResult(id, checks: checks)
         GonePane(shown: kept?.thing, results: paneGone(result, shown: kept?.thing, now: now))
         note
-        // A gone result always has "Next", its way out (R808).
+        // A gone result always has "Next", its way out (R808). Its "Check
+        // again" runs as from the old gone view, against the update as it
+        // was shown, with no tab, so its result shows in this pane and is
+        // not held (R734, `pressGoneCheck`).
         ActionBar(
-            actions: goneActions(result, canShowAgain: ignore != nil, canCheck: checks != nil, reduceMotion: reduceMotion),
-            checkAgain: {
-                // The check runs as from the old gone view, against the
-                // update as it was shown, with no tab, so its result shows
-                // in this pane and is not held (R734).
-                guard let checks else { return }
-                Task { await pressGoneCheck(id, tab: tab, model: model, checks: checks, presenter: presenter) }
-            },
+            actions: bar(.gone(id)), press: press,
             showAgain: {
                 guard let ignore, case .ignored(_, let item, _) = result else { return }
                 Task { await ignore.showAgain(item) }
             },
-            next: { model.moveOn(tab: tab) })
+            keys: keys, row: panelSubmitKey(sight), submit: submit, answered: answered)
     }
 
     // MARK: The note
 
     /// The small note of an Ignore, under the content of every state.
     private var note: some View {
-        SmallNoteSlot(ignore: ignore, undo: undo)
+        SmallNoteSlot(ignore: ignore, undo: undo, keys: keys)
     }
 
     /// undo takes back the ignore that the note names, then selects its
@@ -252,20 +253,22 @@ struct Pane: View {
         Task { await pressUndo(id, model: model, checks: checks, ignore: ignore, presenter: presenter) }
     }
 
-    /// panePress gives the press helper of the pane of the row `row`, which
-    /// makes the row the person's choice before a press acts (`pressPane`).
-    private func panePress(_ row: Thing.ID) -> PanePress {
-        PanePress.claiming(row: row, model: model)
+    /// panePress is the press helper of the pane, which commits a preview
+    /// of the search and makes the row of the pane the person's choice
+    /// before a press acts (`pressPane`).
+    private var panePress: PanePress {
+        PanePress.claiming(pane: sight, model: model, checks: checks, presenter: presenter)
     }
 }
 
 /// PanePress runs a press of the pane that has no press function of its own
 /// (the main button, "Copy" of a command, a plan folder or step that opens,
-/// the editor button, a link, a fold) after it makes the row of the shown
-/// update the person's choice (`pressPane`, R810, each press claims its
-/// row). The pane puts it in the environment of the update that it shows, so
-/// the boxes deep in the pane call it before their effect. With no pane, as
-/// in the gone pane, it only runs the effect.
+/// the editor button, a link, a fold, each press of the Docker pane) after it
+/// commits a preview of the search and makes the row of the shown update the
+/// person's choice (`pressPane`, R810, each press claims its row). The pane
+/// puts it in the environment of the update that it shows, so the boxes deep
+/// in the pane call it before their effect. With no pane, as in the gone
+/// pane, it only runs the effect.
 struct PanePress: Sendable {
     let run: @MainActor @Sendable (() -> Void) -> Void
 
@@ -274,12 +277,14 @@ struct PanePress: Sendable {
     }
 
     /// claiming gives the press helper that the pane puts in the
-    /// environment of the update of the row `row`: every press of the list
-    /// in the comment above, and every link, fold and menu item of the pane
-    /// (`MoreLink`, the links of the header and of a package, the flaw rows
-    /// and their menu, the Dependabot item), calls it.
-    @MainActor static func claiming(row: Thing.ID, model: PanelModel) -> PanePress {
-        PanePress { effect in pressPane(row: row, model: model, effect) }
+    /// environment of the update that it shows (`pane`): every press of the
+    /// list in the comment above, and every link, fold and menu item of the
+    /// pane (`MoreLink`, the links of the header and of a package, the flaw
+    /// rows and their menu, the Dependabot item), calls it.
+    @MainActor static func claiming(
+        pane: PaneSight, model: PanelModel, checks: CheckController?, presenter: Presenter
+    ) -> PanePress {
+        PanePress { effect in pressPane(pane: pane, model: model, checks: checks, presenter: presenter, effect) }
     }
 }
 
@@ -316,13 +321,19 @@ private struct UpdateContent: View {
     let ignore: IgnoreController?
     /// The entries of the Docker group offer "Check again" (`PaneOffer`).
     let entryCheck: Bool
+    /// The editor lists that the pane keeps for each place (`EditorLists`).
+    @Binding var editorLists: EditorLists
     let reveal: (String) -> Void
 
+    /// The press helper of the pane (`PanePress`), which every press here
+    /// calls first.
+    @Environment(\.panePress) private var panePress
     /// Which folder of the plan is open.
     @State private var folding = PlanFolding()
     /// The editor list of the place of a repo. Asking macOS for it takes a
     /// Launch Services lookup, so it is made after the pane shows and when
-    /// the place changes, never in `body`.
+    /// the place changes, never in `body`, and the pane keeps it for each
+    /// place (`editorLists`).
     @State private var editors: [EditorApp] = []
     /// True once the editor list was asked for, so the "Dependabot" link of
     /// a repo with an editor never shows for a moment and then moves into
@@ -365,8 +376,8 @@ private struct UpdateContent: View {
             if fixBody.showsFlaws {
                 FlawList(
                     thing: thing, heading: parts.flawsHeading, showsAll: model.allFlaws == thing.id,
-                    showAll: { pressPane(row: row, model: model) { model.showAllFlaws(of: thing.id) } },
-                    fold: { pressPane(row: row, model: model) { model.foldFlaws(of: thing.id) } })
+                    showAll: { panePress { model.showAllFlaws(of: thing.id) } },
+                    fold: { panePress { model.foldFlaws(of: thing.id) } })
             }
         }
         .task(id: repoPlace(for: thing, open: open)) {
@@ -378,8 +389,9 @@ private struct UpdateContent: View {
     }
 
     /// dockerPane gives the sections of the Docker group, with the presses of
-    /// an entry, each of which makes the group row the person's choice first
-    /// (R810). An entry's "Check again" runs on that entry, with no tab
+    /// an entry, each of which runs through the press helper of the pane
+    /// (`PanePress`), which commits a preview of the search and makes the
+    /// group row the person's choice first (R810). An entry's "Check again" runs on that entry, with no tab
     /// (`pressEntryCheck`), and its "Ignore" only ignores it, as in the old
     /// group view: the selection stays on the group row while other entries
     /// show, and when the last one goes, the row leaves and the pane says
@@ -390,28 +402,33 @@ private struct UpdateContent: View {
         let tab = tab
         let model = model
         let presenter = presenter
+        let panePress = panePress
         return DockerPane(
             group: group, docker: model.dockerState(of: row), checks: states, ignored: presenter.dockerIgnoredRows,
             neverRuns: neverRuns, now: now, canCheck: entryCheck,
-            setState: { pressDockerState($0, row: row, model: model) },
+            setState: { state in panePress { pressDockerState(state, row: row, model: model) } },
             ignore: ignore.map { ignore in
                 { entry in
-                    Task {
-                        await pressEntryIgnore(
-                            entry, group: row, model: model, checks: checks, ignore: ignore, presenter: presenter)
+                    panePress {
+                        Task {
+                            await pressEntryIgnore(
+                                entry, group: row, model: model, checks: checks, ignore: ignore, presenter: presenter)
+                        }
                     }
                 }
             },
             checkAgain: { entry in
                 guard let checks else { return }
-                Task {
-                    await pressEntryCheck(
-                        entry, group: row, tab: tab, model: model, checks: checks, presenter: presenter)
+                panePress {
+                    Task {
+                        await pressEntryCheck(
+                            entry, group: row, tab: tab, model: model, checks: checks, presenter: presenter)
+                    }
                 }
             },
             showAgain: ignore.map { ignore in
                 { ignored in
-                    pressPane(row: row, model: model) {
+                    panePress {
                         Task { await pressShowAgain(ignored, ignore: ignore, presenter: presenter) }
                     }
                 }
@@ -427,12 +444,12 @@ private struct UpdateContent: View {
         return PaneEditor(
             actions: actions, editor: editor, fillsPrompt: takesClaudeLink(thing),
             open: { app in
-                pressPane(row: row, model: model) {
+                panePress {
                     let open = editorOpen(for: thing, folder: actions.folder, editor: app)
                     Task { await Opener.perform(open, with: app, on: WorkspacePlaces()) }
                 }
             },
-            pick: { app in pressPane(row: row, model: model) { pick(app) } })
+            pick: { app in panePress { pick(app) } })
     }
 
     /// loadEditors asks for the editor list of the place of a repo. Any other
@@ -443,7 +460,9 @@ private struct UpdateContent: View {
             editorsLoaded = true
             return
         }
-        editors = chooser.editors(folder: place.folder, repo: thing.location)
+        editors = editorLists.editors(folder: place.folder, repo: thing.location) { folder, repo in
+            chooser.editors(folder: folder, repo: repo)
+        }
         editorsLoaded = true
     }
 
@@ -458,6 +477,9 @@ private struct UpdateContent: View {
             return
         }
         chooser?.remember(app, repo: thing.location)
+        // The pick leads the list of this repo and, as the last choice, of
+        // every place, so no kept list is right any more.
+        editorLists.clear()
         let open = editorOpen(for: thing, folder: place.folder, editor: app)
         Task { await Opener.perform(open, with: app, on: WorkspacePlaces()) }
         loadEditors()

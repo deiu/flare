@@ -1,11 +1,12 @@
 import Foundation
 
 // The presses of the pane that act on the selection and on a controller
-// (plan of the two-part panel, Task 4; M13, M16, R808, R810). Each press is
-// one function that the pane and the tests both call, so a test proves the
-// order of its steps: the model learns of the press before the controller
-// acts, because the app applies the output before a check or an ignore ends.
-// Each press that waits for a controller and can move the selection (a
+// (plan of the two-part panel, Tasks 4 and 8; M13, M16, R808, R810), and
+// the keys and the search of the panel (Task 8, B10, M22). Each
+// press is one function that the pane, its keys and the tests all call, so a
+// test proves the order of its steps: the model learns of the press before
+// the controller acts, because the app applies the output before a check or
+// an ignore ends. Each press that waits for a controller and can move the selection (a
 // "Check again", Ignore, Undo, an entry's "Check again" or Ignore) settles
 // the model itself when the controller is done, so the end state does not
 // depend on whether the view settled first; "Next" of a held result settles
@@ -59,10 +60,22 @@ func panelOutputRows(_ presenter: Presenter) -> [UrgencyTab: [Thing.ID]] {
 
 /// settlePanel fits the selection of each tab to the rows that the output
 /// lists, the one settle of the panel: `PanelView` calls it at each new
-/// screen and at each open, and the presses when they end.
+/// screen and at each open, and the presses when they end. While the search
+/// is open, it also pins the preview: when the pick is nil (the words found
+/// nothing when they were typed) or no longer a result (a scan took the
+/// picked update out), the pick becomes the result that the preview shows
+/// now, the first result (`panelPreview`), or nil when there is none. A
+/// preview with no pick is the first result, so a later scan that adds a
+/// result above it would move the preview and the pane with no step of the
+/// person (R813, point 6); a later scan that lists the old pick again does
+/// not bring it back either.
 @MainActor
 func settlePanel(_ model: PanelModel, presenter: Presenter) {
     model.settle(rows: panelOutputRows(presenter))
+    if let search = model.search {
+        let preview = panelPreview(search.pick, in: presenter.panelSearchList(search.query))?.id
+        if preview != search.pick { model.pickResult(preview) }
+    }
 }
 
 /// pressCheckAgain is the whole press of "Check again" in the action bar:
@@ -145,15 +158,225 @@ func panelTabAfterPress(
     return followedTo
 }
 
-/// pressTab is a click on a tab of the tab bar, or on the way out of an
-/// empty tab: a step of the person, so it ends a held check result, as the
-/// tab bar of the popover does, and no running check keeps its tab any more
-/// (`PanelModel.tabChosen`).
+/// pressTab is a click on a tab of the tab bar, the keys 1, 2 and 3, a click
+/// on the way out of an empty tab, a notification that names a tab, or the
+/// commit of a preview of the search: a step of the person, so it ends a held
+/// check result, as the tab bar of the popover does, and no running check
+/// keeps its tab any more (`PanelModel.tabChosen`). It closes the search and
+/// leaves the Ignored list, as a tab does in the prototype (`tab()`): the
+/// person asks for the list of that tab.
 @MainActor
 func pressTab(_ tab: UrgencyTab, model: PanelModel, checks: CheckController?, presenter: Presenter) {
+    model.closeSearch()
+    model.showUpdates()
     checks?.dismissHeld()
     model.tabChosen()
     presenter.chooseTab(tab)
+}
+
+/// pressSearchButton is a click on the search button of the header: it
+/// opens the search, and closes it while its field shows (`sight`), as in
+/// the prototype.
+@MainActor
+func pressSearchButton(sight: PanelSight, model: PanelModel) {
+    if sight.searchShows {
+        model.closeSearch()
+    } else {
+        model.openSearch()
+    }
+}
+
+/// typeSearch keeps the words of the search field: the first result of the
+/// new words becomes the pick (`PanelModel.setQuery`), as the prototype's
+/// `selectFirst` at each input, so a later scan that adds a result above it
+/// does not move the preview, and the preview moves only when its update
+/// leaves the results (then the first result, `panelPreview`, which the
+/// next settle pins, `settlePanel`). Words that find nothing leave the pick
+/// nil until a settle finds a result.
+@MainActor
+func typeSearch(_ query: String, model: PanelModel, presenter: Presenter) {
+    model.setQuery(query, pick: panelPreview(nil, in: presenter.panelSearchList(query))?.id)
+}
+
+/// commitPreview is the first step of a press that acts on the result that
+/// the search previews (`pane.preview`): Ignore, Check again, the main
+/// button, and every press of the pane (`pressPane`). The update becomes
+/// the selection of its tab as a choice of the person, and then the press
+/// acts on that row by its own function, so after the action the person is
+/// on that update in its tab with the normal list, and every rule of R810
+/// holds (B10). A result in the tab that the panel shows is exactly a click
+/// on its row: the search closes, then `pressRow`, so a running check of
+/// another row keeps what a click would leave it. A result in another tab
+/// first makes that tab the person's choice (`pressTab`, which closes the
+/// search). With no preview, or a search that a press before this one
+/// already closed (a second press from the same drawn pane), it does
+/// nothing, so the second press only repeats the action, as a second click
+/// does.
+@MainActor
+func commitPreview(_ pane: PaneSight, model: PanelModel, checks: CheckController?, presenter: Presenter) {
+    guard let preview = pane.preview, model.search != nil else { return }
+    if preview.tab == panelShownTab(model: model, checks: checks, presenter: presenter) {
+        model.closeSearch()
+    } else {
+        pressTab(preview.tab, model: model, checks: checks, presenter: presenter)
+    }
+    pressRow(preview.id, tab: preview.tab, model: model, checks: checks, presenter: presenter)
+}
+
+/// pressStep is the key up or down (`command`): it takes the row of
+/// `panelStep` in the rows that the list draws (`sight.keyRows`), from the
+/// row that the list marks, or from the place of a gone result. A result of
+/// the search becomes the preview (`PanelModel.pickResult`), with no change
+/// of a tab, a selection or a held result (B10); a row of the tab is
+/// selected as a click does (`pressRow`), so a key ends a held result and
+/// makes its row the person's choice. A key that is off, or that moves
+/// nothing, does nothing.
+@MainActor
+func pressStep(
+    _ command: PanelCommand, sight: PanelSight, model: PanelModel, checks: CheckController?, presenter: Presenter
+) {
+    guard command.isEnabled(sight.keys),
+        let row = panelStep(command, rows: sight.keyRows, selection: sight.selection, gone: sight.gone)
+    else { return }
+    if row.result {
+        model.pickResult(row.id)
+    } else {
+        pressRow(row.id, tab: row.tab, model: model, checks: checks, presenter: presenter)
+    }
+}
+
+/// pressEscape is the key Escape, in the order of M22: it closes the search
+/// first, then leaves the Ignored list. While it is off (`isEnabled`) the
+/// panel gets the key and closes, as today; the stage 2 status view comes
+/// between the two.
+@MainActor
+func pressEscape(keys: PanelKeyState, model: PanelModel) {
+    guard PanelCommand.escape.isEnabled(keys) else { return }
+    if keys.searchShows {
+        model.closeSearch()
+    } else if model.mode == .ignored {
+        model.showUpdates()
+    }
+}
+
+/// PanelKeyEffects are the effects of the keys of the root that only a view
+/// has: the focus of the search field, a scan, the Settings window and the
+/// quit of the app. A test passes the effects that it watches.
+struct PanelKeyEffects {
+    var focusSearch: () -> Void = {}
+    var scanNow: () -> Void = {}
+    var settings: () -> Void = {}
+    var quit: () -> Void = {}
+}
+
+/// pressKey runs a key of the root (`PanelCommand.owner`) on what the panel
+/// shows (`sight`), while the key state of the root enables it: up and down
+/// (`pressStep`), 1 2 3 (`pressTab`), `/` and ⌘F open the search and give
+/// its field the focus, ⌘R scans, ⌘, opens Settings, ⌘Q quits, and Escape
+/// closes the search, then the Ignored list (`pressEscape`). The hidden
+/// buttons of the root and the walks of the tests both call it. The keys of
+/// the bar and of the note run their own presses (`pressBar`, `pressUndo`).
+@MainActor
+func pressKey(
+    _ command: PanelCommand, sight: PanelSight, model: PanelModel, checks: CheckController?, presenter: Presenter,
+    effects: PanelKeyEffects
+) {
+    guard command.owner == .root, command.isEnabled(sight.keys) else { return }
+    switch command {
+    case .up, .down: pressStep(command, sight: sight, model: model, checks: checks, presenter: presenter)
+    case .tab1, .tab2, .tab3:
+        if let tab = command.tab { pressTab(tab, model: model, checks: checks, presenter: presenter) }
+    case .search, .find:
+        // A field that shows already takes the focus here; a new field
+        // takes it when it shows (`SearchField`).
+        model.openSearch()
+        effects.focusSearch()
+    case .scanNow: effects.scanNow()
+    case .settings: effects.settings()
+    case .quit: effects.quit()
+    case .escape: pressEscape(keys: sight.keys, model: model)
+    case .mainButton, .ignore, .checkAgain, .undo: break
+    }
+}
+
+/// PanelBarPress is a press of the action bar: "Ignore", "Check again",
+/// "Next", or the end button (the open button, "Open in Claude", "Copy
+/// prompt"), whose effect only the bar has.
+enum PanelBarPress: Equatable {
+    case ignore, checkAgain, next, end
+
+    /// The press of the main button `main`.
+    init(main: PanelMainButton) {
+        self = main == .next ? .next : .end
+    }
+
+    /// The press of the key `command` of the bar, with the main button of
+    /// the bar (`main`), or nil for a key that is no key of the bar.
+    init?(_ command: PanelCommand, main: PanelMainButton?) {
+        switch command {
+        case .ignore: self = .ignore
+        case .checkAgain: self = .checkAgain
+        case .mainButton:
+            guard let main else { return nil }
+            self.init(main: main)
+        default: return nil
+        }
+    }
+}
+
+/// pressBar is the press of the action bar on what the pane shows (`pane`),
+/// the one place that chooses the press function, which the buttons of the
+/// bar, their keys (⌘I, ⌘K, Return) and Return in the focused search field
+/// all run. It reads the pane once, at the press, and a press that waits for
+/// nothing runs at once; a press that a second one follows in the same turn
+/// meets the state that the first left, as a second click does. A press on a
+/// preview of the search commits it first (`commitPreview`). "Ignore" acts
+/// only on the update of the pane (`pressIgnore`); "Check again" runs the
+/// check of the update (`pressCheckAgain`), or of a gone result
+/// (`pressGoneCheck`); "Next" ends a held result (`pressHeldNext`) or a gone
+/// result (`moveOn`), also of a Docker group with no entry left; the end
+/// button makes the row the person's choice (`pressPane`) and runs `effect`
+/// (it opens or copies). A press that does not fit what the pane shows does
+/// nothing. It does not decide what the bar offers: the bar draws only the
+/// buttons of `paneBar`, and a key of the bar is off without its button
+/// (`PanelKeyState.bar`). It gives the task of a press that waits for a
+/// controller (Ignore, Check again), else nil.
+@MainActor
+@discardableResult
+func pressBar(
+    _ press: PanelBarPress, pane: PaneSight, model: PanelModel, checks: CheckController?,
+    ignore: IgnoreController?, presenter: Presenter, now: Date, effect: () -> Void = {}
+) -> Task<Void, Never>? {
+    let commit = { commitPreview(pane, model: model, checks: checks, presenter: presenter) }
+    switch (press, pane.shown) {
+    case (.ignore, .update(let thing)):
+        guard let ignore else { return nil }
+        commit()
+        return Task {
+            await pressIgnore(thing, tab: pane.tab, model: model, checks: checks, ignore: ignore, presenter: presenter)
+        }
+    case (.checkAgain, .update(let thing)):
+        guard let checks else { return nil }
+        commit()
+        let target = panelCheckTarget(
+            thing: thing, row: pane.row(showing: thing), tab: pane.tab,
+            group: presenter.paneDockerGroup(thing, kept: false, now: now), output: presenter.output)
+        return Task { await pressCheckAgain(target, model: model, checks: checks, presenter: presenter) }
+    case (.checkAgain, .gone(let id)):
+        guard let checks else { return nil }
+        return Task { await pressGoneCheck(id, tab: pane.tab, model: model, checks: checks, presenter: presenter) }
+    case (.next, .update):
+        guard let checks else { return nil }
+        commit()
+        pressHeldNext(model: model, checks: checks, presenter: presenter)
+    case (.next, .gone), (.next, .noDockerEntryLeft):
+        model.moveOn(tab: pane.tab)
+    case (.end, .update):
+        pressPane(pane: pane, model: model, checks: checks, presenter: presenter, effect)
+    default:
+        break
+    }
+    return nil
 }
 
 /// panelTabAfterNext gives the tab that "Next" of a held result in `held`
@@ -192,21 +415,52 @@ func pressHeldNext(model: PanelModel, checks: CheckController, presenter: Presen
     }
 }
 
-/// pressRow is a click on a row of the list: the person's choice (M13).
-/// Every click, also on the row that shows, is a step, so it ends a held
-/// check result first, as a step of the card did (R674). A click on the row
-/// of a held result that the output no longer lists (a fixed update, put
-/// back at its place) only ends the hold: the gone result of that update
-/// then shows with "Next" (R810, a click on the held row), and the model
-/// never selects a row that its rows do not list. A click on the held row of
-/// a result that did not end the update selects it as any row.
+/// pressRow is a click on a row of the list, a step of up or down, or the
+/// commit of a preview: the person's choice (M13). Every click, also on the
+/// row that shows, is a step, so it ends a held check result first, as a
+/// step of the card did (R674). A click on a row is also a choice of its
+/// tab: when a held result or a running check kept the panel on a tab that
+/// the presenter left (a new thing came to a more urgent tab, R542, or a fix
+/// emptied the tab), that tab becomes the person's tab choice (`tabChosen`,
+/// `chooseTab`, the pair of `pressTab`), so the row that the person chose
+/// stays on screen when the hold ends. This holds for a click or a step on
+/// another row of that tab, and for a click on a held row that the output
+/// still lists. The tab of the panel is read before the hold ends, because
+/// the end of the hold changes it; the search and the Ignored list are not
+/// touched, because a row of the list shows only in the list of updates and
+/// the commit closed the search before.
+///
+/// A click on the row of a held result that the output no longer lists (a
+/// fixed update, put back at its place) only ends the hold: the model never
+/// selects a row that its rows do not list, and the gone result of that
+/// update then waits in its tab with "Next" (R810, a click on the held row).
+/// Such a click selects no row, so it chooses the tab as "Next" on the same
+/// result does (`panelTabAfterNext`): it stays in the tab of the result only
+/// when that tab lists rows again and the panel would show a less urgent
+/// tab; else the panel shows the tab of the presenter, and a fix that
+/// emptied the tab does not leave the person on an empty tab. A click on the
+/// held row of a result that did not end the update selects it as any row.
 @MainActor
 func pressRow(
     _ id: Thing.ID, tab: UrgencyTab, model: PanelModel, checks: CheckController?, presenter: Presenter
 ) {
     let heldRow = checks?.held.map { $0.id == id && $0.tab == tab } ?? false
+    let rows = panelOutputRows(presenter)[tab]
+    if heldRow, rows?.contains(id) != true {
+        checks?.dismissHeld()
+        let shown = panelShownTab(model: model, checks: checks, presenter: presenter)
+        if let next = panelTabAfterNext(held: tab, shown: shown, rows: rows) {
+            model.tabChosen()
+            presenter.chooseTab(next)
+        }
+        return
+    }
+    let keptTab = tab == panelShownTab(model: model, checks: checks, presenter: presenter) && tab != presenter.shownTab
     checks?.dismissHeld()
-    if heldRow, panelOutputRows(presenter)[tab]?.contains(id) != true { return }
+    if keptTab {
+        model.tabChosen()
+        presenter.chooseTab(tab)
+    }
     model.select(id, in: tab)
 }
 
@@ -266,7 +520,7 @@ func pressGoneCheck(
     _ id: Thing.ID, tab: UrgencyTab, model: PanelModel, checks: CheckController, presenter: Presenter
 ) async {
     // The bar shows the ring while the check runs, and the controller refuses
-    // a second check; a second press (the keys of a later task) must not
+    // a second check; a second press (a click and ⌘K in one turn) must not
     // settle or rename before the first check ends.
     guard let kept = presenter.lastShown(id), checks.state(for: id)?.isChecking != true else { return }
     await checks.check(kept.thing, shownAt: kept.shownAt, tab: nil, group: nil, after: { nil })
@@ -299,13 +553,18 @@ func pressUndo(
 
 /// pressPane runs a press of the pane that has no press function of its
 /// own (the main button, "Copy" of a command, "Show all N flaws", a plan
-/// folder or step that opens, the editor button, a link, a fold): it makes
-/// `row`, the row of the shown update, the person's choice before the press
-/// acts (R810, each press claims its row), so the order of SwiftUI gestures
-/// never matters. The views pass the effect; a test passes none.
+/// folder or step that opens, the editor button, a link, a fold, and each
+/// press of the Docker pane): it commits a preview of the search first
+/// (`commitPreview`), then makes the row of the pane (`pane.row`) the
+/// person's choice before the press acts (R810, each press claims its row),
+/// so the order of SwiftUI gestures never matters. The views pass the
+/// effect; a test passes none.
 @MainActor
-func pressPane(row: Thing.ID?, model: PanelModel, _ effect: () -> Void = {}) {
-    if let row { model.claim(row) }
+func pressPane(
+    pane: PaneSight, model: PanelModel, checks: CheckController?, presenter: Presenter, _ effect: () -> Void = {}
+) {
+    commitPreview(pane, model: model, checks: checks, presenter: presenter)
+    if let row = pane.row { model.claim(row) }
     effect()
 }
 

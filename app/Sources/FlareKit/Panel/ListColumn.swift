@@ -1,29 +1,27 @@
 import SwiftUI
 
 // The list column of the panel (prototype `.queue`): the header
-// (`ListHeader`), then what `panelList` says: the three tabs with their
-// counts, the progress line and the groups of the shown tab; the Ignored
-// list with its back row; the dim rows of the first scan; the all clear list
-// with "Fixed lately"; or nothing. The status zone (`StatusZoneSlot`) ends
-// the column in every state. The numbers are those of style.css: a header
-// of 50 points, tabs of 28 points in a soft track, group headings of 28
-// points, rows of 36 points. The rows scroll inside the fixed height of the
-// panel; the no-code row stays under them, above the status zone (B12).
+// (`ListHeader`), then what `panelList` says: the search field while the
+// search shows (Task 8), the three tabs with their counts, the progress line
+// and the groups of the shown tab, or the results of the search by tab; the
+// Ignored list with its back row; the dim rows of the first scan; the all
+// clear list with "Fixed lately"; or nothing. The status zone
+// (`StatusZoneSlot`) ends the column in every state. The numbers are those
+// of style.css: a header of 50 points, a search field of 30, tabs of 28
+// points in a soft track, group headings of 28 points, rows of 36 points.
+// The rows scroll inside the fixed height of the panel; the no-code row
+// stays under them, above the status zone (B12).
 
 /// ListColumn is the left part of the panel. `Footer` is the status zone,
 /// which the root makes, because it reads the controllers of the root.
 struct ListColumn<Footer: View>: View {
     @ObservedObject var presenter: Presenter
     @ObservedObject var model: PanelModel
-    /// The tab whose rows show: the tab of the press while a check holds a
-    /// result (`cardTab`), else the shown tab.
-    let tab: UrgencyTab
-    /// The groups of `tab` (`Presenter.panelGroups`), the same that the
-    /// selection settles on.
-    let groups: [ReasonGroup]
-    /// The row that the list marks (`panelSelection`): the row of a held
-    /// result while it draws, else the model's selection.
-    let selection: Thing.ID?
+    /// What the panel shows (`Presenter.panelSight`): the list, the offer
+    /// of the header, the search, the tab with its groups, and the row that
+    /// the list marks (the row of a held result while it draws, the preview
+    /// while results of the search show, else the model's selection).
+    let sight: PanelSight
     /// The held check result, whose row stays in place (M16).
     let held: HeldCard?
     let checks: CheckController?
@@ -33,10 +31,6 @@ struct ListColumn<Footer: View>: View {
     let noCodeFolders: Bool
     /// Opens the Folders tab of Settings, for "Add folders…".
     let addFolders: () -> Void
-    /// What the list shows (`panelList`).
-    let list: PanelList
-    /// What the header offers (`panelHeaderOffer`).
-    let offer: PanelHeaderOffer
     /// The version of a ready update of Flare, or nil.
     let update: String?
     let installUpdate: () -> Void
@@ -45,20 +39,46 @@ struct ListColumn<Footer: View>: View {
     /// The time of the second line of "Fixed lately"; a render test fixes
     /// it.
     let now: Date
+    /// The words of the search field.
+    let query: Binding<String>
+    let searchFocused: FocusState<Bool>.Binding
+    /// Opens the search, or closes it while it shows: the search button.
+    let toggleSearch: () -> Void
+    /// Runs a key that the search field takes (up, down, Escape), as the
+    /// hidden buttons of the root run it.
+    let key: (PanelCommand) -> Void
+    /// Return in the focused search field (`SearchField`).
+    let submit: () -> Void
     let footer: Footer
+
+    private var tab: UrgencyTab { sight.tab }
+    private var groups: [ReasonGroup] { sight.groups }
+    private var selection: Thing.ID? { sight.selection }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ListHeader(
-                lit: lit, offer: offer, scanning: presenter.screen.scanning, update: update,
-                installUpdate: installUpdate, scanNow: scanNow, menu: menu)
-            switch list {
+                lit: lit, offer: sight.offer, scanning: presenter.screen.scanning, update: update,
+                installUpdate: installUpdate, scanNow: scanNow, searchOn: sight.searchShows, toggleSearch: toggleSearch,
+                menu: menu)
+            switch sight.list {
             case .updates:
-                PanelTabBar(presenter: presenter, model: model, shown: tab, checks: checks)
-                if let progress = panelProgress(tab: tab, progress: presenter.progress) {
-                    PanelProgressLine(progress: progress)
+                if sight.searchShows {
+                    SearchField(query: query, focused: searchFocused, key: key, submit: submit)
                 }
-                updates
+                PanelTabBar(presenter: presenter, model: model, shown: sight.raisedTab, checks: checks)
+                switch sight.search {
+                case .off:
+                    if let progress = panelProgress(tab: tab, progress: presenter.progress) {
+                        PanelProgressLine(progress: progress)
+                    }
+                    updates
+                case .results(let results):
+                    searchResults(results)
+                case .noMatch(let total):
+                    ListNote(title: PanelSearchWords.noMatch, line: PanelSearchWords.searched(total))
+                    Spacer(minLength: 0)
+                }
                 if noCodeFolders {
                     PanelNoCodeRow(add: addFolders)
                 }
@@ -110,10 +130,10 @@ struct ListColumn<Footer: View>: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if let empty = panelEmptyTab(tab, state: presenter.screen.state, rows: groups.flatMap(\.ids)) {
-                        EmptyTabNote(tab: empty)
+                        ListNote(title: empty.emptyTitle, line: CalmPane.line)
                     }
                     ForEach(groups, id: \.sign.code) { group in
-                        GroupHeading(group: group)
+                        ListHeading(title: group.title, count: group.ids.count, color: color(of: group))
                         ForEach(group.ids, id: \.self) { id in
                             if let thing = presenter.panelThing(id, held: held) {
                                 UpdateRow(
@@ -148,6 +168,56 @@ struct ListColumn<Footer: View>: View {
             }
         }
         .frame(maxHeight: .infinity)
+    }
+
+    /// The results of the search (B10): one list with the tab names as
+    /// headings, with no color, and the rows of each tab in the order of the
+    /// engine. The list marks the preview (`panelPreview`) and scrolls it
+    /// into view, as the list of a tab does; a click makes a row the preview
+    /// (`PanelModel.pickResult`), which changes no tab and no selection.
+    private func searchResults(_ results: [(tab: UrgencyTab, ids: [Thing.ID])]) -> some View {
+        let selected = selection
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(results.indices, id: \.self) { at in
+                        let result = results[at]
+                        ListHeading(title: result.tab.title, count: result.ids.count, color: PanelTheme.t3)
+                        ForEach(result.ids, id: \.self) { id in
+                            if let thing = presenter.thing(id) {
+                                UpdateRow(
+                                    thing: thing,
+                                    end: panelRowEnd(thing, main: presenter.dockerGroup(id)?.main, held: held),
+                                    selected: selected == id
+                                ) {
+                                    model.pickResult(id)
+                                }
+                                .id(id)
+                            }
+                        }
+                    }
+                }
+                .padding(.top, 6)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 10)
+            }
+            .scrollIndicators(.automatic)
+            .onChange(of: selected, initial: true) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    /// The color of the heading of a group: only the heading of a threat has
+    /// a color (O7, B6), by `panelTone(of:)`, so "Not sure" and an unknown
+    /// code are calm.
+    private func color(of group: ReasonGroup) -> Color {
+        switch panelTone(of: group) {
+        case .attack: PanelTheme.attack
+        case .critical: PanelTheme.critical
+        case .calm: PanelTheme.t3
+        }
     }
 
     /// The all clear list (M11): "Fixed lately" with the things that a scan
@@ -331,8 +401,9 @@ private struct EmberGlow: View {
 private struct PanelTabBar: View {
     @ObservedObject var presenter: Presenter
     let model: PanelModel
-    /// The tab that shows raised: the tab of the rows (`panelTab`).
-    let shown: UrgencyTab
+    /// The tab that shows raised: the tab of the rows (`panelTab`), or nil
+    /// while the results of a search show.
+    let shown: UrgencyTab?
     let checks: CheckController?
 
     var body: some View {
@@ -351,7 +422,8 @@ private struct PanelTabBar: View {
         let isShown = shown == tab
         return Button {
             // A tab change is a step of the person, so it ends a held check
-            // result, as the tab bar of the popover does (`pressTab`).
+            // result, as the tab bar of the popover does, and it closes the
+            // search, as in the prototype (`pressTab`).
             pressTab(tab, model: model, checks: checks, presenter: presenter)
         } label: {
             HStack(spacing: 6) {
@@ -418,21 +490,22 @@ private struct PanelProgressLine: View {
     }
 }
 
-/// GroupHeading is the engine's reason label of a group and its count
-/// (prototype `.grp`). Only the heading of a threat has a color (O7, B6):
-/// the tone is `panelTone(of:)` of the group, so "Not sure" and an unknown
-/// code are calm. The count is `t3`, not the prototype's `t4`, which
-/// is for marks only.
-private struct GroupHeading: View {
-    let group: ReasonGroup
+/// ListHeading is a heading of the list and its count (prototype `.grp`):
+/// the engine's reason label of a group, or the name of a tab over the
+/// results of the search. The count is `t3`, not the prototype's `t4`,
+/// which is for marks only.
+private struct ListHeading: View {
+    let title: String
+    let count: Int
+    let color: Color
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(group.title)
+            Text(title)
                 .font(PanelTheme.font(.caption, .semibold))
                 .foregroundStyle(color)
                 .lineLimit(1)
-            Text("\(group.ids.count)")
+            Text("\(count)")
                 .font(PanelTheme.font(.caption, .medium))
                 .monospacedDigit()
                 .foregroundStyle(PanelTheme.t3)
@@ -445,28 +518,22 @@ private struct GroupHeading: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
-
-    private var color: Color {
-        switch panelTone(of: group) {
-        case .attack: PanelTheme.attack
-        case .critical: PanelTheme.critical
-        case .calm: PanelTheme.t3
-        }
-    }
 }
 
-/// EmptyTabNote is the calm block of an empty tab in the list (prototype
-/// `.q-empty`): the tab's title and the line of today's block. The pane shows
-/// the same block with its ways out (`CalmPane`).
-private struct EmptyTabNote: View {
-    let tab: UrgencyTab
+/// ListNote is a calm block of the list (prototype `.q-empty`): the calm
+/// block of an empty tab, with the tab's title and the line of today's block
+/// (the pane shows the same block with its ways out, `CalmPane`), or the
+/// words of a search that found nothing.
+private struct ListNote: View {
+    let title: String
+    let line: String
 
     var body: some View {
         VStack(spacing: 10) {
-            Text(tab.emptyTitle)
+            Text(title)
                 .font(PanelTheme.font(.body, .semibold))
                 .foregroundStyle(PanelTheme.t1)
-            Text(CalmPane.line)
+            Text(line)
                 .font(PanelTheme.font(.small))
                 .foregroundStyle(PanelTheme.t3)
         }

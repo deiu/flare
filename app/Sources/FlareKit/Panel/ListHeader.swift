@@ -2,8 +2,10 @@ import AppKit
 import SwiftUI
 
 // The header of the list column (prototype `.q-head`; plan of the two-part
-// panel, Task 7): the mark, "Flare", the "Update" pill of a ready update
-// (O5), the search button, the scan button and the more menu (B16). It is 50
+// panel, Tasks 7 and 8): the mark, "Flare", the "Update" pill of a ready
+// update (O5), the search button, the scan button and the more menu (B16).
+// The tooltips and the menu show the signs of the keys of `PanelCommand`, as
+// the prototype does ("Search (/)", "Scan now (⌘R)", "⌘," and "⌘Q"). It is 50
 // points high, with the prototype's padding of 16 points at the left and 10
 // at the right. The time of the last scan is not here any more: it moved to
 // the status line at the bottom of the list (O4). What the header offers is
@@ -22,6 +24,10 @@ struct ListHeader: View {
     let update: String?
     let installUpdate: () -> Void
     let scanNow: () -> Void
+    /// The search field shows: the search button looks pressed.
+    let searchOn: Bool
+    /// Opens the search, or closes it while it shows.
+    let toggleSearch: () -> Void
     let menu: PanelMenuActions
 
     var body: some View {
@@ -36,9 +42,10 @@ struct ListHeader: View {
                 UpdatePill(version: update, action: installUpdate)
             }
             if offer.search {
-                // Task 8 gives the search its field and its keys; until then
-                // the button is in its place and does nothing.
-                HeaderIconButton(symbol: "magnifyingglass", help: "Search", action: {})
+                // A second click closes the search, as in the prototype.
+                HeaderIconButton(
+                    symbol: "magnifyingglass", label: "Search", help: PanelCommand.search.help("Search"),
+                    pressed: searchOn, action: toggleSearch)
             }
             if offer.scan {
                 ScanButton(scanning: scanning, action: scanNow)
@@ -98,21 +105,28 @@ private struct UpdatePill: View {
 }
 
 /// HeaderIconButton is a glyph button of the header (prototype `.icon-btn`):
-/// 28 by 28 points, the glyph in `t3`, and `t1` on the hover fill.
+/// 28 by 28 points, the glyph in `t3`, and `t1` on the hover fill. A pressed
+/// button (the search while it shows, prototype `[aria-pressed="true"]`) has
+/// the `soft` fill and the glyph in `t1`.
 private struct HeaderIconButton: View {
     let symbol: String
+    /// The words that VoiceOver reads, with no key sign.
+    let label: String
+    /// The tooltip, with the sign of the key.
     let help: String
+    var pressed = false
     let action: () -> Void
     @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
-            HeaderGlyph(symbol: symbol, hovered: hovered)
+            HeaderGlyph(symbol: symbol, hovered: hovered, pressed: pressed)
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .help(help)
-        .accessibilityLabel(help)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(pressed ? .isSelected : [])
     }
 }
 
@@ -121,14 +135,16 @@ private struct HeaderIconButton: View {
 private struct HeaderGlyph: View {
     let symbol: String
     let hovered: Bool
+    var pressed = false
 
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(hovered ? PanelTheme.t1 : PanelTheme.t3)
+            .foregroundStyle(hovered || pressed ? PanelTheme.t1 : PanelTheme.t3)
             .frame(width: 28, height: 28)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hovered ? PanelTheme.hover : .clear))
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(pressed ? PanelTheme.soft : hovered ? PanelTheme.hover : .clear))
             .contentShape(Rectangle())
             .accessibilityHidden(true)
     }
@@ -159,8 +175,9 @@ private struct ScanButton: View {
         .buttonStyle(.plain)
         .disabled(scanning)
         .onHover { hovered = $0 }
-        // Today's words of the button, also in its two states.
-        .help(scanning ? "Scanning" : "Scan now")
+        // Today's words of the button, also in its two states, and the sign
+        // of its key, as the prototype's tooltip has it.
+        .help(scanning ? "Scanning" : PanelCommand.scanNow.help("Scan now"))
         .accessibilityLabel(scanning ? "Scanning" : "Scan now")
     }
 }
@@ -176,12 +193,16 @@ extension EnvironmentValues {
 /// MoreMenu is the last button of the header (B16): "Settings…", "Ignored
 /// updates" (off while nothing is ignored), "Update to Flare <version>…"
 /// while an update is ready (the item of the old gear menu), and "Quit
-/// Flare" after a line. "Keep open in a window" comes with stage 3 (O8). The keys of Settings and Quit come with
-/// the key map of Task 8 (`PanelCommand`).
+/// Flare" after a line. "Keep open in a window" comes with stage 3 (O8).
+/// "Settings…" and "Quit Flare" show the signs of their keys (`PanelCommand`,
+/// B16), as the items of the old gear did.
 ///
 /// The menu takes the button look of SwiftUI and not the pop-up button of
 /// AppKit, as the old gear did: SwiftUI draws the glyph, so the render tests
-/// draw it too.
+/// draw it too. The key of an item is meant to work only while the menu is
+/// open, so that ⌘, and ⌘Q never run twice next to the hidden buttons of the
+/// root; no test can show it, and the owner's live check of the panel must
+/// show it.
 private struct MoreMenu: View {
     let update: String?
     /// "Ignored updates" is on (`PanelHeaderOffer.ignored`).
@@ -193,6 +214,7 @@ private struct MoreMenu: View {
     var body: some View {
         Menu {
             Button(action: actions.settings) { Label("Settings…", systemImage: "gearshape") }
+                .keyboardShortcut(PanelCommand.settings.key, modifiers: PanelCommand.settings.modifiers)
             Button(action: actions.ignored) { Label("Ignored updates", systemImage: "eye.slash") }
                 .disabled(!ignoredOn)
             if let update {
@@ -202,6 +224,7 @@ private struct MoreMenu: View {
             }
             Divider()
             Button(action: actions.quit) { Label("Quit Flare", systemImage: "power") }
+                .keyboardShortcut(PanelCommand.quit.key, modifiers: PanelCommand.quit.modifiers)
         } label: {
             HeaderGlyph(symbol: "ellipsis", hovered: hovered)
         }

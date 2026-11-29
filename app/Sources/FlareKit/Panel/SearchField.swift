@@ -1,0 +1,75 @@
+import SwiftUI
+
+// The search field under the header of the list (prototype `.q-search`; plan
+// of the two-part panel, Task 8, B9, B10): 30 points high, a soft fill with a
+// corner of 8, the glyph and the placeholder in `t3`, the words in `t1`, and a
+// ring of `accentLine` while it has the focus. It takes the focus when it
+// shows, as the prototype's search does, so the person types at once. While
+// it has the focus, 1 2 3, `/`, ⌘I, ⌘K and ⌘Z are off, so the field takes
+// them (B9, `PanelCommand.isEnabled`); up, down, Return and Escape still act.
+// The field also runs up, down and Escape itself, with the same function as
+// the hidden buttons of the root, in case the field takes those keys before
+// the buttons do (only a live check can show which one takes them); a key
+// that one of the two takes does not reach the other. Return is the field's
+// own while it has the focus: the hidden Return button is off then, and the
+// submit of the field presses the main button of the bar (`submit`), so one
+// press of Return runs once.
+
+/// SearchField is the field of the search.
+struct SearchField: View {
+    @Binding var query: String
+    var focused: FocusState<Bool>.Binding
+    /// Runs a key that the field takes: up, down or Escape.
+    let key: (PanelCommand) -> Void
+    /// Return in the field: the main button of the bar.
+    let submit: () -> Void
+    /// Stands in for the focus in a render, which has no focus.
+    @Environment(\.panelSearchFocused) private var renderFocused
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(PanelTheme.t3)
+                .accessibilityHidden(true)
+            TextField(
+                "", text: $query,
+                prompt: Text(PanelSearchWords.placeholder).foregroundStyle(PanelTheme.t3)
+            )
+            .textFieldStyle(.plain)
+            .font(PanelTheme.font(.body))
+            .foregroundStyle(PanelTheme.t1)
+            .focused(focused)
+            .accessibilityLabel(PanelSearchWords.placeholder)
+            .onKeyPress(.upArrow) {
+                key(.up)
+                return .handled
+            }
+            .onKeyPress(.downArrow) {
+                key(.down)
+                return .handled
+            }
+            .onExitCommand { key(.escape) }
+            .onSubmit(submit)
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 30)
+        .background(shape.fill(PanelTheme.soft))
+        .overlay {
+            if renderFocused ?? focused.wrappedValue {
+                shape.strokeBorder(PanelTheme.accentLine, lineWidth: 1.5)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        .onAppear { focused.wrappedValue = true }
+    }
+}
+
+extension EnvironmentValues {
+    /// panelSearchFocused stands in for the focus of the search field, for a
+    /// render test only: a window that never shows gives no focus, and the
+    /// render of the focused field must show its ring.
+    @Entry var panelSearchFocused: Bool? = nil
+}

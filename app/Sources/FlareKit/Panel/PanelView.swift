@@ -57,6 +57,16 @@ public struct PanelView: View {
     /// Docker.app as the last look-up found it, asked each time the panel
     /// shows for the reason of `claudeApp`.
     @State private var dockerApp: URL?
+    /// The search field has the focus (B9).
+    @FocusState private var searchFocused: Bool
+    /// The editor lists of the places of repos, kept while the panel shows
+    /// and cleared at each open (`EditorLists`).
+    @State private var editorLists = EditorLists()
+    /// The open request of Return in the focused search field, which the
+    /// action bar of its pane answers once (`PanelSubmit`), and the token of
+    /// the last request.
+    @State private var submit: PanelSubmit?
+    @State private var submitTokens = 0
 
     /// Makes the panel. The parameters are those of PopoverView (B3), and
     /// mean what they mean there, with `model` in place of its router: the
@@ -116,6 +126,7 @@ public struct PanelView: View {
                 panelOpen(true)
                 claudeApp = findClaude?()
                 dockerApp = findDocker?()
+                editorLists.clear()
                 // A show after "Open Settings" is the person's return from
                 // System Settings, so the one check of the Mac area runs
                 // here, never on a draw (R768). Only a shown output may
@@ -158,33 +169,47 @@ public struct PanelView: View {
     }
 
     private var content: some View {
-        // A held check result keeps the tab of the press, which the result
-        // may have emptied, so the shown tab moved (R674); the list and the
-        // pane show that tab until the result goes, and while the check
-        // still runs (`panelTab`).
+        // What the panel shows comes from one function (`panelSight`): the
+        // list, the search, the tab that a held check result or a running
+        // check keeps (R674, `panelTab`), the row that the list marks, the
+        // pane and the key state of the root. The keys read the same sight at
+        // a press, so a key acts on what the person sees.
         let held = checks?.held
-        let tab = panelTab(held: held, shown: presenter.shownTab, kept: model.keptTab)
-        let groups = presenter.panelGroups(of: tab, held: held, presses: model.presses)
-        let rows = groups.flatMap(\.ids)
-        // While a held result draws, its row is the selection that the list
-        // marks and the pane shows (R800); while the pane keeps the update
-        // of a running check, the list marks no row.
-        let selection = panelSelection(
-            tab: tab, selected: model.selected[tab], held: held, state: presenter.screen.state, rows: rows,
-            kept: presenter.panelKept(in: tab, model: model)?.row)
+        let sight = presenter.panelSight(
+            model: model, held: held, notice: notice != nil, searchFocused: searchFocused)
         let screen = presenter.screen
+        let perform: (PanelCommand) -> Void = { command in
+            pressKey(
+                command, sight: sight, model: model, checks: checks, presenter: presenter,
+                effects: PanelKeyEffects(
+                    focusSearch: { searchFocused = true }, scanNow: scanNow,
+                    settings: { presentSettings(at: .top) }, quit: quit))
+        }
         return HStack(spacing: 0) {
             ListColumn(
-                presenter: presenter, model: model, tab: tab, groups: groups, selection: selection, held: held,
+                presenter: presenter, model: model, sight: sight, held: held,
                 checks: checks, ignore: ignore, noCodeFolders: noCodeFolders, addFolders: showFolders,
-                list: panelList(mode: model.mode, screen: screen, notice: notice != nil, rows: rows),
-                offer: panelHeaderOffer(
-                    state: screen.state, notice: notice != nil, ignoredCount: presenter.ignoredCount),
                 update: update,
                 installUpdate: installUpdate, scanNow: scanNow,
                 menu: PanelMenuActions(
                     settings: { presentSettings(at: .top) }, ignored: model.showIgnored, quit: quit),
                 now: now,
+                query: Binding(
+                    get: { model.search?.query ?? "" }, set: { typeSearch($0, model: model, presenter: presenter) }),
+                searchFocused: $searchFocused,
+                toggleSearch: { pressSearchButton(sight: sight, model: model) },
+                key: perform,
+                submit: {
+                    // The field sends a request only while it has the focus
+                    // and the search shows; a new request drops the old one.
+                    // The sight is made now, not taken from the last draw: a
+                    // letter typed just before Return has changed the
+                    // preview already, and the request must name it.
+                    submitTokens += 1
+                    let pressed = presenter.panelSight(
+                        model: model, held: checks?.held, notice: notice != nil, searchFocused: searchFocused)
+                    submit = panelSubmitRequest(sight: pressed, token: submitTokens)
+                },
                 footer: StatusZoneSlot(
                     teller: teller, dockerLaunch: dockerLaunch, chromeAccess: chromeAccess,
                     inputs: StatusInputs(
@@ -200,14 +225,21 @@ public struct PanelView: View {
             )
             .frame(width: PanelTheme.listWidth)
             Pane(
-                presenter: presenter, model: model, tab: tab, rows: rows, selection: selection, held: held,
+                presenter: presenter, model: model, sight: sight.pane,
                 now: now, exists: exists, claude: claudeApp, chooser: chooser, checks: checks, ignore: ignore,
                 choose: { choice in
                     // A way out of an empty tab shows the updates of that
-                    // tab, also when the list showed the Ignored list.
-                    model.showUpdates()
+                    // tab, also when the list showed the Ignored list
+                    // (`pressTab`).
                     pressTab(choice, model: model, checks: checks, presenter: presenter)
-                }, notice: notice, noCodeFolders: noCodeFolders)
+                }, notice: notice, noCodeFolders: noCodeFolders, keys: sight.keys, submit: submit,
+                answered: { token in if submit?.token == token { submit = nil } },
+                editorLists: $editorLists)
+        }
+        // The keys of the list and of the app; the action bar and the note
+        // of an Ignore hold their own (`PanelCommand.owner`).
+        .background {
+            KeyButtons(owner: .root, state: sight.keys, perform: perform)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PanelTheme.ink1)
@@ -219,6 +251,21 @@ public struct PanelView: View {
         // (R810), so a held result that comes or goes changes no selection.
         .onChange(of: panelOutputRows(presenter), initial: true) { _, _ in
             settlePanel(model, presenter: presenter)
+        }
+        // A search that closes gives the focus back, so the tab keys and
+        // the ⌘ keys of the bar are not left off when the focus state does
+        // not reset as the field leaves the view tree (B9).
+        .onChange(of: sight.searchShows) { _, shows in
+            if !shows {
+                searchFocused = false
+                submit = nil
+            }
+        }
+        // A request that no bar answered goes when the pane shows another
+        // update or gone result (`panelSubmitKey`), so it never acts when the
+        // person comes back to its pane.
+        .onChange(of: panelSubmitKey(sight.pane)) { _, key in
+            submit = panelSubmitKept(submit, key: key)
         }
     }
 

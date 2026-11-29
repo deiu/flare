@@ -131,6 +131,22 @@ import Foundation
 
     /// What the list column shows.
     @Published private(set) var mode: Mode = .updates
+    /// Search is the search of the list column while it is open (Task 8,
+    /// B10): its words, and the result that the person picked.
+    struct Search: Equatable {
+        /// The words of the field, "" for an empty field.
+        var query: String
+        /// The result that the words gave first, or that the person picked
+        /// with up, down or a click, or nil while the words find nothing. A
+        /// settle makes it the first result when it is nil or no longer a
+        /// result (`settlePanel`). The search shows it in the pane, the
+        /// preview (`panelPreview`), with no change of the selection of a
+        /// tab.
+        var pick: Thing.ID?
+    }
+
+    /// The search, or nil while it is closed.
+    @Published private(set) var search: Search?
     /// The last "Check again" press of each checked ID, whose place a held
     /// result of the same check takes in the tab of its press (`panelGroups`,
     /// M16). It is keyed by the checked ID (`HeldCard.snapshot.id`) and not
@@ -204,18 +220,21 @@ import Foundation
     /// show(tab:) shows the updates of `tab`: a banner of several Urgent
     /// items, or a summary with more news than one item, names a tab and no
     /// one update (spec Part 2, point 3, and Part 2b, point 4). The Ignored
-    /// list leaves, as the old router dropped the views that were open.
+    /// list and the search leave, as the old router dropped the views that
+    /// were open.
     public func show(tab: UrgencyTab) {
         mode = .updates
+        search = nil
         requestedTab = tab
     }
 
     /// openHealth asks for the Health tab of the Settings window, and shows
-    /// the updates in the panel behind it, as the old router showed the main
-    /// view. A tab request that the panel has not taken yet is from an
-    /// earlier click; it must not move the tab under this one.
+    /// the updates in the panel behind it with no search, as the old router
+    /// showed the main view. A tab request that the panel has not taken yet
+    /// is from an earlier click; it must not move the tab under this one.
     public func openHealth() {
         mode = .updates
+        search = nil
         requestedTab = nil
         healthRequested = true
     }
@@ -271,8 +290,43 @@ import Foundation
     }
 
     /// showIgnored shows the Ignored list in the list column ("Ignored N").
+    /// The search closes, as in the prototype: the Ignored list has no
+    /// search.
     func showIgnored() {
         mode = .ignored
+        search = nil
+    }
+
+    /// openSearch shows the search field, with the query that it has, and
+    /// the updates under it: the prototype leaves the Ignored list for the
+    /// search.
+    func openSearch() {
+        mode = .updates
+        if search == nil { search = Search(query: "") }
+    }
+
+    /// closeSearch hides the search field and forgets its query and its
+    /// pick: Escape, the search button, a tab choice (`pressTab`), and the
+    /// first press that acts on the preview (`commitPreview`). Nothing else
+    /// changes, because browsing the results changed nothing else.
+    func closeSearch() {
+        search = nil
+    }
+
+    /// setQuery keeps the words of the search field while it shows, with
+    /// `pick`, the first result of the new words (`typeSearch`), as the
+    /// prototype's `selectFirst` at each input.
+    func setQuery(_ query: String, pick: Thing.ID?) {
+        guard search != nil else { return }
+        search = Search(query: query, pick: pick)
+    }
+
+    /// pickResult keeps the result that up, down or a click picked, or the
+    /// result that a settle pins (`settlePanel`), while the search shows. It
+    /// changes no selection of a tab.
+    func pickResult(_ id: Thing.ID?) {
+        guard search != nil else { return }
+        search?.pick = id
     }
 
     /// showUpdates shows the updates of the shown tab again (the back row of

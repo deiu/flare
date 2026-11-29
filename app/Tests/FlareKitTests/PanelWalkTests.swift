@@ -209,21 +209,23 @@ final class PanelWalk {
         presenter.panelGroups(of: tab, held: checks.held, presses: model.presses).flatMap(\.ids)
     }
 
-    /// The row that the list marks in the shown tab.
-    var marked: Thing.ID? { listMark(tab) }
+    /// The row that the list marks (`PanelSight.selection`): the preview
+    /// while results of the search show.
+    var marked: Thing.ID? { sight.selection }
 
+    /// listMark is the row that the list would mark in `tab`.
     func listMark(_ tab: UrgencyTab) -> Thing.ID? {
         panelSelection(
             tab: tab, selected: model.selected[tab], held: checks.held, state: presenter.screen.state, rows: rows(tab),
             kept: presenter.panelKept(in: tab, model: model)?.row)
     }
 
-    /// The pane of the shown tab in short words: "gone " for a gone result,
-    /// the ID, the kind of its result block, "checking" while its check
-    /// runs and "next" when the bar's main button is "Next"; "none left" for
-    /// the Docker group with no entry left; "empty" for an empty tab; the
-    /// words of the state for a pane with no update ("all clear", "first
-    /// scan", "needs update", "notice"), and "nothing" for none.
+    /// The pane in short words: "gone " for a gone result, the ID, the kind
+    /// of its result block, "checking" while its check runs and "next" when
+    /// the bar's main button is "Next"; "none left" for the Docker group with
+    /// no entry left; "empty" for an empty tab; the words of the state for a
+    /// pane with no update ("all clear", "first scan", "needs update",
+    /// "notice"), and "nothing" for none.
     var pane: String {
         switch shown {
         case .update(let thing):
@@ -252,19 +254,16 @@ final class PanelWalk {
         }
     }
 
-    /// shown is what the pane of the shown tab shows, as the pane asks it.
-    private var shown: PaneShown {
-        let tab = tab
-        return presenter.paneShown(
-            tab: tab, selection: listMark(tab), rows: rows(tab), held: checks.held, model: model)
-    }
+    /// shown is what the pane shows, as the root gives it to the pane.
+    private var shown: PaneShown { sight.pane.shown }
 
     /// describe gives the short words of the pane of one update.
     private func describe(_ thing: Thing, kept: Bool) -> String {
-        let held = checks.held
+        let pane = sight.pane
+        let held = pane.held
         let group = presenter.paneDockerGroup(thing, kept: kept, now: walkStart)
         let check = panelShownCheck(thing: thing, groupMain: group?.main, held: held) { self.checks.state(for: $0) }
-        let id = listMark(tab) ?? thing.id
+        let id = pane.row ?? thing.id
         let result = paneTopResult(
             check: check, thing: thing, group: group, docker: model.dockerState(of: id),
             state: { self.checks.state(for: $0) }, now: walkStart)
@@ -300,7 +299,7 @@ final class PanelWalk {
         guard let thing = paneThing else { return [] }
         let offer = presenter.paneOffer(for: shown, canIgnore: true, canCheck: true)
         let group = presenter.paneDockerGroup(thing, kept: offer.kept, now: walkStart)
-        let check = panelShownCheck(thing: thing, groupMain: group?.main, held: checks.held) {
+        let check = panelShownCheck(thing: thing, groupMain: group?.main, held: sight.pane.held) {
             self.checks.state(for: $0)
         }
         return panelActions(thing: thing, check: check, offer: offer, end: .copyPrompt, reduceMotion: true).left
@@ -321,7 +320,7 @@ final class PanelWalk {
     }
 
     /// The row of the pane: the selection, else the thing.
-    private var paneRow: Thing.ID? { listMark(tab) ?? paneThing?.id }
+    private var paneRow: Thing.ID? { sight.pane.row }
 
     // MARK: The presses, as the views call them
 
@@ -374,8 +373,9 @@ final class PanelWalk {
         return task
     }
 
-    /// pressCheck(on:in:) is "Check again" on another row, as the keys of a
-    /// later task press it with no click.
+    /// pressCheck(on:in:) is "Check again" on another row with no click. No
+    /// button or key can press it so (⌘K needs the button of the pane); the
+    /// walks keep it to show that the press function holds even so.
     func pressCheck(on id: Thing.ID, in tab: UrgencyTab) async throws -> Task<Void, Never> {
         let thing = try #require(presenter.thing(id))
         let target = panelCheckTarget(
@@ -393,7 +393,8 @@ final class PanelWalk {
             thing, tab: tab, model: model, checks: checks, ignore: ignore, presenter: presenter)
     }
 
-    /// pressIgnore(on:in:) is "Ignore" of another row, as the keys press it.
+    /// pressIgnore(on:in:) is "Ignore" of another row with no click, which no
+    /// button or key can press either; see `pressCheck(on:in:)`.
     func pressIgnore(on id: Thing.ID, in tab: UrgencyTab) async throws {
         let thing = try #require(presenter.thing(id))
         await FlareKit.pressIgnore(thing, tab: tab, model: model, checks: checks, ignore: ignore, presenter: presenter)
@@ -402,11 +403,8 @@ final class PanelWalk {
     /// next is "Next" of the bar: of a held result, of a gone result, or of
     /// the Docker group with no entry left.
     func next() {
-        if case .update = shown {
-            pressHeldNext(model: model, checks: checks, presenter: presenter)
-        } else {
-            model.moveOn(tab: tab)
-        }
+        pressBar(
+            .next, pane: sight.pane, model: model, checks: checks, ignore: ignore, presenter: presenter, now: walkStart)
     }
 
     /// undo is "Undo" of the note.
@@ -448,7 +446,7 @@ final class PanelWalk {
 
     /// copy is "Copy" of a command, or the main button, on the pane.
     func copy() {
-        pressPane(row: paneRow, model: model)
+        pressPane(pane: sight.pane, model: model, checks: checks, presenter: presenter)
     }
 
     /// pressEntryCheck is "Check again" of one entry of the Docker group.
@@ -462,6 +460,163 @@ final class PanelWalk {
             await FlareKit.pressEntryCheck(
                 entry, group: row, tab: tab, model: model, checks: checks, presenter: presenter)
         }
+    }
+
+    // MARK: The keys, as the root, the action bar and the note run them
+
+    /// The search field has the focus (B9), as a walk sets it, and as `/`
+    /// and ⌘F give it. A field that does not show has no focus, as
+    /// `PanelView` makes it when `PanelSight.searchShows` turns false.
+    var searchFocused: Bool {
+        get { focused && sight(focused: false).searchShows }
+        set { focused = newValue }
+    }
+    private var focused = false
+    /// The count of the effects of an end button (open, copy) that a key
+    /// ran, as the action bar runs them.
+    var endPresses = 0
+
+    /// sight is what the panel shows, as the root draws it.
+    var sight: PanelSight { sight(focused: searchFocused) }
+
+    private func sight(focused: Bool) -> PanelSight {
+        presenter.panelSight(model: model, held: checks.held, notice: false, searchFocused: focused)
+    }
+
+    /// keys is the key state as the panel makes it: the root's, with the
+    /// buttons of the bar that the pane draws (`paneBar`, the end button of
+    /// a repo or an app with no Claude: "Copy prompt") and the Undo of the
+    /// note.
+    var keys: PanelKeyState {
+        let sight = sight
+        return sight.keys.bar(bar(sight)).note(ignore.note)
+    }
+
+    /// bar is the action bar of the pane (`paneBar`).
+    private func bar(_ sight: PanelSight) -> PanelActions {
+        presenter.paneBar(
+            sight.pane.shown, held: sight.pane.held, checks: checks, canIgnore: true, end: { _, _ in .copyPrompt },
+            reduceMotion: true, now: walkStart)
+    }
+
+    /// key presses a key as the panel runs it, by the control that owns it
+    /// (`PanelCommand.owner`): a key of the root by `pressKey`, a key of the
+    /// bar by `pressBar` while the bar's key state enables it (Return on an
+    /// end button only makes the row the person's choice, as the press of
+    /// that button does before it opens or copies), and ⌘Z by `pressUndo`.
+    /// It waits until the press reached its check or ended.
+    func key(_ command: PanelCommand) async -> Task<Void, Never> {
+        let run = press(command)
+        return await reach { await run()?.value }
+    }
+
+    /// keyTwice presses a key twice in one turn: both presses read the
+    /// panel as it was drawn before the first, as two presses of a hidden
+    /// button before SwiftUI draws again.
+    func keyTwice(_ command: PanelCommand) async {
+        let run = press(command)
+        let first = run()
+        let second = run()
+        await first?.value
+        await second?.value
+    }
+
+    /// The key of the pane at the last draw (`draw`), and whether the panel
+    /// drew at all.
+    private var drawnKey: PanelSubmitKey?
+    private var drew = false
+    /// The open request of Return in the focused search field, as
+    /// `PanelView` keeps it, and the token of the last request.
+    private var request: PanelSubmit?
+    private var tokens = 0
+
+    /// returnInField is Return in the focused search field, with no draw:
+    /// the request of the field (`panelSubmitRequest`) as the root makes it,
+    /// from the panel as it is at the press. A walk passes the sight of an
+    /// earlier draw (`pressed`) to play a request that names a pane that no
+    /// bar answers.
+    func returnInField(at pressed: PanelSight? = nil) {
+        tokens += 1
+        request = panelSubmitRequest(sight: pressed ?? sight, token: tokens)
+    }
+
+    /// draw is one draw of the panel after a change, as `PanelView` and
+    /// `ActionBar` run it: when the key of the pane changed, the root keeps
+    /// only a request that names the new pane (`panelSubmitKept`); then the
+    /// bar of the pane answers the open request with the press of
+    /// `panelSubmitPress`. The bar here looks at the request at each draw,
+    /// which is more often than the view does (when the request changes or
+    /// the bar appears), so a walk that shows that nothing runs is not
+    /// weaker for it. It waits until the press reached its check or ended.
+    func draw() async -> Task<Void, Never> {
+        let sight = sight
+        let key = panelSubmitKey(sight.pane)
+        if drew, key != drawnKey { request = panelSubmitKept(request, key: key) }
+        drew = true
+        drawnKey = key
+        let bar = bar(sight)
+        let keys = sight.keys.bar(bar).note(ignore.note)
+        guard let request, let press = panelSubmitPress(request, row: key, keys: keys, main: bar.main)
+        else { return Task {} }
+        self.request = nil
+        let model = model
+        let checks = checks
+        let ignore = ignore
+        let presenter = presenter
+        return await reach {
+            await pressBar(
+                press, pane: sight.pane, model: model, checks: checks, ignore: ignore, presenter: presenter,
+                now: walkStart, effect: { self.endPresses += 1 })?.value
+        }
+    }
+
+    /// submit is Return in the focused search field on the panel as it is
+    /// drawn now: a draw, the request, and the draw that follows, in which
+    /// the bar of the pane answers it.
+    func submit() async -> Task<Void, Never> {
+        await draw().value
+        returnInField()
+        return await draw()
+    }
+
+    /// press gives the press of `command` on the panel as it is drawn now.
+    private func press(_ command: PanelCommand) -> () -> Task<Void, Never>? {
+        let sight = sight
+        let bar = bar(sight)
+        let keys = sight.keys.bar(bar).note(ignore.note)
+        let model = model
+        let checks = checks
+        let ignore = ignore
+        let presenter = presenter
+        return { [weak self] in
+            switch command.owner {
+            case .root:
+                pressKey(
+                    command, sight: sight, model: model, checks: checks, presenter: presenter,
+                    effects: PanelKeyEffects(focusSearch: { self?.searchFocused = true }))
+                return nil
+            case .bar:
+                guard command.isEnabled(keys), let press = PanelBarPress(command, main: bar.main) else { return nil }
+                return pressBar(
+                    press, pane: sight.pane, model: model, checks: checks, ignore: ignore, presenter: presenter,
+                    now: walkStart, effect: { self?.endPresses += 1 })
+            case .note:
+                guard command.isEnabled(keys), let id = ignore.note?.undo else { return nil }
+                return Task {
+                    await pressUndo(id, model: model, checks: checks, ignore: ignore, presenter: presenter)
+                }
+            }
+        }
+    }
+
+    /// type puts `query` in the search field, as the person types.
+    func type(_ query: String) {
+        typeSearch(query, model: model, presenter: presenter)
+    }
+
+    /// clickResult is a click on the row `id` of the results of the search.
+    func clickResult(_ id: Thing.ID) {
+        model.pickResult(id)
     }
 
     /// pressEntryIgnore is "Ignore" of one entry of the Docker group.
@@ -690,8 +845,8 @@ private func fixedC(minute: Int = 44) throws -> ScanOutput {
 }
 
 // D10: each tab keeps the place of its own last press. A press in another
-// tab, by the keys of a later task with no click, does not move the held row
-// of the first tab to the end of its group.
+// tab with no click (no key can make it, because ⌘K needs the button of the
+// pane) does not move the held row of the first tab to the end of its group.
 @MainActor
 @Test func aPressInAnotherTabKeepsThePlaceOfTheHeldRow() async throws {
     let walk = try PanelWalk(walkList(), select: "c")
@@ -1149,7 +1304,7 @@ func theMovedUpdateStaysWhileItsCheckRuns(held: Bool) async throws {
     let check = walk.plan(.output(renamed))
     let press = try await walk.pressGoneCheck()
     await walk.applied(check)
-    // A second press while the check runs (the keys of a later task) does
+    // A second press while the check runs (a click and ⌘K in one turn) does
     // nothing: the gone result stays until the first check ends.
     let second = try await walk.pressGoneCheck()
     await second.value
@@ -1394,7 +1549,9 @@ func walkRAStepInTheWindow(step: String) async throws {
     let walk = try PanelWalk(walkList())
     #expect(walk.marked == "a")
     let ran = Flag()
-    PanePress.claiming(row: "a", model: walk.model)({ ran.on = true })
+    PanePress.claiming(pane: walk.sight.pane, model: walk.model, checks: walk.checks, presenter: walk.presenter)({
+        ran.on = true
+    })
     #expect(ran.on)
     walk.scan(try walkOutput(walkList(urgent: ["b", "c", "d"]), minute: 44, extra: ["done": [walkDone("a")]]))
     walk.settle()
@@ -1441,7 +1598,9 @@ func walkRAStepInTheWindow(step: String) async throws {
 @Test(arguments: [true, false])
 func theUnfoldedFlawsStayInTheKeptPane(fixed: Bool) async throws {
     let walk = try PanelWalk(walkList(), select: "c")
-    pressPane(row: "c", model: walk.model) { walk.model.showAllFlaws(of: "c") }
+    pressPane(pane: walk.sight.pane, model: walk.model, checks: walk.checks, presenter: walk.presenter) {
+        walk.model.showAllFlaws(of: "c")
+    }
     let check = walk.plan(.output(fixed ? try fixedC() : try movedC()))
     let press = try await walk.pressCheck()
     await walk.applied(check)
@@ -1473,4 +1632,729 @@ func theUnfoldedFlawsStayInTheKeptPane(fixed: Bool) async throws {
     walk.settle()
     #expect(walk.tab == .high)
     #expect(walk.pane == "h1")
+}
+
+// MARK: The keys (Task 8)
+
+// The keys of the bar act only on what the pane shows (R810). ⌘K checks the
+// update of the pane. While the pane
+// keeps the update of its running check ("Checking…"), ⌘I and ⌘K are off,
+// so no key ignores it or checks it a second time; on the held "Fixed" only
+// "Next" shows, and Return presses it, as the button does.
+@MainActor
+@Test func theKeysOfTheBarDoNothingWhileThePaneKeepsTheUpdate() async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    let check = walk.plan(.output(try fixedC()))
+    let press = await walk.key(.checkAgain)
+    await walk.applied(check)
+    walk.settle()
+    #expect(walk.pane == "c checking")
+    #expect(!PanelCommand.ignore.isEnabled(walk.keys))
+    #expect(!PanelCommand.checkAgain.isEnabled(walk.keys))
+    await walk.key(.ignore).value
+    await walk.key(.checkAgain).value
+    #expect(walk.marks.calls == 0)
+    #expect(walk.pane == "c checking")
+    await walk.end(check, press)
+    #expect(walk.pane == "c fixed next")
+    #expect(!PanelCommand.ignore.isEnabled(walk.keys))
+    #expect(!PanelCommand.checkAgain.isEnabled(walk.keys))
+    await walk.key(.mainButton).value
+    #expect(walk.pane == "d")
+    #expect(walk.stable)
+}
+
+// ⌘I ignores the update of the pane and no other row: the row at its place
+// is then selected, as after a click on "Ignore", and ⌘Z is the Undo of the
+// note, which selects the update again.
+@MainActor
+@Test func theKeysIgnoreAndUndoTheUpdateOfThePane() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    #expect(PanelCommand.ignore.isEnabled(walk.keys))
+    #expect(!PanelCommand.undo.isEnabled(walk.keys))
+    await walk.key(.ignore).value
+    #expect(walk.marks.calls == 1)
+    #expect(walk.ignore.note?.undo == "b")
+    #expect(walk.pane == "c")
+    #expect(PanelCommand.undo.isEnabled(walk.keys))
+    await walk.key(.undo).value
+    #expect(walk.pane == "b")
+    #expect(walk.stable)
+}
+
+// The keys of a gone result are its buttons: ⌘K is its "Check again", which
+// runs against the update as it was shown (R734), Return its "Next", and ⌘I
+// is off, because a gone update has no "Ignore".
+@MainActor
+@Test(arguments: [true, false])
+func theKeysOfAGoneResultAreItsButtons(check: Bool) async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    walk.scan(try walkOutput(walkList(urgent: ["a", "b", "d"]), minute: 42))
+    walk.settle()
+    #expect(walk.pane == "gone c noProof next")
+    #expect(!PanelCommand.ignore.isEnabled(walk.keys))
+    guard check else {
+        await walk.key(.mainButton).value
+        #expect(walk.pane == "d")
+        return
+    }
+    let planned = walk.plan(.output(try walkOutput(walkList(), minute: 44)))
+    let press = await walk.key(.checkAgain)
+    await walk.applied(planned)
+    walk.settle()
+    #expect(walk.pane == "c checking")
+    await walk.end(planned, press)
+    walk.settle()
+    #expect(walk.pane == "c box")
+    #expect(walk.stable)
+}
+
+// Up and down select a row as a click does (`pressRow`): the row is the
+// person's choice, so its gone result shows when it leaves, a held result
+// ends, and nothing moves at the first row. From a gone result, the arrows
+// go on from its place: up gives the row before it.
+@MainActor
+@Test func theArrowsSelectAsAClickDoes() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.down).value
+    #expect(walk.pane == "c")
+    walk.scan(try walkOutput(walkList(urgent: ["a", "b", "d"]), minute: 42))
+    walk.settle()
+    #expect(walk.pane == "gone c noProof next")
+    await walk.key(.up).value
+    #expect(walk.pane == "b")
+    await walk.key(.up).value
+    #expect(walk.pane == "a")
+    await walk.key(.up).value
+    #expect(walk.pane == "a")
+    // A held result that did not fix its update ends at a key, as at a
+    // click on another row.
+    walk.click("b")
+    let check = walk.plan(.output(try walkOutput(walkList(urgent: ["a", "b", "d"]), minute: 44)))
+    let press = try await walk.pressCheck()
+    await walk.end(check, press)
+    #expect(walk.pane == "b box")
+    await walk.key(.down).value
+    #expect(walk.checks.held == nil)
+    #expect(walk.pane == "d")
+}
+
+// Down from a gone result selects the row that "Next" selects: the row at
+// the place of the gone row.
+@MainActor
+@Test func downFromAGoneResultSelectsTheRowOfNext() async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    walk.scan(try walkOutput(walkList(urgent: ["a", "b", "d"]), minute: 42))
+    walk.settle()
+    #expect(walk.pane == "gone c noProof next")
+    await walk.key(.down).value
+    #expect(walk.pane == "d")
+    #expect(walk.model.gone[.urgent] == nil)
+}
+
+// B10: typing previews the first result, in its own tab, while the tab and
+// its selection stay. Return then acts on that result: it becomes the
+// selection of its tab as the person's choice, the search closes, and the
+// main button acts on it. By the hidden button while the field has no focus,
+// and by the field's submit while it has the focus, when the hidden button
+// is off.
+@MainActor
+@Test(arguments: ["hidden button", "field"])
+func returnActsOnThePreviewInItsTab(path: String) async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.search).value
+    walk.type("h")
+    #expect(walk.marked == "h1")
+    #expect(walk.pane == "h1")
+    #expect(walk.tab == .urgent)
+    #expect(walk.model.selected[.urgent] == "b")
+    // `/` gave the field the focus.
+    #expect(walk.searchFocused)
+    if path == "field" {
+        #expect(!PanelCommand.mainButton.isEnabled(walk.keys))
+        #expect(walk.keys.submits)
+        await walk.submit().value
+    } else {
+        // The person clicks the pane, so the field has no focus.
+        walk.searchFocused = false
+        #expect(!walk.keys.submits)
+        await walk.key(.mainButton).value
+    }
+    #expect(walk.model.search == nil)
+    #expect(walk.tab == .high)
+    #expect(walk.model.selected[.high] == "h1")
+    #expect(walk.pane == "h1")
+    // The selection is the person's: when the update leaves, its gone
+    // result shows.
+    walk.scan(try walkOutput(walkList(high: ["h2"]), minute: 42))
+    walk.settle()
+    #expect(walk.pane == "gone h1 noProof next")
+}
+
+// Up, down and a click move the preview in the results and stop at their
+// edges; no tab, no selection of a tab and no choice of the person changes.
+// Escape then shows the tab and its selection as they were: the model's
+// first row of the High tab is still the model's, so when it leaves, the
+// row at its place shows, with no gone result.
+@MainActor
+@Test func browsingTheResultsChangesNoTabAndNoSelection() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.search).value
+    walk.type("h")
+    await walk.key(.down).value
+    #expect(walk.marked == "h2")
+    #expect(walk.pane == "h2")
+    await walk.key(.down).value
+    #expect(walk.marked == "h2")
+    await walk.key(.up).value
+    #expect(walk.marked == "h1")
+    await walk.key(.up).value
+    #expect(walk.marked == "h1")
+    walk.clickResult("h2")
+    #expect(walk.pane == "h2")
+    #expect(walk.tab == .urgent)
+    #expect(walk.presenter.shownTab == .urgent)
+    #expect(walk.model.selected == [.urgent: "b", .high: "h1"])
+    await walk.key(.escape).value
+    #expect(walk.model.search == nil)
+    #expect(walk.tab == .urgent)
+    #expect(walk.pane == "b")
+    #expect(!PanelCommand.escape.isEnabled(walk.keys))
+    walk.scan(try walkOutput(walkList(high: ["h2"]), minute: 42))
+    walk.settle()
+    #expect(walk.model.selected[.high] == "h2")
+    #expect(walk.model.gone[.high] == nil)
+}
+
+// A held "Fixed" stays under the search: the preview shows the result as
+// the output lists it, and Escape shows the held "Fixed" again with "Next".
+@MainActor
+@Test func escapeShowsTheHeldResultAgain() async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    let check = walk.plan(.output(try fixedC()))
+    let press = await walk.key(.checkAgain)
+    await walk.end(check, press)
+    #expect(walk.pane == "c fixed next")
+    await walk.key(.search).value
+    walk.type("h2")
+    #expect(walk.pane == "h2")
+    #expect(walk.checks.held != nil)
+    await walk.key(.escape).value
+    #expect(walk.pane == "c fixed next")
+    #expect(walk.tab == .urgent)
+}
+
+// The pane that keeps an update while its check runs ("Checking…") stays
+// under the search, and shows again at Escape until the check ends.
+@MainActor
+@Test func escapeShowsTheKeptUpdateAgain() async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    let check = walk.plan(.output(try fixedC()))
+    let press = await walk.key(.checkAgain)
+    await walk.applied(check)
+    walk.settle()
+    #expect(walk.pane == "c checking")
+    await walk.key(.search).value
+    walk.type("h2")
+    #expect(walk.pane == "h2")
+    await walk.key(.escape).value
+    #expect(walk.pane == "c checking")
+    await walk.end(check, press)
+    #expect(walk.pane == "c fixed next")
+}
+
+// A search with no match shows nothing in the pane and has no bar, so no
+// key of the bar acts, by the hidden buttons or by the field: Return
+// changes nothing.
+@MainActor
+@Test func aSearchWithNoMatchOffersNoKeyOfTheBar() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.search).value
+    walk.type("nothing like this")
+    #expect(walk.pane == "nothing")
+    #expect(walk.marked == nil)
+    for command in [PanelCommand.mainButton, .ignore, .checkAgain] {
+        #expect(!command.isEnabled(walk.keys), "\(command)")
+    }
+    await walk.key(.mainButton).value
+    walk.searchFocused = true
+    #expect(!walk.keys.submits)
+    await walk.submit().value
+    #expect(walk.model.search?.query == "nothing like this")
+    #expect(walk.model.selected[.urgent] == "b")
+    #expect(walk.marks.calls == 0)
+}
+
+// A scan that takes the previewed update out of the results shows the first
+// result, with no gone result, and a later scan that lists it again does not
+// bring the preview back; a scan that takes the last result out shows the
+// words of no match.
+@MainActor
+@Test func aScanThatRemovesThePreviewShowsTheFirstResult() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.search).value
+    walk.type("h")
+    await walk.key(.down).value
+    #expect(walk.marked == "h2")
+    walk.scan(try walkOutput(walkList(high: ["h1"]), minute: 42))
+    walk.settle()
+    #expect(walk.marked == "h1")
+    #expect(walk.pane == "h1")
+    #expect(walk.model.gone[.high] == nil)
+    walk.scan(try walkOutput(walkList(), minute: 43))
+    walk.settle()
+    #expect(walk.marked == "h1")
+    walk.type("h1")
+    walk.scan(try walkOutput(walkList(high: ["h2"]), minute: 44))
+    walk.settle()
+    guard case .noMatch = walk.sight.search else {
+        Issue.record("a search whose last result left must say that nothing matches")
+        return
+    }
+    #expect(walk.pane == "nothing")
+}
+
+// ⌘I on a previewed update in another tab: the update becomes the selection
+// of its tab, the search closes, then the Ignore of the bar runs, so the row
+// at its place is selected and Undo brings the update back, as after an
+// Ignore in the tab.
+@MainActor
+@Test func anIgnoreOfThePreviewActsInItsTab() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.search).value
+    walk.type("h1")
+    // While the field has the focus, ⌘I is the field's (B9); the person
+    // clicks the pane first.
+    #expect(!PanelCommand.ignore.isEnabled(walk.keys))
+    walk.searchFocused = false
+    await walk.key(.ignore).value
+    #expect(walk.marks.calls == 1)
+    #expect(walk.model.search == nil)
+    #expect(walk.tab == .high)
+    #expect(walk.pane == "h2")
+    #expect(walk.ignore.note?.undo == "h1")
+    await walk.key(.undo).value
+    #expect(walk.tab == .high)
+    #expect(walk.pane == "h1")
+    #expect(walk.stable)
+}
+
+// A press of the pane on a previewed update (Copy, a link, a fold, the
+// editor button, a press of the Docker pane: `PanePress`) commits it first,
+// as a press of the bar does: the update becomes the selection of its tab,
+// and the search closes.
+@MainActor
+@Test func aPressOfThePaneOnThePreviewCommitsIt() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.search).value
+    walk.type("h2")
+    walk.copy()
+    #expect(walk.model.search == nil)
+    #expect(walk.tab == .high)
+    #expect(walk.model.selected[.high] == "h2")
+    #expect(walk.pane == "h2")
+}
+
+// ⌘K on a previewed update in another tab that the check fixes: the held
+// "Fixed" shows in its tab with "Next", as after "Check again" in the tab.
+@MainActor
+@Test func aCheckOfThePreviewHoldsItsResultInItsTab() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.search).value
+    walk.type("h1")
+    let fixed = try walkOutput(walkList(high: ["h2"]), minute: 44, extra: ["done": [walkDone("h1")]])
+    let check = walk.plan(.output(fixed))
+    walk.searchFocused = false
+    let press = await walk.key(.checkAgain)
+    #expect(walk.model.search == nil)
+    await walk.end(check, press)
+    #expect(walk.tab == .high)
+    #expect(walk.pane == "h1 fixed next")
+    await walk.key(.mainButton).value
+    #expect(walk.pane == "h2")
+}
+
+// 1, 2 and 3 leave the Ignored list for their tab, as the prototype's
+// `tab()` does.
+@MainActor
+@Test func aTabKeyLeavesTheIgnoredList() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    walk.model.showIgnored()
+    #expect(PanelCommand.tab2.isEnabled(walk.keys))
+    await walk.key(.tab2).value
+    #expect(walk.model.mode == .updates)
+    #expect(walk.tab == .high)
+    #expect(walk.pane == "h1")
+}
+
+// Two presses of Return in one turn on a held "Fixed": both read the pane
+// as it was drawn, with "Next". The first moves on to d; the second finds no
+// held result and does nothing, so it never presses the main button of d,
+// which was not drawn when it fired.
+@MainActor
+@Test func twoReturnsInOneTurnMoveOnOnce() async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    let check = walk.plan(.output(try fixedC()))
+    let press = await walk.key(.checkAgain)
+    await walk.end(check, press)
+    #expect(walk.pane == "c fixed next")
+    await walk.keyTwice(.mainButton)
+    #expect(walk.pane == "d")
+    #expect(walk.endPresses == 0)
+    #expect(walk.stable)
+}
+
+// A tab choice closes the search, as in the prototype; the search leaves the
+// Ignored list, the Ignored list closes the search, and Escape leaves the
+// Ignored list. A click on a notification closes the search.
+@MainActor
+@Test func aTabChoiceAndTheIgnoredListCloseTheSearch() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.find).value
+    walk.type("example")
+    // While the field has the focus, 2 types into it (B9).
+    #expect(!PanelCommand.tab2.isEnabled(walk.keys))
+    walk.searchFocused = false
+    await walk.key(.tab2).value
+    #expect(walk.model.search == nil)
+    #expect(walk.tab == .high)
+    await walk.key(.find).value
+    walk.model.showIgnored()
+    #expect(walk.model.search == nil)
+    // The search leaves the Ignored list, as in the prototype.
+    await walk.key(.find).value
+    #expect(walk.model.mode == .updates)
+    #expect(walk.model.search?.query == "")
+    walk.model.showIgnored()
+    #expect(PanelCommand.escape.isEnabled(walk.keys))
+    await walk.key(.escape).value
+    #expect(walk.model.mode == .updates)
+    #expect(walk.pane == "h1")
+    // A click on a notification closes the search too.
+    await walk.key(.find).value
+    walk.model.show(tab: .low)
+    #expect(walk.model.search == nil)
+    await walk.key(.find).value
+    walk.model.openHealth()
+    #expect(walk.model.search == nil)
+}
+
+/// walkDocker is the Docker group of the fixture, in the Urgent tab.
+private func walkDocker() throws -> [String: Any] {
+    let url = try #require(
+        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
+    let json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    return try #require((json["things"] as? [[String: Any]])?.first)
+}
+
+// The keys of the Docker group (B11): ⌘I is off, because the group has no
+// "Ignore" (M2), and ⌘K checks its main entry and holds that result, as the
+// "Check again" of the bar does. When every entry is ignored and the group
+// row left, Return is the "Next" of "No Docker entry is left to show".
+@MainActor
+@Test func theKeysOfTheDockerGroupAreThoseOfItsBar() async throws {
+    let walk = try PanelWalk(walkList() + [try walkDocker()], select: "docker")
+    let group = try #require(walk.presenter.dockerGroup("docker"))
+    #expect(!PanelCommand.ignore.isEnabled(walk.keys))
+    #expect(PanelCommand.checkAgain.isEnabled(walk.keys))
+    let check = walk.plan(.output(try walkOutput(walkList() + [try walkDocker()], minute: 44)))
+    let press = await walk.key(.checkAgain)
+    await walk.end(check, press)
+    #expect(walk.checks.held?.snapshot.id == group.main.id)
+    // The pane shows the main entry as its own update, and its presses act
+    // on the row that the list marks, the group row.
+    #expect(walk.sight.pane.row == "docker")
+    walk.click("docker")
+    // The Urgent entries go last, so the group stays in the Urgent tab until
+    // its last entry goes, and its row leaves there.
+    for entry in group.entries.sorted(by: { ($0.when == "today" ? 1 : 0) < ($1.when == "today" ? 1 : 0) }) {
+        await walk.pressEntryIgnore(entry)
+    }
+    walk.settle()
+    #expect(walk.pane == "none left next")
+    #expect(PanelCommand.mainButton.isEnabled(walk.keys))
+    await walk.key(.mainButton).value
+    #expect(walk.pane == "d")
+}
+
+// A held result can keep the panel on a tab that the presenter left: a new
+// thing came to the Urgent tab while the result of a check in the High tab
+// was held (R542). A click or a key on a row of that tab is a choice of the
+// tab too, so the row that the person chose stays on screen when the hold
+// ends; a click on the held row itself selects it, as the rule of a held
+// row that the output lists says. Browsing the search keeps the hold and the
+// tab; the commit of the preview selects it in that tab.
+@MainActor
+@Test(arguments: ["click", "key", "held row", "search"])
+func aRowPressKeepsTheTabThatAHoldKept(step: String) async throws {
+    let walk = try PanelWalk(walkList(urgent: ["a", "b"], high: ["h1", "h2"]))
+    walk.showTab(.high)
+    walk.click("h1")
+    let check = walk.plan(.output(try walkOutput(walkList(urgent: ["a", "b", "n"], high: ["h1", "h2"]), minute: 44)))
+    let press = await walk.key(.checkAgain)
+    await walk.end(check, press)
+    #expect(walk.pane == "h1 box")
+    #expect(walk.tab == .high)
+    #expect(walk.presenter.shownTab == .urgent)
+    var chosen = "h2"
+    switch step {
+    case "click":
+        walk.click("h2")
+    case "key":
+        await walk.key(.down).value
+    case "held row":
+        chosen = "h1"
+        walk.click("h1")
+    default:
+        await walk.key(.search).value
+        walk.type("h")
+        await walk.key(.down).value
+        #expect(walk.pane == "h2")
+        #expect(walk.checks.held != nil)
+        #expect(walk.model.selected[.high] == "h1")
+        await walk.submit().value
+        #expect(walk.model.search == nil)
+    }
+    #expect(walk.checks.held == nil, "step \(step)")
+    #expect(walk.model.selected[.high] == chosen, "step \(step)")
+    #expect(walk.tab == .high, "step \(step)")
+    // The held row keeps the result of its own check, which did not end
+    // the update, as any selection of that update does.
+    #expect(walk.pane == (step == "held row" ? "h1 box" : chosen), "step \(step)")
+}
+
+// "Next" of a held result keeps the jump of R542: when a new thing came to
+// the Urgent tab while a fix in the High tab was held, "Next" shows Urgent.
+@MainActor
+@Test func nextOfAHeldResultStillShowsTheMoreUrgentTab() async throws {
+    let walk = try PanelWalk(walkList(urgent: ["a", "b"], high: ["h1", "h2"]))
+    walk.showTab(.high)
+    walk.click("h1")
+    let fixed = try walkOutput(
+        walkList(urgent: ["a", "b", "n"], high: ["h2"]), minute: 44, extra: ["done": [walkDone("h1")]])
+    let check = walk.plan(.output(fixed))
+    let press = await walk.key(.checkAgain)
+    await walk.end(check, press)
+    #expect(walk.pane == "h1 fixed next")
+    #expect(walk.tab == .high)
+    await walk.key(.mainButton).value
+    #expect(walk.tab == .urgent)
+}
+
+// A scan that adds a result above the preview that the words showed first
+// keeps the preview and its pane, so Return acts on the update that the
+// person sees.
+@MainActor
+@Test func aScanThatAddsAResultAboveKeepsThePreview() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.search).value
+    walk.type("h")
+    #expect(walk.marked == "h1")
+    walk.scan(try walkOutput(walkList(high: ["h0", "h1", "h2"]), minute: 42))
+    walk.settle()
+    #expect(walk.marked == "h1")
+    #expect(walk.pane == "h1")
+}
+
+// The commit of a preview in the tab that the panel shows is exactly a
+// click on its row: a running check of another row that keeps the tab keeps
+// it, as after a click, and the search closes.
+@MainActor
+@Test(arguments: ["click", "search"])
+func aCommitInTheShownTabIsAClick(path: String) async throws {
+    let walk = try PanelWalk(walkList(), select: "a")
+    let check = walk.plan(.output(try walkOutput(walkList(), minute: 44)))
+    let press = await walk.key(.checkAgain)
+    #expect(walk.model.keptTab == .urgent)
+    if path == "click" {
+        walk.click("b")
+    } else {
+        await walk.key(.search).value
+        walk.type("b")
+        await walk.submit().value
+    }
+    #expect(walk.model.search == nil, "path \(path)")
+    #expect(walk.model.selected[.urgent] == "b", "path \(path)")
+    #expect(walk.model.keptTab == .urgent, "path \(path)")
+    #expect(walk.pane == "b", "path \(path)")
+    await walk.end(check, press)
+}
+
+// The field sends the request of Return only while it has the focus and
+// the search shows, and the request names the row of the pane at the press,
+// the preview.
+@MainActor
+@Test func aReturnOfTheFieldNamesThePreviewWhileTheFieldHasTheFocus() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.search).value
+    walk.type("h")
+    #expect(panelSubmitRequest(sight: walk.sight, token: 1) == PanelSubmit(token: 1, row: .row("h1")))
+    walk.searchFocused = false
+    #expect(panelSubmitRequest(sight: walk.sight, token: 2) == nil)
+    await walk.key(.escape).value
+    // The view gives the focus back one draw after the search closes; a
+    // Return in between sends nothing.
+    let closed = walk.presenter.panelSight(model: walk.model, held: nil, notice: false, searchFocused: true)
+    #expect(panelSubmitRequest(sight: closed, token: 3) == nil)
+}
+
+// A letter and Return in one turn, before the panel draws again: the request
+// names the first result of the new words, and the bar of that result
+// answers it once.
+@MainActor
+@Test func aLetterAndReturnInOneTurnActOnTheNewFirstResult() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.search).value
+    walk.type("h")
+    await walk.draw().value
+    #expect(walk.pane == "h1")
+    walk.type("h2")
+    walk.returnInField()
+    await walk.draw().value
+    #expect(walk.endPresses == 1)
+    #expect(walk.model.search == nil)
+    #expect(walk.tab == .high)
+    #expect(walk.model.selected[.high] == "h2")
+    await walk.draw().value
+    #expect(walk.endPresses == 1)
+}
+
+// A request of Return that no bar answered goes when the pane changes, so a
+// backspace back to the row that it names runs nothing.
+@MainActor
+@Test func aReturnThatNoBarAnsweredNeverActsLater() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.search).value
+    walk.type("h")
+    await walk.draw().value
+    let before = walk.sight
+    walk.type("h2")
+    walk.returnInField(at: before)
+    await walk.draw().value
+    #expect(walk.pane == "h2")
+    walk.type("h")
+    await walk.draw().value
+    #expect(walk.pane == "h1")
+    #expect(walk.endPresses == 0)
+    #expect(walk.model.search?.query == "h")
+}
+
+// Return in the focused field presses "Next" of a gone result once, as the
+// hidden Return button does when the field has no focus.
+@MainActor
+@Test func returnInTheFieldPressesNextOfAGoneResult() async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    walk.scan(try walkOutput(walkList(urgent: ["a", "b", "d"]), minute: 42))
+    walk.settle()
+    #expect(walk.pane == "gone c noProof next")
+    await walk.key(.search).value
+    #expect(walk.keys.submits)
+    await walk.submit().value
+    #expect(walk.pane == "d")
+    #expect(walk.model.gone[.urgent] == nil)
+    await walk.draw().value
+    #expect(walk.pane == "d")
+    #expect(walk.endPresses == 0)
+}
+
+// A click on a held "Fixed" row that the output no longer lists only ends the
+// hold, so it chooses the tab as "Next" on the same result does
+// (`panelTabAfterNext`). In the first order the High tab shows with no tab
+// choice, because Urgent is empty, and the fix empties High, so the panel
+// shows Low, the tab of the presenter, and not an empty High. In the second a
+// new thing comes to Urgent (R542), which shows. In the third an Undo brought
+// a row back into High, so the panel stays there.
+@MainActor
+@Test(arguments: ["the fix empties the tab", "a new thing came", "an Undo brought a row back"])
+func aClickOnAFixedHeldRowChoosesTheTabOfNext(order: String) async throws {
+    let low = [walkThing("l1", when: "later")]
+    let walk: PanelWalk
+    let fixed: ScanOutput
+    switch order {
+    case "the fix empties the tab":
+        walk = try PanelWalk(walkList(urgent: [], high: ["h1"]) + low)
+        fixed = try walkOutput(walkList(urgent: [], high: []) + low, minute: 44, extra: ["done": [walkDone("h1")]])
+    case "a new thing came":
+        walk = try PanelWalk(walkList(urgent: ["a", "b"]))
+        walk.showTab(.high)
+        fixed = try walkOutput(
+            walkList(urgent: ["a", "b", "n"], high: ["h2"]), minute: 44, extra: ["done": [walkDone("h1")]])
+    default:
+        walk = try PanelWalk(walkList(urgent: [], high: ["h1", "h2"]) + low)
+        try await walk.pressIgnore(on: "h2", in: .high)
+        // The engine lists h2 until a scan applies the mark; the pending
+        // Ignore hides it, so the fix empties High.
+        fixed = try walkOutput(
+            walkList(urgent: [], high: ["h2"]) + low, minute: 44, extra: ["done": [walkDone("h1")]])
+    }
+    walk.click("h1")
+    let check = walk.plan(.output(fixed))
+    let press = await walk.key(.checkAgain)
+    await walk.end(check, press)
+    #expect(walk.pane == "h1 fixed next", "order \(order)")
+    #expect(walk.tab == .high, "order \(order)")
+    #expect(walk.presenter.shownTab == (order == "a new thing came" ? .urgent : .low), "order \(order)")
+    if order == "an Undo brought a row back" { await walk.undo("h2") }
+    walk.click("h1")
+    #expect(walk.checks.held == nil, "order \(order)")
+    let want: [String: UrgencyTab] = [
+        "the fix empties the tab": .low, "a new thing came": .urgent, "an Undo brought a row back": .high,
+    ]
+    #expect(walk.tab == want[order], "order \(order)")
+}
+
+// A preview with no pick of the person stays where it is when a scan adds a
+// result above it: after its picked row left, and after words that found
+// nothing until a scan added a result.
+@MainActor
+@Test(arguments: ["the pick left", "no result"])
+func aScanThatAddsAResultAboveKeepsThePreviewWithNoPick(order: String) async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.search).value
+    let first: Thing.ID
+    if order == "the pick left" {
+        walk.type("h")
+        await walk.key(.down).value
+        #expect(walk.marked == "h2")
+        walk.scan(try walkOutput(walkList(high: ["h1"]), minute: 42))
+        walk.settle()
+        first = "h1"
+        #expect(walk.marked == first)
+        walk.scan(try walkOutput(walkList(high: ["h0", "h1"]), minute: 43))
+    } else {
+        walk.type("h3")
+        #expect(walk.pane == "nothing")
+        walk.scan(try walkOutput(walkList(high: ["h1", "h2", "h3"]), minute: 42))
+        walk.settle()
+        first = "h3"
+        #expect(walk.marked == first)
+        walk.scan(try walkOutput(walkList(high: ["h1", "h2", "h30", "h3"]), minute: 43))
+    }
+    walk.settle()
+    #expect(walk.marked == first, "order \(order)")
+    #expect(walk.pane == first, "order \(order)")
+}
+
+// The model selects the group row at an open, and ⌘K holds the result of
+// the main entry, which the pane shows as its own update. A second ⌘K there
+// checks the main entry again under the group row, the row that the list
+// marks (R811, point 9): while it runs, the list marks the group row, and the
+// run is the group row's, as for the first check.
+@MainActor
+@Test func aSecondCheckOfTheHeldMainEntryRunsUnderTheGroupRow() async throws {
+    let list = walkList(urgent: [], high: ["h1", "h2"]) + [try walkDocker()]
+    let walk = try PanelWalk(list)
+    #expect(walk.model.selected[.urgent] == "docker")
+    let group = try #require(walk.presenter.dockerGroup("docker"))
+    let first = walk.plan(.output(try walkOutput(list, minute: 44)))
+    let firstPress = await walk.key(.checkAgain)
+    await walk.end(first, firstPress)
+    #expect(walk.checks.held?.snapshot.id == group.main.id)
+    let second = walk.plan(.output(try walkOutput(list, minute: 46)))
+    let press = await walk.key(.checkAgain)
+    await walk.applied(second)
+    walk.settle()
+    #expect(walk.marked == "docker")
+    await walk.end(second, press)
+    #expect(walk.marked == "docker")
 }

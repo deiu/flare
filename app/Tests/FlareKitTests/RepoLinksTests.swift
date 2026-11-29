@@ -414,3 +414,31 @@ func theEditorPlaceIsTheOpenFolder(name: String, kind: String, plan: Bool, open:
     #expect(editorMenuName(system, among: all) == "Code (/Applications)")
     #expect(editorMenuName(zed, among: all) == "Zed")
 }
+
+// The pane reads the editor list of a place of a repo once while the panel
+// shows (Task 8): with the keys up and down a person passes many repos, and
+// each read asks Launch Services and Spotlight on the main thread. A pick of
+// an editor and an open of the panel read it again, because the pick leads
+// every list and an editor can come or go while the panel is closed. The
+// count of reads is the rule here.
+@Test func theEditorListOfAPlaceIsReadOnceUntilAPick() {
+    var lists = EditorLists()
+    var reads: [String] = []
+    func read(_ folder: String, _ repo: String) -> [EditorApp] {
+        reads.append(folder)
+        return folder == "/r/web" ? [cursor, zed] : [zed]
+    }
+    #expect(lists.editors(folder: "/r/web", repo: "/r/web", read: read) == [cursor, zed])
+    // The selection moves to another repo and back.
+    #expect(lists.editors(folder: "/r/api", repo: "/r/api", read: read) == [zed])
+    #expect(lists.editors(folder: "/r/web", repo: "/r/web", read: read) == [cursor, zed])
+    #expect(reads == ["/r/web", "/r/api"])
+    // Another folder of the same repo is another place.
+    _ = lists.editors(folder: "/r/web/docs", repo: "/r/web", read: read)
+    #expect(reads.count == 3)
+    // A pick, or an open of the panel, clears every list.
+    lists.clear()
+    _ = lists.editors(folder: "/r/web", repo: "/r/web", read: read)
+    _ = lists.editors(folder: "/r/api", repo: "/r/api", read: read)
+    #expect(reads == ["/r/web", "/r/api", "/r/web/docs", "/r/web", "/r/api"])
+}

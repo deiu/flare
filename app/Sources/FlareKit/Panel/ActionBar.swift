@@ -3,9 +3,12 @@ import SwiftUI
 // The action bar at the bottom of the pane (prototype `.actions`): the quiet
 // buttons with words on the left ("Ignore", "Check again", or "Show again" of
 // a gone update), and the main button on the right, with the sign of the
-// Return key, because Return presses it (M7, R798; Task 8 gives the key).
-// `panelActions` and `goneActions` decide which buttons show; the bar only
-// draws them and runs the press it is given. The main button is the end
+// Return key, because Return presses it (M7, R798). The keys of the bar are
+// hidden buttons of the bar itself (Task 8): Return runs the action of the
+// main button, ⌘I of "Ignore" and ⌘K of "Check again", the very actions of
+// the visible buttons, and each key is off while its button does not show
+// (`PanelKeyState.bar`). `Presenter.paneBar` decides which buttons show; the
+// bar only draws them and runs the press it is given. The main button is the end
 // button of the card (`cardEndButton`, B4, B5): the open button with its
 // short fixed words (R736), "Open in Claude" with "Copy prompt" in its menu
 // (R760, R787), or "Copy prompt"; or "Next". No button runs a command: the
@@ -21,15 +24,21 @@ struct ActionBar: View {
     /// (`cardPromptThing`: the main entry for the Docker group), or nil
     /// when the bar has no end button.
     let prompt: Thing?
-    let ignore: () -> Void
-    let checkAgain: () -> Void
+    /// Runs a press of the bar on what the pane shows (`pressBar`), with the
+    /// effect of an end button, which only the bar has.
+    let press: (PanelBarPress, () -> Void) -> Void
     let showAgain: () -> Void
-    let next: () -> Void
-
-    /// Makes the row of the pane the person's choice before the main button
-    /// acts (`PanePress`, R810); the presses of "Ignore" and "Check again"
-    /// do it in their own functions.
-    @Environment(\.panePress) private var press
+    /// The key state of the panel, to which the bar adds its own buttons.
+    let keys: PanelKeyState
+    /// The key of the pane of the bar (`panelSubmitKey`): its row, or the
+    /// ID of its gone result, which a request of Return names.
+    let row: PanelSubmitKey?
+    /// The open request of Return in the focused search field, which the
+    /// bar answers when `panelSubmitPress` gives a press, also when the bar
+    /// appears after the request.
+    let submit: PanelSubmit?
+    /// Tells the root that the bar answered the request of this token.
+    let answered: (Int) -> Void
 
     /// "Copied" for 2 seconds after "Copy prompt" or a press of "Open in
     /// Claude" that could only copy (R691). The bar is drawn again for each
@@ -38,15 +47,18 @@ struct ActionBar: View {
     private var copied = CopiedFlag(for: .seconds(2))
 
     init(
-        actions: PanelActions, prompt: Thing? = nil, ignore: @escaping () -> Void = {},
-        checkAgain: @escaping () -> Void = {}, showAgain: @escaping () -> Void = {}, next: @escaping () -> Void = {}
+        actions: PanelActions, prompt: Thing? = nil, press: @escaping (PanelBarPress, () -> Void) -> Void,
+        showAgain: @escaping () -> Void = {}, keys: PanelKeyState, row: PanelSubmitKey?, submit: PanelSubmit?,
+        answered: @escaping (Int) -> Void
     ) {
         self.actions = actions
         self.prompt = prompt
-        self.ignore = ignore
-        self.checkAgain = checkAgain
+        self.press = press
         self.showAgain = showAgain
-        self.next = next
+        self.keys = keys
+        self.row = row
+        self.submit = submit
+        self.answered = answered
     }
 
     var body: some View {
@@ -61,6 +73,22 @@ struct ActionBar: View {
         }
         .padding(.horizontal, 14)
         .frame(height: ActionBar.height)
+        .background {
+            KeyButtons(owner: .bar, state: keys.bar(actions)) { command in
+                if let barPress = PanelBarPress(command, main: actions.main) { run(barPress) }
+            }
+        }
+        // Return in the focused search field: the field's request, the one
+        // path of Return while the field has the focus, when the hidden
+        // button is off. A bar that appears in the same update as the
+        // request (a new update after a letter) answers it too (`initial`).
+        .onChange(of: submit, initial: true) {
+            guard let submit,
+                let barPress = panelSubmitPress(submit, row: row, keys: keys.bar(actions), main: actions.main)
+            else { return }
+            answered(submit.token)
+            run(barPress)
+        }
         .background(PanelTheme.actionBarFill)
         .overlay(alignment: .top) {
             Rectangle().fill(PanelTheme.line).frame(height: 1)
@@ -74,9 +102,11 @@ struct ActionBar: View {
     @ViewBuilder private func leftButton(_ button: PanelLeftButton) -> some View {
         switch button {
         case .ignore:
-            GhostButton(words: "Ignore", symbol: "eye.slash", action: ignore)
+            GhostButton(words: "Ignore", symbol: "eye.slash") { run(.ignore) }
+                .help(PanelCommand.ignore.help("Ignore"))
         case .checkAgain:
-            GhostButton(words: CheckWords.checkAgain, symbol: "arrow.clockwise", action: checkAgain)
+            GhostButton(words: CheckWords.checkAgain, symbol: "arrow.clockwise") { run(.checkAgain) }
+                .help(PanelCommand.checkAgain.help(CheckWords.checkAgain))
         case .checking(let turns):
             // A check runs: the ring and the words, with no press, as the
             // prototype's "Checking"; the ring stands still with Reduce
@@ -100,25 +130,50 @@ struct ActionBar: View {
     @ViewBuilder private func mainButton(_ main: PanelMainButton) -> some View {
         switch main {
         case .next:
-            PrimaryButton(words: CheckWords.next, symbol: nil, action: next)
+            PrimaryButton(words: CheckWords.next, symbol: nil) { run(.next) }
                 .help("Show the next item")
         case .end(let end):
             endButton(end)
         }
     }
 
+    /// run is a press of the bar, by a click, by a key or by Return in the
+    /// search field: `pressBar` through `press`, with the effect of the end
+    /// button for the main button (`endEffect`). "Open in Claude" and "Copy
+    /// prompt" show "Copied" when they copy, also after Return.
+    private func run(_ barPress: PanelBarPress) {
+        guard barPress == .end else {
+            press(barPress) {}
+            return
+        }
+        if case .end(let end) = actions.main { press(.end) { endEffect(end)() } }
+    }
+
+    /// endEffect is what the end button `end` does once the press made its
+    /// row the person's choice: it opens, or it opens Claude, or it copies.
+    private func endEffect(_ end: CardEndButton) -> () -> Void {
+        switch end {
+        case .open(_, let target): { target.open() }
+        case .openInClaude(let claude, _): { openInClaude(claude) }
+        case .copyPrompt: { copyPrompt() }
+        case .none: {}
+        }
+    }
+
     @ViewBuilder private func endButton(_ end: CardEndButton) -> some View {
         switch end {
-        case .open(let words, let target):
-            PrimaryButton(words: words.words, symbol: nil) { press { target.open() } }
+        case .open(let words, _):
+            PrimaryButton(words: words.words, symbol: nil) { run(.end) }
                 .help(ifAny: end.help)
                 .accessibilityLabel(end.spokenLabel ?? words.words)
-        case .openInClaude(let claude, _):
+        case .openInClaude:
             HStack(spacing: 0) {
+                // The split button shows no sign of Return, as the
+                // prototype's; Return still presses its main part (M7).
                 PrimaryButton(
                     words: "Open in Claude", symbol: "sparkles", copied: copied.isOn, key: false, trailing: .split
                 ) {
-                    press { openInClaude(claude) }
+                    run(.end)
                 }
                 .help(ifAny: end.help)
                 .accessibilityLabel(copied.isOn ? CopyLabel.copied : end.spokenLabel ?? "Open in Claude")
@@ -126,7 +181,7 @@ struct ActionBar: View {
                 // link that Claude Desktop takes but does not fill, and the
                 // person then still has the prompt (R750).
                 Menu {
-                    Button("Copy prompt") { press { copyPrompt() } }
+                    Button("Copy prompt") { press(.end) { copyPrompt() } }
                 } label: {
                     Image(systemName: "chevron.up")
                         .font(.system(size: 11, weight: .bold))
@@ -151,7 +206,7 @@ struct ActionBar: View {
                 .accessibilityLabel("More: Copy prompt")
             }
         case .copyPrompt:
-            PrimaryButton(words: "Copy prompt", symbol: "sparkles", copied: copied.isOn) { press { copyPrompt() } }
+            PrimaryButton(words: "Copy prompt", symbol: "sparkles", copied: copied.isOn) { run(.end) }
                 .help(ifAny: end.help)
         case .none:
             EmptyView()
@@ -257,10 +312,8 @@ private struct PrimaryButton: View {
             HStack(spacing: 8) {
                 CopyLabel(words: words, symbol: symbol, isOn: copied)
                     .font(PanelTheme.font(.small, .semibold))
-                if key {
-                    // The prototype's corner-down-left; SF's "return" is
-                    // larger than the key sign holds.
-                    Image(systemName: "arrow.turn.down.left")
+                if key, let sign = PanelCommand.mainButton.symbol {
+                    Image(systemName: sign)
                         .font(.system(size: 9.5, weight: .semibold))
                         .frame(minWidth: 18, minHeight: 18)
                         .background(
