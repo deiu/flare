@@ -227,11 +227,74 @@ extension UrgentProgress {
 /// panelEmptyTab gives the tab whose calm block shows in the list and in
 /// the pane, or nil for none: an empty tab of a scan that lists updates in
 /// another tab (Part B row 40, R549, R804). The all clear state, the first
-/// scan and an engine that needs an update have their own blocks (Task 7),
-/// so their empty tabs give none, as the old main view drew the empty tab
-/// block only in its list of things.
+/// scan and an engine that needs an update have their own blocks
+/// (`PaneShown`, `panelList`), so their empty tabs give none, as the old main
+/// view drew the empty tab block only in its list of things.
 func panelEmptyTab(_ tab: UrgencyTab, state: Screen.State, rows: [Thing.ID]) -> UrgencyTab? {
     state == .things && rows.isEmpty ? tab : nil
+}
+
+/// PanelList is what the list column shows under its header.
+enum PanelList: Equatable {
+    /// The Ignored list (`PanelModel.Mode.ignored`).
+    case ignored
+    /// Nothing: the notice of a bundle with no engine, an engine that needs
+    /// an update, and a first scan that does not run have no list to show.
+    case none
+    /// The dim rows of the first scan (prototype `#first`), which stand for
+    /// the list that the running scan will give.
+    case placeholder
+    /// The all clear list: "Fixed lately", "Ignored N" and the no-code row
+    /// (M11, B12).
+    case allClear
+    /// The tabs, the progress line and the rows of the shown tab.
+    case updates
+}
+
+/// panelList gives what the list column shows (M21, R804). The Ignored
+/// list wins in every state, because the more menu opens it in every state
+/// (B16) and its back row is the way out. A notice comes next: no scan can
+/// run, so there is no list. The first scan has the dim rows only while it
+/// runs and has not failed, the condition of the turning ring of its tile
+/// (`firstScanTileTurns` with no Reduce motion): dim rows say that a list
+/// comes, which is not true after a failure or before the scan starts. In
+/// the all clear state a held result that draws its row (`rows`, the rows
+/// that the list draws, `panelGroups`) keeps the tabs, so the row of a fixed
+/// update stays at its place until the result goes (R800); after that the
+/// list shows "Fixed lately".
+func panelList(mode: PanelModel.Mode, screen: Screen, notice: Bool, rows: [Thing.ID]) -> PanelList {
+    if mode == .ignored { return .ignored }
+    if notice { return .none }
+    switch screen.state {
+    case .firstScan: return firstScanTileTurns(screen, reduceMotion: false) ? .placeholder : .none
+    case .needsUpdate: return .none
+    case .allClear: return rows.isEmpty ? .allClear : .updates
+    case .things: return .updates
+    }
+}
+
+/// PanelHeaderOffer is what the header of the list offers besides the mark,
+/// the "Update" pill and the more menu, which show in every state.
+struct PanelHeaderOffer: Equatable {
+    /// The search button (Task 8 wires it).
+    let search: Bool
+    /// The scan button: the arrow, or the ring while a scan runs.
+    let scan: Bool
+    /// The item "Ignored updates" of the more menu is on.
+    let ignored: Bool
+}
+
+/// panelHeaderOffer gives the buttons of the header. With a notice no scan
+/// can run, so there is neither (Part B row 1, as the old header had no
+/// "Scan now" then). The search shows only while the scan lists updates: the
+/// first scan, all clear and an engine that needs an update have nothing to
+/// search. The item "Ignored updates" is on only while something is ignored
+/// (`ignoredCount`, also a pending Ignore), in every state, because the
+/// Ignored list with no row has no words (the old gear had no way to it).
+func panelHeaderOffer(state: Screen.State, notice: Bool, ignoredCount: Int) -> PanelHeaderOffer {
+    let ignored = ignoredLinkCount(ignoredCount) != nil
+    if notice { return PanelHeaderOffer(search: false, scan: false, ignored: ignored) }
+    return PanelHeaderOffer(search: state == .things, scan: true, ignored: ignored)
 }
 
 /// ignoredRowNote gives the second line of a row of the Ignored list: the
@@ -1206,17 +1269,32 @@ enum PaneShown {
     /// true when its row left the list and no row is selected, so "Next" is
     /// the way on.
     case noDockerEntryLeft(Thing.ID, gone: Bool)
-    /// Nothing: a state that has its own block (Task 7).
+    /// The notice of a bundle with no engine, in the warning block (Part B
+    /// row 1): no scan can run, so it is the one thing to say.
+    case notice
+    /// The block of the first scan (`firstScanMessage`, Part B row 3).
+    case firstScan
+    /// The block of an engine that needs an update (`NeedsUpdateWords`,
+    /// Part B row 2).
+    case needsUpdate
+    /// The all clear block (`allClearWords`).
+    case allClear
+    /// Nothing: the results of a scan list rows, and no row is selected
+    /// yet (the moment before the first settle).
     case nothing
 }
 
-/// paneShown gives what the pane of `tab` shows, in this order: the update
-/// of the selected row (`selection`, with `thing` from `mainCard`, nil when
-/// no thing backs it), else, when no row is selected and the screen shows
-/// the results of a scan (`panelShowsGone`), the update as it was shown
+/// paneShown gives what the pane of `tab` shows, in this order: the notice
+/// of a bundle with no engine (`notice`), which wins over every state
+/// because no scan can run (the old popover showed only the notice); the
+/// update of the selected row (`selection`, with `thing` from `mainCard`,
+/// nil when no thing backs it); else, when no row is selected and the screen
+/// shows the results of a scan (`panelShowsGone`), the update as it was shown
 /// (`checking`) while the check that took it off the tab still runs, or the
-/// gone result of the tab (`gone`), else the calm block of an empty tab
-/// (`panelEmptyTab`), else nothing.
+/// gone result of the tab (`gone`); else the calm block of an empty tab
+/// (`panelEmptyTab`); else the block of the state with no list (M21, R804):
+/// the first scan, an engine that needs an update, or all clear, also after
+/// "Next" on a gone result in the all clear state; else nothing.
 ///
 /// The app applies the output of a check before the check ends (the
 /// scheduler awaits `afterResult` in between), so for a moment the update
@@ -1240,8 +1318,9 @@ enum PaneShown {
 /// settle of a gone thing that its tab lists again).
 func paneShown(
     tab: UrgencyTab, selection: Thing.ID?, thing: Thing?, gone: Thing.ID?, state: Screen.State, rows: [Thing.ID],
-    checking: Thing? = nil, noDockerEntry: (Thing.ID) -> Bool = { _ in false }
+    checking: Thing? = nil, noDockerEntry: (Thing.ID) -> Bool = { _ in false }, notice: Bool = false
 ) -> PaneShown {
+    if notice { return .notice }
     if let selection, let thing {
         return noDockerEntry(selection) ? .noDockerEntryLeft(selection, gone: false) : .update(thing)
     }
@@ -1250,7 +1329,12 @@ func paneShown(
         if let gone { return noDockerEntry(gone) ? .noDockerEntryLeft(gone, gone: true) : .gone(gone) }
     }
     if let empty = panelEmptyTab(tab, state: state, rows: rows) { return .empty(empty) }
-    return .nothing
+    switch state {
+    case .firstScan: return .firstScan
+    case .needsUpdate: return .needsUpdate
+    case .allClear: return .allClear
+    case .things: return .nothing
+    }
 }
 
 extension Presenter {
@@ -1260,7 +1344,8 @@ extension Presenter {
     /// as it was shown while a "Check again" that took it off the tab still
     /// runs (`panelKept`). The pane and the tests both call it.
     func paneShown(
-        tab: UrgencyTab, selection: Thing.ID?, rows: [Thing.ID], held: HeldCard?, model: PanelModel
+        tab: UrgencyTab, selection: Thing.ID?, rows: [Thing.ID], held: HeldCard?, model: PanelModel,
+        notice: Bool = false
     ) -> PaneShown {
         let kept = panelKept(in: tab, model: model)
         return FlareKit.paneShown(
@@ -1268,7 +1353,7 @@ extension Presenter {
             thing: selection.flatMap { mainCard(held: held, stepperCurrent: $0, thing: thing)?.thing },
             gone: model.gone[tab]?.id, state: screen.state, rows: rows,
             checking: kept.flatMap { $0.shown ?? lastShown($0.row)?.thing },
-            noDockerEntry: noDockerEntryLeft)
+            noDockerEntry: noDockerEntryLeft, notice: notice)
     }
 
     /// panelKept gives the run of a "Check again" that still runs and whose

@@ -293,6 +293,48 @@ private func outputWithDockerOff() throws -> ScanOutput {
     #expect(try await popover.bottomLine() == launch, "the button did not come back")
 }
 
+// The panel offers "Launch Docker" in its status zone only when its look-up
+// on enter found Docker.app, shows the waiting words with no button as soon
+// as the controller waits, and gives the button back when the wait ends
+// (R761). It replaces `thePopoverFollowsTheLookUpAndTheWait`, which goes with
+// the old popover. The wait starts through the controller, and the test
+// compares pictures of the bottom band of the list column, where the zone
+// is; the box of the button is less than 120 points high.
+@MainActor
+@Test func thePanelFollowsTheLookUpAndTheWait() async throws {
+    let output = try outputWithDockerOff()
+    let now = output.generated.addingTimeInterval(120)
+    let presenter = Presenter()
+    presenter.apply(.output(output), now: now)
+    let rig = Rig([.hangs])
+    var lookUps = 0
+    let zone = PanelRegion.statusZone(height: 120)
+
+    let noDockerApp = await HostedPanel(
+        PanelView(
+            presenter: presenter, model: PanelModel(), now: now, scanNow: {}, findDocker: { nil },
+            dockerLaunch: rig.launch))
+    let panel = await HostedPanel(
+        PanelView(
+            presenter: presenter, model: PanelModel(), now: now, scanNow: {},
+            findDocker: {
+                lookUps += 1
+                return dockerApp
+            }, dockerLaunch: rig.launch))
+    #expect(lookUps >= 1, "the panel did not look for Docker.app when it showed")
+    let launch = try await panel.pixels(zone)
+    #expect(try await noDockerApp.pixels(zone) != launch, "the zone is the same with no Docker.app")
+
+    rig.launch.launch(app: dockerApp)
+    let starting = try await panel.pixels(zone)
+    #expect(starting != launch, "the zone did not change when the wait began")
+
+    await rig.clock.waitForSleepers(1)
+    rig.clock.advance(by: DockerLaunch.timeout)
+    await eventually("the end of the wait") { !rig.launch.starting }
+    #expect(try await panel.pixels(zone) == launch, "the button did not come back")
+}
+
 /// HostedPopover holds a popover in a window that is never shown, so its
 /// `onAppear` runs, and draws its bottom line.
 @MainActor

@@ -71,3 +71,46 @@ public func showsNoCodeRow(state: Screen.State, hasRead: Bool, folders: [String]
     case .firstScan, .needsUpdate: false
     }
 }
+
+/// NeedsUpdateWords are the words of the block of an engine that needs an
+/// update (Part B row 2): today's words of the main view. The old
+/// `PopoverView` keeps them inline until the delete task of the plan.
+enum NeedsUpdateWords {
+    static let title = "Flare needs an update"
+    static let line = "This app cannot read the results of its engine."
+}
+
+/// FixedLatelyRow is one row of "Fixed lately" in the all clear list: the
+/// name and the kind of a thing that a scan found done, and its second line,
+/// or nil for none.
+struct FixedLatelyRow: Equatable, Identifiable {
+    let id: String
+    let name: String
+    let kind: String
+    let words: String?
+}
+
+/// The heading of the rows of `fixedLately`, the prototype's words (M11).
+let fixedLatelyTitle = "Fixed lately"
+
+/// fixedLately gives the rows of "Fixed lately" (M11): the things of
+/// `ScanOutput.done`, newest first, one row for each thing (its newest done
+/// row, as `goneResult` takes it), with only the data that exists. The
+/// second line is "Fixed <checkedAgo>" of the time the scan found it done,
+/// and none for a row that no scan recorded (`notRecorded`, a dry scan of an
+/// agent): its time moves with each such scan and is not the time of the fix
+/// (R723), as the gone result leaves out its time.
+func fixedLately(_ done: [DoneThing], now: Date) -> [FixedLatelyRow] {
+    var newest: [String: DoneThing] = [:]
+    for row in done where row.doneAt > newest[row.id]?.doneAt ?? .distantPast {
+        newest[row.id] = row
+    }
+    // The ID breaks a tie of two times, so the order never depends on the
+    // order of the dictionary.
+    let rows = newest.values.sorted { ($0.doneAt, $0.id) > ($1.doneAt, $1.id) }
+    return rows.map { row in
+        FixedLatelyRow(
+            id: row.id, name: row.name, kind: row.kind,
+            words: row.notRecorded ? nil : "Fixed \(checkedAgo(row.doneAt, now: now))")
+    }
+}

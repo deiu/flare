@@ -158,6 +158,53 @@ func theNextPanelShowAfterThePressChecksTheMacOnce(
     #expect(rig.checker.areas == [.mac])
 }
 
+// The panel runs the check from its panel-show hook, with the reasons of
+// the output that it shows, and its status zone follows the controller:
+// "Open Settings" with a controller, none with no controller and no
+// Settings, the waiting words while the check runs, and the button again
+// when the check ends with the folder still blocked (R766, R768). It
+// replaces `thePopoverChecksOnItsNextShowAndFollowsTheCheck`, which goes
+// with the old popover. The press goes through the controller, and the
+// hosted panel's first appear is the panel show.
+@MainActor
+@Test func thePanelChecksOnItsNextShowAndFollowsTheCheck() async throws {
+    let output = try outputWithChromeBlocked()
+    let now = output.generated.addingTimeInterval(120)
+    let presenter = Presenter()
+    presenter.apply(.output(output), now: now)
+    let rig = AccessRig()
+    let gate = Gate()
+    rig.checker.gate = gate
+    // The waiting zone is the waiting words with no button. The reference
+    // draws those words through the "Learn more" branch with no Settings,
+    // so it has no button and does not share the branch of the waiting
+    // state that it checks. Its height is the band that every picture takes.
+    let waiting = try await zoneAlone(
+        .message(
+            .notChecked(
+                words: BottomLineWords.chromeChecking, part: .notChecked(reason: "browser_data_not_readable"),
+                access: .learnMore)))
+    let zone = PanelRegion.statusZone(height: waiting.height)
+
+    let noController = await HostedPanel(PanelView(presenter: presenter, model: PanelModel(), now: now, scanNow: {}))
+    let button = await HostedPanel(
+        PanelView(presenter: presenter, model: PanelModel(), now: now, scanNow: {}, chromeAccess: rig.access))
+    let openSettings = try await button.pixels(zone)
+    #expect(try await noController.pixels(zone) != openSettings, "the zone is the same with no controller")
+    #expect(rig.checker.areas.isEmpty, "a show with no press checked")
+
+    rig.access.openSettings()
+    let back = await HostedPanel(
+        PanelView(presenter: presenter, model: PanelModel(), now: now, scanNow: {}, chromeAccess: rig.access))
+    await eventually("the check") { rig.checker.areas == [.mac] }
+    #expect(try await back.pixels(zone) == waiting.pixels, "the zone while the check runs is not the words alone")
+
+    gate.open()
+    await eventually("the end of the check") { !rig.access.checking }
+    #expect(try await back.pixels(zone) == openSettings, "the button did not come back")
+    #expect(rig.checker.areas == [.mac])
+}
+
 /// CheckAnswer is what the check after the return gives.
 enum CheckAnswer: Sendable {
     case locked, chromeRead, chromeBlocked

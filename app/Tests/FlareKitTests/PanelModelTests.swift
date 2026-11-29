@@ -288,6 +288,38 @@ func theIgnoredListGoesBackWhenItsLastRowLeaves(name: String, ignored: Bool, row
     #expect(model.mode == want, "\(name)")
 }
 
+// A notification that names a tab asks the panel for it, and the Ignored
+// list leaves, as the router dropped the views that were open (R788). The
+// rows of `showTabClearsTheStackAndAsksForTheTab` of the popover's router;
+// its last line, a click on one thing that clears the request, is
+// `show(thing:)`, which the switch task adds.
+@MainActor
+@Test func showTabLeavesTheIgnoredListAndAsksForTheTab() {
+    let model = PanelModel()
+    model.showIgnored()
+    model.show(tab: .high)
+    #expect(model.mode == .updates)
+    #expect(model.requestedTab == .high)
+}
+
+// A click on the alert "Flare cannot see" asks for the Health tab, drops a
+// tab request of an earlier click and shows the updates behind Settings,
+// until the panel says that it took the request (R703, R765). The rows of
+// `aClickOnABlindAlertAsksForTheHealthPage` of the popover's router.
+@MainActor
+@Test func aClickOnABlindAlertAsksThePanelForTheHealthPage() {
+    let model = PanelModel()
+    model.showIgnored()
+    model.show(tab: .high)
+    model.showIgnored()
+    model.openHealth()
+    #expect(model.healthRequested)
+    #expect(model.requestedTab == nil)
+    #expect(model.mode == .updates)
+    model.healthShown()
+    #expect(!model.healthRequested)
+}
+
 /// PressRow is one row of the table of `checkStarted`.
 private struct PressRow: Sendable, CustomTestStringConvertible {
     let name: String

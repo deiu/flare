@@ -1,0 +1,226 @@
+import Foundation
+import Testing
+
+@testable import FlareKit
+
+// The status zone at the bottom of the list column of the two-part panel
+// (plan of the two-part panel, Task 7; M17, B8, B18, R801): a message of
+// `bottomMessage` wins; else the red lamp of a notice or an engine that
+// needs an update, the scan words of a running scan, or the lamp with the
+// verdict of the Health tab and the time of the last scan.
+
+private let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+private let working = HealthVerdict(light: .fresh, words: HealthVerdict.working, line: nil)
+private let attention = HealthVerdict(light: .stale, words: HealthVerdict.attention, line: nil)
+private let noLight = HealthVerdict(light: nil, words: HealthVerdict.working, line: nil)
+private let yellow = HealthVerdict(light: .aging, words: HealthVerdict.working, line: nil)
+// The tab never pairs a red light with "Flare is working"; the row keeps the
+// light alone, so a rule that reads only the words fails it.
+private let redLight = HealthVerdict(light: .stale, words: HealthVerdict.working, line: nil)
+// A part that failed after a good output: the light is green and the tab
+// says "Flare needs attention", so the words alone make the lamp red.
+private let attentionGreen = HealthVerdict(light: .fresh, words: HealthVerdict.attention, line: nil)
+
+/// statusScreen gives a screen of the results of a scan, with its last scan
+/// `ago` seconds before `now` (none for nil).
+private func statusScreen(
+    state: Screen.State = .things, ago: TimeInterval? = 120, scanning: Bool = false
+) -> Screen {
+    var screen = Screen.initial
+    screen.state = state
+    screen.lastScan = ago.map { now.addingTimeInterval(-$0) }
+    screen.scanning = scanning
+    return screen
+}
+
+// Each row: the message of the bottom line, the screen, the notice, the
+// verdict of the Health tab, and the line that the zone shows.
+@Test(arguments: [
+    ("a message wins over a running scan", BottomMessage.data(words: "Old data", part: .top),
+     statusScreen(scanning: true), false, working, StatusLine.message(.data(words: "Old data", part: .top))),
+    ("a running scan with no message gives the scan words", nil, statusScreen(scanning: true), false, working,
+     .scanning),
+    ("a notice gives the red lamp and the attention words alone", nil, statusScreen(state: .firstScan, ago: nil),
+     true, working, .lamp(tone: .attention, words: HealthVerdict.attention)),
+    ("a notice wins over a running scan", nil, statusScreen(state: .firstScan, ago: nil, scanning: true), true,
+     working, .lamp(tone: .attention, words: HealthVerdict.attention)),
+    ("an engine that needs an update gives the red lamp", nil, statusScreen(state: .needsUpdate), false, working,
+     .lamp(tone: .attention, words: HealthVerdict.attention)),
+    ("an engine that needs an update wins over a running scan", nil,
+     statusScreen(state: .needsUpdate, scanning: true), false, working,
+     .lamp(tone: .attention, words: HealthVerdict.attention)),
+    ("a working verdict gives the green lamp and the time", nil, statusScreen(), false, working,
+     .lamp(tone: .working, words: "Flare is working. Checked 2 min ago")),
+    ("a late scan gives the warm lamp", nil, statusScreen(ago: 25 * 3600), false, working,
+     .lamp(tone: .aging, words: "Flare is working. Checked yesterday")),
+    ("a scan of 23 hours is not late", nil, statusScreen(ago: 23 * 3600), false, working,
+     .lamp(tone: .working, words: "Flare is working. Checked 23 hours ago")),
+    ("an attention verdict is red, never working", nil, statusScreen(), false, attention,
+     .lamp(tone: .attention, words: "Flare needs attention. Checked 2 min ago")),
+    ("an attention verdict stays red when the scan is late too", nil, statusScreen(ago: 25 * 3600), false,
+     attention, .lamp(tone: .attention, words: "Flare needs attention. Checked yesterday")),
+    ("no last scan gives the verdict words alone", nil, statusScreen(state: .firstScan, ago: nil), false,
+     attention, .lamp(tone: .attention, words: HealthVerdict.attention)),
+    ("no light gives the quiet lamp", nil, statusScreen(), false, noLight,
+     .lamp(tone: .quiet, words: "Flare is working. Checked 2 min ago")),
+    ("a yellow light gives the warm lamp", nil, statusScreen(), false, yellow,
+     .lamp(tone: .aging, words: "Flare is working. Checked 2 min ago")),
+    ("a red light gives the red lamp", nil, statusScreen(), false, redLight,
+     .lamp(tone: .attention, words: "Flare is working. Checked 2 min ago")),
+    ("a late scan with no light gives the warm lamp", nil, statusScreen(ago: 25 * 3600), false, noLight,
+     .lamp(tone: .aging, words: "Flare is working. Checked yesterday")),
+    ("attention with a green light is red", nil, statusScreen(), false, attentionGreen,
+     .lamp(tone: .attention, words: "Flare needs attention. Checked 2 min ago")),
+] as [(String, BottomMessage?, Screen, Bool, HealthVerdict, StatusLine)])
+func eachStateGivesItsStatusLine(
+    row: String, message: BottomMessage?, screen: Screen, notice: Bool, verdict: HealthVerdict, want: StatusLine
+) {
+    #expect(
+        statusLine(message: message, screen: screen, notice: notice, verdict: { verdict }, now: now) == want,
+        "\(row)")
+}
+
+// With Reduce motion the ring of the header stands still, so while a scan
+// runs and the zone shows a message, the line "Scanning…" shows above the
+// message box. With motion the turning ring says it. A lamp or the scan
+// words line never gets a second line.
+private let docker = StatusLine.message(.dockerOff(.launch))
+
+@Test(arguments: [
+    ("a message during a scan with Reduce motion has the words above", docker, true, true, true),
+    ("a message during a scan with motion has none", docker, true, false, false),
+    ("a message with no scan has none", docker, false, true, false),
+    ("the scan words line has no second line", StatusLine.scanning, true, true, false),
+    ("a lamp has no second line", StatusLine.lamp(tone: .attention, words: HealthVerdict.attention), true, true,
+     false),
+] as [(String, StatusLine, Bool, Bool, Bool)])
+func theScanWordsShowAboveAMessageOnlyWithReduceMotion(
+    row: String, line: StatusLine, scanning: Bool, reduceMotion: Bool, want: Bool
+) {
+    #expect(statusScanWordsAbove(line: line, scanning: scanning, reduceMotion: reduceMotion) == want, "\(row)")
+}
+
+// The verdict reads every input that Flare did not check, so the line asks
+// for it only for the lamp: never under a message or while a scan runs.
+@Test func theLineAsksForTheVerdictOnlyForTheLamp() {
+    var asked = 0
+    let verdict = { () -> HealthVerdict in
+        asked += 1
+        return working
+    }
+    _ = statusLine(
+        message: .data(words: "Old data", part: .top), screen: statusScreen(), notice: false, verdict: verdict,
+        now: now)
+    _ = statusLine(message: nil, screen: statusScreen(scanning: true), notice: false, verdict: verdict, now: now)
+    _ = statusLine(message: nil, screen: statusScreen(state: .needsUpdate), notice: false, verdict: verdict, now: now)
+    #expect(asked == 0)
+    _ = statusLine(message: nil, screen: statusScreen(), notice: false, verdict: verdict, now: now)
+    #expect(asked == 1)
+}
+
+// A first scan that is not running has no output, so the verdict of the
+// Health tab is "Flare needs attention" and the line never says that Flare
+// works with nothing to show (doubt-means-not-sure). The verdict comes from
+// the same three steps as the Health tab.
+@Test func aFirstScanWithNoOutputIsNotWorking() {
+    let screen = statusScreen(state: .firstScan, ago: nil)
+    let verdict = statusVerdict(output: nil, screen: screen, now: now)
+    #expect(statusLine(message: nil, screen: screen, notice: false, verdict: { verdict }, now: now)
+        == .lamp(tone: .attention, words: HealthVerdict.attention))
+}
+
+/// verdictOutput gives an output of a scan two minutes before `now`, with
+/// vulnerability data `dataDaysOld` days old.
+private func verdictOutput(dataDaysOld: Double) throws -> ScanOutput {
+    let iso = ISO8601DateFormatter()
+    let generated = now.addingTimeInterval(-120)
+    let body: [String: Any] = [
+        "schema": 4, "generated": iso.string(from: generated),
+        "feed_generated": iso.string(from: generated.addingTimeInterval(-dataDaysOld * 86400)),
+        "things": [[String: Any]](),
+    ]
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: body))
+}
+
+// The verdict of the line reads the output, the screen and the time as the
+// Health tab does: fresh data gives "Flare is working" with the green light,
+// old data the red light and "Flare needs attention", and a scan that failed
+// after a good output "Flare needs attention" with the green light.
+@Test(arguments: [
+    ("fresh data works", 0.0, false, HealthVerdict.working, Freshness?.some(.fresh)),
+    ("old data needs attention", 20.0, false, HealthVerdict.attention, .stale),
+    ("a failed scan needs attention", 0.0, true, HealthVerdict.attention, .fresh),
+] as [(String, Double, Bool, String, Freshness?)])
+func theVerdictOfTheLineReadsTheOutput(
+    row: String, dataDaysOld: Double, failed: Bool, words: String, light: Freshness?
+) throws {
+    let output = try verdictOutput(dataDaysOld: dataDaysOld)
+    var screen = statusScreen()
+    if failed {
+        screen.footerError = Presenter.scanFailedLine
+        screen.footerErrorDetail = "exit status 1"
+    }
+    let verdict = statusVerdict(output: output, screen: screen, now: now)
+    #expect(verdict.words == words, "\(row)")
+    #expect(verdict.light == light, "\(row)")
+}
+
+private let chromePart = HealthPart.notChecked(reason: "browser_data_not_readable")
+
+// The button under the sentence of a message: no button while a wait
+// answers what a press would ask (R761, R766), "Learn more" at the part of
+// the message only when the panel can open Settings, and the button of its
+// own for notifications, Docker and the Chrome note. The glyph is red only
+// for an error and warm for the messages about what the results miss.
+@Test(arguments: [
+    ("an error has Learn more at its part", BottomMessage.error(words: "The last scan failed.", part: .failedAreas),
+     true, StatusAction?.some(.learnMore(.failedAreas)), MessageTone.error),
+    ("an error has no button with no Settings", .error(words: "The last scan failed.", part: .failedAreas), false,
+     nil, .error),
+    ("old data has Learn more", .data(words: "Old data", part: .top), true, .learnMore(.top), .warning),
+    ("notifications off has its own button", .notificationsOff(.turnOn), true, .notifications(.turnOn), .quiet),
+    ("Docker off with Docker.app has Launch Docker", .dockerOff(.launch), true, .launchDocker, .warning),
+    ("Docker off while it starts has no button", .dockerOff(.starting), true, nil, .warning),
+    ("Docker off with no Docker.app has Learn more at the Docker group", .dockerOff(.learnMore), true,
+     .learnMore(.notChecked(reason: "docker_not_running")), .warning),
+    ("the Chrome note has Open Settings", .notChecked(words: "Chrome", part: chromePart, access: .openSettings),
+     true, .openSettings, .warning),
+    ("the Chrome note while its check runs has no button",
+     .notChecked(words: "Chrome", part: chromePart, access: .checking), true, nil, .warning),
+    ("the Chrome note with no controller has Learn more",
+     .notChecked(words: "Chrome", part: chromePart, access: .learnMore), true, .learnMore(chromePart), .warning),
+] as [(String, BottomMessage, Bool, StatusAction?, MessageTone)])
+func eachMessageGivesItsButtonAndTone(
+    row: String, message: BottomMessage, canLearnMore: Bool, want: StatusAction?, tone: MessageTone
+) {
+    #expect(statusAction(message, canLearnMore: canLearnMore) == want, "\(row)")
+    #expect(message.glyph.tone == tone, "\(row)")
+}
+
+// The wait of a Docker launch has its own words, which replace the words
+// of the Docker message, so a person sees that Flare waits and not the old
+// offer.
+@Test func theDockerWaitSaysThatFlareWaits() {
+    #expect(BottomMessage.dockerOff(.starting).words == BottomLineWords.dockerStarting)
+}
+
+// Only the list of updates is the main view of `bottomMessage` (M17): with
+// the Ignored list in the column, notifications that need "Turn on" give
+// the lamp, and with the updates they give the message.
+@Test(arguments: [
+    ("the Ignored list gives the lamp", PanelModel.Mode.ignored, false),
+    ("the updates give the message", .updates, true),
+] as [(String, PanelModel.Mode, Bool)])
+func theNotificationsMessageShowsOnlyWithTheUpdates(row: String, mode: PanelModel.Mode, message: Bool) {
+    let inputs = StatusInputs(
+        screen: statusScreen(), mode: mode, notice: false, canLaunchDocker: false, canOpenChrome: false, output: nil,
+        now: now)
+    let line = inputs.line(
+        notifications: MacNotificationsLine(switchOn: true, permission: .denied), dockerStarting: false,
+        chromeChecking: false)
+    if message {
+        #expect(line == .message(.notificationsOff(.turnOn)), "\(row)")
+    } else {
+        #expect(line == .lamp(tone: .attention, words: "Flare needs attention. Checked 2 min ago"), "\(row)")
+    }
+}

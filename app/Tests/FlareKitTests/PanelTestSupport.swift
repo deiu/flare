@@ -86,6 +86,10 @@ enum PanelRegion {
     /// The top band of the pane, 200 points high: the header and the reason
     /// box of an update, which the note of an Ignore must not move.
     case paneTop
+    /// The bottom band of the list column, `height` points high, where the
+    /// status zone shows. It leaves out the line at the right edge of the
+    /// column, so it matches a zone drawn alone (`zoneAlone`).
+    case statusZone(height: CGFloat)
 
     func rect(in size: CGSize) -> CGRect {
         let list = PanelTheme.listWidth
@@ -97,6 +101,8 @@ enum PanelRegion {
         case .aboveActionBar:
             return CGRect(x: list, y: size.height - 2 * bar, width: size.width - list, height: bar)
         case .paneTop: return CGRect(x: list, y: 0, width: size.width - list, height: 200)
+        case .statusZone(let height):
+            return CGRect(x: 0, y: size.height - height, width: list - 1, height: height)
         }
     }
 }
@@ -166,4 +172,40 @@ func renderPanel(
     // colors, and that neither picture is empty.
     #expect(meanLightness(images[1]) > meanLightness(images[0]) + 0.3, "panel-\(name) does not follow the scheme")
     return (images[0], images[1])
+}
+
+/// zoneAlone draws `line` in the status zone alone, at the width of the list
+/// column without its edge line, on the ground of the list, under the dark
+/// look, with no Settings (so no "Learn more"), and gives its pixels and its
+/// height, so a test compares it with the band of a hosted panel
+/// (`PanelRegion.statusZone`).
+@MainActor
+func zoneAlone(_ line: StatusLine) async throws -> (pixels: Data, height: CGFloat) {
+    let width = PanelTheme.listWidth - 1
+    let hosting = NSHostingView(
+        rootView: StatusZone(
+            line: line, canLearnMore: false, act: { _ in }, openHealth: {}, reduceMotion: false,
+            scanWordsAbove: false)
+            .frame(width: width)
+            .fixedSize(horizontal: false, vertical: true)
+            .environment(\.colorScheme, .dark))
+    hosting.appearance = NSAppearance(named: .darkAqua)
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: width, height: 200), styleMask: [.borderless], backing: .buffered,
+        defer: false)
+    window.contentView = hosting
+    for _ in 0..<20 {
+        hosting.layoutSubtreeIfNeeded()
+        window.setContentSize(hosting.fittingSize)
+        await Task.yield()
+    }
+    let rect = hosting.bounds
+    let rep = try #require(
+        NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(rect.width * 2), pixelsHigh: Int(rect.height * 2),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0))
+    rep.size = rect.size
+    hosting.cacheDisplay(in: rect, to: rep)
+    return (try #require(rep.tiffRepresentation), rect.height)
 }

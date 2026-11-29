@@ -7,8 +7,11 @@ import SwiftUI
 // Ignored list (`ignoredLinkCount`), as today's `EmptyTabBlock` does. The
 // Docker group with no entry left to show has the same block, with the words
 // of the old group view (`NoDockerEntryWords`) and the row to the Ignored
-// list, where its entries are. Task 7 adds the other states with no list
-// here.
+// list, where its entries are. The states with no list (M21, R804) have
+// their blocks here too, in the same look: the first scan, a first scan that
+// could not finish, the notice of a bundle with no engine, an engine that
+// needs an update, and all clear. `paneShown` says which one shows; each
+// takes today's words from its rule in `Present/`.
 
 /// CalmPane is the pane of an empty tab, or of a Docker group with no entry
 /// left to show.
@@ -118,5 +121,119 @@ private struct WayOut: View {
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .accessibilityLabel("\(title), \(count)")
+    }
+}
+
+/// RestBlock is the look of every calm pane (prototype `.rest`): a mark, the
+/// title at 20 points and the line under it in `t2`, centered in the pane.
+private struct RestBlock<Mark: View>: View {
+    let title: String
+    let line: String?
+    @ViewBuilder let mark: () -> Mark
+
+    var body: some View {
+        VStack(spacing: 10) {
+            mark()
+            Text(title)
+                .font(PanelTheme.font(.heading, .semibold))
+                .tracking(-0.3)
+                .foregroundStyle(PanelTheme.t1)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+            if let line {
+                Text(line)
+                    .font(PanelTheme.font(.body))
+                    .foregroundStyle(PanelTheme.t2)
+                    .lineBox(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // The prototype's 34ch keeps the line short enough to
+                    // read at a glance.
+                    .frame(maxWidth: 260)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// StateTile is the still tile of a calm pane: a glyph in its tone on the
+/// tint of that tone, as the tile of the prototype's status view.
+private struct StateTile: View {
+    let symbol: String
+    let tone: Color
+    let tint: Color
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(tint)
+            .frame(width: 48, height: 48)
+            .overlay {
+                Image(systemName: symbol)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(tone)
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// FirstScanPane is the pane before the first result (Part B row 3): the
+/// words of `firstScanMessage`, with the big ring while the scan runs
+/// (`firstScanTileTurns`), and the still tile after a scan that could not
+/// finish, or with Reduce motion on (R784).
+struct FirstScanPane: View {
+    let screen: Screen
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let words = firstScanMessage(screen)
+        RestBlock(title: words.title, line: words.line) {
+            if firstScanTileTurns(screen, reduceMotion: reduceMotion) {
+                ScanRing(size: 40, lineWidth: 3)
+                    .frame(width: 48, height: 48)
+            } else {
+                StateTile(symbol: "magnifyingglass", tone: PanelTheme.accent, tint: PanelTheme.accentTint)
+            }
+        }
+    }
+}
+
+/// NoticePane is the notice of a bundle with no engine (Part B row 1), in
+/// the warning tile of the attack tone: no scan can run, so it is the one
+/// thing that the pane says.
+struct NoticePane: View {
+    let notice: String
+
+    var body: some View {
+        RestBlock(title: notice, line: nil) {
+            StateTile(symbol: "exclamationmark.triangle", tone: PanelTheme.attack, tint: PanelTheme.attackTint)
+        }
+    }
+}
+
+/// NeedsUpdatePane is the pane of an engine that needs an update (Part B
+/// row 2), with today's words (`NeedsUpdateWords`).
+struct NeedsUpdatePane: View {
+    var body: some View {
+        RestBlock(title: NeedsUpdateWords.title, line: NeedsUpdateWords.line) {
+            StateTile(symbol: "arrow.down.circle", tone: PanelTheme.accent, tint: PanelTheme.accentTint)
+        }
+    }
+}
+
+/// AllClearPane is the all clear block (`allClearWords`): today's words,
+/// which never say "up to date" while the person ignores updates (R549),
+/// and speak of the Mac only with no code folder (R746). The big mark is
+/// the prototype's; "Ignored N" and the no-code row are in the list (B12).
+struct AllClearPane: View {
+    let ignoredCount: Int
+    let noCodeFolders: Bool
+
+    var body: some View {
+        let words = allClearWords(ignoredCount: ignoredCount, noCodeFolders: noCodeFolders)
+        RestBlock(title: words.title, line: words.line) {
+            PanelMark(lit: false, size: 64, outline: true)
+        }
     }
 }

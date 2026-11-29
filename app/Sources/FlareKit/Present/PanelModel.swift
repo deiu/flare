@@ -185,9 +185,45 @@ import Foundation
     /// The group row whose pane `docker` belongs to, or nil for none.
     private var dockerRow: Thing.ID?
 
+    /// The tab that a click on a notification asks the panel to show, until
+    /// the panel takes it (R788). Only the view can choose the tab (it holds
+    /// the presenter and the held check), so the model keeps the request,
+    /// also when the click launched Flare before the panel existed. The
+    /// panel takes it as a choice of the person (`pressTab`) and clears it.
+    @Published public internal(set) var requestedTab: UrgencyTab?
+    /// True while a click on the alert "Flare cannot see" waits for the
+    /// panel to open the Health tab of Settings (R703, R765). Only a view can
+    /// open the Settings window, so the model keeps the request, also when
+    /// the click launched Flare before the panel existed.
+    @Published public private(set) var healthRequested = false
+
     /// Makes a model with no selection; the first settle selects the first
     /// row of each tab.
     public init() {}
+
+    /// show(tab:) shows the updates of `tab`: a banner of several Urgent
+    /// items, or a summary with more news than one item, names a tab and no
+    /// one update (spec Part 2, point 3, and Part 2b, point 4). The Ignored
+    /// list leaves, as the old router dropped the views that were open.
+    public func show(tab: UrgencyTab) {
+        mode = .updates
+        requestedTab = tab
+    }
+
+    /// openHealth asks for the Health tab of the Settings window, and shows
+    /// the updates in the panel behind it, as the old router showed the main
+    /// view. A tab request that the panel has not taken yet is from an
+    /// earlier click; it must not move the tab under this one.
+    public func openHealth() {
+        mode = .updates
+        requestedTab = nil
+        healthRequested = true
+    }
+
+    /// The panel calls this once it has taken the request of the Health tab.
+    public func healthShown() {
+        healthRequested = false
+    }
 
     /// showAllFlaws unfolds every flaw of the update `id` in the pane.
     func showAllFlaws(of id: Thing.ID) {

@@ -200,6 +200,10 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
         ("hovered more link", [P.ink1, P.accentTint], [P.accent]),
         ("action bar", [P.actionBarFill], all),
         ("hovered button in the action bar", [P.actionBarFill, P.hover], all),
+        // The "Update" pill of the header under the pointer (Task 7); the
+        // box of a message of the status zone is `soft` on the list, the
+        // "tab track" row above.
+        ("hovered Update pill", [P.ink0, P.accentTint], [P.accent]),
         // The small note of an Ignore above the action bar (O6): its words
         // and "Undo", with the hover of "Undo"; a failed note has its words
         // on the attack tint.

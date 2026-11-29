@@ -127,6 +127,34 @@ public struct PanelView: View {
                 // of the last one changes nothing.
                 settlePanel(model, presenter: presenter)
             })
+        // A click on "Flare cannot see" asks the model for the Health tab,
+        // and only a view can open the Settings window. The panel that the
+        // click opens may be made after the request, so the first check
+        // reads it too (R703). The open waits until the panel shows, at most
+        // about 1 second, so that it closes the panel; else the panel would
+        // open later on top of Settings (R765). It is the handler of the old
+        // popover, which goes with it in the delete task; stage 2 shows the
+        // status view here in place of Settings (O3).
+        .onChange(of: model.healthRequested, initial: true) { _, requested in
+            guard requested else { return }
+            model.healthShown()
+            Task { @MainActor in
+                _ = await waitForPanel(
+                    shows: { popover?.shows() ?? true }, pause: { try? await Task.sleep(for: .milliseconds(50)) })
+                showHealth(at: .top)
+            }
+        }
+        // A click on a notification that names a tab asks the model for it
+        // (R788). The tab is the presenter's, so only this view can set it;
+        // the first check reads a request that came before the view, as for
+        // Health. The change is a choice of the person, as a click on a tab,
+        // so it goes through `pressTab`, which ends a held check result
+        // (R810).
+        .onChange(of: model.requestedTab, initial: true) { _, requested in
+            guard let requested else { return }
+            model.requestedTab = nil
+            pressTab(requested, model: model, checks: checks, presenter: presenter)
+        }
     }
 
     private var content: some View {
@@ -144,10 +172,31 @@ public struct PanelView: View {
         let selection = panelSelection(
             tab: tab, selected: model.selected[tab], held: held, state: presenter.screen.state, rows: rows,
             kept: presenter.panelKept(in: tab, model: model)?.row)
+        let screen = presenter.screen
         return HStack(spacing: 0) {
             ListColumn(
                 presenter: presenter, model: model, tab: tab, groups: groups, selection: selection, held: held,
-                checks: checks, ignore: ignore, noCodeFolders: noCodeFolders, addFolders: showFolders
+                checks: checks, ignore: ignore, noCodeFolders: noCodeFolders, addFolders: showFolders,
+                list: panelList(mode: model.mode, screen: screen, notice: notice != nil, rows: rows),
+                offer: panelHeaderOffer(
+                    state: screen.state, notice: notice != nil, ignoredCount: presenter.ignoredCount),
+                update: update,
+                installUpdate: installUpdate, scanNow: scanNow,
+                menu: PanelMenuActions(
+                    settings: { presentSettings(at: .top) }, ignored: model.showIgnored, quit: quit),
+                now: now,
+                footer: StatusZoneSlot(
+                    teller: teller, dockerLaunch: dockerLaunch, chromeAccess: chromeAccess,
+                    inputs: StatusInputs(
+                        screen: screen, mode: model.mode, notice: notice != nil,
+                        canLaunchDocker: dockerLaunch != nil && dockerApp != nil, canOpenChrome: chromeAccess != nil,
+                        output: presenter.output, now: now),
+                    canLearnMore: settings != nil, act: statusAct,
+                    openHealth: {
+                        // As "Learn more", the line opens Settings only when
+                        // the panel has its navigation (stage 1, M17).
+                        if settings != nil { showHealth(at: .top) }
+                    })
             )
             .frame(width: PanelTheme.listWidth)
             Pane(
@@ -158,7 +207,7 @@ public struct PanelView: View {
                     // tab, also when the list showed the Ignored list.
                     model.showUpdates()
                     pressTab(choice, model: model, checks: checks, presenter: presenter)
-                })
+                }, notice: notice, noCodeFolders: noCodeFolders)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PanelTheme.ink1)
@@ -173,17 +222,70 @@ public struct PanelView: View {
         }
     }
 
+    /// statusAct does what the button of a message of the status zone says:
+    /// it asks for notifications, launches the Docker.app that the panel
+    /// found when it showed (R761), opens Full Disk Access (R766), or opens
+    /// the Health tab at the part of the message. The app to open is that
+    /// look-up of a fixed bundle ID, and the settings URL is a constant,
+    /// never text of the feed or of a scan.
+    private func statusAct(_ action: StatusAction) {
+        switch action {
+        case .notifications(let off): notificationsButton(off)
+        case .launchDocker:
+            if let dockerApp { dockerLaunch?.launch(app: dockerApp) }
+        case .openSettings: chromeAccess?.openSettings()
+        case .learnMore(let part): showHealth(at: part)
+        case .undo:
+            // The note of an Ignore never shows in the status zone; its
+            // Undo is above the action bar (O6).
+            break
+        }
+    }
+
     /// showFolders opens the Settings window on the Folders tab, for "Add
     /// folders…" of the no-code row. The tab is set first, so the window
     /// opens on it; it comes to the front as the popover's `showFolders`
     /// does (R765).
     private func showFolders() {
         settings?.tab = .folders
+        openSettingsInFront()
+    }
+
+    /// showHealth opens the Settings window on the Health tab at `part`, for
+    /// "Learn more" of a message and a click on the status line (stage 1,
+    /// M17). The tab is set first, so the window opens on it and not on the
+    /// tab that the person saw last. It is the popover's `showHealth`.
+    private func showHealth(at part: HealthPart) {
+        settings?.tab = .health
+        presentSettings(at: part)
+    }
+
+    /// presentSettings opens the Settings window with its Health tab set to
+    /// scroll to `part` (R676). "Settings…" of the more menu opens at the
+    /// top, so a Health tab never opens where an earlier link left it.
+    private func presentSettings(at part: HealthPart) {
+        settings?.healthPart = part
+        openSettingsInFront()
+    }
+
+    /// openSettingsInFront is the one way the panel opens the Settings
+    /// window (R765). `SettingsFront` makes Flare a regular app while
+    /// Settings is open and brings the window to the front on every open;
+    /// the panel closes before the bring (`PopoverControl.closed`), so it
+    /// does not cover the window. With no navigation (some tests) the window
+    /// only opens.
+    private func openSettingsInFront() {
         if let front = settings?.front {
             front.open(popover: popover, dismiss: { dismiss() }) { openSettings() }
         } else {
             openSettings()
         }
+    }
+
+    /// quit ends the app and acts on nothing on the Mac. An engine scan that
+    /// runs at that moment is not stopped; it ends on its own.
+    private func quit() {
+        NSApplication.shared.terminate(nil)
     }
 }
 

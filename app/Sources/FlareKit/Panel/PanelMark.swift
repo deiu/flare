@@ -7,13 +7,32 @@ import SwiftUI
 
 /// PanelMark is the spark and the trail. A lit mark has an ember spark with a
 /// glow: the panel lights it while the Urgent tab has updates, as the
-/// prototype's "lit" header does.
+/// prototype's "lit" header does. The outline mark is the big mark of the
+/// all clear pane (prototype `.bigmark`): a thin accent spark with a soft
+/// glow over a quiet trail.
 struct PanelMark: View {
     let lit: Bool
     var size: CGFloat = 20
+    var outline = false
 
     var body: some View {
         let scale = size / 24
+        if outline {
+            ZStack {
+                MarkTrail()
+                    .stroke(PanelTheme.t4, style: StrokeStyle(lineWidth: 1.6 * scale, lineCap: .round))
+                MarkSpark()
+                    .stroke(PanelTheme.accent, style: StrokeStyle(lineWidth: 0.9 * scale, lineJoin: .round))
+                    .shadow(color: PanelTheme.accentLine, radius: 5)
+            }
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+        } else {
+            mark(scale: scale)
+        }
+    }
+
+    private func mark(scale: CGFloat) -> some View {
         ZStack {
             MarkTrail()
                 .stroke(PanelTheme.t3, style: StrokeStyle(lineWidth: 2.1 * scale, lineCap: .round))

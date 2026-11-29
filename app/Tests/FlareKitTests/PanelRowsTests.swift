@@ -357,7 +357,7 @@ func theIgnoredLinkShowsOnlyWithAnIgnoredThing(name: String, count: Int, want: I
 }
 
 // The calm block of an empty tab shows only for an empty tab of a list
-// (Part B row 40); the other states have their own blocks (Task 7).
+// (Part B row 40); the other states have their own blocks (`PaneShown`).
 @Test(arguments: [
     ("an empty tab of a list", Screen.State.things, [Thing.ID](), UrgencyTab.high as UrgencyTab?),
     ("a tab with rows", .things, ["a"], nil),
@@ -367,6 +367,73 @@ func theIgnoredLinkShowsOnlyWithAnIgnoredThing(name: String, count: Int, want: I
 ])
 func onlyAnEmptyTabOfAListGivesTheCalmBlock(name: String, state: Screen.State, rows: [Thing.ID], want: UrgencyTab?) {
     #expect(panelEmptyTab(.high, state: state, rows: rows) == want, "\(name)")
+}
+
+// What the list column shows (M21, R804): the Ignored list in every state,
+// because the more menu opens it everywhere (B16); no list with a notice or
+// an engine that needs an update; the dim rows of the first scan only while
+// the first scan runs and has not failed, as the ring of its tile turns
+// (`firstScanTileTurns`), because dim rows say that a list comes; "Fixed
+// lately" in the all clear state, except while a held result draws its row,
+// which stays at its place (R800).
+private func listScreen(_ state: Screen.State, scanning: Bool = false, failed: Bool = false) -> Screen {
+    var screen = Screen.initial
+    screen.state = state
+    screen.scanning = scanning
+    screen.footerError = failed ? Presenter.scanFailedLine : nil
+    return screen
+}
+
+@Test(arguments: [
+    ("the Ignored list wins in a list", PanelModel.Mode.ignored, listScreen(.things), false, ["a"], PanelList.ignored),
+    ("the Ignored list wins with a notice", .ignored, listScreen(.firstScan), true, [], .ignored),
+    ("the Ignored list wins over all clear", .ignored, listScreen(.allClear), false, [], .ignored),
+    ("a notice has no list", .updates, listScreen(.firstScan, scanning: true), true, [], PanelList.none),
+    ("a notice wins over a list", .updates, listScreen(.things), true, ["a"], PanelList.none),
+    ("the first scan that runs has dim rows", .updates, listScreen(.firstScan, scanning: true), false, [],
+     .placeholder),
+    ("a first scan that failed has no rows", .updates, listScreen(.firstScan, failed: true), false, [],
+     PanelList.none),
+    ("the retry of a failed first scan has no rows", .updates, listScreen(.firstScan, scanning: true, failed: true),
+     false, [], PanelList.none),
+    ("the first scan before it starts has no rows", .updates, listScreen(.firstScan), false, [], PanelList.none),
+    ("an engine that needs an update has no list", .updates, listScreen(.needsUpdate), false, [], PanelList.none),
+    ("all clear has Fixed lately", .updates, listScreen(.allClear), false, [], .allClear),
+    ("all clear with a held row keeps the tabs", .updates, listScreen(.allClear), false, ["held"], .updates),
+    ("a list has the tabs", .updates, listScreen(.things), false, ["a"], .updates),
+    ("an empty tab of a list has the tabs", .updates, listScreen(.things), false, [], .updates),
+] as [(String, PanelModel.Mode, Screen, Bool, [Thing.ID], PanelList)])
+func eachStateGivesItsList(
+    name: String, mode: PanelModel.Mode, screen: Screen, notice: Bool, rows: [Thing.ID], want: PanelList
+) {
+    #expect(panelList(mode: mode, screen: screen, notice: notice, rows: rows) == want, "\(name)")
+}
+
+// The header offers no search and no scan with a notice, since no scan can
+// run (Part B row 1), and the search only while the scan lists updates. The
+// item "Ignored updates" of the more menu is off while nothing is ignored,
+// because the list would be empty, with no words (the old gear had no way
+// to an empty Ignored list).
+@Test(arguments: [
+    ("a notice offers neither", Screen.State.firstScan, true, 0,
+     PanelHeaderOffer(search: false, scan: false, ignored: false)),
+    ("a list offers both and the Ignored list", .things, false, 2,
+     PanelHeaderOffer(search: true, scan: true, ignored: true)),
+    ("nothing ignored turns the Ignored item off", .things, false, 0,
+     PanelHeaderOffer(search: true, scan: true, ignored: false)),
+    ("the first scan offers the scan only", .firstScan, false, 0,
+     PanelHeaderOffer(search: false, scan: true, ignored: false)),
+    ("all clear offers the scan and the Ignored list", .allClear, false, 1,
+     PanelHeaderOffer(search: false, scan: true, ignored: true)),
+    ("an engine that needs an update offers the scan only", .needsUpdate, false, 0,
+     PanelHeaderOffer(search: false, scan: true, ignored: false)),
+    ("a pending Ignore with a notice still opens the Ignored list", .firstScan, true, 1,
+     PanelHeaderOffer(search: false, scan: false, ignored: true)),
+] as [(String, Screen.State, Bool, Int, PanelHeaderOffer)])
+func theHeaderOffersOnlyWhatCanWork(
+    name: String, state: Screen.State, notice: Bool, ignoredCount: Int, want: PanelHeaderOffer
+) {
+    #expect(panelHeaderOffer(state: state, notice: notice, ignoredCount: ignoredCount) == want, "\(name)")
 }
 
 // MARK: The pane of one update (Task 3)
@@ -1153,11 +1220,13 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
     #expect(paneParts(check: check, flaws: 5) == want, "\(name)")
 }
 
-// What the pane shows, in order (R808, R810): the selected update, else the
-// gone result of the tab when no row is selected over the results of a
-// scan, or the update as it was shown while the check that took it off the
-// list runs, else the calm block of an empty tab, else nothing. A Docker
-// group with no entry left to show says so in place of its pane or its gone
+// What the pane shows, in order (R808, R810): the notice of a bundle with no
+// engine, the selected update, else the gone result of the tab when no row
+// is selected over the results of a scan, or the update as it was shown
+// while the check that took it off the list runs, else the calm block of an
+// empty tab, else the block of the state with no list (M21: the first scan,
+// an engine that needs an update, all clear), else nothing. A Docker group
+// with no entry left to show says so in place of its pane or its gone
 // result.
 @MainActor
 @Test func thePaneShowsTheSelectionThenTheGoneResultThenTheEmptyTab() throws {
@@ -1171,6 +1240,10 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
         case .gone(let id): "gone \(id)"
         case .empty(let tab): "empty \(tab)"
         case .noDockerEntryLeft(let id, let gone): "no entry \(id)\(gone ? " gone" : "")"
+        case .notice: "notice"
+        case .firstScan: "first scan"
+        case .needsUpdate: "needs update"
+        case .allClear: "all clear"
         case .nothing: "nothing"
         }
     }
@@ -1180,23 +1253,38 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
         ("a gone result with no selection", nil, nil, "g", .things, ["a"], "gone g"),
         ("a gone result against an empty tab", nil, nil, "g", .things, [], "gone g"),
         ("a gone result over all clear", nil, nil, "g", .allClear, [], "gone g"),
-        ("a gone result in a state that is not a list", nil, nil, "g", .needsUpdate, [], "nothing"),
+        ("a gone result in a state that is not a list", nil, nil, "g", .needsUpdate, [], "needs update"),
+        ("a gone result before the first scan", nil, nil, "g", .firstScan, [], "first scan"),
         ("an empty tab", nil, nil, nil, .things, [], "empty urgent"),
         ("a selection that no thing backs", "a", nil, "g", .things, [], "empty urgent"),
-        ("all clear with nothing", nil, nil, nil, .allClear, [], "nothing"),
+        ("all clear with nothing", nil, nil, nil, .allClear, [], "all clear"),
+        ("a list with no selection yet", nil, nil, nil, .things, ["a"], "nothing"),
         // The Docker group "d" with no entry left to show (Part B row 25):
         // the output still lists it, so its pane says so in place of its
         // fix, or of its gone result once its row left.
         ("the selected group with no entry left", "d", thing, nil, .things, ["d"], "no entry d"),
         ("the gone group with no entry left", nil, nil, "d", .things, ["a"], "no entry d gone"),
         ("the gone group with no entry left in a state that is not a list", nil, nil, "d", .needsUpdate, [],
-         "nothing"),
+         "needs update"),
     ]
     for (name, selection, selected, gone, state, tabRows, want) in rows {
         let got = paneShown(
             tab: .urgent, selection: selection, thing: selected, gone: gone, state: state, rows: tabRows,
             noDockerEntry: { $0 == "d" })
         #expect(shown(got) == want, "\(name)")
+    }
+    // The notice of a bundle with no engine wins over every state, because
+    // no scan can run (Part B row 1).
+    let noticeRows: [(String, Thing.ID?, Thing?, Thing.ID?, Screen.State, [Thing.ID])] = [
+        ("a notice before the first scan", nil, nil, nil, .firstScan, []),
+        ("a notice over a selection", "a", thing, nil, .things, ["a"]),
+        ("a notice over a gone result", nil, nil, "g", .things, ["a"]),
+    ]
+    for (name, selection, selected, gone, state, tabRows) in noticeRows {
+        let got = paneShown(
+            tab: .urgent, selection: selection, thing: selected, gone: gone, state: state, rows: tabRows,
+            notice: true)
+        #expect(shown(got) == "notice", "\(name)")
     }
     // The update as it was shown, while the "Check again" that took it off
     // the tab still runs (R810, the update stays until its check ends): over
@@ -1208,7 +1296,8 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
     let checkingRows: [(String, Thing.ID?, Thing?, Thing.ID?, Screen.State, String)] = [
         ("a gone result whose check runs", nil, nil, "g", .things, "checking g"),
         ("a gone result whose check runs over all clear", nil, nil, "g", .allClear, "checking g"),
-        ("a gone result whose check runs in a state that is not a list", nil, nil, "g", .needsUpdate, "nothing"),
+        ("a gone result whose check runs in a state that is not a list", nil, nil, "g", .needsUpdate,
+         "needs update"),
         ("an update that moved to another tab while its check runs", nil, nil, nil, .things, "checking g"),
         ("a selection while the check of the gone ID runs", "a", thing, "g", .things, "update a"),
     ]

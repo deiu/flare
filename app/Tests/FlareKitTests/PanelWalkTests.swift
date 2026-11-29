@@ -221,7 +221,9 @@ final class PanelWalk {
     /// The pane of the shown tab in short words: "gone " for a gone result,
     /// the ID, the kind of its result block, "checking" while its check
     /// runs and "next" when the bar's main button is "Next"; "none left" for
-    /// the Docker group with no entry left; "empty" for an empty tab.
+    /// the Docker group with no entry left; "empty" for an empty tab; the
+    /// words of the state for a pane with no update ("all clear", "first
+    /// scan", "needs update", "notice"), and "nothing" for none.
     var pane: String {
         switch shown {
         case .update(let thing):
@@ -237,6 +239,14 @@ final class PanelWalk {
             return gone ? "none left next" : "none left"
         case .empty:
             return "empty"
+        case .notice:
+            return "notice"
+        case .firstScan:
+            return "first scan"
+        case .needsUpdate:
+            return "needs update"
+        case .allClear:
+            return "all clear"
         case .nothing:
             return "nothing"
         }
@@ -979,6 +989,19 @@ func walkLACheckFromTheGonePane(result: String) async throws {
     #expect(walk.pane == "gone c fixed next")
     walk.next()
     #expect(walk.pane == "empty")
+}
+
+// Walk (l), all clear: "Next" of a gone result when the scan left no update
+// at all shows the all clear pane, not a blank pane.
+@MainActor
+@Test func walkLNextWhenAllIsClearShowsAllClear() async throws {
+    let walk = try PanelWalk(walkList(urgent: ["c"], high: []), select: "c")
+    walk.scan(try walkOutput([], minute: 42, extra: ["done": [walkDone("c")]]))
+    walk.settle()
+    #expect(walk.presenter.screen.state == .allClear)
+    #expect(walk.pane == "gone c fixed next")
+    walk.next()
+    #expect(walk.pane == "all clear")
 }
 
 // Walk (m): a scan that removes the selected row while its check runs and

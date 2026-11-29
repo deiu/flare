@@ -107,3 +107,28 @@ func theAllClearWordsSpeakOfCodeOnlyWhileFlareChecksCode(
     #expect(words.title == title, "\(row)")
     #expect(words.line == line, "\(row)")
 }
+
+// "Fixed lately" in the all clear list (M11): each thing that a scan found
+// done once, by its newest row, newest first, with "Fixed <when>" only when
+// the time is the time of the fix; a row of a dry scan that no scan recorded
+// has no time line (R723).
+@Test func fixedLatelyListsEachDoneThingOnceNewestFirst() throws {
+    func row(_ id: String, _ at: String, dry: Bool = false) -> [String: Any] {
+        ["id": id, "name": "Example \(id)", "place": "mac", "kind": "app", "when": "today", "done_at": at,
+         "finding_count": 1, "not_recorded": dry]
+    }
+    let output = try decodeScanOutput(
+        JSONSerialization.data(withJSONObject: [
+            "schema": 4, "generated": "2026-11-28T10:00:00Z", "things": [[String: Any]](),
+            "done": [
+                row("a", "2026-11-28T07:00:00Z"),
+                row("b", "2026-11-28T09:58:00Z"),
+                row("a", "2026-11-28T08:00:00Z"),
+                row("c", "2026-11-28T09:00:00Z", dry: true),
+            ],
+        ] as [String: Any]))
+    let rows = fixedLately(output.done, now: output.generated)
+    #expect(rows.map(\.id) == ["b", "c", "a"])
+    #expect(rows.map(\.words) == ["Fixed 2 min ago", nil, "Fixed 2 hours ago"])
+    #expect(fixedLately([], now: output.generated).isEmpty)
+}

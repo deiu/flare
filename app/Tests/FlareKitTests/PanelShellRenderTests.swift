@@ -67,6 +67,9 @@ func sliceOutput() throws -> ScanOutput {
     ]
     let body: [String: Any] = [
         "schema": 4, "generated": "2026-11-28T09:39:00Z", "things": things,
+        // The data has an age, as a real output has, so the lamp of the
+        // status line shows the usual green and not the dot of "no light".
+        "feed_generated": "2026-11-28T09:30:00Z",
         "texts": ["exploited": "Attackers use a flaw here now. Update today."],
     ]
     return try decodeScanOutput(JSONSerialization.data(withJSONObject: body))

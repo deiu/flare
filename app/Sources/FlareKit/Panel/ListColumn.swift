@@ -1,15 +1,18 @@
 import SwiftUI
 
-// The list column of the panel (prototype `.queue`): the header, then either
-// the three tabs with their counts, the progress line and the groups of the
-// shown tab, or the Ignored list with its back row. The numbers are those of
-// style.css: a header of 50 points, tabs of 28 points in a soft track, group
-// headings of 28 points, rows of 36 points. The rows scroll inside the fixed
-// height of the panel; the no-code row stays under them (B12). Task 7 adds
-// the header buttons and the status zone.
+// The list column of the panel (prototype `.queue`): the header
+// (`ListHeader`), then what `panelList` says: the three tabs with their
+// counts, the progress line and the groups of the shown tab; the Ignored
+// list with its back row; the dim rows of the first scan; the all clear list
+// with "Fixed lately"; or nothing. The status zone (`StatusZoneSlot`) ends
+// the column in every state. The numbers are those of style.css: a header
+// of 50 points, tabs of 28 points in a soft track, group headings of 28
+// points, rows of 36 points. The rows scroll inside the fixed height of the
+// panel; the no-code row stays under them, above the status zone (B12).
 
-/// ListColumn is the left part of the panel.
-struct ListColumn: View {
+/// ListColumn is the left part of the panel. `Footer` is the status zone,
+/// which the root makes, because it reads the controllers of the root.
+struct ListColumn<Footer: View>: View {
     @ObservedObject var presenter: Presenter
     @ObservedObject var model: PanelModel
     /// The tab whose rows show: the tab of the press while a check holds a
@@ -30,11 +33,26 @@ struct ListColumn: View {
     let noCodeFolders: Bool
     /// Opens the Folders tab of Settings, for "Add folders…".
     let addFolders: () -> Void
+    /// What the list shows (`panelList`).
+    let list: PanelList
+    /// What the header offers (`panelHeaderOffer`).
+    let offer: PanelHeaderOffer
+    /// The version of a ready update of Flare, or nil.
+    let update: String?
+    let installUpdate: () -> Void
+    let scanNow: () -> Void
+    let menu: PanelMenuActions
+    /// The time of the second line of "Fixed lately"; a render test fixes
+    /// it.
+    let now: Date
+    let footer: Footer
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-            switch model.mode {
+            ListHeader(
+                lit: lit, offer: offer, scanning: presenter.screen.scanning, update: update,
+                installUpdate: installUpdate, scanNow: scanNow, menu: menu)
+            switch list {
             case .updates:
                 PanelTabBar(presenter: presenter, model: model, shown: tab, checks: checks)
                 if let progress = panelProgress(tab: tab, progress: presenter.progress) {
@@ -44,6 +62,15 @@ struct ListColumn: View {
                 if noCodeFolders {
                     PanelNoCodeRow(add: addFolders)
                 }
+            case .allClear:
+                allClear
+                if noCodeFolders {
+                    PanelNoCodeRow(add: addFolders)
+                }
+            case .placeholder:
+                PlaceholderRows()
+            case .none:
+                Spacer(minLength: 0)
             case .ignored:
                 let rows = ignoredRows(output: presenter.screen.ignored, pending: presenter.pendingIgnores, tab: nil)
                 IgnoredBackRow(count: presenter.ignoredCount, back: model.showUpdates)
@@ -54,6 +81,7 @@ struct ListColumn: View {
                         model.leaveIgnoredWhenEmpty(rowsLeft: count)
                     }
             }
+            footer
         }
         .frame(maxHeight: .infinity, alignment: .top)
         // The line at the right edge takes 1 point of the 304, as the
@@ -122,6 +150,42 @@ struct ListColumn: View {
         .frame(maxHeight: .infinity)
     }
 
+    /// The all clear list (M11): "Fixed lately" with the things that a scan
+    /// found done (`fixedLately`), then "Ignored N". With no done thing the
+    /// heading does not show, because an empty heading says nothing.
+    private var allClear: some View {
+        let rows = fixedLately(presenter.output?.done ?? [], now: now)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if !rows.isEmpty {
+                    HStack(spacing: 6) {
+                        Text(fixedLatelyTitle)
+                            .font(PanelTheme.font(.caption, .semibold))
+                        Text("\(rows.count)")
+                            .font(PanelTheme.font(.caption, .medium))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(PanelTheme.t3)
+                    .padding(.horizontal, 8)
+                    .frame(height: 22)
+                    .padding(.top, 6)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+                    ForEach(rows) { row in
+                        FixedLatelyLine(row: row)
+                    }
+                }
+                if let count = ignoredLinkCount(presenter.ignoredCount) {
+                    PanelIgnoredLink(count: count, open: model.showIgnored)
+                }
+            }
+            .padding(.top, 6)
+            .padding(.horizontal, 8)
+            .padding(.bottom, 10)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
     /// select is a click on a row (`pressRow`): the person's choice (M13),
     /// which ends a held check result first (R674); a click on the row of a
     /// held fixed result only ends the hold (R810).
@@ -147,17 +211,99 @@ struct ListColumn: View {
         presenter.screen.tabs[.urgent]?.isEmpty == false
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            PanelMark(lit: lit)
-            Text("Flare")
-                .font(PanelTheme.font(.wordmark, .semibold))
-                .tracking(-0.15)
-            Spacer(minLength: 0)
+}
+
+/// FixedLatelyLine is one row of "Fixed lately" (prototype `.ig-row`): the
+/// glyph tile of the kind, the name, "Fixed <when>" when the time is the
+/// time of the fix, and the check mark. A done thing has no place on this
+/// Mac in the output, so the tile is the glyph of its kind and never an app
+/// icon.
+private struct FixedLatelyLine: View {
+    let row: FixedLatelyRow
+
+    var body: some View {
+        HStack(spacing: 10) {
+            KindTile(kind: row.kind, name: row.name, size: 24)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(row.name)
+                    .font(PanelTheme.font(.body, .medium))
+                    .foregroundStyle(PanelTheme.t1)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if let words = row.words {
+                    Text(words)
+                        .font(PanelTheme.font(.caption))
+                        .foregroundStyle(PanelTheme.t3)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "checkmark")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(PanelTheme.ok)
+                .accessibilityHidden(true)
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 10)
-        .frame(height: 50)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// KindTile is the glyph tile of a kind of thing (`Glyph.of`), the tile
+/// that `GlyphTile` draws for a thing, for a row that has only a kind and a
+/// name.
+private struct KindTile: View {
+    let kind: String
+    let name: String
+    let size: CGFloat
+
+    var body: some View {
+        let glyph = Glyph.of(kind: kind, name: name)
+        RoundedRectangle(cornerRadius: size / 4, style: .continuous)
+            .fill(glyph.tint.opacity(0.14))
+            .frame(width: size, height: size)
+            .overlay {
+                Image(systemName: glyph.symbol)
+                    .font(.system(size: size * 0.5, weight: .regular))
+                    .foregroundStyle(glyph.tint)
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// PlaceholderRows are the five dim rows of the first scan (prototype
+/// `#first`): a tile and a bar of a length of the prototype for each, at
+/// half strength. They stand for the list that the scan will give and say
+/// nothing, so VoiceOver skips them.
+private struct PlaceholderRows: View {
+    /// The lengths of the bars, the prototype's share of the row.
+    private static let lengths: [CGFloat] = [0.62, 0.48, 0.70, 0.40, 0.56]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(Self.lengths.enumerated()), id: \.offset) { _, length in
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(PanelTheme.softHi)
+                        .frame(width: 24, height: 24)
+                    GeometryReader { space in
+                        Capsule()
+                            .fill(PanelTheme.soft)
+                            .frame(width: space.size.width * length, height: 8)
+                            .frame(maxHeight: .infinity, alignment: .center)
+                    }
+                    .frame(height: 24)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 36)
+            }
+        }
+        .opacity(0.5)
+        .padding(.top, 6)
+        .padding(.horizontal, 8)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .accessibilityHidden(true)
     }
 }
 

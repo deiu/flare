@@ -11,7 +11,9 @@ import SwiftUI
 // `paneShown` says what the pane shows: a selection of the person that left
 // the list shows its gone result (`GonePane`), or the update as it was shown
 // while the check that took it off the list still runs, and an empty tab its
-// calm block (`CalmPane`). The presses that act run through
+// calm block (`CalmPane`), and a state with no list its own block (the
+// notice, the first scan, an engine that needs an update, all clear; M21,
+// R804). The presses that act run through
 // `Present/PanelPresses.swift`; each press on the shown update makes its row
 // the person's choice first (`PanePress` in the environment, R810).
 // The small note of an Ignore is under every state, above the action bar
@@ -47,12 +49,18 @@ struct Pane: View {
     let ignore: IgnoreController?
     /// Shows another tab, for the way out of an empty tab.
     let choose: (UrgencyTab) -> Void
+    /// The notice of a bundle with no engine, which the pane shows in place
+    /// of everything (Part B row 1), or nil.
+    let notice: String?
+    /// True when the all clear block speaks of the Mac only (R746).
+    let noCodeFolders: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var shown: PaneShown {
         // A held result shows its thing as `mainCard` gives it: the
         // snapshot of a fixed update, which the output no longer lists.
-        presenter.paneShown(tab: tab, selection: selection, rows: rows, held: held, model: model)
+        presenter.paneShown(
+            tab: tab, selection: selection, rows: rows, held: held, model: model, notice: notice != nil)
     }
 
     var body: some View {
@@ -94,6 +102,18 @@ struct Pane: View {
                     tab: empty, link: emptyTabLink(from: empty, tabs: tabs).map { ($0, tabs[$0]?.count ?? 0) },
                     ignored: ignoredLinkCount(presenter.ignoredCount), choose: choose,
                     openIgnored: model.showIgnored)
+                note
+            case .notice:
+                NoticePane(notice: notice ?? "")
+                note
+            case .firstScan:
+                FirstScanPane(screen: presenter.screen)
+                note
+            case .needsUpdate:
+                NeedsUpdatePane()
+                note
+            case .allClear:
+                AllClearPane(ignoredCount: presenter.ignoredCount, noCodeFolders: noCodeFolders)
                 note
             case .nothing:
                 Spacer(minLength: 0)
