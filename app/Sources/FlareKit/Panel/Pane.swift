@@ -14,7 +14,9 @@ import SwiftUI
 // The small note of an Ignore is under every state, above the action bar
 // (O6), else at the bottom of the pane (B14). A repo with a fix plan shows
 // its plan in place of "How to fix" (`paneBody`, `PlanPane`), and every repo
-// has its editor button in the header; Task 6 adds the Docker group.
+// has its editor button in the header. The Docker group shows its sections
+// and entries in place of "How to fix" and the flaws (`DockerPane`), and a
+// group with no entry left to show says so (`paneShown`).
 
 /// Pane is the right part of the panel.
 struct Pane: View {
@@ -50,7 +52,8 @@ struct Pane: View {
         paneShown(
             tab: tab, selection: selection,
             thing: selection.flatMap { mainCard(held: held, stepperCurrent: $0, thing: presenter.thing)?.thing },
-            gone: model.gone[tab]?.id, state: presenter.screen.state, rows: rows)
+            gone: model.gone[tab]?.id, state: presenter.screen.state, rows: rows,
+            noDockerEntry: presenter.noDockerEntryLeft)
     }
 
     var body: some View {
@@ -75,6 +78,17 @@ struct Pane: View {
                 updatePane(thing)
             case .gone(let id):
                 gonePane(id)
+            case .noDockerEntryLeft(_, let gone):
+                // Every entry of the group is ignored or put aside; they are
+                // in the Ignored list, and "Next" goes on when the row left.
+                CalmPane(
+                    title: NoDockerEntryWords.title, line: NoDockerEntryWords.line,
+                    ignored: ignoredLinkCount(presenter.ignoredCount), openIgnored: model.showIgnored)
+                note
+                let actions = noDockerEntryActions(gone: gone)
+                if !actions.isEmpty {
+                    ActionBar(actions: actions, next: { model.moveOn(tab: tab) })
+                }
             case .empty(let empty):
                 let tabs = presenter.screen.tabs
                 CalmPane(
@@ -96,20 +110,36 @@ struct Pane: View {
         let check = panelShownCheck(thing: thing, groupMain: group?.main, held: held) { checks?.state(for: $0) }
         let parts = paneParts(check: check, flaws: thing.flaws)
         let id = selection ?? thing.id
+        let result = paneTopResult(
+            check: check, thing: thing, group: group, docker: model.dockerState(of: id),
+            state: { checks?.state(for: $0) }, now: now)
         // The reader adds no layout of its own; a step of the plan that
-        // opens asks it to bring its row into sight.
+        // opens, and the open entry of the Docker group, ask it to bring
+        // their row into sight.
         ScrollViewReader { proxy in
             ScrollView {
                 UpdateContent(
-                    presenter: presenter, model: model, thing: thing,
+                    presenter: presenter, model: model, thing: thing, row: id, group: group,
                     eyebrow: paneEyebrow(tab: tab, index: rows.firstIndex(of: id), check: check),
-                    result: paneResult(check: check, thing: thing, now: now), parts: parts, chooser: chooser,
+                    result: result, parts: parts, now: now, chooser: chooser, checks: checks, ignore: ignore,
                     reveal: { proxy.scrollTo($0) }
                 )
                 .padding(.top, 22)
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onAppear {
+                // The open entry of the Docker group comes into sight when
+                // the pane shows, also when the main entry is far down the
+                // order of R569 (R697, controller ruling 1). With no anchor
+                // the scroll moves only as far as it must, so an entry in
+                // sight stays put, as in the old group view. It runs once
+                // for each selection: a later `openEntry`, or a new main
+                // entry after a scan, does not scroll.
+                if let group, let open = dockerShownOpen(model.dockerState(of: id).open, in: group) {
+                    proxy.scrollTo(DockerPane.entryID(open))
+                }
             }
         }
         // Each selection has its own scroll and its own view state (the open
@@ -203,10 +233,18 @@ private struct UpdateContent: View {
     @ObservedObject var presenter: Presenter
     @ObservedObject var model: PanelModel
     let thing: Thing
+    /// The selected row of the list, the key of the view state of the
+    /// Docker group's pane (`PanelModel.dockerState(of:)`).
+    let row: Thing.ID
+    /// The Docker group as it shows, when `thing` is the group.
+    let group: ShownDockerGroup?
     let eyebrow: String?
     let result: PaneResult?
     let parts: PaneParts
+    let now: Date
     let chooser: EditorChooser?
+    let checks: CheckController?
+    let ignore: IgnoreController?
     let reveal: (String) -> Void
 
     /// Which folder of the plan is open.
@@ -223,17 +261,19 @@ private struct UpdateContent: View {
     var body: some View {
         let open = folding.openIndex(thing.plan)
         let actions = repoActions(for: thing, editors: editors, open: open)
+        let fixBody = paneBody(thing, group: group)
         VStack(alignment: .leading, spacing: 18) {
             PaneHeader(
                 thing: thing, eyebrow: eyebrow,
                 links: paneLinks(thing, editor: actions?.editor, editorsLoaded: editorsLoaded),
-                editor: actions.flatMap(paneEditor))
+                editor: actions.flatMap(paneEditor), group: group)
             if let result {
                 CheckBanner(result: result)
             }
             if parts.fix {
-                ReasonBox(thing: thing, reason: paneReason(thing, sentence: presenter.sentence(for:)))
-                switch paneBody(thing) {
+                let reason = paneReasonThing(thing, group: group)
+                ReasonBox(thing: reason, reason: paneReason(reason, sentence: presenter.sentence(for:)))
+                switch fixBody {
                 case .plan(let neverRuns):
                     PlanPane(
                         thing: thing, folding: $folding, editor: editors.first, neverRuns: neverRuns,
@@ -245,12 +285,18 @@ private struct UpdateContent: View {
                     .id(thing.plan)
                 case .fix(let fix):
                     FixSection(fix: fix)
+                case .docker(let neverRuns):
+                    if let group {
+                        dockerPane(group, neverRuns: neverRuns)
+                    }
                 }
             }
-            FlawList(
-                thing: thing, heading: parts.flawsHeading, showsAll: model.allFlaws == thing.id,
-                showAll: { model.showAllFlaws(of: thing.id) },
-                fold: { model.foldFlaws(of: thing.id) })
+            if fixBody.showsFlaws {
+                FlawList(
+                    thing: thing, heading: parts.flawsHeading, showsAll: model.allFlaws == thing.id,
+                    showAll: { model.showAllFlaws(of: thing.id) },
+                    fold: { model.foldFlaws(of: thing.id) })
+            }
         }
         .task(id: repoPlace(for: thing, open: open)) {
             loadEditors()
@@ -258,6 +304,29 @@ private struct UpdateContent: View {
         // A new plan starts on its start folder (planStartFolder), as the
         // plan starts again; an old index could name another folder.
         .onChange(of: thing.plan) { folding = PlanFolding() }
+    }
+
+    /// dockerPane gives the sections of the Docker group, with the presses of
+    /// an entry. An entry's "Check again" runs on that entry, with no tab
+    /// (`pressEntryCheck`), and its "Ignore" only ignores it, as in the old
+    /// group view: the selection stays on the group row while other entries
+    /// show, and when the last one goes, the row leaves and the pane says
+    /// that no entry is left (`paneShown`).
+    private func dockerPane(_ group: ShownDockerGroup, neverRuns: Bool) -> some View {
+        let states = dockerCheckStates(group.entries) { checks?.state(for: $0) }
+        return DockerPane(
+            group: group, docker: model.dockerState(of: row), checks: states, ignored: presenter.dockerIgnoredRows,
+            neverRuns: neverRuns, now: now, canCheck: checks != nil,
+            setState: { model.setDockerState($0, of: row) },
+            ignore: ignore.map { ignore in { entry in Task { await pressEntryIgnore(entry, ignore: ignore) } } },
+            checkAgain: { entry in
+                guard let checks else { return }
+                Task { await pressEntryCheck(entry, group: row, model: model, checks: checks, presenter: presenter) }
+            },
+            showAgain: ignore.map { ignore in
+                { row in Task { await pressShowAgain(row, ignore: ignore, presenter: presenter) } }
+            },
+            reveal: reveal, sentence: presenter.sentence(for:))
     }
 
     /// paneEditor gives the editor button of a repo with an editor, else

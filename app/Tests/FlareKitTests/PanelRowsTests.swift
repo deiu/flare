@@ -334,15 +334,19 @@ func theProgressLineSaysWhatIsFixedAndIgnored(name: String, progress: UrgentProg
 }
 
 // The second line of an Ignored row: its tab, and "by your agent" (M11).
+// The ignored entries of the Docker group pane leave out the tab, as the old
+// group view did.
 @Test(arguments: [
-    ("an Urgent row that the person ignored", "today", false, "Urgent"),
-    ("a High row that the agent ignored", "this_week", true, "High · by your agent"),
-    ("a row of a time word that this app does not know", "someday", false, "Low"),
+    ("an Urgent row that the person ignored", "today", false, true, "Urgent"),
+    ("a High row that the agent ignored", "this_week", true, true, "High · by your agent"),
+    ("a row of a time word that this app does not know", "someday", false, true, "Low"),
+    ("a Docker entry that the person ignored", "today", false, false, ""),
+    ("a Docker entry that the agent ignored", "today", true, false, "by your agent"),
 ])
-func anIgnoredRowSaysItsTabAndTheAgent(name: String, when: String, byAgent: Bool, want: String) {
+func anIgnoredRowSaysItsTabAndTheAgent(name: String, when: String, byAgent: Bool, tab: Bool, want: String) {
     let row = IgnoredRow(
         id: "x", name: "Example", kind: "app", location: "", when: when, byAgent: byAgent, pending: false)
-    #expect(ignoredRowNote(row) == want, "\(name)")
+    #expect(ignoredRowNote(row, tab: tab) == want, "\(name)")
 }
 
 // "Ignored N" shows only with an ignored thing (R549).
@@ -1109,7 +1113,8 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
 
 // What the pane shows, in order (R808): the selected update, else the gone
 // result of the tab when no row is selected over the results of a scan,
-// else the calm block of an empty tab, else nothing.
+// else the calm block of an empty tab, else nothing. A Docker group with no
+// entry left to show says so in place of its pane or its gone result.
 @MainActor
 @Test func thePaneShowsTheSelectionThenTheGoneResultThenTheEmptyTab() throws {
     let thing = try paneThing(["id": "a"])
@@ -1120,6 +1125,7 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
         case .update(let thing): "update \(thing.id)"
         case .gone(let id): "gone \(id)"
         case .empty(let tab): "empty \(tab)"
+        case .noDockerEntryLeft(let id, let gone): "no entry \(id)\(gone ? " gone" : "")"
         case .nothing: "nothing"
         }
     }
@@ -1133,9 +1139,18 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
         ("an empty tab", nil, nil, nil, .things, [], "empty urgent"),
         ("a selection that no thing backs", "a", nil, "g", .things, [], "empty urgent"),
         ("all clear with nothing", nil, nil, nil, .allClear, [], "nothing"),
+        // The Docker group "d" with no entry left to show (Part B row 25):
+        // the output still lists it, so its pane says so in place of its
+        // fix, or of its gone result once its row left.
+        ("the selected group with no entry left", "d", thing, nil, .things, ["d"], "no entry d"),
+        ("the gone group with no entry left", nil, nil, "d", .things, ["a"], "no entry d gone"),
+        ("the gone group with no entry left in a state that is not a list", nil, nil, "d", .needsUpdate, [],
+         "nothing"),
     ]
     for (name, selection, selected, gone, state, tabRows, want) in rows {
-        let got = paneShown(tab: .urgent, selection: selection, thing: selected, gone: gone, state: state, rows: tabRows)
+        let got = paneShown(
+            tab: .urgent, selection: selection, thing: selected, gone: gone, state: state, rows: tabRows,
+            noDockerEntry: { $0 == "d" })
         #expect(shown(got) == want, "\(name)")
     }
 }
@@ -1203,4 +1218,392 @@ func theSmallNoteOffersUndoOrSaysWhatFailed(
     #expect(look.undo == undo, "\(name)")
     #expect(look.failed == failed, "\(name)")
     #expect(look.lineLimit == lineLimit, "\(name)")
+}
+
+// MARK: The Docker group (Task 6)
+
+/// dockerFixture gives the Docker group of the fixture as the pane shows it,
+/// with the group thing. `keep` keeps only the entries of those lists of
+/// the group (`repos`, `containers`, `no_fix`, `unused`), so a row can make
+/// a group with no command or with every count at 0; `dockerOff` is the
+/// Docker off state of the fixture.
+@MainActor
+private func dockerFixture(
+    keep: Set<String>? = nil, dockerOff: Bool = false, keepNotChecked: Bool = false, groupNotSure: Bool = false,
+    mainNotSure: Bool = false
+) throws -> (Thing, ShownDockerGroup) {
+    let url = try #require(
+        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    var things = try #require(json["things"] as? [[String: Any]])
+    var docker = try #require(things[0]["docker"] as? [String: Any])
+    if let keep {
+        for list in ["repos", "containers", "built", "no_fix", "other", "unused"] where !keep.contains(list) {
+            docker[list] = [Any]()
+        }
+    }
+    if dockerOff {
+        docker["docker_off"] = true
+        if !keepNotChecked {
+            docker["not_checked"] = [Any]()
+        }
+    }
+    if mainNotSure {
+        // The main entry is the first entry of the engine's order.
+        let main = try #require((docker["order"] as? [String])?.first)
+        var containers = try #require(docker["containers"] as? [[String: Any]])
+        let index = try #require(containers.firstIndex { ($0["id"] as? String) == main })
+        containers[index]["not_sure"] = true
+        docker["containers"] = containers
+    }
+    things[0]["not_sure"] = groupNotSure
+    things[0]["docker"] = docker
+    json["things"] = things
+    let output = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+    let presenter = Presenter()
+    presenter.apply(.output(output), now: output.generated.addingTimeInterval(120))
+    return (try #require(presenter.thing("docker")), try #require(presenter.dockerGroup("docker")))
+}
+
+/// dockerEntry makes one Docker entry with `fields` over the base fields:
+/// a pull with two commands, one of them in a folder.
+private func dockerEntry(_ fields: [String: Any] = [:]) throws -> Thing {
+    let base: [String: Any] = [
+            "id": "docker|containers|example:1", "kind": "docker_entry", "name": "example:1", "location": "",
+            "effort": ["code": "pull", "label": "Pull a new copy"],
+            "action": [
+                "type": "rebuild_image", "title": "Pull example:1 and start example-api again",
+                "command": "docker pull 'example:1'", "steps": ["Start example-api again from the new image."],
+            ],
+            "flaw_list": [paneFlaw("CVE-2026-1000")],
+            "docker_entry": [
+                "entry": "containers",
+                "commands": [
+                    ["command": "docker pull 'example:1'"],
+                    ["folder": "/Users/example/dev/web", "command": "docker compose -f 'compose.yaml' up -d"],
+                ],
+            ],
+        ]
+    return try paneThing(base.merging(fields) { _, new in new })
+}
+
+// The header of the Docker group's pane is its name and the summary line of
+// the entries that show, because the engine titles the group with one entry;
+// every other update keeps `rowTitle` and `detailSubtitle` (M10).
+@MainActor
+@Test func theDockerGroupPaneIsTitledByItsNameAndItsSummary() throws {
+    let (thing, group) = try dockerFixture()
+    let (noCounts, noCountsGroup) = try dockerFixture(keep: ["no_fix"])
+    let app = try paneThing([:])
+    let rows: [(String, Thing, ShownDockerGroup?, PaneHeaderWords)] = [
+        ("an app keeps the words of its row and its subtitle", app, nil,
+         PaneHeaderWords(title: "Update Example to 2.0", subtitle: "Example · /Applications/Example.app")),
+        ("the group is its name with its count, and its summary line", thing, group,
+         PaneHeaderWords(
+            title: "Docker images", count: "· 6",
+            subtitle: "1 Dockerfile in 1 repo · 1 running container · 1 stopped container · 2 unused images")),
+        ("the group with every count at 0 has no subtitle", noCounts, noCountsGroup,
+         PaneHeaderWords(title: "Docker images", count: "· 1", subtitle: nil)),
+        ("the group with no entry left to show has no subtitle", thing, nil,
+         PaneHeaderWords(title: "Docker images", subtitle: nil)),
+    ]
+    #expect(group.entries.count == 6)
+    for (name, thing, group, want) in rows {
+        #expect(paneHeaderWords(thing, group: group) == want, "\(name)")
+    }
+}
+
+// The reason box of the group says the reason of its main entry, as its row
+// does (R571); every other update says its own.
+@MainActor
+@Test func theReasonOfTheGroupIsTheReasonOfItsMainEntry() throws {
+    let (thing, group) = try dockerFixture()
+    let app = try paneThing([:])
+    let rows: [(String, Thing, ShownDockerGroup?, Thing.ID)] = [
+        ("the group gives its main entry", thing, group, group.main.id),
+        ("the group with no entry left gives itself", thing, nil, "docker"),
+        ("an app gives itself", app, nil, app.id),
+    ]
+    for (name, thing, group, want) in rows {
+        #expect(paneReasonThing(thing, group: group).id == want, "\(name)")
+    }
+}
+
+// The body of the group's pane is its sections (no "How to fix" and no flaws
+// section of its own), closed by "Flare never runs a command." only when an
+// entry or a FROM line that Flare cannot check has a command (R807).
+@MainActor
+@Test func theDockerGroupShowsItsSectionsWithTheLineOnlyWhenACommandShows() throws {
+    let (thing, group) = try dockerFixture()
+    let (_, noFixOnly) = try dockerFixture(keep: ["no_fix"])
+    let (_, noFixOff) = try dockerFixture(keep: ["no_fix"], dockerOff: true)
+    let (_, linesOff) = try dockerFixture(keep: ["no_fix"], dockerOff: true, keepNotChecked: true)
+    let rows: [(String, ShownDockerGroup?, PaneBody)] = [
+        ("entries with commands", group, .docker(neverRuns: true)),
+        ("entries with no command and the pull command of a FROM line", noFixOnly, .docker(neverRuns: true)),
+        ("entries with no command and Docker off", noFixOff, .docker(neverRuns: false)),
+        // With Docker off the pane says "Docker is not running" in place of
+        // the FROM lines (R565), so a pull command of one does not show.
+        ("FROM lines with a command while Docker is off", linesOff, .docker(neverRuns: false)),
+    ]
+    for (name, group, want) in rows {
+        let body = paneBody(thing, group: group)
+        #expect(body == want, "\(name)")
+        #expect(!body.showsFlaws, "\(name)")
+    }
+    #expect(paneBody(try paneThing([:])).showsFlaws, "an app shows its flaws")
+}
+
+// An open entry shows its commands first with their folders, then the steps
+// of the old group view: the plain step of an advisory to read, and no step
+// that names a flaw. An entry of an older engine with no commands shows the
+// command of its action, because the pane has no "Details" (O1).
+@Test func anOpenEntryShowsItsCommandsThenItsSteps() throws {
+    let rows: [(String, Thing, PaneFixBlock)] = [
+        ("an entry with commands", try dockerEntry(),
+         PaneFixBlock(
+            title: nil, steps: ["Start example-api again from the new image."],
+            commands: [
+                PaneCommand(folder: "", command: "docker pull 'example:1'", copy: "docker pull 'example:1'"),
+                PaneCommand(
+                    folder: "/Users/example/dev/web", command: "docker compose -f 'compose.yaml' up -d",
+                    copy: "cd '/Users/example/dev/web' && docker compose -f 'compose.yaml' up -d"),
+            ], commandsFirst: true)),
+        ("an advisory to read", try dockerEntry([
+            "action": ["type": "check_advisory", "title": "Check example:1", "steps": ["Read CVE-2026-1000."]],
+            "docker_entry": ["entry": "containers", "commands": [Any]()],
+         ]),
+         PaneFixBlock(title: nil, steps: [dockerAdvisoryStep], commands: [], commandsFirst: false)),
+        ("a step that names a flaw", try dockerEntry([
+            "action": [
+                "type": "rebuild_image", "title": "Pull example:1",
+                "steps": ["See CVE-2026-1000.", "Start example-api again."],
+            ],
+            "docker_entry": ["entry": "containers", "commands": [Any]()],
+         ]),
+         PaneFixBlock(title: nil, steps: ["Start example-api again."], commands: [], commandsFirst: false)),
+        ("an entry of an older engine", try dockerEntry([
+            "docker_entry": ["entry": "containers", "commands": [Any]()],
+         ]),
+         PaneFixBlock(
+            title: nil, steps: ["Start example-api again from the new image."],
+            commands: [PaneCommand(folder: "", command: "docker pull 'example:1'", copy: "docker pull 'example:1'")],
+            commandsFirst: false)),
+    ]
+    for (name, entry, want) in rows {
+        #expect(dockerEntryFix(entry) == want, "\(name)")
+    }
+}
+
+// Under an open entry only a check that ended shows its result: while it
+// runs the button says so, and with no check the entry shows no box. The
+// rows with no ended check use an entry that names an update, whose pane
+// would show the box of the flaws that stay open: an entry shows only the
+// result of its own check.
+@Test func anEntryShowsOnlyTheResultOfACheckThatEnded() throws {
+    let entry = try dockerEntry()
+    let updated = try dockerEntry(["version": "2.0", "updated_from": "1.9", "updated_at": "2027-01-15T07:00:00Z"])
+    #expect(paneResult(check: nil, thing: updated, now: paneNow) != nil)
+    #expect(paneResult(check: .checking(name: "example:1"), thing: updated, now: paneNow) != nil)
+    let flaw = try #require(entry.flawList.first)
+    let rows: [(String, Thing, CheckState?, PaneResult?)] = [
+        ("no check", updated, nil, nil),
+        ("a check that runs", updated, .checking(name: "example:1"), nil),
+        ("not fixed", entry, .done(.notFixed(count: 1), name: "example:1", imagesLeft: nil),
+         .box(PaneUpdated(
+            note: UpdateNote(title: nil, headline: "The flaw is not fixed yet.", sure: true),
+            rows: [PaneFlawLine(flaw: flaw, tags: flawTags(flaw))], more: nil))),
+        ("could not check", entry, .done(.couldNotCheck(.dockerOff), name: "example:1", imagesLeft: nil),
+         .line(PaneResultLine(
+            kind: .couldNotCheck,
+            headline: "Flare could not check this: Docker is not running. Start Docker, then check again.",
+            lines: []))),
+    ]
+    for (name, thing, state, want) in rows {
+        #expect(dockerEntryResult(state, entry: thing, now: paneNow) == want, "\(name)")
+    }
+}
+
+// The pane of the group shows, at its top, the result of the last check of an
+// entry whose entry left the group (R697): its row and the result under it
+// are gone. An entry that is still there shows its result under it.
+@MainActor
+@Test func theResultOfAnEntryThatLeftShowsAtTheTopOfTheGroup() throws {
+    let (thing, group) = try dockerFixture()
+    let gone = try dockerEntry(["id": "docker|containers|gone:1", "name": "gone:1"])
+    let listed = group.entries[0]
+    let fixed = CheckState.done(.fixed, name: "gone:1", imagesLeft: nil)
+    let notFixed = CheckState.done(.notFixed(count: 1), name: listed.name, imagesLeft: nil)
+    let groupCheck = CheckState.done(.couldNotCheck(.dockerOff), name: "Docker images", imagesLeft: nil)
+    let rows: [(String, CheckState?, Thing?, CheckState?, PaneResult?)] = [
+        ("an entry that left, fixed", nil, gone, fixed,
+         .line(PaneResultLine(kind: .fixed, headline: "Fixed. gone:1 has no known flaws now.", lines: []))),
+        ("an entry that left the list", nil, gone, .done(.leftList, name: "gone:1", imagesLeft: nil),
+         .line(PaneResultLine(kind: .leftList, headline: "gone:1 is no longer on the list.", lines: []))),
+        ("an entry that left while its check runs", nil, gone, .checking(name: "gone:1"), nil),
+        ("an entry that is still there", nil, listed, notFixed, nil),
+        ("no check of an entry", nil, nil, nil, nil),
+        // The result of the pane's own check (the bar's "Check again")
+        // comes first, also when an entry that left has a result.
+        ("the result of the pane's own thing wins", groupCheck, gone, fixed,
+         .line(PaneResultLine(
+            kind: .couldNotCheck,
+            headline: "Flare could not check this: Docker is not running. Start Docker, then check again.",
+            lines: []))),
+    ]
+    for (name, check, checked, state, want) in rows {
+        let got = paneTopResult(
+            check: check, thing: thing, group: group, docker: DockerViewState(checked: checked),
+            state: { $0 == checked?.id ? state : nil }, now: paneNow)
+        #expect(got == want, "\(name)")
+    }
+}
+
+// The pull command of a FROM line that Flare cannot check copies as it is,
+// and a command with a control character has no Copy (R291).
+@Test(arguments: [
+    ("a plain command", "docker pull 'example/base:1.2'", "docker pull 'example/base:1.2'" as String?),
+    ("a command with a control character", "docker pull 'example/base:1.2'\u{1B}[201~", nil),
+    ("no command", "", nil),
+])
+func aNotCheckedLineCopiesItsPullCommand(name: String, command: String, want: String?) throws {
+    let from = try JSONDecoder().decode(
+        DockerFrom.self,
+        from: JSONSerialization.data(withJSONObject: [
+            "dockerfile": "/Users/example/dev/web/Dockerfile", "ref": "example/base:1.2",
+            "repo": "/Users/example/dev/web", "command": command,
+        ]))
+    #expect(notCheckedCopyText(from) == want, "\(name)")
+}
+
+// The headings of a repo name it, else its path (R697).
+@Test(arguments: [
+    ("a repo with a name", "web", "Dockerfiles · web", "Built on this Mac · web"),
+    ("a repo with no name", "", "Dockerfiles · /Users/example/dev/web", "Built on this Mac · /Users/example/dev/web"),
+])
+func theHeadingsOfARepoNameIt(name: String, repoName: String, dockerfiles: String, built: String) {
+    let repo = DockerRepo(name: repoName, location: "/Users/example/dev/web", lines: [], built: [])
+    #expect(dockerRepoTitles(repo) == DockerRepoTitles(dockerfiles: dockerfiles, built: built), "\(name)")
+}
+
+// A group with no entry left to show has "Next" once its row left, its one
+// way on (R808), and no bar while its row is still the selection.
+@Test(arguments: [
+    ("the row left", true, PanelActions(left: [], main: .next)),
+    ("the row is still selected", false, PanelActions(left: [], main: nil)),
+])
+func aGroupWithNoEntryLeftHasNextOnceItsRowLeft(name: String, gone: Bool, want: PanelActions) {
+    #expect(noDockerEntryActions(gone: gone) == want, "\(name)")
+}
+
+// An open entry that is not the main entry says its reason above its fix:
+// the sentence, the detail and the place that Flare did not check, which is
+// never left without a word (doubt-means-not-sure). The main entry says
+// nothing there, because the reason box at the top already says it.
+@MainActor
+@Test func anOpenEntryThatIsNotTheMainEntrySaysItsReason() throws {
+    let (_, group) = try dockerFixture()
+    let texts = [
+        "critical": "A flaw here has the highest severity.", "docker_not_running": "Docker was not running.",
+        "may_be_behind": "The image may be behind its tag.",
+    ]
+    let sentence = { (code: String) in texts[code] }
+    let other = try dockerEntry([
+        "id": "docker|compose|other:1", "reason": ["code": "critical", "label": "Critical flaw"],
+        "detail": "Used by the service api.", "not_checked": "docker_not_running",
+    ])
+    let plain = try dockerEntry([
+        "id": "docker|compose|plain:1", "reason": ["code": "critical", "label": "Critical flaw"],
+    ])
+    let doubt = try dockerEntry([
+        "id": "docker|compose|doubt:1", "reason": ["code": "may_be_behind", "label": "May be behind"],
+        "not_sure": true,
+    ])
+    let rows: [(String, Thing, PaneReason?)] = [
+        ("the main entry gives nothing", group.main, nil),
+        ("another entry with a detail and a place not checked", other,
+         PaneReason(
+            label: "Critical flaw", sentence: "A flaw here has the highest severity.",
+            detail: "Used by the service api.", notChecked: PaneNotChecked(sentence: "Docker was not running."),
+            effort: "Pull a new copy")),
+        ("another entry with neither gives only its sentence", plain,
+         PaneReason(
+            label: "Critical flaw", sentence: "A flaw here has the highest severity.", detail: nil, notChecked: nil,
+            effort: "Pull a new copy")),
+        ("an entry in doubt gives the sentence of its code", doubt,
+         PaneReason(
+            label: "May be behind", sentence: "The image may be behind its tag.", detail: nil, notChecked: nil,
+            effort: "Pull a new copy")),
+    ]
+    for (name, entry, want) in rows {
+        #expect(dockerEntryReason(entry, group: group, sentence: sentence) == want, "\(name)")
+    }
+}
+
+// A click on the row of an entry opens it and closes the open one; a click
+// on the open entry closes it, so no entry is open (R697).
+@Test(arguments: [
+    ("a closed entry opens", "docker|a" as String?, "docker|b", "entry docker|b"),
+    ("no entry open, an entry opens", nil, "docker|b", "entry docker|b"),
+    ("the open entry closes", "docker|b", "docker|b", "none"),
+])
+func aClickOnAnEntryOpensItOrClosesIt(name: String, open: String?, entry: String, want: String) {
+    // `DockerViewState.Open` is not `Sendable`, so a row names it in words.
+    let got: String
+    switch dockerEntryToggle(open: open, entry: entry) {
+    case .main: got = "main"
+    case .entry(let id): got = "entry \(id)"
+    case .none: got = "none"
+    }
+    #expect(got == want, "\(name)")
+}
+
+// The reason word on the second line of an entry has the color of its tone
+// only for a threat (O7); a calm word, also one in doubt, is `t2`.
+@Test func theReasonWordOfAnEntryHasTheColorOfAThreatOnly() throws {
+    let rows: [(String, [String: Any], ReasonWordInk)] = [
+        ("used in real attacks", ["reason": ["code": "exploited", "label": "Used in real attacks"]], .tone(.attack)),
+        ("a critical flaw", ["reason": ["code": "critical", "label": "Critical flaw"]], .tone(.critical)),
+        ("an unused image", ["reason": ["code": "unused", "label": "Unused"]], .t2),
+        ("a critical flaw in doubt", ["reason": ["code": "critical", "label": "Critical flaw"], "not_sure": true], .t2),
+    ]
+    for (name, fields, want) in rows {
+        #expect(dockerReasonWordInk(try dockerEntry(fields)) == want, "\(name)")
+    }
+}
+
+// The pane reads the state of the check of each entry by its ID. Two entries
+// with one ID keep the first state and do not stop the app.
+@Test func twoEntriesWithOneIDKeepOneCheckState() throws {
+    let entry = try dockerEntry()
+    let state = CheckState.checking(name: "example:1")
+    let rows: [(String, [Thing], [Thing.ID: CheckState])] = [
+        ("one entry with a check", [entry], [entry.id: state]),
+        ("two entries with one ID", [entry, entry], [entry.id: state]),
+        ("an entry with no check", [try dockerEntry(["id": "docker|compose|other:1"])], [:]),
+    ]
+    for (name, entries, want) in rows {
+        #expect(dockerCheckStates(entries) { $0 == entry.id ? state : nil } == want, "\(name)")
+    }
+}
+
+// The tile of the pane header has the dashed outline of doubt when the thing
+// of the reason box is in doubt: for the Docker group its shown main entry,
+// not the group thing, so the tile and the reason box agree.
+@MainActor
+@Test func theTileOfTheHeaderIsInDoubtWithTheReasonBox() throws {
+    let (plain, plainGroup) = try dockerFixture()
+    let (mainDoubt, mainDoubtGroup) = try dockerFixture(mainNotSure: true)
+    let (groupDoubt, groupDoubtGroup) = try dockerFixture(groupNotSure: true)
+    let rows: [(String, Thing, ShownDockerGroup?, Bool)] = [
+        ("no doubt", plain, plainGroup, false),
+        ("the shown main entry is in doubt and the group thing is not", mainDoubt, mainDoubtGroup, true),
+        ("the group thing is in doubt and the shown main entry is not", groupDoubt, groupDoubtGroup, false),
+        ("the group with no entry left reads the group thing", groupDoubt, nil, true),
+        ("an app in doubt", try paneThing(["not_sure": true]), nil, true),
+    ]
+    #expect(groupDoubt.notSure && !mainDoubt.notSure && mainDoubtGroup.main.notSure)
+    for (name, thing, group, want) in rows {
+        #expect(paneTileInDoubt(thing, group: group) == want, "\(name)")
+    }
 }

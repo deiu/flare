@@ -137,13 +137,7 @@ struct ListColumn: View {
     private var showAgainAction: ((IgnoredRow) -> Void)? {
         guard let ignore else { return nil }
         return { row in
-            Task {
-                if row.pending {
-                    await ignore.undo(row.id)
-                } else if let item = presenter.screen.ignored.first(where: { $0.id == row.id }) {
-                    await ignore.showAgain(item)
-                }
-            }
+            Task { await pressShowAgain(row, ignore: ignore, presenter: presenter) }
         }
     }
 

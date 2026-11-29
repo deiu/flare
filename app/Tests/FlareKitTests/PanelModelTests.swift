@@ -455,3 +455,83 @@ private func pressThing(_ id: Thing.ID) throws -> Thing {
         panelSelection(tab: .urgent, selected: model.selected[.urgent], held: nil, state: .things, rows: after) == "d")
     #expect(model.gone[.urgent] == nil)
 }
+
+// The pane of the Docker group keeps its open entry while the group row is
+// the selection of its tab, and opens on its main entry when the group row is
+// selected from another row (R697, M8). This row moves the rule of
+// `nextToTheDockerGroupOpensItOnTheEntryOfItsCard` of the popover's router.
+private enum DockerStep: Sendable {
+    case settle([UrgencyTab: [Thing.ID]])
+    case select(Thing.ID, UrgencyTab)
+    case open(Thing.ID)
+    case openIn(Thing.ID, Thing.ID)
+    case checkPressed
+}
+
+/// dockerRows lists the group row "docker" between two other rows of the
+/// Urgent tab.
+private let dockerRows: [UrgencyTab: [Thing.ID]] = [.urgent: ["a", "docker", "b"], .high: ["h1", "h2"]]
+
+/// dockerMovedRows has the group row in the High tab, after a scan moved it
+/// there.
+private let dockerMovedRows: [UrgencyTab: [Thing.ID]] = [.urgent: ["a", "b"], .high: ["h1", "docker", "h2"]]
+
+@MainActor
+@Test(arguments: [
+    ("selecting the group opens its main entry",
+     [DockerStep.settle(dockerRows), .select("docker", .urgent), .open("e3"), .select("a", .urgent),
+      .select("docker", .urgent)], "main"),
+    ("a settle with the same rows keeps the open entry, as a close and a new open",
+     [.settle(dockerRows), .select("docker", .urgent), .open("e3"), .settle(dockerRows)], "entry e3"),
+    ("a change in another tab keeps the open entry",
+     [.settle(dockerRows), .select("docker", .urgent), .open("e3"), .select("h2", .high)], "entry e3"),
+    // The press hands the selection to the model (`release`), and the scan
+    // of the check takes another row out of the tab: the group row stays
+    // listed and selected, so the open entry stays.
+    ("a press of Check again on the group keeps the open entry while the scan changes the other rows",
+     [.settle(dockerRows), .select("docker", .urgent), .open("e3"), .checkPressed,
+      .settle([.urgent: ["docker", "b"], .high: ["h1", "h2"]])],
+     "entry e3"),
+    ("a group row that leaves and comes back opens its main entry",
+     [.settle(dockerRows), .select("docker", .urgent), .open("e3"), .settle([.urgent: ["a", "b"]]),
+      .settle(dockerRows), .select("docker", .urgent)], "main"),
+    // The state belongs to the group row, not to its tab: the fix of an
+    // entry can move the group to another tab, and its result must show at
+    // the top of the group pane there.
+    ("the state follows the group to another tab",
+     [.settle(dockerRows), .select("docker", .urgent), .open("e3"), .settle(dockerMovedRows)], "entry e3"),
+    ("the state drops when the person selects another row and no tab selects the group",
+     [.settle(dockerRows), .select("docker", .urgent), .open("e3"), .settle(dockerMovedRows),
+      .select("h1", .high)], "main"),
+    // No press of today's pane keeps a state for a row that no tab selects:
+    // the pane writes the state only for the selected group row, and the
+    // `choose` that moves a selection away drops it. A call of `openEntry`
+    // for a row that no tab selects would make one (Task 9 must select the
+    // row first, M15); the drop of `settle` keeps such a state from coming
+    // back when the row comes back.
+    ("the state of a group row that is not selected goes when no tab lists the row",
+     [.settle(dockerRows), .select("a", .urgent), .openIn("e3", "docker"), .settle([.urgent: ["a", "b"]]),
+      .settle(dockerRows), .select("docker", .urgent)], "main"),
+])
+fileprivate func theDockerPaneOpensOnItsMainEntryWhenItsRowIsSelected(
+    name: String, steps: [DockerStep], want: String
+) {
+    let model = PanelModel()
+    for step in steps {
+        switch step {
+        case .settle(let rows): model.settle(rows: rows)
+        case .select(let id, let tab): model.select(id, in: tab)
+        case .open(let entry): model.openEntry(.entry(entry), of: model.selected[.urgent] ?? "")
+        case .openIn(let entry, let row): model.openEntry(.entry(entry), of: row)
+        case .checkPressed: model.checkPressed(tab: .urgent, row: "docker", checked: "e1")
+        }
+    }
+    // `DockerViewState.Open` is not `Sendable`, so a row names it in words.
+    let open: String
+    switch model.dockerState(of: "docker").open {
+    case .main: open = "main"
+    case .entry(let id): open = "entry \(id)"
+    case .none: open = "none"
+    }
+    #expect(open == want, "\(name)")
+}

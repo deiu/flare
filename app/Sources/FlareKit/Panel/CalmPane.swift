@@ -4,12 +4,17 @@ import SwiftUI
 // with its ways out, in the prototype's `.rest` look, centered in the pane.
 // The title is the tab's (`UrgencyTab.emptyTitle`), the line is today's, and
 // the rows go to the nearest tab with updates (`emptyTabLink`) and to the
-// Ignored list (`ignoredLinkCount`), as today's `EmptyTabBlock` does. Task 7
-// adds the other states with no list here.
+// Ignored list (`ignoredLinkCount`), as today's `EmptyTabBlock` does. The
+// Docker group with no entry left to show has the same block, with the words
+// of the old group view (`NoDockerEntryWords`) and the row to the Ignored
+// list, where its entries are. Task 7 adds the other states with no list
+// here.
 
-/// CalmPane is the pane of an empty tab.
+/// CalmPane is the pane of an empty tab, or of a Docker group with no entry
+/// left to show.
 struct CalmPane: View {
-    let tab: UrgencyTab
+    let title: String
+    let line: String
     /// The tab to link to and its count, or nil for no row.
     let link: (tab: UrgencyTab, count: Int)?
     /// The count of "Ignored", or nil for no row.
@@ -20,18 +25,41 @@ struct CalmPane: View {
     /// The line under the title of an empty tab, today's words (R549).
     static let line = "Fixed, or ignored by you."
 
+    /// Makes the pane of the empty tab `tab`.
+    init(
+        tab: UrgencyTab, link: (tab: UrgencyTab, count: Int)?, ignored: Int?, choose: @escaping (UrgencyTab) -> Void,
+        openIgnored: @escaping () -> Void
+    ) {
+        self.init(
+            title: tab.emptyTitle, line: Self.line, link: link, ignored: ignored, choose: choose,
+            openIgnored: openIgnored)
+    }
+
+    /// Makes the block with its own words.
+    init(
+        title: String, line: String, link: (tab: UrgencyTab, count: Int)? = nil, ignored: Int?,
+        choose: @escaping (UrgencyTab) -> Void = { _ in }, openIgnored: @escaping () -> Void
+    ) {
+        self.title = title
+        self.line = line
+        self.link = link
+        self.ignored = ignored
+        self.choose = choose
+        self.openIgnored = openIgnored
+    }
+
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: "checkmark.circle")
                 .font(.system(size: 34, weight: .light))
                 .foregroundStyle(PanelTheme.ok)
                 .accessibilityHidden(true)
-            Text(tab.emptyTitle)
+            Text(title)
                 .font(PanelTheme.font(.heading, .semibold))
                 .tracking(-0.3)
                 .foregroundStyle(PanelTheme.t1)
                 .padding(.top, 6)
-            Text(Self.line)
+            Text(line)
                 .font(PanelTheme.font(.body))
                 .foregroundStyle(PanelTheme.t2)
             if link != nil || ignored != nil {

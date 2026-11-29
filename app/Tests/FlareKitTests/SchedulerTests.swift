@@ -7,9 +7,12 @@ private let oneDay = Duration.seconds(24 * 3600)
 private let fiveMinutes = Duration.seconds(300)
 
 // The first part runs a real child process; the time limit makes a runner
-// that blocks fail the test instead of hanging it.
+// that blocks fail the test instead of hanging it. The limit is 5 minutes and
+// not 1, because this test is on the main actor: it waits its turn there
+// with every render test, so its time is the time of the whole test run,
+// which passed 1 minute when the renders of the two-part panel came.
 @MainActor
-@Test(.timeLimit(.minutes(1)))
+@Test(.timeLimit(.minutes(5)))
 func exitThreeIsLockedAndRetriesEveryFiveMinutes() async throws {
     // Exit code 3 means another engine process runs (the owner's terminal or
     // an agent's scan). It is not an error.

@@ -85,3 +85,66 @@ func pressIgnore(
         model.undone(thing.id, in: tab, rows: presenter.screen.tabs[tab] ?? [])
     }
 }
+
+/// pressEntryCheck is the press of "Check again" on an open entry of the
+/// Docker group, the check of the old group view: it runs on that entry, with
+/// no tab and no group, so no result is held and the list row (the group)
+/// stays the selection, and its state is keyed by the entry, which the entry
+/// shows under its buttons (`dockerEntryResult`). The group's own "Check
+/// again" in the action bar is the press of the card (`pressCheckAgain`,
+/// which passes the group, so the controller checks the main entry). The
+/// view state of the pane keeps the entry first (`DockerViewState.checked`),
+/// because the app applies the result before the check ends: when the fix
+/// takes the entry out of the group, its row and its result go, and the
+/// pane shows the result at its top (`paneTopResult`), also in the tab that
+/// the fix moved the group to. That holds only when the group row is the
+/// person's choice: for a row that the model selected, the settle selects
+/// the row at its place with no words and the result shows nowhere, until
+/// the selection change of R810 makes each press in the pane the person's
+/// choice.
+@MainActor
+func pressEntryCheck(
+    _ entry: Thing, group row: Thing.ID, model: PanelModel, checks: CheckController, presenter: Presenter
+) async {
+    // The button shows the ring while the check runs, and the controller
+    // refuses a second check; a second press must not move the checked
+    // entry.
+    if checks.state(for: entry.id)?.isChecking == true { return }
+    var state = model.dockerState(of: row)
+    state.checked = entry
+    model.setDockerState(state, of: row)
+    await checks.check(
+        entry, shownAt: presenter.output?.partTime(of: entry.kind) ?? .distantPast, tab: nil, group: nil,
+        after: { nil })
+}
+
+/// pressEntryIgnore is the press of "Ignore" on an open entry of the Docker
+/// group. It only ignores the entry: it does not call `ignorePressed` or
+/// `release` and does not change the selection while the tab lists the
+/// group row. When the last entry that shows
+/// goes, the group row leaves, and the settle turns it into a gone result
+/// of the person, which the pane shows as "No Docker entry is left to show"
+/// (`paneShown`). A failed ignore needs no `undone`, because the selection
+/// never moved. This holds only when the group row is the person's choice
+/// (a click on it): for a row that the model selected, a move of the group
+/// or the last entry that goes selects the row at its place with no words,
+/// and an Undo does not select the group again, until the selection change
+/// of R810 makes each press in the pane the person's choice.
+@MainActor
+func pressEntryIgnore(_ entry: Thing, ignore: IgnoreController) async {
+    await ignore.ignore(entry)
+}
+
+/// pressShowAgain is "Show again" of an ignored row, in the Ignored list and
+/// in the pane of the Docker group: the Undo of a row that no scan applied
+/// yet (`row.pending`), else a remove of the marks of the item that the
+/// output lists as ignored (R547, R549). A row that the output no longer
+/// lists does nothing, because the marks are gone already.
+@MainActor
+func pressShowAgain(_ row: IgnoredRow, ignore: IgnoreController, presenter: Presenter) async {
+    if row.pending {
+        await ignore.undo(row.id)
+    } else if let item = presenter.screen.ignored.first(where: { $0.id == row.id }) {
+        await ignore.showAgain(item)
+    }
+}

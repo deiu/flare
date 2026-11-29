@@ -173,6 +173,9 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
         // the calm pane of an empty tab, with their hover.
         ("small button", [P.ink0, P.soft], [P.t2]),
         ("hovered small button", [P.ink0, P.softHi], [P.t1]),
+        // "Ignore", "Check again" and "Show again" of the Docker pane, small
+        // buttons on the pane under the pointer.
+        ("hovered small button in the pane", [P.ink1, P.softHi], [P.t1]),
         ("hovered way out", [P.ink1, P.hover], [P.t1, P.t3]),
         ("pane", [P.ink1], all),
         ("chip or step number", [P.ink1, P.soft], all),
@@ -243,6 +246,10 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
     try check("ok", P.ok, on: "the attack box", [P.ink1, P.attackTint])
     try check("ok", P.ok, on: "the calm box", [P.ink1, P.calmTint])
     try check("attack", P.attack, on: "hovered flaw row", [P.ink1, P.hover])
+    // The reason word of a Docker entry under the pointer: "Critical" in
+    // its tone on the hover of the entry head (Task 6). "Exploited" there
+    // is the attack row above, and a calm word is `t2`.
+    try check("critical", P.critical, on: "hovered Docker entry", [P.ink1, P.hover])
     // In the box of a plan folder: "Malicious" on a package line, the note
     // to rotate the secrets, the title of a step under the pointer, and the
     // number of the remove step on its attack tint.

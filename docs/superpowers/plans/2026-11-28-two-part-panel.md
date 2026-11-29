@@ -15,7 +15,7 @@
 
 ## Decisions
 
-Marks: **owner** is one of the eight changes of the "Go". **my call** is a decision of the main session. **builder** is a small decision of this plan. The main session recorded the my call and builder decisions as the rulings R796 to R806 in `docs/superpowers/rulings.md` (R807 to R810 came with the reviews of Tasks 3 to 5); each ruling names the M and B numbers that it holds.
+Marks: **owner** is one of the eight changes of the "Go". **my call** is a decision of the main session. **builder** is a small decision of this plan. The main session recorded the my call and builder decisions as the rulings R796 to R806 in `docs/superpowers/rulings.md` (R807 to R811 came with the reviews of Tasks 3 to 6); each ruling names the M and B numbers that it holds.
 
 Owner (the "Go" of 2026-11-28):
 - O1. The route stack, "Back" and the "Details" button go. The pane shows the steps and the commands of the fix.
@@ -454,7 +454,7 @@ Where each state of inventory Part B goes:
 
 ### Stage 1 close
 
-The main session runs the review pass of `AGENTS.md` ("Conventions") on the whole stage. The rulings R796 to R810 and item 72 of section 4 of `docs/DECISIONS.md` exist already; a decision that the build adds becomes a new ruling after R806, and item 72 names it.
+The main session runs the review pass of `AGENTS.md` ("Conventions") on the whole stage. The rulings R796 to R811 and item 72 of section 4 of `docs/DECISIONS.md` exist already; a decision that the build adds becomes a new ruling after R806, and item 72 names it.
 
 ## Stage 2: the status view and the new look
 

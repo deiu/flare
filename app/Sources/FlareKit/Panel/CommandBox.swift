@@ -3,8 +3,9 @@ import SwiftUI
 // The one command box of the panel (prototype `.cmd` and `.where`; plan of the
 // two-part panel, Task 3). The repo plan (Task 5) uses it for the commands,
 // checks and cooldown commands of a step, and for the override snippet, which
-// has no "$" and its own words for the button; Task 6 uses it for the
-// commands of a Docker entry. `CodeBlock` stays for Settings until stage 2. The box
+// has no "$" and its own words for the button; the pane of the Docker group
+// uses it for the commands of an entry and the pull command of a FROM line
+// that Flare cannot check. `CodeBlock` stays for Settings until stage 2. The box
 // only shows and copies: the app runs no command of a thing, so its one
 // button puts the copy text that the caller gives on the clipboard
 // (`actionCopyText`, `dockerCopyText`), and a command with no copy text (a

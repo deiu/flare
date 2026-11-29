@@ -82,7 +82,7 @@ struct ReasonBox: View {
                 line(detail, color: PanelTheme.t3)
             }
             if let notChecked = reason.notChecked {
-                notCheckedLine(notChecked)
+                PaneNotCheckedLine(notChecked: notChecked)
                     .padding(.top, 8)
             }
         }
@@ -102,12 +102,17 @@ struct ReasonBox: View {
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
     }
+}
 
-    /// The not checked line: a crossed eye, as today's detail view, the
-    /// fixed title and the engine's sentence of its code. Its list may be
-    /// missing items, so it stays in the box of the reason, where the person
-    /// reads why the update is listed.
-    private func notCheckedLine(_ notChecked: PaneNotChecked) -> some View {
+/// PaneNotCheckedLine is the not checked line of a reason: a crossed eye, as
+/// today's detail view, the fixed title and the engine's sentence of its
+/// code. Its list may be missing items, so it shows where the person reads
+/// why the update is listed: in the reason box, and in an open Docker entry
+/// (`dockerEntryReason`).
+struct PaneNotCheckedLine: View {
+    let notChecked: PaneNotChecked
+
+    var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: "eye.slash")
                 .font(.system(size: 12))
@@ -120,7 +125,12 @@ struct ReasonBox: View {
                     .foregroundStyle(PanelTheme.t2)
                     .lineBox(.small)
                 if let sentence = notChecked.sentence {
-                    line(sentence, color: PanelTheme.t3)
+                    Text(sentence)
+                        .font(PanelTheme.font(.small))
+                        .foregroundStyle(PanelTheme.t3)
+                        .lineBox(.small)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
             }
         }

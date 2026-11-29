@@ -50,9 +50,13 @@ struct FixSection: View {
 
 /// FixBlock is one fix: its title when the pane title does not say it, its
 /// numbered steps and its commands, in the order of the block (a Docker
-/// entry gives its commands first, R562).
-private struct FixBlock: View {
+/// entry gives its commands first, R562). The open entry of the Docker group
+/// draws its fix with it too (`dockerEntryFix`).
+struct FixBlock: View {
     let block: PaneFixBlock
+    /// The most characters that one line of its command boxes holds at their
+    /// width (`paneCommandLineChars`, `dockerCommandLineChars`).
+    var lineChars = paneCommandLineChars
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -101,7 +105,7 @@ private struct FixBlock: View {
         if !block.commands.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(block.commands.enumerated()), id: \.offset) { _, line in
-                    CommandBox(folder: line.folder, command: line.command, copy: line.copy)
+                    CommandBox(folder: line.folder, command: line.command, copy: line.copy, lineChars: lineChars)
                 }
             }
         }

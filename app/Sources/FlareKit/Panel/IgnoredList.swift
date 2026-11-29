@@ -71,10 +71,13 @@ struct IgnoredList: View {
 }
 
 /// IgnoredRowLine is one ignored update (prototype `.ig-row`): its name, the
-/// second line of `ignoredRowNote`, and "Show again".
-private struct IgnoredRowLine: View {
+/// second line of `ignoredRowNote`, and "Show again". The pane of the Docker
+/// group lists its ignored entries with it, with no tab in the second line
+/// (`tab` false), so a row of an entry that the person ignored has none.
+struct IgnoredRowLine: View {
     let row: IgnoredRow
     let showAgain: ((IgnoredRow) -> Void)?
+    var tab = true
 
     var body: some View {
         HStack(spacing: 10) {
@@ -85,11 +88,14 @@ private struct IgnoredRowLine: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .lineBox(.body)
-                Text(ignoredRowNote(row))
-                    .font(PanelTheme.font(.caption))
-                    .foregroundStyle(PanelTheme.t3)
-                    .lineBox((PanelTextSize.caption.points * 1.35).rounded(), size: .caption)
-                    .lineLimit(1)
+                let note = ignoredRowNote(row, tab: tab)
+                if !note.isEmpty {
+                    Text(note)
+                        .font(PanelTheme.font(.caption))
+                        .foregroundStyle(PanelTheme.t3)
+                        .lineBox((PanelTextSize.caption.points * 1.35).rounded(), size: .caption)
+                        .lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let showAgain {

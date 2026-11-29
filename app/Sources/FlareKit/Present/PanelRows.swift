@@ -214,10 +214,15 @@ func panelEmptyTab(_ tab: UrgencyTab, state: Screen.State, rows: [Thing.ID]) -> 
 
 /// ignoredRowNote gives the second line of a row of the Ignored list: the
 /// name of its tab, and "by your agent" when the agent ignored it (M11, the
-/// line of today's list of every tab). A pending row has no agent.
-func ignoredRowNote(_ row: IgnoredRow) -> String {
-    let tab = UrgencyTab.of(when: row.when).title
-    return row.byAgent ? "\(tab) · by your agent" : tab
+/// line of today's list of every tab). A pending row has no agent. The
+/// ignored entries of the Docker group pane leave out the tab (`tab` false),
+/// as the old group view does (`IgnoredSection` with `showTab` false), so
+/// such a row can have no second line ("").
+func ignoredRowNote(_ row: IgnoredRow, tab: Bool = true) -> String {
+    var parts: [String] = []
+    if tab { parts.append(UrgencyTab.of(when: row.when).title) }
+    if row.byAgent { parts.append("by your agent") }
+    return parts.joined(separator: " · ")
 }
 
 /// ignoredLinkCount gives the count of the row "Ignored N" at the end of the
@@ -492,6 +497,20 @@ enum PaneBody: Equatable {
     case plan(neverRuns: Bool)
     /// "How to fix" and "Other fixes" (`paneFix`).
     case fix(PaneFix)
+    /// The sections and the entries of the Docker group
+    /// (`Panel/DockerPane.swift`), in place of "How to fix" and of the flaws
+    /// of the group: each entry shows its own fix and flaws when it opens
+    /// (M18). `neverRuns` says whether "Flare never runs a command." closes
+    /// them.
+    case docker(neverRuns: Bool)
+
+    /// showsFlaws says whether the pane shows the flaws section of its thing
+    /// under this body: not for the Docker group, whose flaws show inside
+    /// each entry (M18).
+    var showsFlaws: Bool {
+        if case .docker = self { return false }
+        return true
+    }
 }
 
 /// paneBody gives the body of the pane of `thing`. A repo with a fix plan
@@ -499,12 +518,24 @@ enum PaneBody: Equatable {
 /// of today does (repo fix plan design, section 4.0); its other actions are
 /// steps of the plan already, so they get no "Other fixes". A repo from an
 /// older engine with no plan, and every other kind, shows `paneFix`, with
-/// "Other fixes" (R807). The Docker group keeps `paneFix` until its own pane
-/// (Task 6 of the plan). The line "Flare never runs a command." closes the
+/// "Other fixes" (R807). The line "Flare never runs a command." closes the
 /// plan only when a step of any folder has a command, an optional check or
 /// a cooldown command, as it closes `paneFix` only with a command (R807): a
 /// plan of notes alone (a Dockerfile to change) has nothing to run.
-func paneBody(_ thing: Thing) -> PaneBody {
+///
+/// The Docker group with entries that show (`group`, the shown group of
+/// `Presenter.dockerGroup`) shows its sections (Task 6). The engine gives
+/// the group thing counts and no flaw list, and the counts cover the entries
+/// that a pending ignore hides, so the group has no flaws section of its
+/// own; the flaws of an entry show inside it (M18). The line "Flare never
+/// runs a command." closes the sections when an entry or a FROM line that
+/// Flare cannot check has a command, by the rule of `paneFix` (R807).
+func paneBody(_ thing: Thing, group: ShownDockerGroup? = nil) -> PaneBody {
+    if thing.kind == dockerGroupKind, let group {
+        let entries = group.entries.contains { !dockerEntryFix($0).commands.isEmpty }
+        let lines = !group.sections.dockerOff && group.sections.notChecked.contains { !$0.command.isEmpty }
+        return .docker(neverRuns: entries || lines)
+    }
     guard showsPlan(thing) else {
         return .fix(paneFix(thing))
     }
@@ -874,8 +905,9 @@ func panelShowsGone(_ state: Screen.State) -> Bool {
 /// - A held result shows by the ID of its snapshot, as on the card.
 /// - The Docker group shows the state of its main entry (a check of the
 ///   group runs on it, R674) only while it runs, through the gate of the
-///   card (`shownCheck`): its state is the state of one entry, and the
-///   entries of the group are Task 6.
+///   card (`shownCheck`): its state is the state of one entry, and a done
+///   state of an entry shows under that entry in the group's pane
+///   (`dockerEntryResult`), as in the old group view.
 /// - Any other thing shows its own state while its check runs, and a done
 ///   state that does not end the update ("partly", "not fixed", "could not
 ///   check"), as the old detail view did, which the pane replaces
@@ -1062,6 +1094,11 @@ enum PaneShown {
     case gone(Thing.ID)
     /// The calm block of an empty tab.
     case empty(UrgencyTab)
+    /// The Docker group that the output still lists with no entry left to
+    /// show: every entry is ignored or put aside (Part B row 25). `gone` is
+    /// true when its row left the list and no row is selected, so "Next" is
+    /// the way on.
+    case noDockerEntryLeft(Thing.ID, gone: Bool)
     /// Nothing: a state that has its own block (Task 7).
     case nothing
 }
@@ -1072,11 +1109,25 @@ enum PaneShown {
 /// is selected and the screen shows the results of a scan
 /// (`panelShowsGone`), else the calm block of an empty tab
 /// (`panelEmptyTab`), else nothing.
+///
+/// The Docker group whose entries are all ignored or put aside
+/// (`noDockerEntry`, `Presenter.noDockerEntryLeft`) says so in place of
+/// its pane, or of its gone result, as the old group view did ("No Docker
+/// entry is left to show"): the output still lists the group, so "not on the
+/// list" and "no proof" would be wrong words. Its row leaves the list then,
+/// so after the Ignore of the last entry the selection of the person becomes
+/// the gone result of the group, and an Undo selects the group again (the
+/// settle of a gone thing that its tab lists again).
 func paneShown(
-    tab: UrgencyTab, selection: Thing.ID?, thing: Thing?, gone: Thing.ID?, state: Screen.State, rows: [Thing.ID]
+    tab: UrgencyTab, selection: Thing.ID?, thing: Thing?, gone: Thing.ID?, state: Screen.State, rows: [Thing.ID],
+    noDockerEntry: (Thing.ID) -> Bool = { _ in false }
 ) -> PaneShown {
-    if selection != nil, let thing { return .update(thing) }
-    if selection == nil, let gone, panelShowsGone(state) { return .gone(gone) }
+    if let selection, let thing {
+        return noDockerEntry(selection) ? .noDockerEntryLeft(selection, gone: false) : .update(thing)
+    }
+    if selection == nil, let gone, panelShowsGone(state) {
+        return noDockerEntry(gone) ? .noDockerEntryLeft(gone, gone: true) : .gone(gone)
+    }
     if let empty = panelEmptyTab(tab, state: state, rows: rows) { return .empty(empty) }
     return .nothing
 }
@@ -1089,5 +1140,208 @@ extension Presenter {
     /// `PopoverView` keeps its own copy until the delete task.
     var askedBack: Set<Thing.ID> {
         Set(pendingIgnores.filter(\.state.asksBack).map(\.thingID))
+    }
+}
+
+// MARK: The Docker group (Task 6)
+
+/// PaneHeaderWords are the title, the count beside it and the subtitle of
+/// the header of the pane.
+struct PaneHeaderWords: Equatable {
+    let title: String
+    /// The words of the count beside the title ("· 6"), or nil for none.
+    var count: String? = nil
+    let subtitle: String?
+}
+
+/// paneHeaderWords gives the title and the subtitle of the pane of `thing`:
+/// the words of `rowTitle`, with the name in front when the title does not
+/// hold it, and `detailSubtitle` (M10). The Docker group is the exception:
+/// the engine gives it the title of one entry, and its pane shows every
+/// entry, so its title is its name ("Docker images", the title of the old
+/// group view) and its subtitle the summary line of the entries that show
+/// (`dockerSummaryLine`, the first line of the old group view; the
+/// prototype's subtitle too). A group with every count at 0, or with no
+/// entry left to show, has no subtitle, as the old view had no line then.
+/// Beside its title the group has the count of the entries that show, in
+/// the words of the header of the old group view ("Docker images · 6").
+func paneHeaderWords(_ thing: Thing, group: ShownDockerGroup?) -> PaneHeaderWords {
+    if thing.kind == dockerGroupKind {
+        let summary = group.map { dockerSummaryLine($0.sections.summary, dockerOff: $0.sections.dockerOff) } ?? ""
+        return PaneHeaderWords(
+            title: thing.name, count: group.map { "· \($0.entries.count)" }, subtitle: summary.isEmpty ? nil : summary)
+    }
+    let words = rowTitle(thing)
+    return PaneHeaderWords(
+        title: [words.lead, words.title].compactMap { $0 }.joined(separator: " "), subtitle: detailSubtitle(thing))
+}
+
+/// paneReasonThing gives the thing whose reason the reason box of the pane of
+/// `thing` shows: the main entry of the Docker group, whose sign and effort
+/// the group row shows too (R571), so that a pending ignore of the entry that
+/// is used in real attacks takes "Used in real attacks" out of the pane at
+/// once, as it takes the row out of that group; else the thing itself.
+func paneReasonThing(_ thing: Thing, group: ShownDockerGroup?) -> Thing {
+    thing.kind == dockerGroupKind ? group?.main ?? thing : thing
+}
+
+/// paneTileInDoubt says whether the tile of the pane header has the dashed
+/// outline of doubt. It reads the thing of the reason box
+/// (`paneReasonThing`: the shown main entry for the Docker group), so the
+/// tile and the reason box never disagree on doubt.
+func paneTileInDoubt(_ thing: Thing, group: ShownDockerGroup?) -> Bool {
+    panelInDoubt(paneReasonThing(thing, group: group))
+}
+
+/// dockerEntryReason gives the reason parts of an open entry of the Docker
+/// group, which the entry shows above its fix: the engine's sentence of its
+/// reason, its detail and its not checked line (`paneReason`), as the old
+/// detail view of an entry did. A place that Flare did not check is never
+/// shown without a word (doubt-means-not-sure). The main entry gives none,
+/// because the reason box at the top of the pane shows its reason already
+/// (`paneReasonThing`).
+func dockerEntryReason(_ entry: Thing, group: ShownDockerGroup, sentence: (String) -> String?) -> PaneReason? {
+    entry.id == group.main.id ? nil : paneReason(entry, sentence: sentence)
+}
+
+/// dockerCheckStates gives the state of the check of each entry that has
+/// one, by its ID, for the pane to draw. Two entries with one ID (an output
+/// that this app does not expect) keep the first, and never stop the app.
+func dockerCheckStates(_ entries: [Thing], state: (Thing.ID) -> CheckState?) -> [Thing.ID: CheckState] {
+    Dictionary(
+        entries.compactMap { entry in state(entry.id).map { (entry.id, $0) } }, uniquingKeysWith: { first, _ in first })
+}
+
+/// dockerEntryToggle gives the open entry after a click on the row of
+/// `entry`, when `open` is the entry that is open now: one entry is open at
+/// a time, so a click opens the row and closes the open one, and a click on
+/// the open row closes it (R697).
+func dockerEntryToggle(open: Thing.ID?, entry: Thing.ID) -> DockerViewState.Open {
+    open == entry ? .none : .entry(entry)
+}
+
+/// ReasonWordInk is the color of the reason word of a row: the words color
+/// of a tone, or `t2` for a calm reason.
+enum ReasonWordInk: Equatable {
+    case tone(PanelTone)
+    case t2
+}
+
+/// dockerReasonWordInk gives the color of the reason word on the second
+/// line of an entry: only a threat has a color (O7), and a calm word is
+/// `t2`, not `t1`, so it stays quieter than the title above it.
+func dockerReasonWordInk(_ entry: Thing) -> ReasonWordInk {
+    let tone = panelTone(of: entry)
+    return tone == .calm ? .t2 : .tone(tone)
+}
+
+/// dockerEntryFix gives the fix of an open entry of the Docker group: its
+/// commands first, with their folders (`dockerCommands`, R562), then the
+/// steps that the old group view showed (`dockerEntrySteps`: the visible
+/// steps, and the one plain step of an advisory to read). An entry of an
+/// older engine with no commands shows the command of its action, as the
+/// old detail view of the entry did (`paneFix`), because the pane has no
+/// "Details" any more (O1). The row of the entry names it, so the fix has no
+/// title.
+func dockerEntryFix(_ entry: Thing) -> PaneFixBlock {
+    let fix = paneFix(entry).main
+    return PaneFixBlock(
+        title: nil, steps: dockerEntrySteps(entry), commands: fix.commands, commandsFirst: fix.commandsFirst)
+}
+
+/// dockerCommandLineChars is the most characters that one line of a command
+/// box in an open entry of the Docker group can hold
+/// (`Panel/DockerPane.swift`). The body of an open entry has no indent, as
+/// the prototype's `.entry-body`, so its box is as wide as the box of "How
+/// to fix": the 428 points of the pane less the well and "$", 52 characters
+/// (`paneCommandLineChars`). The pull command of a FROM line that Flare
+/// cannot check sits at the same width. An indent of the entry body must
+/// work this number out again.
+let dockerCommandLineChars = paneCommandLineChars
+
+/// dockerEntryResult gives the result block under an open entry: the result
+/// of a check of that entry that ended (`paneResult`), and nothing while it
+/// runs (the button of the entry says "Checking…", R808) or with no check.
+/// `paneResult` gives the updated box with no result, which the old group
+/// view never showed under an entry.
+func dockerEntryResult(_ state: CheckState?, entry: Thing, now: Date) -> PaneResult? {
+    guard case .done? = state else { return nil }
+    return paneResult(check: state, thing: entry, now: now)
+}
+
+/// paneTopResult gives the result block at the top of the pane of `thing`
+/// whose shown check is `check` (`panelShownCheck`): `paneResult`, and for
+/// the Docker group with none, the result of the last "Check again" of an
+/// entry whose entry left the group (`dockerLostResult`: fixed, or no longer
+/// on the list), because its row and the result under it are gone (R697).
+/// `state` is `CheckController.state(for:)`, and `docker` the view state of
+/// the group's pane, which keeps that entry.
+func paneTopResult(
+    check: CheckState?, thing: Thing, group: ShownDockerGroup?, docker: DockerViewState,
+    state: (Thing.ID) -> CheckState?, now: Date
+) -> PaneResult? {
+    if let result = paneResult(check: check, thing: thing, now: now) { return result }
+    guard let group, let checked = docker.checked,
+        let lost = dockerLostResult(checked: checked, in: group, state: state(checked.id))
+    else { return nil }
+    return paneResult(check: lost, thing: checked, now: now)
+}
+
+/// notCheckedCopyText gives what Copy gives for the pull command of a FROM
+/// line that Flare cannot check, or nil for no Copy: the command as it is,
+/// and nil with a control character, because a terminal takes a pasted
+/// control character as a key (R291). It is the rule of the old
+/// `NotCheckedLine`, whose copy goes in the delete task.
+func notCheckedCopyText(_ from: DockerFrom) -> String? {
+    from.command.isEmpty || Copied.holdsControl(from.command) ? nil : from.command
+}
+
+/// DockerRepoTitles are the headings of one repo in the pane of the Docker
+/// group: its Dockerfiles, and the images built from it.
+struct DockerRepoTitles: Equatable {
+    let dockerfiles: String
+    let built: String
+}
+
+/// dockerRepoTitles gives the headings of `repo`: "Dockerfiles · <repo>" and
+/// "Built on this Mac · <repo>", with the name of the repo, else its path, so
+/// a row needs only its line (R697, controller ruling 3). It is the rule of
+/// the old `DockerGroupView.repoBlock`, whose copy goes in the delete task.
+func dockerRepoTitles(_ repo: DockerRepo) -> DockerRepoTitles {
+    let name = repo.name.isEmpty ? repo.location : repo.name
+    return DockerRepoTitles(
+        dockerfiles: "\(DockerSection.dockerfiles.title) · \(name)", built: "\(DockerSection.built.title) · \(name)")
+}
+
+/// The words of the pane of a Docker group with no entry left to show, the
+/// words of the old popover's group view (Part B row 25), whose copy goes in
+/// the delete task.
+enum NoDockerEntryWords {
+    static let title = "No Docker entry is left to show"
+    static let line = "Entries that you ignored are in the Ignored list."
+}
+
+/// noDockerEntryActions gives the action bar of a Docker group with no entry
+/// left to show: "Next" when its row left the list and no row is selected,
+/// the one way on of a gone result (R808); none while its row is still the
+/// selection, which lasts only until the next settle.
+func noDockerEntryActions(gone: Bool) -> PanelActions {
+    PanelActions(left: [], main: gone ? .next : nil)
+}
+
+extension Presenter {
+    /// noDockerEntryLeft says whether the output lists `id` as the Docker
+    /// group and no entry of it shows (every entry is ignored or put aside),
+    /// so its pane says so (`paneShown`).
+    func noDockerEntryLeft(_ id: Thing.ID) -> Bool {
+        thing(id)?.kind == dockerGroupKind && dockerGroup(id) == nil
+    }
+
+    /// dockerIgnoredRows gives the ignored entries of the Docker group, which
+    /// its pane lists with "Show again", as the old group view did: the rows
+    /// of every tab of the Ignored list (`ignoredRows`) that are Docker
+    /// entries.
+    var dockerIgnoredRows: [IgnoredRow] {
+        ignoredRows(output: screen.ignored, pending: pendingIgnores, tab: nil).filter { $0.kind == "docker_entry" }
     }
 }

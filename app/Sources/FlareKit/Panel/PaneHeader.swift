@@ -3,7 +3,8 @@ import SwiftUI
 // The header of the pane (prototype `.p-head`): the 44 point tile, the
 // eyebrow, the title, the description line, the subtitle and the links. The
 // words are today's (M10): the title is `rowTitle`, the subtitle
-// `detailSubtitle`, the description `Thing.about` (Part B row 31), and the
+// `detailSubtitle` (for the Docker group its name and its summary line,
+// `paneHeaderWords`), the description `Thing.about` (Part B row 31), and the
 // eyebrow comes from `paneEyebrow` ("Do this first" only on the first Urgent
 // row, O2). The links come from `paneLinks` and open only web pages, in the
 // default browser. A repo has its editor button among them (Task 5): "Open in
@@ -21,10 +22,13 @@ struct PaneHeader: View {
     /// The editor button of a repo, or nil when the repo has no editor, the
     /// list is not loaded yet, or the thing is not a repo.
     var editor: PaneEditor? = nil
+    /// The shown Docker group when `thing` is the group, for the summary
+    /// line of its subtitle (`paneHeaderWords`).
+    var group: ShownDockerGroup? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            PaneTile(thing: thing)
+            PaneTile(thing: thing, inDoubt: paneTileInDoubt(thing, group: group))
             VStack(alignment: .leading, spacing: 0) {
                 if let eyebrow {
                     Text(eyebrow)
@@ -33,10 +37,8 @@ struct PaneHeader: View {
                         .lineBox(.caption)
                         .padding(.bottom, 2)
                 }
-                Text(title)
-                    .font(PanelTheme.font(.title, .semibold))
+                titleText
                     .tracking(-0.2)
-                    .foregroundStyle(PanelTheme.t1)
                     .lineBox(22, size: .title)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -56,18 +58,26 @@ struct PaneHeader: View {
         }
     }
 
-    /// The title of the pane: the words of `rowTitle`, with the name in
-    /// front when the title does not hold it.
-    private var title: String {
-        let words = rowTitle(thing)
-        return [words.lead, words.title].compactMap { $0 }.joined(separator: " ")
+    /// The title, with the count beside it in `t3` and the regular weight
+    /// (the Docker group: "Docker images · 6", as the old group view's
+    /// header), in one text, so a long title wraps with its count.
+    private var titleText: Text {
+        let title = Text(verbatim: words.title).font(PanelTheme.font(.title, .semibold)).foregroundStyle(PanelTheme.t1)
+        guard let count = words.count else { return title }
+        let tail = Text(verbatim: " \(count)").font(PanelTheme.font(.title)).foregroundStyle(PanelTheme.t3)
+        return Text("\(title)\(tail)")
+    }
+
+    /// The title and the subtitle of the pane (`paneHeaderWords`).
+    private var words: PaneHeaderWords {
+        paneHeaderWords(thing, group: group)
     }
 
     /// The subtitle with the links at its end, as the prototype's `.p-sub`;
     /// a subtitle too long for one line with the links (a deep path) puts
     /// the links on a line of their own, so neither is cut.
     @ViewBuilder private var subtitleLine: some View {
-        let subtitle = detailSubtitle(thing)
+        let subtitle = words.subtitle
         if !links.isEmpty || editor != nil {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -110,16 +120,17 @@ struct PaneHeader: View {
 }
 
 /// PaneTile is the 44 point tile of the header: the app's own icon, else the
-/// glyph tile. A thing in doubt (`panelInDoubt`) gets a dashed outline, the
-/// sign that reads without color that today's tiles have (Part B row 14,
+/// glyph tile. A thing in doubt (`paneTileInDoubt`) gets a dashed outline,
+/// the sign that reads without color that today's tiles have (Part B row 14,
 /// doubt-means-not-sure).
 private struct PaneTile: View {
     let thing: Thing
+    let inDoubt: Bool
 
     var body: some View {
         ThingIcon(thing: thing, size: 44)
             .overlay {
-                if panelInDoubt(thing) {
+                if inDoubt {
                     RoundedRectangle(cornerRadius: 13, style: .continuous)
                         .strokeBorder(PanelTheme.t3, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
                         .padding(-2)

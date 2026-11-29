@@ -78,6 +78,28 @@ import Foundation
     /// (`settle`). A change of a tab that does not hold it keeps it.
     @Published private(set) var allFlaws: Thing.ID?
 
+    /// The view state of the pane of the Docker group (R697, M8): the open
+    /// entry, the entry of the last "Check again" of an entry, and the row of
+    /// the images that Flare cannot check. It lives here and not in the
+    /// view, because a notification click opens an entry (M15, `openEntry`).
+    /// It belongs to the group row `dockerRow`, not to one tab: it lives
+    /// while a tab selects that row, so a close and a new open, a new scan, a
+    /// change of another tab and a move of the row to another tab (the
+    /// selection follows it) keep it. It goes when a selection moves from the
+    /// row to another row and no tab selects the row any more, and when no
+    /// tab lists the row. So the group row that is selected from another row
+    /// opens on its main entry (`DockerViewState()`, R697, M8). When the row
+    /// moves to another tab, the shown tab stays and shows another row, so
+    /// the person finds the state (and a result at its top) only in the new
+    /// tab; the selection change of R810 decides that part. The follow holds
+    /// only when the group row is the person's choice (a click on it): for
+    /// a row that the model selected, the settle selects the row at its
+    /// place with no words, and the state drops; R810 makes each press in
+    /// the pane the person's choice.
+    @Published private(set) var docker = DockerViewState()
+    /// The group row whose pane `docker` belongs to, or nil for none.
+    private var dockerRow: Thing.ID?
+
     /// Makes a model with no selection; the first settle selects the first
     /// row of each tab.
     public init() {}
@@ -93,6 +115,30 @@ import Foundation
         if allFlaws == id {
             allFlaws = nil
         }
+    }
+
+    /// dockerState gives the view state of the pane of the group row `row`:
+    /// the kept state while it belongs to that row, else the start, with the
+    /// main entry open (R697, M8).
+    func dockerState(of row: Thing.ID) -> DockerViewState {
+        dockerRow == row ? docker : DockerViewState()
+    }
+
+    /// setDockerState keeps `state` as the view state of the pane of the
+    /// group row `row`, the selection of its tab.
+    func setDockerState(_ state: DockerViewState, of row: Thing.ID) {
+        docker = state
+        dockerRow = row
+    }
+
+    /// openEntry opens one entry of the pane of the group row `row`, or the
+    /// main entry, or none (`.none` after the person closed the open one).
+    /// One entry is open at a time (R697). A notification click on an entry
+    /// selects the group row first, then opens the entry here (M15).
+    func openEntry(_ open: DockerViewState.Open, of row: Thing.ID) {
+        var state = dockerState(of: row)
+        state.open = open
+        setDockerState(state, of: row)
     }
 
     /// dropUnselectedFlaws folds the unfolded flaws when no tab selects
@@ -244,6 +290,11 @@ import Foundation
         if let all = allFlaws, !lists.values.contains(where: { $0.contains(all) }) {
             allFlaws = nil
         }
+        // The same for the pane of the Docker group: a group row that no tab
+        // lists opens on its main entry when it comes back.
+        if let row = dockerRow, !lists.values.contains(where: { $0.contains(row) }) {
+            dropDocker()
+        }
         for tab in UrgencyTab.allCases {
             let list = lists[tab] ?? []
             defer { rows[tab] = list }
@@ -332,8 +383,27 @@ import Foundation
         if let all = allFlaws, selected[tab] == all, id != all {
             allFlaws = nil
         }
+        // The pane of the Docker group starts again when its row is selected
+        // from another row (R697, M8). The state belongs to the group row and
+        // not to one tab: when the row follows to another tab, `follow`
+        // selects it there first, and the old tab then gets another row; that
+        // keeps the state, so the result of an entry whose fix moved the
+        // group shows at the top of its pane in the new tab
+        // (`dockerLostResult`). This holds only for a group row of the
+        // person; see `docker` for a row of the model (R810).
+        if let row = dockerRow, selected[tab] == row, id != row,
+            !selected.contains(where: { $0.key != tab && $0.value == row })
+        {
+            dropDocker()
+        }
         selected[tab] = id
         chooser[tab] = id == nil ? nil : who
+    }
+
+    /// dropDocker forgets the view state of the pane of the Docker group.
+    private func dropDocker() {
+        docker = DockerViewState()
+        dockerRow = nil
     }
 
     /// row gives the row at `index`, else the last row, or nil for no rows.

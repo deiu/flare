@@ -1,0 +1,599 @@
+import AppKit
+import Foundation
+import SwiftUI
+import Testing
+
+@testable import FlareKit
+
+// The pane of the Docker group (plan of the two-part panel, Task 6; Part B
+// rows 9, 23, 24, 25 and 35): the summary line, the sections with their
+// entries, one entry open with its commands, steps, buttons and flaws, the
+// row of the images that Flare cannot check, Docker off, the ignored entries,
+// the result of an entry that left, and a group with no entry left to show.
+// Each is drawn in both schemes, to compare with the prototype's
+// shots/dark-docker.png. The names are generic, because the PNG files go into
+// Git (inventory-stays-on-the-mac); the fixture's paths are under /tmp.
+
+/// The engine's sentences of the reasons of these renders.
+private let dockerTexts: [String: String] = [
+    "exploited": "Attackers use a flaw here now. Update today.",
+    "critical": "A flaw here has the highest severity.",
+]
+
+/// Claude Desktop, so the action bar shows "Open in Claude", as the
+/// prototype's picture; the path is not read.
+private let claudeDesktop = EditorApp(
+    id: SystemClaudeDesktop.bundleID, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
+
+/// otherThing makes a generic app of the list, so the group row is not
+/// alone in its tab.
+private func otherThing(_ id: String, name: String, when: String, code: String, label: String) -> [String: Any] {
+    [
+        "id": id, "place": "mac", "kind": "app", "name": name, "location": "/Applications/\(name).app",
+        "when": when, "reason": ["code": code, "label": label], "not_sure": false,
+        "effort": ["code": "update", "label": "Update, a few min"],
+        "action": ["type": "update_app", "title": "Update \(name)", "steps": ["Open \(name), then update it."]],
+        "flaws": 1, "critical": 0,
+    ]
+}
+
+/// dockerJSON is the Docker fixture as JSON, with Docker off and an ignored
+/// entry when asked, and two generic apps after the group: one Urgent, one
+/// High.
+private func dockerJSON(dockerOff: Bool = false, ignored: Bool = false) throws -> [String: Any] {
+    let url = try #require(
+        Bundle.module.url(forResource: "docker-output", withExtension: "json", subdirectory: "Fixtures"))
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    var things = try #require(json["things"] as? [[String: Any]])
+    if dockerOff {
+        var docker = try #require(things[0]["docker"] as? [String: Any])
+        docker["docker_off"] = true
+        docker["not_checked"] = [Any]()
+        things[0]["docker"] = docker
+    }
+    things += [
+        otherThing("app|notes", name: "Example Notes", when: "today", code: "critical", label: "Critical flaw"),
+        otherThing("app|editor", name: "Example Editor", when: "this_week", code: "security_fix", label: "Security fix"),
+    ]
+    json["things"] = things
+    json["texts"] = dockerTexts
+    if ignored {
+        json["ignored"] = [
+            ["id": "docker|containers|cache:7", "place": "mac", "kind": "docker_entry", "name": "cache:7",
+             "location": "", "when": "this_week", "ignored_at": "2026-11-10T09:00:00Z", "by_agent": false],
+            ["id": "docker|compose|queue:3", "place": "mac", "kind": "docker_entry", "name": "queue:3",
+             "location": "", "when": "later", "ignored_at": "2026-11-11T09:00:00Z", "by_agent": true],
+            // An app that the person ignored, which shows only in the
+            // Ignored list and not in the pane of the group.
+            ["id": "app|old", "place": "mac", "kind": "app", "name": "Example Old",
+             "location": "", "when": "this_week", "ignored_at": "2026-11-12T09:00:00Z", "by_agent": false],
+        ]
+    }
+    return json
+}
+
+/// withoutEntry takes the entry `id` out of the containers of the group in
+/// `json`, and out of its order, as a scan after its fix gives it.
+private func withoutEntry(_ id: String, in json: [String: Any]) throws -> [String: Any] {
+    var json = json
+    var things = try #require(json["things"] as? [[String: Any]])
+    var docker = try #require(things[0]["docker"] as? [String: Any])
+    let containers = try #require(docker["containers"] as? [[String: Any]])
+    docker["containers"] = containers.filter { ($0["id"] as? String) != id }
+    docker["order"] = try #require(docker["order"] as? [String]).filter { $0 != id }
+    things[0]["docker"] = docker
+    json["things"] = things
+    return json
+}
+
+/// keepingOnly keeps the entries of the group in `json` whose IDs are in
+/// `ids`, in every list and in the order.
+private func keepingOnly(_ ids: Set<String>, in json: [String: Any]) throws -> [String: Any] {
+    var json = json
+    var things = try #require(json["things"] as? [[String: Any]])
+    var docker = try #require(things[0]["docker"] as? [String: Any])
+    for list in ["containers", "no_fix", "unused"] {
+        let entries = try #require(docker[list] as? [[String: Any]])
+        docker[list] = entries.filter { ids.contains($0["id"] as? String ?? "") }
+    }
+    var repos = try #require(docker["repos"] as? [[String: Any]])
+    for r in repos.indices {
+        var lines = try #require(repos[r]["lines"] as? [[String: Any]])
+        for l in lines.indices {
+            let entries = try #require(lines[l]["entries"] as? [[String: Any]])
+            lines[l]["entries"] = entries.filter { ids.contains($0["id"] as? String ?? "") }
+        }
+        repos[r]["lines"] = lines.filter { !(($0["entries"] as? [Any])?.isEmpty ?? true) }
+    }
+    docker["repos"] = repos.filter { !(($0["lines"] as? [Any])?.isEmpty ?? true) }
+    docker["order"] = try #require(docker["order"] as? [String]).filter { ids.contains($0) }
+    things[0]["docker"] = docker
+    json["things"] = things
+    return json
+}
+
+/// dockerAdviceOutput is the Docker fixture with the entries of the Docker
+/// pull advice (R689: a tag to move and a copy to wait for, with no
+/// command), of a Compose base file (R707: one command for each project
+/// file, and no command with a step in words) and of a very long image name.
+/// The tag to move is the main entry, unless `main` names another entry to
+/// put first in the engine's order. It is a copy of the helper of the old
+/// render tests (`RenderTests.swift`), which goes with them in the delete
+/// task.
+private func dockerAdviceJSON(main: String? = nil) throws -> [String: Any] {
+    var json = try dockerJSON()
+    var things = try #require(json["things"] as? [[String: Any]])
+    var docker = try #require(things[0]["docker"] as? [String: Any])
+    func entry(
+        _ id: String, kind: String, title: String, effort: (String, String), steps: [String],
+        commands: [(String, String)] = [], containers: [[String: Any]] = []
+    ) -> [String: Any] {
+        [
+            "id": id, "place": "mac", "kind": "docker_entry", "name": id.split(separator: "|").last.map(String.init) ?? id,
+            "location": "", "when": "today", "reason": ["code": "exploited", "label": "Used in real attacks"],
+            "not_sure": false,
+            "effort": ["code": effort.0, "label": effort.1],
+            "action": ["type": "rebuild_image", "title": title, "steps": steps, "command": commands.first?.1 ?? ""],
+            // One flaw, as the engine gives it: the flaw list holds an item
+            // for each flaw, and the counts match it.
+            "flaws": 1, "critical": 0, "finding_keys": ["k|\(id)"],
+            "flaw_list": [
+                [
+                    "id": "CVE-2026-\(1000 + id.count)", "title": "example: test flaw in the image of the entry",
+                    "level": "high", "exploited": true, "likely": false, "fixed": "1.2", "url": "",
+                ]
+            ],
+            "counts": ["exploited": 1, "likely": 0, "critical": 0, "high": 1, "medium": 0, "low": 0, "unknown": 0],
+            "docker_entry": [
+                "entry": kind, "containers": containers,
+                "commands": commands.map { ["folder": $0.0, "command": $0.1] },
+            ],
+        ]
+    }
+    let move = entry(
+        "docker|containers|node:16", kind: "containers", title: "Move node:16 to node:22",
+        effort: ("move_tag", "Move to a supported tag"),
+        steps: [
+            "The release of node:16 is out of support, so its maker no longer gives it security fixes and a pull cannot fix its flaws.",
+            "Start web again from node:22 in place of node:16.",
+        ],
+        containers: [["name": "web", "state": "running"]])
+    let wait = entry(
+        "docker|compose|cache:2", kind: "compose", title: "Wait for a new copy of cache:2",
+        effort: ("wait_rebuild", "Wait for a new copy"),
+        steps: [
+            "You pulled cache:2 on 2 November 2026. The flaws are still in that copy, so a new pull helps only after the image is rebuilt."
+        ])
+    let twoFiles = entry(
+        "docker|compose|base:3", kind: "compose", title: "Pull base:3 and rebuild web",
+        effort: ("pull", "Pull a new copy"), steps: [],
+        commands: [
+            ("/tmp/flare-fixture/003/app", "docker compose -f 'compose.yml' build --pull 'web'"),
+            ("/tmp/flare-fixture/003/app", "docker compose -f 'compose.dev.yml' build --pull 'web-dev'"),
+        ])
+    let baseFile = entry(
+        "docker|compose|base:4", kind: "compose", title: "Pull base:4 and rebuild api",
+        effort: ("pull", "Pull a new copy"),
+        steps: [
+            "compose.base.yml is a base file: compose.yml and compose.dev.yml extend its service api, and Flare cannot tell which one you run. Run docker compose build --pull for the file that you use."
+        ])
+    // Long words: a long registry ref in the title, an effort label of a code
+    // that this app does not know, and many containers. Nothing may overlap
+    // and no line may end cut.
+    let long = entry(
+        longEntryID, kind: "containers",
+        title: "Pull registry.example.com:5000/platform/team/service-with-a-long-name:2026.11.16-build.4821 and start its containers again",
+        effort: ("rebuild_from_upstream_mirror", "Rebuild from the upstream mirror first"), steps: [],
+        commands: [("", "docker pull 'registry.example.com:5000/platform/team/service-with-a-long-name:2026.11.16-build.4821'")],
+        containers: (1...7).map { ["name": "service-worker-\($0)", "state": $0 % 2 == 0 ? "exited" : "running"] })
+    var containers = try #require(docker["containers"] as? [[String: Any]])
+    containers.insert(move, at: 0)
+    docker["containers"] = containers + [wait, twoFiles, baseFile, long]
+    var order = try #require(docker["order"] as? [String])
+    order.insert("docker|containers|node:16", at: 0)
+    order += ["docker|compose|cache:2", "docker|compose|base:3", "docker|compose|base:4", longEntryID]
+    if let main {
+        order = [main] + order.filter { $0 != main }
+    }
+    docker["order"] = order
+    things[0]["docker"] = docker
+    json["things"] = things
+    return json
+}
+
+private let longEntryID =
+    "docker|containers|registry.example.com:5000/platform/team/service-with-a-long-name:2026.11.16-build.4821"
+
+/// DockerRig is the panel of the Docker group: the presenter that shows the
+/// output, the model with the group row selected by the person, and an
+/// ignore controller whose note never goes by itself.
+@MainActor
+private struct DockerRig {
+    let presenter = Presenter()
+    let model = PanelModel()
+    let output: ScanOutput
+    let now: Date
+    let ignore: IgnoreController
+
+    init(_ json: [String: Any], marks: FakeMarks = FakeMarks()) throws {
+        output = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+        now = output.generated.addingTimeInterval(120)
+        let now = now
+        ignore = IgnoreController(
+            runner: marks, store: DictStore(), calendar: Calendar(identifier: .gregorian), now: { now },
+            sleep: { try await ManualSleep().sleep($0) }, scanNow: {})
+        presenter.apply(.output(output), now: now)
+        // The pane shows the tab of the group, which is not Urgent when the
+        // group holds only Low entries.
+        if let tab = presenter.dockerGroup("docker")?.tab, tab != presenter.shownTab {
+            presenter.chooseTab(tab)
+        }
+        settle()
+        model.select("docker", in: presenter.shownTab)
+    }
+
+    var group: ShownDockerGroup {
+        get throws { try #require(presenter.dockerGroup("docker")) }
+    }
+
+    /// settle fits the selection to the rows, as `PanelView` does at each
+    /// change of the rows.
+    func settle(checks: CheckController? = nil) {
+        model.settle(rows: presenter.panelRows(held: checks?.held, press: model.press))
+    }
+
+    func view(checks: CheckController? = nil) -> PanelView {
+        var view = PanelView(
+            presenter: presenter, model: model, now: now, scanNow: {}, findClaude: { claudeDesktop }, ignore: ignore,
+            checks: checks)
+        view.exists = { _ in true }
+        return view
+    }
+
+    /// listen gives the presenter the pending ignores and settles at each
+    /// change of the entries, as the app does.
+    func listen() -> AnyObject {
+        let presenter = presenter
+        let model = model
+        return ignore.$entries.sink { entries in
+            presenter.setPending(entries)
+            model.settle(rows: presenter.panelRows(held: nil, press: model.press))
+        } as AnyObject
+    }
+}
+
+/// A taller panel, for a state at the end of the pane: the whole pane shows.
+private let tallPanel = CGSize(width: PanelTheme.panelWidth, height: 1_400)
+
+/// The panel of the pull advice, whose group has many entries: tall enough
+/// that each open entry shows whole.
+private let advicePanel = CGSize(width: PanelTheme.panelWidth, height: 2_200)
+
+/// afterFix is `json` after a scan where the fix of the entry `id` took it
+/// out of the group, with its done row, as the check of the entry gives it.
+private func afterFix(of id: String, name: String, in json: [String: Any]) throws -> ScanOutput {
+    var after = try withoutEntry(id, in: json)
+    after["generated"] = "2026-11-16T09:10:00Z"
+    after["done"] = [
+        ["id": id, "name": name, "place": "mac", "kind": "docker_entry", "when": "today",
+         "done_at": "2026-11-16T09:09:00Z", "finding_count": 1]
+    ]
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: after))
+}
+
+/// withEntryFields sets `fields` on the entry `id` of the containers of the
+/// group in `json`.
+private func withEntryFields(_ fields: [String: Any], on id: String, in json: [String: Any]) throws -> [String: Any] {
+    var json = json
+    var things = try #require(json["things"] as? [[String: Any]])
+    var docker = try #require(things[0]["docker"] as? [String: Any])
+    var containers = try #require(docker["containers"] as? [[String: Any]])
+    let index = try #require(containers.firstIndex { ($0["id"] as? String) == id })
+    containers[index].merge(fields) { _, new in new }
+    docker["containers"] = containers
+    things[0]["docker"] = docker
+    json["things"] = things
+    return json
+}
+
+// The group as the pane opens it: its name and summary line, the reason of
+// its main entry, the sections in the order of R569 with their entries, the
+// main entry open (M8), the row of the images that Flare cannot check, and
+// the bar with no Ignore (M2), "Check again" and "Open in Claude" of the main
+// entry. Then the same pane tall, so the sections under the fold show.
+@MainActor
+@Test func thePaneOfTheDockerGroupRenders() async throws {
+    let rig = try DockerRig(try dockerJSON())
+    #expect(rig.model.dockerState(of: "docker").open == .main)
+    let checks = CheckController(checker: PanelResultChecker(.locked))
+    try await renderPanel(rig.view(checks: checks), name: "docker")
+    try await renderPanel(rig.view(checks: checks), name: "docker-whole", size: tallPanel)
+}
+
+// The third entry open after a click (mockup 5.1): its commands with Copy and
+// "In <folder>", its buttons and its flaws, and the main entry closed.
+@MainActor
+@Test func anOpenEntryRendersInPlace() async throws {
+    let rig = try DockerRig(try dockerJSON())
+    let group = try rig.group
+    // The third entry of the order of the view, unless it is the main entry,
+    // which is open already; then the next one.
+    let third = group.entries[2].id == group.main.id ? group.entries[3] : group.entries[2]
+    rig.model.openEntry(.entry(third.id), of: "docker")
+    try await renderPanel(rig.view(checks: CheckController(checker: PanelResultChecker(.locked))), name: "docker-open")
+}
+
+// The row of the images that Flare cannot check, open: each FROM line with
+// its Dockerfile and its pull command (R565), with no entry open.
+@MainActor
+@Test func theRowOfTheImagesThatFlareCannotCheckOpens() async throws {
+    let rig = try DockerRig(try dockerJSON())
+    rig.model.setDockerState(DockerViewState(open: .none, notCheckedOpen: true), of: "docker")
+    try await renderPanel(rig.view(), name: "docker-not-checked-open", size: tallPanel)
+}
+
+// An entry's own "Check again" runs on that entry, with no tab and no group:
+// nothing is held, the press of the bar and the selection stay, and its
+// state is under its own ID. When the fix takes the entry out of the group,
+// its result shows at the top of the pane (R697, `docker-group-fixed-at-top`).
+@MainActor
+@Test func anEntryCheckRunsOnTheEntryAndItsLostResultShowsAtTheTop() async throws {
+    let json = try dockerJSON()
+    let rig = try DockerRig(json)
+    let entry = try #require(rig.presenter.thing("docker")?.docker?.containers.first { $0.id == "docker|compose|db:1" })
+    #expect(try rig.group.main.id != entry.id)
+    var after = try withoutEntry(entry.id, in: json)
+    after["generated"] = "2026-11-16T09:10:00Z"
+    after["done"] = [
+        ["id": entry.id, "name": entry.name, "place": "mac", "kind": "docker_entry", "when": "this_week",
+         "done_at": "2026-11-16T09:09:00Z", "finding_count": 1]
+    ]
+    let fixed = try decodeScanOutput(JSONSerialization.data(withJSONObject: after))
+    let presenter = rig.presenter
+    let now = rig.now
+    let checks = CheckController(
+        checker: PanelResultChecker(.output(fixed)) { presenter.apply(.output(fixed), now: now.addingTimeInterval(600)) })
+    let press = rig.model.press
+    await pressEntryCheck(entry, group: "docker", model: rig.model, checks: checks, presenter: rig.presenter)
+    rig.settle(checks: checks)
+    #expect(checks.held == nil)
+    #expect(checks.state(for: entry.id) == .done(.fixed, name: entry.name, imagesLeft: nil))
+    #expect(checks.state(for: try rig.group.main.id) == nil)
+    #expect(rig.model.press == press)
+    #expect(rig.model.selected[rig.presenter.shownTab] == "docker")
+    #expect(rig.model.dockerState(of: "docker").checked?.id == entry.id)
+    try await renderPanel(rig.view(checks: checks), name: "docker-fixed-at-top")
+}
+
+// The entries of the pull advice and of a Compose base file, each open: a
+// tag to move with its steps and no command, two commands for two project
+// files, a copy to wait for, a base file with its step in words, and a very
+// long image name with an effort label of a code that this app does not know.
+@MainActor
+@Test func theEntriesOfThePullAdviceRender() async throws {
+    let rig = try DockerRig(try dockerAdviceJSON())
+    #expect(try rig.group.main.id == "docker|containers|node:16")
+    for (id, name) in [
+        ("docker|containers|node:16", "docker-advice-move"), ("docker|compose|base:3", "docker-advice-files"),
+        ("docker|compose|cache:2", "docker-advice-wait"), ("docker|compose|base:4", "docker-advice-base-file"),
+        (longEntryID, "docker-advice-long"),
+    ] {
+        rig.model.openEntry(.entry(id), of: "docker")
+        try await renderPanel(rig.view(), name: name, size: advicePanel)
+    }
+}
+
+// The pane opens with the main entry open and scrolled into sight, also when
+// that entry is far down the order of the view: here the unused images are
+// the main entry, under every other section (R697, controller ruling 1).
+@MainActor
+@Test func theMainEntryFarDownScrollsIntoViewInThePane() async throws {
+    let rig = try DockerRig(try dockerAdviceJSON(main: "docker|unused"))
+    #expect(try rig.group.main.id == "docker|unused")
+    try await renderPanel(rig.view(), name: "docker-main-far-down")
+}
+
+// With Docker off the group says so in place of the FROM lines that Flare
+// cannot check, and the notes of the containers say "was running" (Part B
+// row 9); the line stays in view (hide-only-on-evidence).
+@MainActor
+@Test func thePaneOfTheDockerGroupWithDockerOffRenders() async throws {
+    let rig = try DockerRig(try dockerJSON(dockerOff: true))
+    try await renderPanel(rig.view(), name: "docker-off", size: tallPanel)
+}
+
+// The ignored entries of the group, at its end, each with "Show again": one
+// that the person ignored, one that the agent ignored, and one whose ignore
+// waits for a scan (Part B row 25).
+@MainActor
+@Test func theIgnoredEntriesOfTheGroupRender() async throws {
+    let rig = try DockerRig(try dockerJSON(ignored: true))
+    let listen = rig.listen()
+    defer { _ = listen }
+    let unused = try #require(rig.presenter.thing("docker")?.docker?.unused.first)
+    await pressEntryIgnore(unused, ignore: rig.ignore)
+    #expect(rig.presenter.dockerIgnoredRows.map(\.id) == [
+        "docker|containers|cache:7", "docker|compose|queue:3", "docker|unused",
+    ])
+    #expect(rig.model.selected[rig.presenter.shownTab] == "docker")
+    try await renderPanel(
+        rig.view(), name: "docker-ignored", size: CGSize(width: PanelTheme.panelWidth, height: 1_800))
+}
+
+// When the person ignores the last entry that shows, the group row leaves the
+// list, and the pane says that no entry is left to show (Part B row 25), with
+// "Next" and the note with Undo. An Undo brings the row back, and the settle
+// selects it again.
+@MainActor
+@Test func aGroupWithNoEntryLeftSaysSo() async throws {
+    let rig = try DockerRig(try keepingOnly(["docker|unused"], in: try dockerJSON()))
+    let listen = rig.listen()
+    defer { _ = listen }
+    let tab = rig.presenter.shownTab
+    let unused = try #require(rig.presenter.thing("docker")?.docker?.unused.first)
+    await pressEntryIgnore(unused, ignore: rig.ignore)
+    #expect(rig.presenter.noDockerEntryLeft("docker"))
+    #expect(rig.model.gone[tab]?.id == "docker")
+    try await renderPanel(rig.view(), name: "docker-none-left")
+    await rig.ignore.undo(unused.id)
+    #expect(rig.model.selected[tab] == "docker")
+}
+
+// An Ignore of an entry keeps the group row selected while other entries of
+// its tab show. When it hides the last Urgent entry, the group moves to the
+// High tab and the selection follows it there (R799), while the shown tab
+// stays, so the pane shows the row at the place of the group. This is the
+// rule of an update that moves to another tab; the test says it, so a
+// change of it is seen.
+@MainActor
+@Test func anIgnoreOfAnEntryKeepsTheGroupSelectedUntilTheGroupMoves() async throws {
+    let rig = try DockerRig(try dockerJSON())
+    let listen = rig.listen()
+    defer { _ = listen }
+    let group = try rig.group
+    let urgent = group.entries.filter { UrgencyTab.of(when: $0.when) == .urgent }
+    #expect(urgent.count == 2)
+    await pressEntryIgnore(urgent[0], ignore: rig.ignore)
+    #expect(rig.model.selected[.urgent] == "docker")
+    await pressEntryIgnore(urgent[1], ignore: rig.ignore)
+    #expect(rig.presenter.screen.tabs[.high]?.contains("docker") == true)
+    #expect(rig.model.selected[.high] == "docker")
+    #expect(rig.model.selected[.urgent] == "app|notes")
+}
+
+/// ShowAgainCase is one row of the "Show again" table.
+private enum ShowAgainCase: Sendable {
+    /// A row that no scan applied yet: the Undo of its ignore.
+    case pending
+    /// A row that the output lists as ignored: the remove of its marks.
+    case listed
+    /// A row that the output no longer lists: nothing.
+    case notListed
+}
+
+// "Show again" of an ignored row (`pressShowAgain`, in the Ignored list and
+// in the pane of the Docker group): a pending row is undone, so its ignore
+// goes; a row that the output lists has its marks removed, with an entry
+// that asks it back; a row that the output no longer lists does nothing,
+// because its marks are gone already.
+@MainActor
+@Test(arguments: [
+    ("a pending row is undone", ShowAgainCase.pending),
+    ("a listed row has its marks removed", ShowAgainCase.listed),
+    ("a row that the output no longer lists does nothing", ShowAgainCase.notListed),
+])
+fileprivate func showAgainUndoesOrRemovesTheMarksOfTheRow(name: String, row kind: ShowAgainCase) async throws {
+    let marks = FakeMarks()
+    let rig = try DockerRig(try dockerJSON(ignored: kind != .notListed), marks: marks)
+    let listed = try #require(
+        try DockerRig(try dockerJSON(ignored: true)).presenter.dockerIgnoredRows.first { $0.id == "docker|containers|cache:7" })
+    let row: IgnoredRow
+    switch kind {
+    case .pending:
+        let unused = try #require(rig.presenter.thing("docker")?.docker?.unused.first)
+        await pressEntryIgnore(unused, ignore: rig.ignore)
+        rig.presenter.setPending(rig.ignore.entries)
+        row = try #require(rig.presenter.dockerIgnoredRows.first { $0.id == unused.id && $0.pending })
+    case .listed, .notListed:
+        row = listed
+    }
+    let before = marks.calls.count
+    await pressShowAgain(row, ignore: rig.ignore, presenter: rig.presenter)
+    let calls = Array(marks.calls.dropFirst(before))
+    let entry = rig.ignore.entries.first { $0.thingID == row.id }
+    switch kind {
+    case .pending:
+        #expect(calls == [FakeMarks.Call(ignore: false, thing: row.id, reason: nil)], "\(name)")
+        #expect(entry == nil, "\(name)")
+    case .listed:
+        #expect(calls == [FakeMarks.Call(ignore: false, thing: row.id, reason: nil)], "\(name)")
+        #expect(entry?.state.asksBack == true, "\(name)")
+    case .notListed:
+        #expect(calls.isEmpty, "\(name)")
+        #expect(entry == nil, "\(name)")
+    }
+}
+
+// The fix of the only Urgent entry, which is the main entry, moves the group
+// to the High tab: the group row follows there, and the state of its pane
+// goes with it, so the result of that entry's own check shows at the top of
+// the group pane in High (`dockerLostResult`). The shown tab stays Urgent
+// with another row; that part is for the selection change of R810.
+@MainActor
+@Test func theResultOfAnEntryWhoseFixMovesTheGroupShowsInItsNewTab() async throws {
+    let worker = "docker|from|/tmp/flare-fixture/002/app/Dockerfile|1|worker|pull"
+    let keep: Set<String> = [
+        "docker|containers|web:1", "docker|compose|db:1", "docker|unused", "docker|no_fix|Debian|glibc",
+        "docker|from|/tmp/flare-fixture/002/app/Dockerfile|build|node|tag",
+    ]
+    #expect(!keep.contains(worker))
+    let json = try keepingOnly(keep, in: try dockerJSON())
+    let rig = try DockerRig(json)
+    let main = try rig.group.main
+    #expect(main.id == "docker|containers|web:1")
+    #expect(rig.presenter.screen.tabs[.urgent]?.contains("docker") == true)
+    let fixed = try afterFix(of: main.id, name: main.name, in: json)
+    let presenter = rig.presenter
+    let now = rig.now
+    let checks = CheckController(
+        checker: PanelResultChecker(.output(fixed)) { presenter.apply(.output(fixed), now: now.addingTimeInterval(600)) })
+    await pressEntryCheck(main, group: "docker", model: rig.model, checks: checks, presenter: rig.presenter)
+    rig.settle(checks: checks)
+    #expect(rig.presenter.screen.tabs[.high]?.contains("docker") == true)
+    #expect(rig.model.selected[.high] == "docker")
+    #expect(rig.model.selected[.urgent] != "docker")
+    let state = rig.model.dockerState(of: "docker")
+    #expect(state.checked?.id == main.id)
+    let top = paneTopResult(
+        check: nil, thing: try #require(rig.presenter.thing("docker")), group: try rig.group, docker: state,
+        state: { checks.state(for: $0) }, now: now)
+    #expect(top == .line(PaneResultLine(kind: .fixed, headline: "Fixed. web:1 has no known flaws now.", lines: [])))
+    rig.presenter.chooseTab(.high)
+    try await renderPanel(rig.view(checks: checks), name: "docker-fixed-moved")
+}
+
+// An open entry that is not the main entry says its reason above its fix:
+// the sentence, the detail and "Not checked in the last scan" with the
+// sentence of its code (doubt-means-not-sure), in the plain look of a note.
+@MainActor
+@Test func anOpenEntryThatIsNotTheMainEntryRendersItsReason() async throws {
+    var json = try withEntryFields(
+        ["detail": "Used by the service db.", "not_checked": "docker_not_running"], on: "docker|compose|db:1",
+        in: try dockerJSON())
+    var texts = dockerTexts
+    texts["docker_not_running"] = "Docker was not running, so the list of this entry may be short."
+    json["texts"] = texts
+    let rig = try DockerRig(json)
+    #expect(try rig.group.main.id != "docker|compose|db:1")
+    rig.model.openEntry(.entry("docker|compose|db:1"), of: "docker")
+    try await renderPanel(
+        rig.view(checks: CheckController(checker: PanelResultChecker(.locked))), name: "docker-open-not-checked-entry",
+        size: tallPanel)
+}
+
+// "Check again" in the action bar checks the main entry and holds its
+// result with the tab of the press (R674, the rule of the card): the pane
+// then shows the main entry's own pane with that result, until a click or a
+// tab change. Not fixed (the output is the same), and fixed (the entry left).
+@MainActor
+@Test func theCheckOfTheBarHoldsTheResultOfTheMainEntry() async throws {
+    let json = try dockerJSON()
+    for (name, fixed) in [("docker-bar-held-not-fixed", false), ("docker-bar-held-fixed", true)] {
+        let rig = try DockerRig(json)
+        let main = try rig.group.main
+        let after = fixed ? try afterFix(of: main.id, name: main.name, in: json) : rig.output
+        let presenter = rig.presenter
+        let now = rig.now
+        let checks = CheckController(
+            checker: PanelResultChecker(.output(after)) {
+                presenter.apply(.output(after), now: now.addingTimeInterval(600))
+            })
+        let target = panelCheckTarget(
+            thing: try #require(rig.presenter.thing("docker")), row: "docker", tab: rig.presenter.shownTab,
+            group: try rig.group, output: rig.presenter.output)
+        await pressCheckAgain(target, model: rig.model, checks: checks, presenter: rig.presenter)
+        rig.settle(checks: checks)
+        #expect(checks.held?.snapshot.id == main.id, "\(name)")
+        try await renderPanel(rig.view(checks: checks), name: name)
+    }
+}
