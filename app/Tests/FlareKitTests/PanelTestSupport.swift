@@ -209,3 +209,112 @@ func zoneAlone(_ line: StatusLine) async throws -> (pixels: Data, height: CGFloa
     hosting.cacheDisplay(in: rect, to: rep)
     return (try #require(rep.tiffRepresentation), rect.height)
 }
+
+// MARK: The states of the status view
+
+/// healthPresenter gives a presenter that shows the case `output` of
+/// theStatusViewRenders, and the time to draw it at. The states were those
+/// of the Health tab of Settings (the `settings-health-*` pictures), until
+/// plan Task 12 moved the page to the status view of the panel.
+@MainActor
+func healthPresenter(_ output: String) throws -> (Presenter, Date) {
+    let presenter = Presenter()
+    var now = Date(timeIntervalSince1970: 1_793_000_000)
+    var scan: ScanOutput?
+    switch output {
+    case "clean", "failed fresh":
+        scan = try healthOutput(feed: "2026-11-04T01:00:00Z")
+    case "aging":
+        // Two days old at the time of the draw: not old by R263, so the
+        // light is yellow and the age line is not warm.
+        scan = try healthOutput(feed: "2026-11-02T14:00:00Z")
+    case "fixture", "failed":
+        scan = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
+    case "problems":
+        scan = try healthProblemsOutput()
+    case "long":
+        scan = try healthOutput(feed: "2026-11-04T01:00:00Z", errors: 30, items: 40)
+    case "expired":
+        // Expired 2 hours before the draw, at 48 hours after the feed (the
+        // default of R315), and read by the scan of the output.
+        scan = try healthOutput(
+            feed: "2026-11-02T12:00:00Z", expires: "2026-11-04T12:00:00Z", checked: "2026-11-04T12:00:00Z",
+            source: "127.0.0.1:8787")
+    case "not read":
+        scan = try healthOutput(
+            feed: "2026-10-29T06:00:00Z", checked: "2026-10-30T14:00:00Z", source: "feed.example.org")
+    case "publisher", "publisher and parts", "no scan", "scanning":
+        let stale = output == "publisher and parts" ? ["npm": "download failed: connection reset"] : [:]
+        scan = try healthOutput(feed: "2026-10-29T06:00:00Z", stale: stale)
+    default:
+        break
+    }
+    if let scan {
+        let hours: Double = output == "no scan" || output == "scanning" ? 120 : 2
+        now = scan.generated.addingTimeInterval(hours * 3_600)
+        presenter.apply(.output(scan), now: now)
+    }
+    if output == "failed" || output == "failed fresh" {
+        presenter.apply(.failed("The scan stopped: the engine database is damaged."), now: now)
+    }
+    if output == "no scan" || output == "scanning" {
+        presenter.apply(
+            .failed("feedsync: read manifest: open /Volumes/feed/manifest.json: no such file or directory"), now: now)
+    }
+    if output == "scanning" {
+        presenter.scanStarted()
+    }
+    return (presenter, now)
+}
+
+/// healthOutput is a scan with no things, on the feed time `feed`, with
+/// `errors` error lines, `items` apps that the mapping does not know, the
+/// stale shards `stale` and, when given, the end of the feed, its last read
+/// and its source.
+func healthOutput(
+    feed: String, errors: Int = 0, items: Int = 0, stale: [String: String] = [:], expires: String? = nil,
+    checked: String? = nil, source: String? = nil
+) throws -> ScanOutput {
+    var json: [String: Any] = [
+        "schema": 4, "generated": "2026-11-04T12:00:00Z", "feed_generated": feed, "things": [], "stale": stale,
+        "errors": (0..<errors).map { "code: /Users/me/dev/app\($0)/package-lock.json: unexpected end of JSON input" },
+        "not_checked": (0..<items).map {
+            ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
+             "location": "/Applications/Tool \($0).app", "reason": "not_in_mapping"]
+        },
+        "texts": ["not_in_mapping": "Flare does not know which vulnerability reports apply to this item."],
+    ]
+    // The engine leaves each of these out when it does not know it.
+    for (key, value) in ["feed_expires": expires, "feed_checked": checked, "feed_source": source] {
+        if let value {
+            json[key] = value
+        }
+    }
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+}
+
+/// healthProblemsOutput is a scan with something in every part of the
+/// status view. The feed is 5 days old, so the age turns warm.
+func healthProblemsOutput() throws -> ScanOutput {
+    var notChecked: [[String: String]] = (1...7).map {
+        ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
+         "location": "/Applications/Tool \($0).app", "reason": "not_in_mapping"]
+    }
+    notChecked.insert(
+        ["kind": "lockfile", "name": "/Users/me/dev/old", "version": "", "location": "/Users/me/dev/old",
+         "reason": "folder_not_found"], at: 2)
+    let json: [String: Any] = [
+        "schema": 4, "generated": "2026-11-04T12:00:00Z", "feed_generated": "2026-10-30T01:00:00Z",
+        "things": [], "failed_areas": ["docker"], "stale": ["npm": "download failed: connection reset"],
+        "errors": [
+            "code: /Users/me/dev/shop/package-lock.json: unexpected end of JSON input",
+            "docker: image \"web:latest\": manifest unknown",
+        ],
+        "not_checked": notChecked,
+        "texts": [
+            "not_in_mapping":
+                "Flare does not know which vulnerability reports apply to this item, so it did not check it."
+        ],
+    ]
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
+}

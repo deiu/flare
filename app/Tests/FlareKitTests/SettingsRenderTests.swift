@@ -374,7 +374,11 @@ func theAgentTabShowsOneAgent(on: Bool, refused: Bool, choice: AgentChoice, name
 // the window gives, down to the bottom of the window. Each row shows the tab
 // in a window of its height while the read of the fake engine waits
 // (General: with the login off), then lets the read end, makes the change,
-// and draws the tab in the same window.
+// and draws the tab in the same window. A tab that grew shows the top of its
+// form as a new tab of the same state draws it, so no row is squeezed or
+// drawn over (the owner once saw the feed line of the Health tab cut in
+// half after a scan added it). A refused change scrolls its problem into
+// view, so those rows do not show the top and skip that compare.
 @MainActor
 @Test(arguments: [
     ("general", false, "settings-general-grows-needs-approval"),
@@ -444,8 +448,22 @@ func aSettingsTabScrollsWhenItGrowsInAWindowThatDoesNotGrow(tab: String, refused
         host.layoutSubtreeIfNeeded()
         await Task.yield()
     }
-    _ = try bitmap(of: host, name: name)
+    let shown = try bitmap(of: host, name: name)
     #expect(host.frame.height == before)
+    if !refused {
+        // A new tab of the same state, as tall as its content.
+        let fresh = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+        fresh.appearance = NSAppearance(named: .darkAqua)
+        let freshWindow = hiddenWindow(fresh)
+        defer { freshWindow.contentView = nil }
+        for _ in 0..<20 {
+            fresh.layoutSubtreeIfNeeded()
+            fresh.frame.size = fresh.fittingSize
+            await Task.yield()
+        }
+        let whole = try bitmap(of: fresh, name: "\(name)-fresh")
+        #expect(differentRows(shown, whole) == 0, "\(name): the tab does not show the top of its form")
+    }
     // The tab asks for more than the window gives, and never more than the
     // cap, so the window with its toolbar fits the 800 point high screen of
     // a 13 inch Mac.
@@ -519,23 +537,14 @@ func aSettingsTabScrollsWhenItGrowsInAWindowThatDoesNotGrow(tab: String, refused
     #expect(busy != normal)
 }
 
-/// renderMeasured draws `view` as renderSettings does, after the view had
-/// turns to lay out its scroll, and gives its size and the height of the
-/// content of its first scroll. The Health tab is as tall as its page up to
-/// the cap of the window (R738) and scrolls in it, so what the page shows is
-/// read from the height of its content. The hosting view sits in no window.
-@MainActor
-private func renderMeasured(_ view: some View, name: String) async throws -> (size: CGSize, content: CGFloat) {
-    let drawn = try await renderMeasuredImage(view, name: name)
-    return (drawn.size, try #require(drawn.content, "\(name) has no scroll"))
-}
-
-/// renderMeasuredImage is renderMeasured in the scheme `scheme`, and gives
-/// the picture too. The content height is nil for a view with no scroll.
+/// renderMeasuredImage draws `view` in the scheme `scheme`, after the view
+/// had turns to lay out its scroll in a window that is never shown, writes
+/// it to `name`.png, and gives its size in points and the picture. A tab is
+/// as tall as its form up to the cap of the window (R738) and scrolls in it.
 @MainActor
 private func renderMeasuredImage(
     _ view: some View, name: String, scheme: ColorScheme = .dark
-) async throws -> (size: CGSize, image: CGImage, content: CGFloat?) {
+) async throws -> (size: CGSize, image: CGImage) {
     let hosting = NSHostingView(rootView: view.environment(\.colorScheme, scheme))
     hosting.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
     let window = hiddenWindow(hosting)
@@ -551,102 +560,16 @@ private func renderMeasuredImage(
     let url = settingsRenders.appending(path: "\(name).png")
     try png.write(to: url)
     print("render: \(url.path)")
-    let content = firstScroll(in: hosting)?.documentView?.frame.height
-    return (hosting.bounds.size, try #require(rep.cgImage), content)
-}
-
-// The Health tab (Task 18; rulings R196 and R701), with the app's "Scan Now"
-// set:
-// - a clean scan on fresh data, with the clear line under the verdict;
-// - a clean scan on data 2 days old, with the yellow light (R309);
-// - the fixture, a clean scan of golden layer 1 inputs on data 5 days old,
-//   whose problem row says that the feed's publisher has made no newer feed
-//   (R297);
-// - the fixture after a scan that failed as a whole: its problem row, and a
-//   data row that no longer blames the publisher (R297);
-// - a scan with a failed part, a stale shard, error lines, 7 apps and a
-//   reason code with no sentence ("Other reasons");
-// - a scan with 30 error lines and 40 items, with both rows open, which is
-//   taller than the cap of the window and scrolls in it (R380, R738);
-// - the tab before the first output.
-// And the causes of old data (R297), each a problem row:
-// - a feed 6 days old after a scan 2 hours ago: the publisher;
-// - the same with a stale shard, which adds its row;
-// - a last scan 5 days ago, and a later scan that failed in the sync;
-// - the same while a scan runs.
-// And the feed times of a newer engine (R317, R318), with the feed line
-// under "Vulnerability data":
-// - a feed 2 days old from a host that expired 2 hours ago, read by a scan
-//   2 hours ago: red, a warm age and the publisher's row;
-// - a feed 6 days old that no sync has read for 5 days, in an output that a
-//   scan without a sync saved 2 hours ago.
-// And a scan that failed after an output on fresh data, light and dark.
-// The fixture renders show "Feed: a folder on this Mac".
-// The light of the verdict (R309) is green in the clean and long renders,
-// yellow in a render on data 2 days old, and red in the other renders with
-// an output.
-// The paths are made up.
-@MainActor
-@Test(arguments: [
-    ("clean", "settings-health-clear"),
-    ("aging", "settings-health-aging"),
-    ("fixture", "settings-health-old-data"),
-    ("failed", "settings-health-scan-failed"),
-    ("failed fresh", "settings-health-scan-failed-fresh-data"),
-    ("problems", "settings-health-problems"),
-    ("long", "settings-health-long"),
-    ("none", "settings-health-no-scan"),
-    ("publisher", "settings-health-feed-not-published"),
-    ("publisher and parts", "settings-health-feed-and-parts"),
-    ("no scan", "settings-health-no-recent-scan"),
-    ("scanning", "settings-health-no-recent-scan-scanning"),
-    ("expired", "settings-health-feed-expired"),
-    ("not read", "settings-health-feed-not-read"),
-])
-func theHealthTabRenders(output: String, name: String) async throws {
-    let (presenter, now) = try healthPresenter(output)
-    let open: Set<HealthRow> = output == "long" ? [.problem("errors"), .notChecked("not_in_mapping")] : []
-    let tab = HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation(), open: open)
-        .environment(\.scanNow, ScanNowAction {})
-    let (size, content) = try await renderMeasured(tab, name: name)
-    #expect(size.width == settingsWidth)
-    if output == "failed fresh" {
-        // A failed scan on fresh data says "Flare needs attention" with
-        // "Problems" (controller ruling of 2026-11-16 on R701), drawn light
-        // too.
-        _ = try await renderMeasuredImage(tab, name: "\(name)-light", scheme: .light)
-    }
-    // The verdict and the facts; and at least one more row, except before
-    // an output. CGFloat makes the sum a size: Swift 6.1 infers an Int for
-    // it and then cannot compare it with a CGFloat.
-    #expect(content >= CGFloat(60 + (output == "none" ? 0 : 44)), "\(name): \(content)")
-    if output == "long" {
-        // The long page with its two rows open is taller than the cap of
-        // the window, so it scrolls in it (R738, R380).
-        #expect(content > settingsMaxHeight)
-    }
-    // Each cause of old data is a row of "Problems". The floors sit above
-    // the clean page (200 points) by the group of one row, and a little
-    // under the page that this test drew on 2026-11-18 (306 points for the
-    // publisher and for the read, 322 with the expired feed's row and note,
-    // 327 for a later scan that failed, with its own row, and 343 with the
-    // stale shard's row as well), so a lost row fails.
-    let floors: [String: CGFloat] = [
-        "publisher": 300, "publisher and parts": 335, "no scan": 320, "scanning": 320, "expired": 315,
-        "not read": 300,
-    ]
-    if let floor = floors[output] {
-        #expect(content >= floor, "\(name): \(content)")
-    }
+    return (hosting.bounds.size, try #require(rep.cgImage))
 }
 
 // The appearance (R706): the General tab, with the setting "Appearance" set
-// to the scheme of the draw, and the Health tab with a failed part, drawn
-// light and dark. The light pictures must be light on the whole and the
-// dark ones dark.
+// to the scheme of the draw, and the Sources tab, a long form of words that
+// scrolls, drawn light and dark. The light pictures must be light on the
+// whole and the dark ones dark.
 @MainActor
 @Test(arguments: [ColorScheme.dark, .light])
-func theGeneralAndHealthTabsFollowTheAppearance(scheme: ColorScheme) async throws {
+func theGeneralAndSourcesTabsFollowTheAppearance(scheme: ColorScheme) async throws {
     let suffix = scheme == .light ? "light" : "dark"
     let store = DictStore()
     AppearanceSetting.set(scheme == .light ? .light : .dark, in: store)
@@ -658,231 +581,10 @@ func theGeneralAndHealthTabsFollowTheAppearance(scheme: ColorScheme) async throw
         name: "appearance-settings-general-\(suffix)", scheme: scheme)
     #expect(general.size.width == settingsWidth)
     #expect((meanLightness(general.image) > 0.5) == (scheme == .light))
-    let (presenter, now) = try healthPresenter("problems")
-    let health = try await renderMeasuredImage(
-        HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
-            .environment(\.scanNow, ScanNowAction {}),
-        name: "appearance-settings-health-\(suffix)", scheme: scheme)
-    #expect(health.size.width == settingsWidth)
-    #expect((meanLightness(health.image) > 0.5) == (scheme == .light))
-}
-
-// The rows of the Health tab open in place (R701): a problem row to its raw
-// lines in a mono block, and a not checked row to its inputs with their
-// places, drawn light and dark (R706). An open row adds its lines, so the
-// page is taller than with every row closed.
-@MainActor
-@Test(arguments: [ColorScheme.dark, .light])
-func theHealthTabOpensARowInPlace(scheme: ColorScheme) async throws {
-    let suffix = scheme == .light ? "light" : "dark"
-    let (presenter, now) = try healthPresenter("problems")
-    func tab(_ open: Set<HealthRow>) -> some View {
-        HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation(), open: open)
-            .environment(\.scanNow, ScanNowAction {})
-    }
-    let closed = try await renderMeasuredImage(tab([]), name: "settings-health-closed-\(suffix)", scheme: scheme)
-    let open = try await renderMeasuredImage(
-        tab([.problem("errors"), .notChecked("folder_not_found")]), name: "settings-health-open-\(suffix)",
-        scheme: scheme)
-    #expect(open.size.width == settingsWidth)
-    let closedContent = try #require(closed.content)
-    let openContent = try #require(open.content)
-    #expect(openContent > closedContent, "\(closedContent) then \(openContent)")
-    #expect((meanLightness(open.image) > 0.5) == (scheme == .light))
-}
-
-/// healthPresenter gives a presenter that shows the case `output` of
-/// theHealthTabRenders, and the time to draw it at.
-@MainActor
-func healthPresenter(_ output: String) throws -> (Presenter, Date) {
-    let presenter = Presenter()
-    var now = Date(timeIntervalSince1970: 1_793_000_000)
-    var scan: ScanOutput?
-    switch output {
-    case "clean", "failed fresh":
-        scan = try healthOutput(feed: "2026-11-04T01:00:00Z")
-    case "aging":
-        // Two days old at the time of the draw: not old by R263, so the
-        // light is yellow and the age line is not warm.
-        scan = try healthOutput(feed: "2026-11-02T14:00:00Z")
-    case "fixture", "failed":
-        scan = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
-    case "problems":
-        scan = try healthProblemsOutput()
-    case "long":
-        scan = try healthOutput(feed: "2026-11-04T01:00:00Z", errors: 30, items: 40)
-    case "expired":
-        // Expired 2 hours before the draw, at 48 hours after the feed (the
-        // default of R315), and read by the scan of the output.
-        scan = try healthOutput(
-            feed: "2026-11-02T12:00:00Z", expires: "2026-11-04T12:00:00Z", checked: "2026-11-04T12:00:00Z",
-            source: "127.0.0.1:8787")
-    case "not read":
-        scan = try healthOutput(
-            feed: "2026-10-29T06:00:00Z", checked: "2026-10-30T14:00:00Z", source: "feed.example.org")
-    case "publisher", "publisher and parts", "no scan", "scanning":
-        let stale = output == "publisher and parts" ? ["npm": "download failed: connection reset"] : [:]
-        scan = try healthOutput(feed: "2026-10-29T06:00:00Z", stale: stale)
-    default:
-        break
-    }
-    if let scan {
-        let hours: Double = output == "no scan" || output == "scanning" ? 120 : 2
-        now = scan.generated.addingTimeInterval(hours * 3_600)
-        presenter.apply(.output(scan), now: now)
-    }
-    if output == "failed" || output == "failed fresh" {
-        presenter.apply(.failed("The scan stopped: the engine database is damaged."), now: now)
-    }
-    if output == "no scan" || output == "scanning" {
-        presenter.apply(
-            .failed("feedsync: read manifest: open /Volumes/feed/manifest.json: no such file or directory"), now: now)
-    }
-    if output == "scanning" {
-        presenter.scanStarted()
-    }
-    return (presenter, now)
-}
-
-/// healthOutput is a scan with no things, on the feed time `feed`, with
-/// `errors` error lines, `items` apps that the mapping does not know, the
-/// stale shards `stale` and, when given, the end of the feed, its last read
-/// and its source.
-func healthOutput(
-    feed: String, errors: Int = 0, items: Int = 0, stale: [String: String] = [:], expires: String? = nil,
-    checked: String? = nil, source: String? = nil
-) throws -> ScanOutput {
-    var json: [String: Any] = [
-        "schema": 4, "generated": "2026-11-04T12:00:00Z", "feed_generated": feed, "things": [], "stale": stale,
-        "errors": (0..<errors).map { "code: /Users/me/dev/app\($0)/package-lock.json: unexpected end of JSON input" },
-        "not_checked": (0..<items).map {
-            ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
-             "location": "/Applications/Tool \($0).app", "reason": "not_in_mapping"]
-        },
-        "texts": ["not_in_mapping": "Flare does not know which vulnerability reports apply to this item."],
-    ]
-    // The engine leaves each of these out when it does not know it.
-    for (key, value) in ["feed_expires": expires, "feed_checked": checked, "feed_source": source] {
-        if let value {
-            json[key] = value
-        }
-    }
-    return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
-}
-
-/// healthProblemsOutput is a scan with something in every part of the
-/// Health tab. The feed is 5 days old, so the age turns warm.
-func healthProblemsOutput() throws -> ScanOutput {
-    var notChecked: [[String: String]] = (1...7).map {
-        ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
-         "location": "/Applications/Tool \($0).app", "reason": "not_in_mapping"]
-    }
-    notChecked.insert(
-        ["kind": "lockfile", "name": "/Users/me/dev/old", "version": "", "location": "/Users/me/dev/old",
-         "reason": "folder_not_found"], at: 2)
-    let json: [String: Any] = [
-        "schema": 4, "generated": "2026-11-04T12:00:00Z", "feed_generated": "2026-10-30T01:00:00Z",
-        "things": [], "failed_areas": ["docker"], "stale": ["npm": "download failed: connection reset"],
-        "errors": [
-            "code: /Users/me/dev/shop/package-lock.json: unexpected end of JSON input",
-            "docker: image \"web:latest\": manifest unknown",
-        ],
-        "not_checked": notChecked,
-        "texts": [
-            "not_in_mapping":
-                "Flare does not know which vulnerability reports apply to this item, so it did not check it."
-        ],
-    ]
-    return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
-}
-
-// A window that does not follow the Health tab (R296; on macOS 15 it
-// follows, R676) keeps its height while the Health page grows. For example, the app first
-// shows the saved output (`flare-engine last`), and an older engine saved
-// it without the feed source, so the tab has no feed line (R317). A scan
-// then gives an output with the feed source while the tab shows, which
-// adds the feed line to the Last scan section (owner report: the feed line
-// was cut in half, and the rule of "Not checked" ran through it). Each row
-// draws the tab once, then changes the presenter and draws the tab again
-// in the same view, as such a window does:
-// - a tab with parts below the last scan, which gets the feed line;
-// - a clear tab, which has no parts, and gets the feed line;
-// - a tab with one part on old data, after a scan that failed in the sync
-//   with a long error, which adds the footer error, a longer cause and "Scan
-//   now".
-// The whole page scrolls in the tab (R380). The tab shows the top of the
-// page as a new tab of the same page draws it, so no line is squeezed or
-// drawn over, and a scroll view ends at the bottom of the tab, so the
-// lines below can be reached.
-@MainActor
-@Test(arguments: [
-    ("feed line", "settings-health-grows-feed-line"),
-    ("clear", "settings-health-grows-clear"),
-    ("failed scan", "settings-health-grows-failed-scan"),
-])
-func theHealthTabScrollsWhenItGrowsInAWindowThatDoesNotGrow(change: String, name: String) async throws {
-    let presenter = Presenter()
-    let feed = change == "failed scan" ? "2026-10-29T06:00:00Z" : "2026-11-04T09:00:00Z"
-    let items = change == "clear" ? 0 : change == "failed scan" ? 1 : 12
-    let saved = try healthOutput(feed: feed, items: items)
-    let now = saved.generated.addingTimeInterval(change == "failed scan" ? 120 * 3_600 : 5 * 60)
-    presenter.apply(.output(saved), now: now)
-    func tab() -> some View {
-        HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
-            .environment(\.scanNow, ScanNowAction {})
-            .environment(\.colorScheme, .dark)
-    }
-    let window = NSHostingView(rootView: tab())
-    let windowHolder = hiddenWindow(window)
-    defer { windowHolder.contentView = nil }
-    for _ in 0..<20 {
-        window.layoutSubtreeIfNeeded()
-        window.frame.size = window.fittingSize
-        await Task.yield()
-    }
-    let before = try #require(firstScroll(in: window)?.documentView, "\(name): nothing scrolls").frame.height
-    // From here the hosting view does not size its window, so the window
-    // keeps its height when the page grows.
-    window.sizingOptions = []
-
-    if change == "failed scan" {
-        presenter.apply(
-            .failed(
-                "feedsync: read manifest: open /Volumes/feed/manifest.json: no such file or directory; "
-                    + "read shard npm: open /Volumes/feed/shards/npm/0001.zst: no such file or directory; "
-                    + "read shard PyPI: open /Volumes/feed/shards/PyPI/0001.zst: no such file or directory; "
-                    + "read shard Go: open /Volumes/feed/shards/Go/0001.zst: no such file or directory"),
-            now: now)
-    } else {
-        let scanned = try healthOutput(feed: feed, items: items, source: "127.0.0.1:9787")
-        presenter.apply(.output(scanned), now: now)
-    }
-    for _ in 0..<20 {
-        window.layoutSubtreeIfNeeded()
-        await Task.yield()
-    }
-    let shown = try bitmap(of: window, name: name)
-
-    // A new tab of the same page.
-    let fresh = NSHostingView(rootView: tab())
-    let freshHolder = hiddenWindow(fresh)
-    defer { freshHolder.contentView = nil }
-    for _ in 0..<20 {
-        fresh.layoutSubtreeIfNeeded()
-        fresh.frame.size = fresh.fittingSize
-        await Task.yield()
-    }
-    let scroll = try #require(firstScroll(in: window), "\(name): nothing scrolls")
-    let after = try #require(scroll.documentView).frame.height
-    #expect(after > before, "\(name): the page did not grow")
-    // The tab shows the top of the page as the new tab draws it, so no
-    // line was squeezed or drawn over.
-    let whole = try bitmap(of: fresh, name: "\(name)-fresh")
-    #expect(differentRows(shown, whole) == 0, "\(name): the tab does not show the top of the page")
-    // The rest can be reached: a scroll view ends at the bottom of the tab.
-    let frame = window.convert(scroll.bounds, from: scroll)
-    let bottom = window.isFlipped ? window.bounds.maxY - frame.maxY : frame.minY - window.bounds.minY
-    #expect(abs(bottom) <= 0.5, "\(name): the scroll ends \(bottom) points above the bottom")
+    let sources = try await renderMeasuredImage(
+        SourcesTab(), name: "appearance-settings-sources-\(suffix)", scheme: scheme)
+    #expect(sources.size.width == settingsWidth)
+    #expect((meanLightness(sources.image) > 0.5) == (scheme == .light))
 }
 
 /// hiddenWindow puts `view` in a window as wide as the Settings window and
@@ -914,8 +616,8 @@ private func bitmap(of view: NSView, name: String) throws -> NSBitmapImageRep {
 
 /// differentRows counts the rows of pixels of `top` that differ from the
 /// same rows at the top of `whole`. Row 0 is the top in both. A channel
-/// that differs by a few steps is the same: the edge of the "Scan now"
-/// button is drawn one step apart in two hosting views.
+/// that differs by a few steps is the same: the edge of a button can be
+/// drawn one step apart in two hosting views.
 private func differentRows(_ top: NSBitmapImageRep, _ whole: NSBitmapImageRep) -> Int {
     guard top.pixelsWide == whole.pixelsWide, top.bytesPerRow == whole.bytesPerRow,
           top.pixelsHigh <= whole.pixelsHigh, let a = top.bitmapData, let b = whole.bitmapData
@@ -986,128 +688,6 @@ private func firstScroll(in view: NSView) -> NSScrollView? {
     return view.subviews.lazy.compactMap { firstScroll(in: $0) }.first
 }
 
-// The Health tab scrolls to the part that the navigation names when it
-// shows, opens that row, and scrolls to its top for the gear (R676). The
-// owner clicked the link next to "Docker was not running" and landed in
-// another group of the not checked list. The Docker row is last, under the
-// error row and 12 rows of other reasons, so it is out of view at the top of
-// a window of 300 points, and so is the row of the Chrome data folder that
-// Flare cannot read, which the Chrome note of the bottom line names (R712).
-// "Part of the scan failed" names the failed part,
-// whose row is under the verdict and its facts, also below the top of the
-// window. A scan that failed sends the person to the top, where its row is
-// under the verdict, and that row opens with the engine's words (review of
-// R742). The tab must scroll to the row once it appears and open it, and go
-// back to the top when the navigation asks again while it shows.
-@MainActor
-@Test(arguments: ["docker", "chrome", "failed area", "failed scan"])
-func theHealthTabScrollsToThePartThatTheNavigationNames(part: String) async throws {
-    var notChecked: [[String: String]] = (0..<12).map {
-        ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
-         "location": "/Applications/Tool \($0).app", "reason": "reason_\($0)"]
-    }
-    if part == "docker" {
-        notChecked.append(
-            ["kind": "docker", "name": "Docker", "version": "", "location": "", "reason": "docker_not_running"])
-    }
-    if part == "chrome" {
-        notChecked.append(
-            ["kind": "browser_extension", "name": "Chrome", "version": "",
-             "location": "/Users/me/Library/Application Support/Google/Chrome", "reason": "browser_data_not_readable"])
-    }
-    let json: [String: Any] = [
-        "schema": 4, "generated": "2026-11-04T12:00:00Z", "feed_generated": "2026-11-04T09:00:00Z", "things": [],
-        "not_checked": notChecked, "failed_areas": part == "failed area" ? ["code"] : [],
-        "errors": (0..<30).map { "code: /Users/me/dev/app\($0)/package-lock.json: unexpected end of JSON input" },
-        "texts": Dictionary(uniqueKeysWithValues: (0..<12).map { ("reason_\($0)", "Flare could not check this, case \($0).") }),
-    ]
-    let output = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
-    let presenter = Presenter()
-    let now = output.generated.addingTimeInterval(5 * 60)
-    presenter.apply(.output(output), now: now)
-    if part == "failed scan" {
-        presenter.apply(.failed("The scan stopped: the engine database is damaged."), now: now)
-    }
-    let want: HealthPart =
-        switch part {
-        case "docker": .notChecked(reason: "docker_not_running")
-        case "chrome": .notChecked(reason: "browser_data_not_readable")
-        case "failed scan": .top
-        default: .failedAreas
-        }
-    // The link of the bottom line names the part; Docker off is its own
-    // message there (controller ruling of 2026-11-16 on R693).
-    let message = bottomMessage(
-        screen: presenter.screen, mainView: true, notifications: .allowed, notice: false)
-    let linked = try #require(message?.learnMorePart)
-    #expect(linked == want)
-    // Each window is kept until the end of the test: a host keeps no
-    // reference to its window, and a scroll view scrolls only in a window.
-    var windows: [NSWindow] = []
-    func shown(_ navigation: SettingsNavigation) -> NSHostingView<some View> {
-        let host = NSHostingView(
-            rootView: HealthTab(presenter: presenter, now: { now }, navigation: navigation)
-                .environment(\.colorScheme, .dark))
-        host.sizingOptions = []
-        // The window is never shown.
-        let window = NSWindow(
-            contentRect: NSRect(x: 100, y: 200, width: settingsWidth, height: 300), styleMask: [.borderless],
-            backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        windows.append(window)
-        return host
-    }
-    func scroll(in host: NSView) async throws -> NSScrollView {
-        for _ in 0..<50 {
-            host.layoutSubtreeIfNeeded()
-            await Task.yield()
-        }
-        return try #require(firstScroll(in: host))
-    }
-    // The same tab opened from the gear, with every row closed.
-    let closed = try await scroll(in: shown(SettingsNavigation(tab: .health)))
-    let navigation = SettingsNavigation(tab: .health)
-    navigation.healthPart = linked
-    let host = shown(navigation)
-    let atPart = try await scroll(in: host)
-    if want == .top {
-        #expect(abs(atPart.contentView.bounds.origin.y) < 1, "\(part): \(atPart.contentView.bounds.origin.y)")
-    } else {
-        let floor: CGFloat = part == "failed area" ? 150 : 250
-        #expect(atPart.contentView.bounds.origin.y > floor, "\(part): \(atPart.contentView.bounds.origin.y)")
-    }
-    #expect(navigation.healthPart == nil, "the part was not used up")
-    // The row of the part is open: the page is taller by its lines.
-    let openHeight = try #require(atPart.documentView).frame.height
-    let closedHeight = try #require(closed.documentView).frame.height
-    #expect(openHeight > closedHeight + 10, "\(part): \(closedHeight) then \(openHeight)")
-    navigation.healthPart = .top
-    let atTop = try await scroll(in: host)
-    #expect(abs(atTop.contentView.bounds.origin.y) < 1, "the tab did not scroll to its top")
-}
-
-// The Health tab names why the last scan ran, under "Checked" (R592). The
-// record has the time of the scan shown, so the line shows.
-@MainActor
-@Test func theHealthTabRendersTheReasonOfTheLastScan() async throws {
-    let (presenter, now) = try healthPresenter("clean")
-    let scan = try #require(presenter.output).generated
-    let store = DictStore()
-    ScanReasonRecord(generated: scan, reasons: [.feed, .code]).save(to: store)
-    let with = try await renderMeasured(
-        HealthTab(presenter: presenter, now: { now }, store: store, navigation: SettingsNavigation())
-            .environment(\.scanNow, ScanNowAction {}),
-        name: "settings-health-reason")
-    let without = try await renderMeasured(
-        HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
-            .environment(\.scanNow, ScanNowAction {}),
-        name: "settings-health-clear-no-reason")
-    #expect(with.size.width == settingsWidth)
-    // The reason line adds one line of 12 point text to the page.
-    #expect(with.content > without.content)
-}
-
 /// ShownTab is what a window that sizes as the Settings window does gives a
 /// tab: the height of its content, and, for a tab with a scroll, the height
 /// of what the scroll holds and of the part of it that shows.
@@ -1153,9 +733,9 @@ private func settingsWindowTabs(_ tabs: [AnyView], restored: CGFloat) async -> [
 // so the window fits each tab as a native settings window does (R738, owner
 // request of 2026-11-18). Each tab shows in turn in one window, from a short
 // and a tall restored frame: the Code folders and Agent access tabs before
-// and after they read the engine and after a refused change, and the Health
-// tab before the first scan, with a clear page and with a page longer than
-// the cap. The window takes each tab's own height. A tab whose content fits
+// and after they read the engine and after a refused change, and the
+// Sources tab, whose list is longer than the cap. The window takes each
+// tab's own height. A tab whose content fits
 // under the cap shows all of it with no room left in its scroll, and a
 // taller one is at the cap and scrolls. A new hosting view of each tab also
 // asks for that height on its first layout pass, so a window that takes the
@@ -1197,19 +777,6 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
     let refusedAgent = AgentModel(runner: refusing, confirmer: FakeConfirmer(true), engine: engine)
     await refusedAgent.load()
     await refusedAgent.turnOn()
-    func health(_ output: String) throws -> AnyView {
-        let (presenter, now) = try healthPresenter(output)
-        // The long page has its two rows open, so it is taller than the cap
-        // (R701 folds the raw lines).
-        let open: Set<HealthRow> = output == "long" ? [.problem("errors"), .notChecked("not_in_mapping")] : []
-        // Each page is a view of its own, as the tab of the real window is
-        // after a tab change, so the open rows of the long page are not the
-        // state of the page before it.
-        return AnyView(
-            HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation(), open: open)
-                .environment(\.scanNow, ScanNowAction {})
-                .id(output))
-    }
     let tabs: [(String, AnyView)] = [
         ("general", AnyView(GeneralTab(store: store, teller: teller, login: login, notificationsButton: { _ in }, timeChanged: {}))),
         ("folders before the read", AnyView(FoldersTab(model: newFolders))),
@@ -1218,9 +785,6 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
         ("agent before the read", AnyView(AgentTab(model: newAgent))),
         ("agent", AnyView(AgentTab(model: readAgent))),
         ("agent refused", AnyView(AgentTab(model: refusedAgent))),
-        ("health before the first scan", try health("none")),
-        ("health clear", try health("clean")),
-        ("health long", try health("long")),
         ("sources", AnyView(SourcesTab())),
         ("about", AnyView(AboutTab(icon: nil, version: "Version 0.1.0 (412)"))),
     ]
@@ -1251,15 +815,12 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
     // cap also after its read and after a refused change.
     for name in [
         "folders before the read", "folders", "folders refused", "agent before the read", "agent", "agent refused",
-        "health before the first scan", "health clear",
     ] {
         let height = try #require(heights[name])
         #expect(height < settingsMaxHeight - 50, "\(name): \(height)")
     }
-    for name in ["health long", "sources"] {
-        let height = try #require(heights[name])
-        #expect(abs(height - settingsMaxHeight) < 1, "\(name): \(height)")
-    }
+    let sources = try #require(heights["sources"])
+    #expect(abs(sources - settingsMaxHeight) < 1, "sources: \(sources)")
 }
 
 // The first group of every tab starts at the same place (R731), also in a
@@ -1283,14 +844,11 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
     await folders.load()
     let agent = AgentModel(runner: runner, confirmer: FakeConfirmer(true), engine: engine)
     await agent.load()
-    let (presenter, now) = try healthPresenter("clean")
     let tabs: [(String, AnyView)] = [
         ("general", AnyView(GeneralTab(store: store, teller: teller, login: login, notificationsButton: { _ in }, timeChanged: {}))),
         ("folders", AnyView(FoldersTab(model: folders))),
         ("agent", AnyView(AgentTab(model: agent))),
         ("sources", AnyView(SourcesTab())),
-        ("health", AnyView(HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
-            .environment(\.scanNow, ScanNowAction {}))),
         ("about", AnyView(AboutTab(icon: nil, version: "Version 0.1.0 (412)"))),
     ]
     var tops: [CGFloat] = []
@@ -1313,18 +871,22 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
     #expect(Set(tops).count == 1, "the first groups are drawn at \(tops)")
 }
 
-// The Health tab gets a new page while it shows, after a scan. Its height is
-// its page's (R738), and on macOS 15 the window follows its minimum and
-// maximum while it shows (R676), so the window takes the new height. The
-// tab shows a clear page in a window that sizes as the Settings window
-// does, then gets a page with problems, which is taller.
+// A tab grows while it shows: the General tab, after macOS starts to wait
+// for the approval of the login item, adds the row "Open Login Items". The
+// height of a tab is its content's (R738), and on macOS 15 the window
+// follows its minimum and maximum while it shows (R676), so the window takes
+// the new height. The tab shows in a window that sizes as the Settings
+// window does, then grows. (Before plan Task 12 this test grew the Health
+// tab, which left Settings.)
 @MainActor
-@Test func theSettingsWindowFollowsTheHealthTabWhenItsPageGrows() async throws {
-    let (presenter, now) = try healthPresenter("clean")
-    let (problems, _) = try healthPresenter("problems")
+@Test func theSettingsWindowFollowsATabThatGrows() async throws {
+    let store = DictStore()
+    let teller = Teller(notifier: FakeNotifier(.allowed), store: store, clock: TestClock())
+    await teller.refreshPermission()
+    let control = FakeLoginControl(.off)
+    let login = LoginModel(control: control, app: URL(filePath: "/tmp/build/Flare.app"), applicationFolders: [])
     let tab = AnyView(
-        HealthTab(presenter: presenter, now: { now }, navigation: SettingsNavigation())
-            .environment(\.scanNow, ScanNowAction {}))
+        GeneralTab(store: store, teller: teller, login: login, notificationsButton: { _ in }, timeChanged: {}))
     let controller = NSHostingController(rootView: AnyView(tab.environment(\.colorScheme, .dark)))
     controller.sizingOptions = [.minSize, .maxSize]
     let window = NSWindow(
@@ -1338,10 +900,11 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
         }
         return window.contentLayoutRect.height
     }
-    let clear = await height()
-    presenter.apply(.output(try #require(problems.output)), now: now)
+    let before = await height()
+    control.state = .needsApproval
+    login.refresh()
     let grown = await height()
     let wanted = NSHostingController(rootView: tab.environment(\.colorScheme, .dark)).view.fittingSize.height
-    #expect(grown > clear + 44, "the window went from \(clear) to \(grown) points")
+    #expect(grown > before + 20, "the window went from \(before) to \(grown) points")
     #expect(abs(grown - min(wanted, settingsMaxHeight)) < 1, "the window has \(grown) points, the tab asks for \(wanted)")
 }

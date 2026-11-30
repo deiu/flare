@@ -262,7 +262,7 @@ func oldDataSaysWhyItIsOld(
 }
 
 // The presenter remembers that a scan after the shown output gave no
-// output, because the Health tab must not blame the feed's publisher then
+// output, because the status view must not blame the feed's publisher then
 // (ruling R297). A new output clears it.
 @MainActor
 @Test(arguments: [
@@ -474,7 +474,7 @@ func theFeedLineNamesTheHostOrAFolder(name: String, source: String?, line: Strin
     #expect(feedLine(page) == line, "\(name)")
 }
 
-// The Health tab says why the last scan ran, but only for the scan that the
+// The status view says why the last scan ran, but only for the scan that the
 // app saved the reasons with: a scan from a terminal or an agent has another
 // time and shows no reason. The words are the value of a row, so the first
 // one starts with a capital.
@@ -789,8 +789,9 @@ func eachProblemKindIsOneRow(name: String) throws {
 // MARK: The status view of the panel (plan Task 11)
 
 /// StatusViewCase is one row of the table of the status view: a state of
-/// the `settings-health-*` renders (`healthPresenter`), or a state with no
-/// feed date (`statusViewPresenter`), and what the view shows for it.
+/// `healthPresenter` (the states of the `panel-status-view-*` renders), or a
+/// state with no feed date (`statusViewPresenter`), and what the view shows
+/// for it.
 private struct StatusViewCase: Sendable, CustomTestStringConvertible {
     let output: String
     let words: String
@@ -871,7 +872,7 @@ private let statusViewCases: [StatusViewCase] = [
         output: "not read", words: attention, light: .stale, tone: .attention,
         lines: ["1 problem. Flare can miss a recent flaw."], facts: lastAndData, warm: true, heading: "Problems",
         problems: ["feedNotRead"], notChecked: [], main: .scanNow),
-    // With no feed date the tab draws no light: the tile is quiet, and no
+    // With no feed date the view draws no light: the tile is quiet, and no
     // line of the light shows.
     StatusViewCase(
         output: "no feed date", words: working, light: nil, tone: .quiet, lines: [clear], facts: lastAndData,
@@ -899,19 +900,21 @@ private func statusViewPresenter(_ output: String) throws -> (Presenter, Date) {
     return (presenter, now)
 }
 
-// The status view shows what the Health tab shows (plan Task 11, M11), in
-// each of the 14 states of the `settings-health-*` renders and in two states
-// with no light: the verdict, the light of the data (none when the tab draws
-// none), the lines under it (the count, the words with no output, or the
-// clear line), the tone of the lamp for the tile, the facts in the tab's
-// order (none before an output; the data value warm for old data), the
-// heading "Notes" under "Flare is working", the problem rows and the not
-// checked rows in the engine's order, and in the bar "Scan Now" only when a
-// scan can help, as the app draws the bar (`paneBar`). No row is "Next
-// scan" (M11).
+// The status view shows the Health page (plan Tasks 11 and 12, M11, O3), in
+// each of the 14 states of `healthPresenter` and in two states with no
+// light: the verdict, the light of the data (none when Flare cannot back a
+// color), the lines under it (the count, the words with no output, or the
+// clear line), the tone of the lamp for the tile, the facts in the order
+// that the Health tab had (none before an output; the data value warm for
+// old data), the heading "Notes" under "Flare is working", the problem rows
+// and the not checked rows in the engine's order, and in the bar "Scan Now"
+// only when a scan can help, as the app draws the bar (`paneBar`). No row
+// is "Next scan" (M11). VoiceOver reads the head as one heading that starts
+// with the verdict and holds the words of the light, when there is one, and
+// the lines (R818, point 5).
 @MainActor
 @Test(arguments: statusViewCases)
-private func theStatusViewShowsWhatTheHealthTabShows(_ row: StatusViewCase) throws {
+private func theStatusViewShowsTheHealthPageOfEachState(_ row: StatusViewCase) throws {
     let (presenter, now) = try statusViewPresenter(row.output)
     let rows = statusViewRows(page: healthPage(presenter.output), screen: presenter.screen, reason: nil, now: now)
     #expect(rows.verdict.words == row.words)
@@ -924,6 +927,14 @@ private func theStatusViewShowsWhatTheHealthTabShows(_ row: StatusViewCase) thro
     #expect(rows.problemsHeading == row.heading)
     #expect(rows.problems.map(\.row) == row.problems.map { HealthRow.problem($0) })
     #expect(rows.notChecked.map(\.row) == row.notChecked.map { HealthRow.notChecked($0) })
+    let spoken = rows.spokenHead
+    #expect(spoken.hasPrefix(rows.verdict.words))
+    for level in [Freshness.fresh, .aging, .stale] {
+        #expect(spoken.contains(statusLight(level).words) == (row.light == level), "the light \(level)")
+    }
+    for line in rows.lines {
+        #expect(spoken.contains(line), "the line \(line)")
+    }
     let bar = presenter.paneBar(
         .status, held: nil, checks: nil, canIgnore: false, end: { _, _ in .copyPrompt }, reduceMotion: true, now: now)
     #expect(bar.main == row.main)
@@ -1044,4 +1055,36 @@ func anInputShowsItsPlaceOnlyWhenItSaysMore(row: String, name: String, location:
         ])
     ).notChecked[0]
     #expect(statusItem(item) == StatusItem(name: name, place: place, help: place), "\(row)")
+}
+
+// The light of the data (R309) under the verdict: each level has the tone
+// of the lamp of that level, and a glyph and words that no other level has,
+// so a person who cannot tell the colors apart, or who uses VoiceOver,
+// still reads the level. The glyphs and the words themselves are the
+// owner's to read in the pictures of the status view. A page with no
+// freshness has no light: the table of the states of the view holds that.
+@Test(arguments: [
+    (Freshness.fresh, StatusTone.working),
+    (.aging, .aging),
+    (.stale, .attention),
+] as [(Freshness, StatusTone)])
+func eachLevelOfTheLightHasItsOwnGlyphWordsAndTone(level: Freshness, tone: StatusTone) {
+    let light = statusLight(level)
+    #expect(light.tone == tone, "\(level)")
+    for other in [Freshness.fresh, .aging, .stale] where other != level {
+        #expect(statusLight(other).symbol != light.symbol, "\(level) and \(other) have one glyph")
+        #expect(statusLight(other).words != light.words, "\(level) and \(other) have the same words")
+    }
+}
+
+// This guards only the branch of `StatusViewWords.rowHelp(isOpen:)`: the
+// tooltip of a closed row says that a click shows the details, and the
+// tooltip of an open row says that a click hides them. The words
+// themselves are the owner's to read.
+@Test(arguments: [
+    ("a closed row", false, StatusViewWords.showDetails),
+    ("an open row", true, StatusViewWords.hideDetails),
+] as [(String, Bool, String)])
+func theTooltipOfARowSaysWhatAClickDoes(row: String, isOpen: Bool, want: String) {
+    #expect(StatusViewWords.rowHelp(isOpen: isOpen) == want, "\(row)")
 }

@@ -32,8 +32,8 @@ func checkedAgo(_ date: Date, now: Date) -> String {
 /// After a scan that failed or met the lock, "checking" is no longer true,
 /// so the text says that the scan could not finish (ruling R135). It names
 /// no retry time, because a failed scan and a locked scan retry at
-/// different times; the status zone holds the error, and the Health tab its
-/// exact text. The line names the arrow and not "Scan now", because the
+/// different times; the status zone holds the error, and the status view
+/// its exact text. The line names the arrow and not "Scan now", because the
 /// header of the list has "Scan now" as an arrow with no words (R713).
 func firstScanMessage(_ screen: Screen) -> (title: String, line: String?) {
     if screen.footerError != nil {

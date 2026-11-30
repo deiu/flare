@@ -2,14 +2,15 @@ import Foundation
 
 // The Health page (app stages 3 and 4 plan, Task 18; ruling R196): what the
 // last scan output says about the scan itself. The status zone of the panel
-// shows one warning at most, and error lines alone give none, because the owner's Mac
-// always has one (R73); this page shows all of it. Since the redesign (R701)
-// the tab starts with a verdict, then the facts, then one row per kind of
-// problem and per reason of not checked inputs, each opening to its raw
-// lines. It holds no view code and never reads the clock, so a test can
-// check it from an output alone.
+// shows one warning at most, and error lines alone give none, because the
+// owner's Mac always has one (R73); this page shows all of it. The status
+// view of the panel draws the page (plan of the two-part panel, Tasks 11
+// and 12, O3; it was the Health tab of Settings before): a verdict, then
+// the facts, then one row per kind of problem and per reason of not checked
+// inputs, each opening to its raw lines (R701). It holds no view code and
+// never reads the clock, so a test can check it from an output alone.
 
-/// HealthPage is what the Health tab of the Settings window shows.
+/// HealthPage is what the status view of the panel shows.
 public struct HealthPage: Sendable, Equatable {
     /// Group is the inputs that Flare did not check for one reason.
     public struct Group: Sendable, Equatable {
@@ -94,7 +95,7 @@ public struct HealthPage: Sendable, Equatable {
     static let expiredWords = "The vulnerability data is outdated."
 }
 
-/// dataAgeWords gives the age line of the tab. A feed that expired before
+/// dataAgeWords gives the age line of the page. A feed that expired before
 /// the 3 days of R263 says so, because its age can be "less than a day old"
 /// with a short `manifest_valid_for` (R315), and those words warn about
 /// nothing next to a red light. After 3 days the age says more than the
@@ -180,8 +181,8 @@ public func healthPage(_ output: ScanOutput?) -> HealthPage {
         stale: stale, errors: output.errors, notChecked: groups)
 }
 
-/// HealthPart is a part of the Health tab that the Settings window can
-/// open at (R676): the top, which holds the verdict and the facts, the
+/// HealthPart is a part of the status view that it can open at (R676):
+/// the top, which holds the verdict and the facts, the
 /// group "Problems" (R701; the case keeps the name of the part that it held
 /// first), or the row of one reason of the inputs that Flare did not check.
 public enum HealthPart: Hashable, Sendable {
@@ -190,13 +191,13 @@ public enum HealthPart: Hashable, Sendable {
     case notChecked(reason: String)
 }
 
-/// footerPart is the part of the Health tab that the message of the status
-/// zone is about, where its "Learn more" link opens the tab (R676). The name
-/// says "footer", the line of the old popover. A footer error shows first in
-/// the zone; its row is in "Problems", right
-/// under the verdict that counts it and the three facts, so the tab opens
-/// at the top, where the verdict says that something is wrong. Else the
-/// warning names its part. With neither, the tab opens at the top.
+/// footerPart is the part of the status view that the message of the
+/// status zone is about, where its "Learn more" opens the view (R676). The
+/// name says "footer", the line of the old popover. A footer error shows
+/// first in the zone; its row is in "Problems", right under the verdict that
+/// counts it and the facts, so the view opens at the top, where the verdict
+/// says that something is wrong. Else the warning names its part. With
+/// neither, the view opens at the top.
 func footerPart(_ screen: Screen) -> HealthPart {
     if screen.footerError != nil {
         return .top
@@ -204,9 +205,9 @@ func footerPart(_ screen: Screen) -> HealthPart {
     return screen.footerWarningPart ?? .top
 }
 
-/// shownPart is `part` when the Health tab shows it on `page`, else the
+/// shownPart is `part` when the status view shows it on `page`, else the
 /// top (R676): a scan after the footer line can remove the part, and the
-/// tab then opens at its top, not where the scroll happened to be.
+/// view then opens at its top, not where the scroll happened to be.
 func shownPart(_ part: HealthPart, on page: HealthPage) -> HealthPart {
     switch part {
     case .top:
@@ -218,7 +219,7 @@ func shownPart(_ part: HealthPart, on page: HealthPage) -> HealthPart {
     }
 }
 
-/// showsClearLine tells whether the Health tab may say "Flare checked
+/// showsClearLine tells whether the status view may say "Flare checked
 /// everything that it can check." It needs a clean page, and also no news
 /// that the page does not know: a later scan that failed, or a notification
 /// that Flare could not show (the footer error in the status zone of the
@@ -228,7 +229,7 @@ func showsClearLine(page: HealthPage, footerError: String?, now: Date) -> Bool {
     page.isClear && footerError == nil && !dataIsOld(page, now: now)
 }
 
-/// dataIsOld tells whether the tab treats the data as old: older than the
+/// dataIsOld tells whether the page treats the data as old: older than the
 /// footer limit (feedAge, ruling R263), or past the signed end that its
 /// publisher gave it (feed hosting design, section 5.3; ruling R318). The
 /// age line, the light and the causes all ask this one question, and so
@@ -316,7 +317,7 @@ enum DataCause: Sendable, Equatable {
 }
 
 /// dataCauses gives the causes of old data (dataIsOld), or none when the
-/// data is not old or its age is not known, so the tab explains exactly the
+/// data is not old or its age is not known, so the page explains exactly the
 /// data that its age line marks. The rules, in order:
 /// - A last read of the feed (`feedChecked`) past the scan interval
 ///   (Screen's overdue rule) gives feedNotRead. It also covers an output
@@ -401,7 +402,7 @@ func dataCauseWords(_ cause: DataCause, now: Date) -> String {
 /// feedAge gives the age of the vulnerability data in words, and whether
 /// it is old enough for the footer warning. Old data has the footer's words
 /// (Presenter), so the person reads the same sentence in both places, and
-/// the tab adds the causes of dataCauses below it.
+/// the page adds the causes of dataCauses below it.
 func feedAge(_ feed: Date?, now: Date) -> (words: String, stale: Bool) {
     guard let feed else {
         return ("Flare does not know the age of the vulnerability data.", false)
@@ -426,14 +427,14 @@ enum Freshness: Sendable, Equatable {
     /// overdue, a later scan gave no output, or a shard was not updated.
     case aging
     /// The data is old (dataIsOld): older than the footer limit (R263), or
-    /// past the signed end of the feed (R318). The tab shows the warm age
+    /// past the signed end of the feed (R318). The page shows the warm age
     /// line and the causes of old data then.
     case stale
 }
 
 /// freshness gives the light of the "Last scan" title, or nil when Flare
 /// cannot back a color: before an output, or when the engine did not know
-/// the age of the data. It uses the limits that the tab already shows, so
+/// the age of the data. It uses the limits that the page already shows, so
 /// the light never disagrees with the words below it: old data (dataIsOld,
 /// the footer limit or an expired feed) for red, which wins over everything
 /// else; the one-day line of the age words, the overdue rule of the header
@@ -460,7 +461,7 @@ func freshness(page: HealthPage, laterScanGaveNoOutput: Bool, now: Date) -> Fres
     return .fresh
 }
 
-/// HealthVerdict is the first row of the Health tab (R701): the light of
+/// HealthVerdict is the head of the status view (R701): the light of
 /// R309 and one sentence that follows it, so a person reads first whether
 /// Flare works, and then why not.
 struct HealthVerdict: Equatable {
@@ -485,12 +486,12 @@ struct HealthVerdict: Equatable {
     static let attention = "Flare needs attention"
 }
 
-/// healthVerdict gives the verdict of the tab (R701, with the controller's
+/// healthVerdict gives the verdict of the page (R701, with the controller's
 /// ruling of the Task 9 review). It keeps the three lights of R309, as the
 /// proposal's author decided its open question 2. "Flare needs attention"
 /// when the light is red, when an area failed (a part of the Mac was not
 /// checked), when no output exists, or when the last scan failed
-/// (`scanFailed`, `Screen.scanFailed`), so the tab agrees with the bottom
+/// (`scanFailed`, `Screen.scanFailed`), so the page agrees with the bottom
 /// line's "The last scan failed." (controller ruling of 2026-11-16). A
 /// locked scan and a notification that Flare could not show are not a
 /// failed scan: the next scan runs, and neither says anything about the
@@ -541,7 +542,8 @@ enum HealthProblemKind: Equatable {
 
 /// HealthProblem is one row of the group "Problems": the plain words that
 /// the row shows, and the raw lines that it opens to (R701). The raw lines
-/// are those that the tab showed before the redesign, so nothing is lost:
+/// are those that the Health tab showed before the redesign (R701), so
+/// nothing is lost:
 /// the words of a data cause, the stale shards, the failed areas, the error
 /// lines and the raw text of a failed scan.
 struct HealthProblem: Equatable {
@@ -555,11 +557,11 @@ struct HealthProblem: Equatable {
 ///
 /// The data rows are the causes of dataCauses, and a row for the stale
 /// shards whenever the output has any, also on data that is not old yet:
-/// the tab showed "Data not updated" for every stale shard before the
+/// the Health tab showed "Data not updated" for every stale shard before the
 /// redesign, and a part of the data that Flare could not update can miss a
 /// flaw (doubt-means-not-sure). A footer error is a row also without a raw
-/// text, such as a locked scan, because "Learn more" next to it opens this
-/// tab.
+/// text, such as a locked scan, because "Learn more" next to it opens the
+/// status view.
 func healthProblems(page: HealthPage, screen: Screen, now: Date) -> [HealthProblem] {
     var causes = dataCauses(page: page, laterScanGaveNoOutput: screen.laterScanGaveNoOutput, now: now)
     if !page.stale.isEmpty, !causes.contains(.partsNotUpdated) {
@@ -695,7 +697,7 @@ func notCheckedRows(
     }
 }
 
-/// technicalDetails gives one text with every raw line of the tab, for
+/// technicalDetails gives one text with every raw line of the page, for
 /// "Copy the technical details": a person can paste it into a report. It
 /// holds the times as ISO dates, the feed source, each problem with its raw
 /// lines, and each not checked input with its reason code, kind and place.
@@ -748,8 +750,9 @@ func technicalDetails(page: HealthPage, screen: Screen, now: Date) -> String {
 
 // MARK: The keys of the rows that open
 
-/// HealthRow names a row of the tab that opens, so the tab can keep which
-/// rows are open, and a test can draw one open.
+/// HealthRow names a row of the status view that opens, so the panel can
+/// keep which rows are open (`StatusViewState`), and a test can draw one
+/// open.
 enum HealthRow: Hashable {
     /// A row of "Problems", by its kind (HealthProblemKind.rowKey).
     case problem(String)
@@ -789,8 +792,7 @@ struct HealthReading: Equatable {
 /// (`statusVerdict`), the technical details and the status view of the
 /// panel (`statusViewRows`) share, so the three never say different things.
 /// The page is the first step (`healthPage`); a caller with an output makes
-/// it first. `Settings/HealthTab.swift` keeps its own copy of these steps
-/// until plan Task 12 removes the tab.
+/// it first.
 func healthReading(page: HealthPage, screen: Screen, now: Date) -> HealthReading {
     let problems = healthProblems(page: page, screen: screen, now: now)
     let verdict = healthVerdict(
@@ -801,14 +803,14 @@ func healthReading(page: HealthPage, screen: Screen, now: Date) -> HealthReading
 
 // MARK: The status view of the panel
 
-// The status view of the two-part panel (plan of the two-part panel, Task
-// 11; O3, M11): the Health tab of today in the pane. The rules below give
-// all that the view draws, so the view decides nothing. The words are the
-// words of the Health tab, except the heading "What Flare did not check",
-// which the plan names.
+// The status view of the two-part panel (plan of the two-part panel, Tasks
+// 11 and 12; O3, M11): the Health page in the pane, in place of the Health
+// tab of Settings. The rules below give all that the view draws, so the
+// view decides nothing. The words are those that the Health tab had, except
+// the heading "What Flare did not check", which the plan names.
 
 /// StatusFact is one fact of the status view, as a label and a value, in
-/// the order of the Health tab.
+/// the order that the Health tab had.
 struct StatusFact: Equatable {
     let label: String
     let value: String
@@ -830,7 +832,7 @@ struct StatusItem: Equatable {
     let help: String?
 }
 
-/// statusItem gives the line of one input, as the Health tab draws it.
+/// statusItem gives the line of one input, as the Health tab drew it.
 func statusItem(_ entry: NotCheckedEntry) -> StatusItem {
     guard !entry.location.isEmpty, entry.location != entry.name else {
         return StatusItem(name: entry.name, place: nil, help: nil)
@@ -855,8 +857,8 @@ struct StatusFold: Equatable {
     /// The inputs of a not checked row.
     let items: [StatusItem]
 
-    /// The row opens only when it has something to show, as the tab's
-    /// `hasDetail`: a footer error with no raw text is plain words.
+    /// The row opens only when it has something to show: a footer error
+    /// with no raw text is plain words.
     var opens: Bool { !lines.isEmpty || !items.isEmpty }
 }
 
@@ -864,19 +866,29 @@ struct StatusFold: Equatable {
 struct StatusViewRows: Equatable {
     /// The verdict: its words are the title, its light the light of R309.
     let verdict: HealthVerdict
-    /// The small lines under the title (the tab's `verdictLines`).
+    /// The small lines under the title: the count of the problems, then
+    /// the words with no output or the clear line.
     let lines: [String]
     /// The tone of the tile: the tone of the lamp of the status line
     /// (`statusTone`), so the tile and the lamp never differ.
     let tone: StatusTone
     /// The light of the data under the lines (`statusLight`), or nil when
-    /// the verdict has no light: the tab draws none then.
+    /// the verdict has no light: Flare cannot back a color then.
     let light: StatusLight?
     let facts: [StatusFact]
     /// "Problems", or "Notes" under "Flare is working" (`heading`).
     let problemsHeading: String
     let problems: [StatusFold]
     let notChecked: [StatusFold]
+
+    /// spokenHead is what VoiceOver reads for the head of the view, as one
+    /// heading: the verdict, the words of the light, then the lines under
+    /// the title. The light shows as words and not only as a color (R818,
+    /// point 5), and it is read with the verdict, so the level is never read
+    /// apart from what it is about.
+    var spokenHead: String {
+        ([verdict.words] + (light.map { [$0.words] } ?? []) + lines).joined(separator: ". ")
+    }
 }
 
 /// StatusLight is the light of the data (R309) as the head of the status
@@ -888,14 +900,14 @@ struct StatusLight: Equatable {
     let tone: StatusTone
 }
 
-/// StatusViewWords are the words of the status view that the Health tab of
-/// today does not have.
+/// StatusViewWords are the words of the status view that no other rule of
+/// the page gives.
 enum StatusViewWords {
-    /// The heading of the not checked rows (the plan, Task 11; the tab says
-    /// "Not checked").
+    /// The heading of the not checked rows (the plan, Task 11; the Health
+    /// tab said "Not checked").
     static let notChecked = "What Flare did not check"
-    /// The tooltip of a row that opens, closed and open: the words of the
-    /// rows of the Health tab. The status line has its own words
+    /// The tooltip of a row that opens, closed and open: the words that the
+    /// rows of the Health tab had. The status line has its own words
     /// (`StatusLineWords`), so a change of one does not change the other.
     static let showDetails = "Show the details"
     static let hideDetails = "Hide the details"
@@ -906,12 +918,12 @@ enum StatusViewWords {
     }
 }
 
-/// statusLight gives the light of each level (R309) as the Health tab draws
-/// it: the same glyphs (filled, and a triangle for yellow, so the three
-/// levels differ in shape) and the same words, so a person who cannot tell
-/// the colors apart, or who uses VoiceOver, still reads the level. Its color
-/// is green, yellow or red, the tones of the lamp. `Settings/HealthTab.swift`
-/// keeps its own copy until plan Task 12 removes the tab.
+/// statusLight gives the light of each level (R309): its glyph (filled, and
+/// a triangle for yellow, so the three levels differ in shape) and its
+/// words, the glyphs and words that the Health tab had, so a person who
+/// cannot tell the colors apart, or who uses VoiceOver, still reads the
+/// level. Its color is green, yellow or red, the tones of the lamp. It is
+/// the one place of the light's glyphs and words.
 func statusLight(_ light: Freshness) -> StatusLight {
     switch light {
     case .fresh: StatusLight(symbol: "checkmark.circle.fill", words: "Data is up to date", tone: .working)
@@ -935,8 +947,8 @@ func statusTileSymbol(_ tone: StatusTone) -> String {
 }
 
 /// statusViewRows gives what the status view shows, from the rules of the
-/// Health tab (M11): the verdict (`healthReading`) with the lines under it,
-/// the tone of the lamp, the facts in the order of the tab ("Last scan",
+/// Health page (M11): the verdict (`healthReading`) with the lines under it,
+/// the tone of the lamp, the facts in the order of the page ("Last scan",
 /// "Vulnerability data" with where the data comes from, and "Why the last
 /// scan ran" only when the app knows it for the scan shown, `reasonWords`),
 /// the light of the data, the problem rows with their notes and raw lines,
@@ -989,7 +1001,7 @@ struct StatusAsk: Equatable {
 }
 
 /// statusAsk gives the row of `part` on `page` that opens, and where the
-/// view scrolls, as the Health tab did for "Learn more" (R676): a part that
+/// view scrolls for "Learn more" (R676), as the Health tab did: a part that
 /// the page no longer shows gives the top (`shownPart`); the row of a not
 /// checked reason or of the failed parts opens and comes into sight; at the
 /// top the row of a failed scan opens, because "Learn more" of "The last

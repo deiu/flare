@@ -41,8 +41,9 @@ enum Theme {
     static let urgent = pair(dark: 0xF7867A, light: 0xA82818)
     static let apricot = pair(dark: 0xF0C6A0, light: 0x8A4A08)
     static let notSure = pair(dark: 0xC9A79C, light: 0x7A5546)
-    /// The green and the yellow of the freshness light in the Health tab
-    /// (ruling R309); its red is `urgent`. Board D has no green and no clear
+    /// The green and the yellow of the freshness light of the Health tab
+    /// (ruling R309), which plan Task 12 removed, so no view draws them now;
+    /// plan Task 16 removes the old tokens. Its red is `urgent`. Board D has no green and no clear
     /// yellow, so the dark forms are as soft as `urgent`, and each is more
     /// than 9 to 1 on `surface`. A clear yellow cannot carry words on a
     /// light ground, so the light form of `aging` is an ochre.

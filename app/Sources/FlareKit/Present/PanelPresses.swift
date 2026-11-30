@@ -917,8 +917,8 @@ func pressCopyDetails(presenter: Presenter, now: Date, copy: (String) -> Void) {
 }
 
 /// pressScanNow is "Scan Now" of the status view: it starts a scan through
-/// `scan`, the app's scheduler, unless a scan runs already, as the button of
-/// the Health tab did. The bar offers it only when a scan can help
+/// `scan`, the app's scheduler, unless a scan runs already, so one scan
+/// runs at a time. The bar offers it only when a scan can help
 /// (`statusBar`). It does not close the status view, which shows the scan.
 @MainActor
 func pressScanNow(presenter: Presenter, scan: () -> Void) {

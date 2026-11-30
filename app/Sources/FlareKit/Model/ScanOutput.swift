@@ -95,7 +95,7 @@ public struct ScanOutput: Decodable, Sendable {
         feedExpires = try c.decodeIfPresent(Date.self, forKey: .feedExpires)
         feedChecked = try c.decodeIfPresent(Date.self, forKey: .feedChecked)
         // The engine leaves the source out when it does not know it
-        // (omitempty); "" also reads as nil, so the Health tab never shows
+        // (omitempty); "" also reads as nil, so the status view never shows
         // "Feed:" with no name after it.
         let source = try c.decodeIfPresent(String.self, forKey: .feedSource)
         feedSource = source?.isEmpty == false ? source : nil

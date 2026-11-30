@@ -99,9 +99,9 @@ struct StatusZone: View {
 /// has another color than the lamp.
 extension StatusTone {
     /// The lamp of each tone: green, warm ochre or red (prototype `.lamp`,
-    /// `.lamp.warn`, `.lamp.bad`), and `t4` when the Health tab draws no
+    /// `.lamp.warn`, `.lamp.bad`), and `t4` when the status view draws no
     /// light: a dot in the color of marks, which reads as no state in both
-    /// schemes, as the tab shows no light then.
+    /// schemes, as the view shows no light then.
     var lampColor: Color {
         switch self {
         case .working: PanelTheme.ok

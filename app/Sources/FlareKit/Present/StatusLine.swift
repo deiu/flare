@@ -7,8 +7,8 @@ import Foundation
 // message that is not the note of an Ignore shows in a box that grows with
 // the sentence, with its button under it; the note itself shows above the
 // action bar (O6). With no message the zone is one line: the scan words while
-// a scan runs, else a lamp with the verdict of the Health tab and the time of
-// the last scan. The rules hold no view code, so a table test reads them.
+// a scan runs, else a lamp with the verdict of the status view and the time
+// of the last scan. The rules hold no view code, so a table test reads them.
 
 /// StatusLine is what the status zone shows.
 enum StatusLine: Equatable {
@@ -22,22 +22,22 @@ enum StatusLine: Equatable {
 }
 
 /// StatusTone is the color of the lamp of the status line: the light of
-/// the Health tab (R309), so the lamp never says more than the tab.
+/// the status view (R309), so the lamp never says more than the view.
 enum StatusTone: Equatable {
-    /// Green: the light of the tab is green.
+    /// Green: the light of the view is green.
     case working
-    /// Warm: the light of the tab is yellow, or the last scan is late
-    /// (`Screen.scanIsOverdue`) when the tab draws no light.
+    /// Warm: the light of the view is yellow, or the last scan is late
+    /// (`Screen.scanIsOverdue`) when the view draws no light.
     case aging
-    /// Red: Flare needs attention, or the light of the tab is red.
+    /// Red: Flare needs attention, or the light of the view is red.
     case attention
-    /// No color: the Health tab draws no light, because Flare cannot back
+    /// No color: the status view draws no light, because Flare cannot back
     /// one (no age of the data).
     case quiet
 }
 
-/// The words of the status line while a scan runs: the words of "Scan now"
-/// while it scans (`ScanNowButton` of the Health tab).
+/// The words of the status line while a scan runs: the words of "Scan Now"
+/// of the status view while it scans.
 let statusScanningWords = "Scanning…"
 
 /// statusLine gives what the status zone shows, in this order:
@@ -49,7 +49,7 @@ let statusScanningWords = "Scanning…"
 ///   a running scan, because a scan cannot change them, and the header ring
 ///   already shows the scan.
 /// - A running scan gives the scan words (`statusScanningWords`).
-/// - Else the lamp with the verdict words of the Health tab, then
+/// - Else the lamp with the verdict words of the status view, then
 ///   ". Checked <checkedAgo>" when the screen has a last scan (B18), in the
 ///   tone of `statusTone`.
 ///
@@ -120,7 +120,7 @@ struct StatusInputs {
     let canLaunchDocker: Bool
     /// The panel can open Full Disk Access (R766).
     let canOpenChrome: Bool
-    /// The shown output, for the verdict of the Health tab.
+    /// The shown output, for the verdict of the status view.
     let output: ScanOutput?
     let now: Date
 
@@ -198,8 +198,8 @@ enum StatusAction: Equatable {
 
     /// The tooltip of the button, which says where it goes: the tooltips of
     /// the bottom line of the old popover, and for "Learn more" the tooltip
-    /// of a row of the Health tab that opens, because it opens the status
-    /// view, and no Settings window any more.
+    /// of a row of the status view that opens, because it opens the status
+    /// view.
     var help: String {
         switch self {
         case .learnMore: StatusLineWords.showDetails
@@ -229,7 +229,7 @@ func statusAction(_ message: BottomMessage) -> StatusAction? {
 }
 
 /// StatusLineWords are the tooltips of the status line and of "Learn more":
-/// the tooltips of a row of the Health tab that opens, because the line
+/// the tooltips of a row of the status view that opens, because the line
 /// opens and closes the status view as such a row opens and closes.
 enum StatusLineWords {
     static let showDetails = "Show the details"

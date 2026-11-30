@@ -27,7 +27,7 @@ import (
 // notifications and the banner. From the saved output come the parts of the
 // other areas and the scan state (generated, the feed fields, stale,
 // missing, errors, failed areas and storage), so the header time and the
-// Health tab stay those of the last full scan. The order of the things, the
+// status view stay those of the last full scan. The order of the things, the
 // Docker group, the progress, the ignored things, the actions and the texts
 // are made again from the merged parts with the functions of Run, so they
 // agree with them. AreaScans says when each part was scanned, and Check

@@ -289,7 +289,7 @@ import Foundation
     /// resolves it) and the leave of the panel. "Next" cannot close it: the
     /// bar of the view has no "Next", and a covered bar does nothing
     /// (`pressBar`). The rows that the person opened are forgotten, as
-    /// the tab of today forgot them when Settings closed.
+    /// the Health tab forgot them when Settings closed.
     func closeStatus() {
         status = nil
     }

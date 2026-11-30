@@ -129,8 +129,8 @@ struct ActionBar: View {
             GhostButton(words: CheckWords.showAgain, symbol: "eye") { run(.showAgain) }
                 .help("Stop ignoring this item")
         case .copyDetails:
-            // The words of the Health tab's button; "Copied" in their place
-            // for 2 seconds, as the prototype's button.
+            // The words that the button of the Health tab had; "Copied" in
+            // their place for 2 seconds, as the prototype's button.
             GhostButton(
                 words: copied.isOn ? CopyLabel.copied : "Copy the technical details",
                 symbol: copied.isOn ? "checkmark" : "doc.on.doc"
@@ -148,8 +148,8 @@ struct ActionBar: View {
         case .scanNow:
             PrimaryButton(words: "Scan Now", symbol: "arrow.clockwise") { run(.scanNow) }
         case .scanning(let turns):
-            // A scan runs: the ring and the words of the Health tab's button
-            // then, with no press, as "Checking…" of a check.
+            // A scan runs: the ring and the words that the button of the
+            // Health tab had then, with no press, as "Checking…" of a check.
             HStack(spacing: 6) {
                 ScanRing(size: 13, lineWidth: 1.8, turning: turns)
                     .frame(width: 15)

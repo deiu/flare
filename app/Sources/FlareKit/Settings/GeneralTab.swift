@@ -14,9 +14,9 @@ public let settingsWidth: CGFloat = 480
 /// settingsMaxHeight is the most height that a tab of the Settings window
 /// takes, in points (R738). Each tab is as tall as its content up to this
 /// cap (SettingsTabFrame), so the window fits each tab as a native settings
-/// window does, and a taller content scrolls inside the cap. Sources and a
-/// long Health page reach it; with the toolbar the window still fits the
-/// 800 point high screen of a 13 inch Mac.
+/// window does, and a taller content scrolls inside the cap. Sources
+/// reaches it; with the toolbar the window still fits the 800 point high
+/// screen of a 13 inch Mac.
 public let settingsMaxHeight: CGFloat = 580
 
 /// GeneralTab is the first tab of the Settings window.

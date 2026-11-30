@@ -92,7 +92,7 @@ private func panel(
 // The lamp with the verdict and the time of the last scan (B18): green two
 // minutes after a scan, warm a day after it (the safety scan was missed),
 // the scan words with the ring of the header while a scan runs, and the
-// quiet dot when the Health tab draws no light.
+// quiet dot when the status view draws no light.
 @MainActor
 @Test func theStatusLineRenders() async throws {
     let output = try statusOutput()
@@ -107,7 +107,7 @@ private func panel(
     scanning.scanStarted()
     try await renderPanel(panel(scanning, now: scanNow), name: "status-scanning")
 
-    // With no age of the data the Health tab draws no light, so the lamp is
+    // With no age of the data the status view draws no light, so the lamp is
     // the quiet dot.
     let (noLight, noLightNow) = shown(try statusOutput(dataDaysOld: nil))
     try await renderPanel(panel(noLight, now: noLightNow), name: "status-no-light")

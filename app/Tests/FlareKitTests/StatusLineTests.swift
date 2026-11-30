@@ -7,7 +7,7 @@ import Testing
 // (plan of the two-part panel, Task 7; M17, B8, B18, R801): a message of
 // `bottomMessage` wins; else the red lamp of a notice or an engine that
 // needs an update, the scan words of a running scan, or the lamp with the
-// verdict of the Health tab and the time of the last scan.
+// verdict of the status view and the time of the last scan.
 
 private let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
 private let working = HealthVerdict(light: .fresh, words: HealthVerdict.working, line: nil)
@@ -34,7 +34,7 @@ private func statusScreen(
 }
 
 // Each row: the message of the bottom line, the screen, the notice, the
-// verdict of the Health tab, and the line that the zone shows.
+// verdict of the status view, and the line that the zone shows.
 @Test(arguments: [
     ("a message wins over a running scan", BottomMessage.data(words: "Old data", part: .top),
      statusScreen(scanning: true), false, working, StatusLine.message(.data(words: "Old data", part: .top))),
@@ -119,9 +119,9 @@ func theScanWordsShowAboveAMessageOnlyWithReduceMotion(
 }
 
 // A first scan that is not running has no output, so the verdict of the
-// Health tab is "Flare needs attention" and the line never says that Flare
+// status view is "Flare needs attention" and the line never says that Flare
 // works with nothing to show (doubt-means-not-sure). The verdict comes from
-// the same three steps as the Health tab.
+// the same three steps as the status view (`healthReading`).
 @Test func aFirstScanWithNoOutputIsNotWorking() {
     let screen = statusScreen(state: .firstScan, ago: nil)
     let verdict = statusVerdict(output: nil, screen: screen, now: now)
@@ -143,7 +143,7 @@ private func verdictOutput(dataDaysOld: Double) throws -> ScanOutput {
 }
 
 // The verdict of the line reads the output, the screen and the time as the
-// Health tab does: fresh data gives "Flare is working" with the green light,
+// status view does: fresh data gives "Flare is working" with the green light,
 // old data the red light and "Flare needs attention", and a scan that failed
 // after a good output "Flare needs attention" with the green light.
 @Test(arguments: [

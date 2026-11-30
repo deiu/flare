@@ -248,8 +248,8 @@ struct Pane: View {
     /// statusPane is the status view (plan Task 11): the rows of
     /// `statusViewRows`, the rows that show open (`statusShownRows`) and the
     /// asked part to bring into sight (`statusAsk`), then the note and the
-    /// bar of `statusBar`. The page and the reasons are read at the draw, as
-    /// the Health tab read them.
+    /// bar of `statusBar`. The page and the reasons are read at the draw, so
+    /// the view shows the output of the moment.
     @ViewBuilder private var statusPane: some View {
         let page = healthPage(presenter.output)
         let screen = presenter.screen

@@ -3,9 +3,10 @@ import SwiftUI
 // The status view of the pane (plan of the two-part panel, Task 11; O3, M11;
 // prototype `statusPane` and its `.p-head`, `.tile.flat`, `.kv`, `.sec`,
 // `.fold` and `.raw`; shots/dark-status.png and dark-problem-status.png).
-// It is the Health tab of today in the pane: the tile in the tone of the
-// lamp, the verdict with the light of the data, the facts, "Problems" (or "Notes") and "What Flare did not
-// check", each row opening in place to its raw lines. `statusViewRows` gives
+// It shows the Health page in the pane, in place of the Health tab of
+// Settings (plan Task 12): the tile in the tone of the lamp, the verdict
+// with the light of the data, the facts, "Problems" (or "Notes") and "What
+// Flare did not check", each row opening in place to its raw lines. `statusViewRows` gives
 // every word and every choice; this file only lays them out. The part
 // scrolls inside the pane, and the pane puts the note of an Ignore and the
 // action bar under it (`Pane.swift`). Paths show only here, on this Mac.
@@ -52,7 +53,7 @@ struct StatusPane: View {
             // asked for comes into sight when the view shows, and again at
             // each new ask while it shows. The rows are laid out only after
             // this turn when the view has just appeared, so the scroll waits
-            // one turn, as the Health tab's did (R676).
+            // one turn (R676).
             .onChange(of: asked, initial: true) { _, asked in
                 guard asked != nil else { return }
                 let target = scroll
@@ -89,7 +90,7 @@ struct StatusPane: View {
 /// StatusVerdict is the head of the view (prototype `.p-head`): the tile in
 /// the tone of the lamp (`StatusViewRows.tone`) with the glyph of that tone,
 /// the verdict as the title, the small lines under it, and the light of the
-/// data under them, as the Health tab draws it beside its verdict. The tile
+/// data under them, as the Health tab drew it beside its verdict. The tile
 /// says how Flare is (a failed scan is red), and the light says how old the
 /// data is, so a red tile over fresh data still shows the level.
 private struct StatusVerdict: View {
@@ -127,11 +128,10 @@ private struct StatusVerdict: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        // VoiceOver reads the verdict, the level of the light and the lines
-        // as one heading, as the Health tab did, so the level is never read
-        // apart from what it is about.
+        // VoiceOver reads the head as one heading (`spokenHead`), so the
+        // level of the light is never read apart from what it is about.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(([rows.verdict.words] + (rows.light.map { [$0.words] } ?? []) + rows.lines).joined(separator: ". "))
+        .accessibilityLabel(rows.spokenHead)
         .accessibilityAddTraits(.isHeader)
     }
 }

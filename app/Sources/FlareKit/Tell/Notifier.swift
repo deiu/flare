@@ -109,7 +109,7 @@ public struct NotificationContent: Sendable, Equatable {
     /// The text under the title.
     public let body: String
     /// The thing that a click opens; nil is the tab below, or the list of
-    /// updates, or the Health page for the kind `health`.
+    /// updates, or the status view of the panel for the kind `health`.
     public let thingID: Thing.ID?
     /// The tab of the list that a click opens when no thing is named; nil is
     /// the list as the person left it.

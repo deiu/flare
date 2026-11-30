@@ -179,7 +179,7 @@ public struct PanelView: View {
                 command, sight: sight, model: model, checks: checks, presenter: presenter,
                 effects: PanelKeyEffects(
                     focusSearch: { searchFocused = true }, scanNow: scanNow,
-                    settings: { presentSettings(at: .top) }, quit: quit))
+                    settings: { openSettingsInFront() }, quit: quit))
         }
         return HStack(spacing: 0) {
             ListColumn(
@@ -188,7 +188,7 @@ public struct PanelView: View {
                 update: update,
                 installUpdate: installUpdate, scanNow: scanNow,
                 menu: PanelMenuActions(
-                    settings: { presentSettings(at: .top) }, ignored: model.showIgnored, quit: quit),
+                    settings: { openSettingsInFront() }, ignored: model.showIgnored, quit: quit),
                 now: now,
                 query: Binding(
                     get: { model.search?.query ?? "" }, set: { typeSearch($0, model: model, presenter: presenter) }),
@@ -295,14 +295,6 @@ public struct PanelView: View {
     /// (R765).
     private func showFolders() {
         settings?.tab = .folders
-        openSettingsInFront()
-    }
-
-    /// presentSettings opens the Settings window with its Health tab set to
-    /// scroll to `part` (R676). "Settings…" of the more menu opens at the
-    /// top, so a Health tab never opens where an earlier link left it.
-    private func presentSettings(at part: HealthPart) {
-        settings?.healthPart = part
         openSettingsInFront()
     }
 

@@ -1796,8 +1796,8 @@ func aClickOnAnEntryOpensItOrClosesIt(name: String, open: String?, entry: String
 
 // The bar of the status view: "Copy the technical details" always; "Scan
 // Now" as the main button only when a scan can help; "Scanning…" with the
-// ring while a scan runs, also when no scan could help, as the Health tab's
-// button (`offersScan || scanning`), still with Reduce motion; and no scan
+// ring while a scan runs, also when no scan could help, as the button of
+// the Health tab did, still with Reduce motion; and no scan
 // button with a notice, where no scan can run.
 @Test(arguments: [
     ("a scan can help", true, false, false, false, PanelMainButton?.some(.scanNow)),

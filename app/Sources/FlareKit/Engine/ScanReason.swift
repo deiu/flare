@@ -3,7 +3,7 @@ import Foundation
 /// ScanReason says why the app started a scan (ruling R592). A scan can have
 /// more than one, because a burst of events, a request while a scan runs and
 /// a locked retry each join their reasons into one scan. The order of the
-/// cases is the order in which the Health tab lists their words. A check of
+/// cases is the order in which the status view lists their words. A check of
 /// one thing (R673) has `checkAgain` as its only reason: it never joins the
 /// reasons of a full scan, so the app can tell the two apart.
 public enum ScanReason: String, Codable, CaseIterable, Sendable {
@@ -11,12 +11,12 @@ public enum ScanReason: String, Codable, CaseIterable, Sendable {
 }
 
 extension ScanReason {
-    /// words is the reason in the words of the Health tab (R592). The spec
+    /// words is the reason in the words of the status view (R592). The spec
     /// names the first six; the next five are the paths that start a scan
     /// today, and a wrong word would be false. "the display woke" is the
     /// scan that the display held back while it slept (R735). "Check again"
     /// is the words of the check again design, section 5, for the logs; the
-    /// Health tab keeps the reasons of the last full scan.
+    /// status view keeps the reasons of the last full scan.
     public var words: String {
         switch self {
         case .launch: "Flare started"

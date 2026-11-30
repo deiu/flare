@@ -99,7 +99,7 @@ func bottomLineShowsTheMostSeriousMessage(
     #expect(kind(message) == want, "\(row)")
 }
 
-// Each message carries the part of the Health tab that "Learn more" opens:
+// Each message carries the part of the status view that "Learn more" opens:
 // for Docker off, the Docker group of the not checked list (R676), and for
 // the Chrome note its own group (R712).
 @Test func eachMessageCarriesWhatItsButtonNeeds() {
@@ -139,7 +139,7 @@ func theDockerLineOffersALaunchOnlyWhenItCanStartDocker(
 }
 
 // The offer changes the button of the Docker line, never its place in the
-// order, and only the line with no Docker.app links to the Health tab: a
+// order, and only the line with no Docker.app links to the status view: a
 // line with "Launch Docker" or a wait has no "Learn more" (R761).
 @Test(arguments: [
     (DockerStart.learnMore, HealthPart?.some(.notChecked(reason: "docker_not_running"))),
@@ -175,7 +175,7 @@ func theChromeNoteOffersOpenSettingsOnlyWithAController(
 // The offer changes the button of the Chrome note and, while the check
 // runs, its words, never its place: "Notifications are off" and Docker off
 // still win, and another not checked reason still gives no note. Only the
-// note with no controller links to the Health tab (R766).
+// note with no controller links to the status view (R766).
 @Test(arguments: [
     (ChromeAccess.learnMore, BottomLineWords.chromeNotChecked, HealthPart?.some(.notChecked(reason: "browser_data_not_readable"))),
     (.openSettings, BottomLineWords.chromeNotChecked, nil),

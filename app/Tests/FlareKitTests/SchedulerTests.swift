@@ -731,7 +731,7 @@ enum ResultStepsRow: String, CaseIterable, Sendable {
 
 // The app does with a result only the steps that its kind of scan allows
 // (R673): a full scan does the four steps of today; a check only shows a
-// result it can show, never saves the reasons of the Health tab, never
+// result it can show, never saves the reasons of the status view, never
 // reaches the blind watch or the watch list, and asks for a full scan when
 // its sync stored a newer feed than the saved output was scanned with.
 @Test(arguments: ResultStepsRow.allCases)

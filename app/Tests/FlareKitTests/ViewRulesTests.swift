@@ -576,17 +576,14 @@ func theCardOpensTheAppInPlaceOfThePrompt(name: String, row: String, exists: Boo
     #expect(cardPromptThing(app, groupMain: entry).id == app.id)
 }
 
-// A disabled button is dimmed, except one that shows progress (the turning
-// arrow of "Scan now" or "Check again"): it is disabled for the pointer and
-// VoiceOver but stays fully readable (R691).
+// A disabled button is dimmed, so the person sees that a click does
+// nothing, and a pressed one shows a little less (R691).
 @MainActor
-@Test func aDisabledButtonDimsUnlessItShowsProgress() {
-    let dimmed = FlareButtonStyle.opacity(isEnabled: false, isPressed: false, dimsWhenDisabled: true)
-    let progress = FlareButtonStyle.opacity(isEnabled: false, isPressed: false, dimsWhenDisabled: false)
-    let normal = FlareButtonStyle.opacity(isEnabled: true, isPressed: false, dimsWhenDisabled: true)
-    let pressed = FlareButtonStyle.opacity(isEnabled: true, isPressed: true, dimsWhenDisabled: true)
+@Test func aDisabledOrPressedButtonShowsLess() {
+    let dimmed = FlareButtonStyle.opacity(isEnabled: false, isPressed: false)
+    let normal = FlareButtonStyle.opacity(isEnabled: true, isPressed: false)
+    let pressed = FlareButtonStyle.opacity(isEnabled: true, isPressed: true)
     #expect(dimmed < normal)
-    #expect(progress == normal)
     #expect(pressed < normal)
 }
 

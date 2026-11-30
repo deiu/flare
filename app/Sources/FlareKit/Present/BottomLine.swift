@@ -93,7 +93,7 @@ public enum DockerStart: Equatable, Sendable {
 public enum ChromeAccess: Equatable, Sendable {
     /// The panel has no way to open System Settings and check again (no
     /// controller: a bundle with no engine, most tests): "Learn more" opens
-    /// the Chrome group of the Health tab, as before.
+    /// the status view at the Chrome row of "What Flare did not check".
     case learnMore
     /// "Open Settings" opens Full Disk Access in System Settings, and the
     /// next time the panel shows, Flare checks the Mac area once.
@@ -178,7 +178,7 @@ func bottomMessage(
 /// to read (R709). It is the only not checked reason that gives a note,
 /// because the owner asked for this reason only (R712). The other reasons,
 /// also a chosen code folder that Flare cannot read, show only in the
-/// Health tab.
+/// status view.
 let browserDataNotReadable = "browser_data_not_readable"
 
 /// BottomLineWords holds the words of the Docker message and of the Chrome

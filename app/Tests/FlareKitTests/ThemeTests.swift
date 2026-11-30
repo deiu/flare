@@ -266,3 +266,25 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
     try check("onAccent", P.onAccent, on: "hovered accent", [P.accentHi])
     #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
 }
+
+// The tile of the status view (plan Task 11, R818 point 5) has the color of
+// the lamp of the status line for the three tones with a color, so the tile
+// and the lamp never say different things. The glyph of the tile is the only
+// sign of its state, so it keeps 3 to 1 on its own tint over the pane, in
+// both schemes; that is why the quiet tone draws its glyph in `t3` and not
+// in the lamp's `t4`, a mark that is under 3 to 1 on the light ground.
+@MainActor
+@Test(arguments: [ColorScheme.light, .dark])
+func theTileOfTheStatusViewHasTheColorOfTheLampAndCanBeSeen(scheme: ColorScheme) throws {
+    for tone in [StatusTone.working, .aging, .attention, .quiet] {
+        let tile = try rgba(tone.tileColor, scheme)
+        if tone != .quiet {
+            let lamp = try rgba(tone.lampColor, scheme)
+            #expect(tile == lamp, "\(tone): the tile is not the color of the lamp")
+        }
+        // The tile is the glyph's color at 17 % over the pane (`StatusTile`).
+        let ground = [PanelTheme.ink1, tone.tileColor.opacity(0.17)]
+        let ratio = contrast(try layered(ground + [tone.tileColor], scheme), try layered(ground, scheme))
+        #expect(ratio >= 3, "\(tone): the glyph of the tile is \(String(format: "%.2f", ratio)) to 1")
+    }
+}

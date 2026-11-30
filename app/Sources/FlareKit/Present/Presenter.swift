@@ -28,11 +28,11 @@ public struct Screen: Sendable, Equatable {
     public var ignored: [IgnoredThing]
     public var lastScan: Date?
     public var footerWarning: String?
-    /// The part of the Health tab that `footerWarning` is about, which the
-    /// footer link opens at (R676); nil with no warning.
+    /// The part of the status view that `footerWarning` is about, which
+    /// "Learn more" opens at (R676); nil with no warning.
     public var footerWarningPart: HealthPart?
     public var footerError: String?
-    /// The raw text of a failed scan, which the Health tab shows; nil for
+    /// The raw text of a failed scan, which the status view shows; nil for
     /// every other footer error. The bottom line of the old popover had room
     /// for one short sentence, so a failed scan says only that it failed
     /// (`Presenter.scanFailedLine`), and "Learn more" opens the status view,
@@ -46,14 +46,14 @@ public struct Screen: Sendable, Equatable {
     /// 2026-11-16 on R701).
     public var scanFailed: Bool { footerErrorDetail != nil }
     /// The reasons of the inputs that the last output did not check, from
-    /// its `not_checked` list, the list that the Health tab reads.
+    /// its `not_checked` list, the list that the status view reads.
     /// `bottomMessage` decides which of them gives a message (Docker off, and
     /// the Chrome note of R712); the screen only carries them.
     public var notCheckedReasons: Set<String>
     public var icon: IconState
     /// True from the start of a scan until its result, of any kind: the
-    /// "Scan now" button of the header shows a ring (R713), and the "Scan now" of
-    /// the Health tab says "Scanning…". The icon does not change (app stages
+    /// "Scan now" button of the header shows a ring (R713), and "Scan Now"
+    /// of the status view says "Scanning…". The icon does not change (app stages
     /// design, section 4).
     public var scanning: Bool
     /// True when `flare-engine last` said that no scan has finished on this
@@ -62,7 +62,7 @@ public struct Screen: Sendable, Equatable {
     /// answered, or after it failed, Flare does not know (ruling R170).
     public var noSavedScan: Bool
     /// True when a scan after the shown output gave no output: it failed or
-    /// met the lock. The Health tab then does not blame the feed's
+    /// met the lock. The status view then does not blame the feed's
     /// publisher for old data, because the sync may be what failed (ruling
     /// R297). An output clears it.
     public var laterScanGaveNoOutput: Bool
@@ -81,7 +81,7 @@ public struct Screen: Sendable, Equatable {
     // the start of the last scan (R593). The 30 minutes more cover a scan
     // that runs up to the runner's 10 minute timeout, so a schedule that
     // runs as planned never turns the header time warm; only a missed scan
-    // does (R594). The Health tab (dataCauses) reads it too: a scan in time
+    // does (R594). The status view (dataCauses) reads it too: a scan in time
     // read the feed, so its feed time is the publisher's newest.
     nonisolated static let overdueAfter = TimeInterval(Scheduler.safetyInterval.components.seconds) + 30 * 60
 
@@ -142,7 +142,7 @@ public enum IconState: Sendable, Equatable {
 
     // The feed is old after 3 days: the pipeline publishes daily, so a feed
     // this old means that the sync is stuck or that the publisher has not
-    // published, and the findings may be out of date. The Health tab says
+    // published, and the findings may be out of date. The status view says
     // which (dataCauses, ruling R297).
     // The Health page (feedAge) uses the same limit, and both places also
     // count an expired feed as old (dataIsOld), so the two never differ.
@@ -262,7 +262,7 @@ public enum IconState: Sendable, Equatable {
             screen.laterScanGaveNoOutput = true
         case .failed(let message):
             // The line says only that the scan failed; the engine's words
-            // can be long and technical, and they go to the Health tab
+            // can be long and technical, and they go to the status view
             // (R693).
             screen.footerError = Self.scanFailedLine
             screen.footerErrorDetail = message
@@ -488,9 +488,9 @@ public enum IconState: Sendable, Equatable {
     // (R676); the words and the part come from one decision, so they cannot
     // disagree.
     private static func warning(for output: ScanOutput, now: Date) -> (words: String, part: HealthPart)? {
-        // Old data is the rule of the Health tab (dataIsOld): older than 3
+        // Old data is the rule of the Health page (dataIsOld): older than 3
         // days, or past the signed end of the feed (R318), so the footer and
-        // the tab agree (R263). The words are the tab's age line
+        // the status view agree (R263). The words are the page's age line
         // (dataAgeWords), which says that the data is outdated when the feed
         // has expired before it is 3 days old, without the period that the
         // footer lines do not have.

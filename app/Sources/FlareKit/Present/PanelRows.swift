@@ -925,8 +925,8 @@ enum PanelMainButton: Equatable {
     /// "Scan Now" of the status view, when a scan can help (plan Task 11).
     case scanNow
     /// "Scanning…" of the status view while a scan runs, with the ring,
-    /// which turns only when `turns`: the words of the Health tab's button
-    /// then. It takes no press, as the ring of a check takes none.
+    /// which turns only when `turns`: the words that the button of the
+    /// Health tab had then. It takes no press, as the ring of a check takes none.
     case scanning(turns: Bool)
 
     /// takesPress says whether the button runs a press, so Return works:
@@ -1094,7 +1094,8 @@ extension Presenter {
 /// when a scan can help (`offers`, `offersScanNow`), as the main button,
 /// which Return presses; while a scan runs, "Scanning…" with the ring in
 /// its place, also when no scan could help, as the button of the Health tab
-/// showed it (`offersScan || scanning`). With a notice (the engine is
+/// showed it before plan Task 12, so a scan that the person started stays in
+/// sight until it ends. With a notice (the engine is
 /// missing) no scan can run, as ⌘R and the scan button of the header say,
 /// so there is no "Scan Now".
 func statusBar(offers: Bool, scanning: Bool, notice: Bool, reduceMotion: Bool) -> PanelActions {

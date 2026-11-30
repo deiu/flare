@@ -318,7 +318,7 @@ func onlyASummaryHidesItsBannerWhileThePopoverIsOpen(kind: NotificationKind, pan
     #expect(NotificationLook.of(kind, panelOpen: panelOpen) == NotificationLook(banner: banner))
 }
 
-// "Flare cannot see" opens the Health page and not the main view, from the
+// "Flare cannot see" opens the status view and not the main view, from the
 // app's own alert (a scan that gave no output) and from the engine's alert
 // (a scan that did) alike. A banner of several alerts that holds it names no
 // one place, so it stays an alert that opens the main view.

@@ -5,8 +5,8 @@ import Foundation
 /// check of one area takes fewer, because it scanned one area and its pane
 /// shows its result.
 public struct ResultSteps: Equatable {
-    /// Save the reasons of the scan with its time for the Health tab
-    /// (R592). A check never does: the Health tab keeps the reason line of
+    /// Save the reasons of the scan with its time for the status view
+    /// (R592). A check never does: the status view keeps the reason line of
     /// the last full scan (check again design, section 6).
     public var saveReasons: Bool
     /// Give the result to the presenter and to the teller. A failed or

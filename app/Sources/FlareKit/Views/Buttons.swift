@@ -24,23 +24,17 @@ struct FlareButtonStyle: ButtonStyle {
     /// a width of its own (the glyph buttons of the folder list in
     /// Settings, `ListBarButton`).
     let iconOnly: Bool
-    /// False for a control that shows progress while it is disabled (the
-    /// ring of "Scan now" in the Health tab): it is disabled for
-    /// the pointer and for VoiceOver but keeps its full opacity, so the
-    /// progress stays readable.
-    let dimsWhenDisabled: Bool
 
-    init(_ look: Look, size: Size = .regular, iconOnly: Bool = false, dimsWhenDisabled: Bool = true) {
+    init(_ look: Look, size: Size = .regular, iconOnly: Bool = false) {
         self.look = look
         self.size = size
         self.iconOnly = iconOnly
-        self.dimsWhenDisabled = dimsWhenDisabled
     }
 
     /// opacity gives how much of the button shows: a pressed one a little
-    /// less, a disabled one half, unless it shows progress.
-    static func opacity(isEnabled: Bool, isPressed: Bool, dimsWhenDisabled: Bool) -> Double {
-        if !isEnabled { return dimsWhenDisabled ? 0.5 : 1 }
+    /// less, a disabled one half.
+    static func opacity(isEnabled: Bool, isPressed: Bool) -> Double {
+        if !isEnabled { return 0.5 }
         return isPressed ? 0.75 : 1
     }
 
@@ -65,7 +59,7 @@ struct FlareButtonStyle: ButtonStyle {
                 .frame(minHeight: style.size.height)
                 .modifier(HoverFill(look: style.look.hoverLook, radius: style.size.radius, pressed: configuration.isPressed))
                 .contentShape(Rectangle())
-                .opacity(FlareButtonStyle.opacity(isEnabled: isEnabled, isPressed: configuration.isPressed, dimsWhenDisabled: style.dimsWhenDisabled))
+                .opacity(FlareButtonStyle.opacity(isEnabled: isEnabled, isPressed: configuration.isPressed))
         }
 
         private var foreground: Color {
@@ -137,9 +131,7 @@ enum ButtonFill: Equatable {
 /// pointer. `inset` draws the fill smaller than the label on every side (a
 /// glyph in a large hit area); `outset` draws it wider at its two sides and
 /// `outsetY` above and below (a link whose words touch its edges). None of
-/// them changes the layout, because the fill is a background. `active` false
-/// keeps the fill at rest, for a button that does nothing in its state but
-/// is not disabled, so that its words do not dim.
+/// them changes the layout, because the fill is a background.
 struct HoverFill: ViewModifier {
     let look: HoverLook
     let corners: RectangleCornerRadii
@@ -147,13 +139,12 @@ struct HoverFill: ViewModifier {
     var outset: CGFloat = 0
     var outsetY: CGFloat = 0
     var pressed = false
-    var active = true
 
     @State private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
 
     func body(content: Content) -> some View {
-        let fill = ButtonFill.of(look, hovered: hovering, pressed: pressed, enabled: isEnabled && active)
+        let fill = ButtonFill.of(look, hovered: hovering, pressed: pressed, enabled: isEnabled)
         content
             .background(
                 UnevenRoundedRectangle(cornerRadii: corners, style: .continuous)
@@ -168,7 +159,7 @@ struct HoverFill: ViewModifier {
             // over a button would keep the fill after the pointer left.
             // Each of these drops it; the next move over the button
             // lights it again.
-            .onChange(of: isEnabled && active) { _, on in
+            .onChange(of: isEnabled) { _, on in
                 if !on { hovering = false }
             }
             .onDisappear { hovering = false }
@@ -179,11 +170,10 @@ extension HoverFill {
     /// Makes the fill with one radius at its four corners.
     init(
         look: HoverLook, radius: CGFloat, inset: CGFloat = 0, outset: CGFloat = 0, outsetY: CGFloat = 0,
-        pressed: Bool = false, active: Bool = true
+        pressed: Bool = false
     ) {
         self.init(
-            look: look, corners: .all(radius), inset: inset, outset: outset, outsetY: outsetY, pressed: pressed,
-            active: active)
+            look: look, corners: .all(radius), inset: inset, outset: outset, outsetY: outsetY, pressed: pressed)
     }
 }
 
@@ -201,9 +191,9 @@ extension View {
     /// SwiftUI draws as a button.
     func hoverFill(
         _ look: HoverLook = .plain, radius: CGFloat = 6, inset: CGFloat = 0, outset: CGFloat = 0,
-        outsetY: CGFloat = 0, active: Bool = true
+        outsetY: CGFloat = 0
     ) -> some View {
-        modifier(HoverFill(look: look, radius: radius, inset: inset, outset: outset, outsetY: outsetY, active: active))
+        modifier(HoverFill(look: look, radius: radius, inset: inset, outset: outset, outsetY: outsetY))
     }
 
     /// hoverFill with its own corners, for one part of a split button.

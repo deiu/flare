@@ -22,8 +22,7 @@ struct FlareApp: App {
     // that opens a MenuBarExtra window from code (R794).
     var body: some Scene {
         // The Settings window opens only from a press of the person in Flare
-        // (the more menu or ⌘,, "Learn more", a click on the notification "Flare
-        // cannot see", "Add folders…" and the welcome window), always
+        // (the more menu or ⌘,, "Add folders…" and the welcome window), always
         // through `SettingsFront.open`, which shows the Dock icon while the
         // window is open and brings it to the front (R765). The "Settings…"
         // item that SwiftUI adds to the app menu skips it, but Flare is the
@@ -32,7 +31,7 @@ struct FlareApp: App {
         Settings {
             SettingsView(
                 navigation: model.settings, store: DefaultsChoiceStore(), teller: model.teller, login: model.login,
-                folders: model.folders, agent: model.agent, presenter: model.presenter,
+                folders: model.folders, agent: model.agent,
                 notificationsButton: model.notificationsButton,
                 timeChanged: model.summaryTimeChanged, scanOnChange: model.scanOnChangeChanged,
                 // A new choice of "Appearance" changes every window of the
@@ -40,9 +39,6 @@ struct FlareApp: App {
                 appearanceChanged: { AppearanceSetting.apply($0, to: NSApp) },
                 update: model.update
             )
-            // The Health tab's "Scan now" goes through the same scheduler
-            // as the panel's, so one scan runs at a time.
-            .environment(\.scanNow, ScanNowAction { [model] in model.scanNow() })
         }
         // With no MenuBarExtra scene (R794), SwiftUI shows the first scene at
         // launch when no other scene is presented, and that is Settings: a
@@ -577,8 +573,8 @@ final class AppModel: ObservableObject {
             // failed or locked one shows only in its pane.
             let steps = ResultSteps.of(result, reasons: reasons)
             // The reasons are saved with the scan's time before the screen
-            // changes, so the Health tab never shows the new scan with the
-            // reasons of the old one (R592).
+            // changes, so the status view of the panel never shows the new
+            // scan with the reasons of the old one (R592).
             if steps.saveReasons, case .output(let output) = result {
                 ScanReasonRecord(
                     generated: output.generated, reasons: ScanReason.allCases.filter { reasons.contains($0) }

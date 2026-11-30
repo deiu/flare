@@ -392,8 +392,8 @@ func dockerOffComesLastOnTheBottomLine(
 }
 
 // An expired feed is old data in the footer too, also before 3 days, so the
-// footer warns at the same rule as the Health tab's light and age line
-// (rulings R263 and R318). Before 3 days the words say that the data is
+// footer warns at the same rule as the light and the age line of the status
+// view (rulings R263 and R318). Before 3 days the words say that the data is
 // outdated, because an age such as "less than a day old" warns about
 // nothing (a short `manifest_valid_for`, R315). After 3 days the age words
 // stay. An end still to come changes nothing.
@@ -416,7 +416,7 @@ func anExpiredFeedWarnsAsOldData(name: String, feedDays: Double, expiresIn: Doub
     #expect(presenter.screen.footerWarning == "Part of the scan failed")
 }
 
-// The footer link opens the Health tab at the part that the footer line is
+// "Learn more" opens the status view at the part that the footer line is
 // about (R676), in the order of the warnings: the owner saw "Docker was not
 // running" and landed in another group of the not checked list. Docker off
 // is no footer warning now (controller ruling of 2026-11-16 on R693), so
@@ -476,7 +476,7 @@ func aPartThatThePageDoesNotShowGivesTheTop(
 }
 
 // A failed scan says so in one short line, because the bottom line of the
-// old popover had room for one, and its raw text goes to the Health tab, where
+// old popover had room for one, and its raw text goes to the status view, where
 // "Learn more" opens (R693). A locked scan says what happens in its own
 // words and has no raw text. The raw text stays with the line through every
 // later step that keeps the line: an Ignore, a check and a missed
