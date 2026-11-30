@@ -34,7 +34,7 @@ public func scanNotification(_ output: ScanOutput) -> NotificationContent? {
     // alert whose keys are in two things has a count of 2.
     if output.notifications.count == 1, let alert = output.notifications.first {
         // The engine's "Flare cannot see" alert is a health notice: its
-        // click opens the Health page (ruling R703).
+        // click opens the status view of the panel (ruling R703).
         return NotificationContent(
             id: "alert." + alert.vulnID, thread: "alerts",
             title: banner.title, body: banner.body, thingID: one,
@@ -85,7 +85,7 @@ public func summaryNotification(_ summary: SummaryOutput, things: [Thing]) -> No
 /// so the person reads one sentence for one problem. As in the engine's
 /// alert, the words give only the whole days since the last scan that
 /// finished, which the caller counts. It is a health notice, and its click
-/// opens the Health page (ruling R703).
+/// opens the status view of the panel (ruling R703).
 public func blindNotification(days: Int) -> NotificationContent {
     NotificationContent(
         id: "blind", thread: "health",
@@ -98,8 +98,8 @@ public func blindNotification(days: Int) -> NotificationContent {
 /// with an alert (ruling R182). The engine output has no thing ID on a
 /// notification. An alert with no keys has no thing, and its click opens
 /// the Urgent tab or the list of updates (scanNotification); the engine's blind
-/// alert is a health notice, and its click opens the Health page (ruling
-/// R703).
+/// alert is a health notice, and its click opens the status view of the
+/// panel (ruling R703).
 ///
 /// `things` is `allThings` of the output. The Docker group holds every key
 /// of its entries and sits before them, so it is skipped here, and a Docker

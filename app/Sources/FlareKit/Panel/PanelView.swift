@@ -38,6 +38,9 @@ public struct PanelView: View {
     let panelOpen: (Bool) -> Void
     let noCodeFolders: Bool
     let popover: (any PopoverControl)?
+    /// Where the app keeps the reasons of the last scan (R592), for the fact
+    /// "Why the last scan ran" of the status view; nil shows none.
+    let reasonStore: (any ChoiceStore)?
     /// Opens the window of the app's Settings scene (R193).
     @Environment(\.openSettings) private var openSettings
     /// SwiftUI's dismiss, which an open of Settings passes to
@@ -79,7 +82,7 @@ public struct PanelView: View {
         chromeAccess: ChromeAccessCheck? = nil,
         update: String? = nil, installUpdate: @escaping () -> Void = {},
         panelOpen: @escaping (Bool) -> Void = { _ in }, noCodeFolders: Bool = false,
-        popover: (any PopoverControl)? = nil
+        popover: (any PopoverControl)? = nil, reasonStore: (any ChoiceStore)? = nil
     ) {
         self.presenter = presenter
         self.model = model
@@ -101,6 +104,7 @@ public struct PanelView: View {
         self.panelOpen = panelOpen
         self.noCodeFolders = noCodeFolders
         self.popover = popover
+        self.reasonStore = reasonStore
     }
 
     public var body: some View {
@@ -139,28 +143,12 @@ public struct PanelView: View {
                 // that opened the panel resolves here (M15).
                 settleAndShow(model: model, checks: checks, presenter: presenter)
             })
-        // A click on "Flare cannot see" asks the model for the Health tab,
-        // and only a view can open the Settings window. The panel that the
-        // click opens may be made after the request, so the first check
-        // reads it too (R703). The open waits until the panel shows, at most
-        // about 1 second, so that it closes the panel; else the panel would
-        // open later on top of Settings (R765). Stage 2 shows the status
-        // view here in place of Settings (O3).
-        .onChange(of: model.healthRequested, initial: true) { _, requested in
-            guard requested else { return }
-            model.healthShown()
-            Task { @MainActor in
-                _ = await waitForPanel(
-                    shows: { popover?.shows() ?? true }, pause: { try? await Task.sleep(for: .milliseconds(50)) })
-                showHealth(at: .top)
-            }
-        }
         // A click on a notification that names a tab asks the model for it
         // (R788). The tab is the presenter's, so only this view can set it;
-        // the first check reads a request that came before the view, as for
-        // Health. The change is a choice of the person, as a click on a tab,
-        // so it goes through `pressTab`, which ends a held check result
-        // (R810).
+        // the first check reads a request that came before the view. The
+        // change is a choice of the person, as a click on a tab, so it goes
+        // through `pressTab`, which ends a held check result and closes the
+        // status view (R810).
         .onChange(of: model.requestedTab, initial: true) { _, requested in
             guard let requested else { return }
             model.requestedTab = nil
@@ -225,10 +213,9 @@ public struct PanelView: View {
                         canLaunchDocker: dockerLaunch != nil && dockerApp != nil, canOpenChrome: chromeAccess != nil,
                         output: presenter.output, now: now),
                     act: statusAct,
-                    // The line and "Learn more" open Settings only when the
-                    // panel has its navigation (stage 1, M17): with none,
-                    // the zone gets no open, and the line is plain words.
-                    openHealth: settings == nil ? nil : { showHealth(at: .top) })
+                    // The line opens and closes the status view of the pane
+                    // (plan Task 11), and looks pressed while it shows.
+                    press: { pressStatusLine(model: model) }, pressed: sight.statusShows)
             )
             .frame(width: PanelTheme.listWidth)
             Pane(
@@ -241,7 +228,7 @@ public struct PanelView: View {
                     pressTab(choice, model: model, checks: checks, presenter: presenter)
                 }, notice: notice, noCodeFolders: noCodeFolders, keys: sight.keys, submit: submit,
                 answered: { token in if submit?.token == token { submit = nil } },
-                editorLists: $editorLists)
+                editorLists: $editorLists, scanNow: scanNow, reasonStore: reasonStore)
         }
         // The keys of the list and of the app; the action bar and the note
         // of an Ignore hold their own (`PanelCommand.owner`).
@@ -289,7 +276,7 @@ public struct PanelView: View {
     /// statusAct does what the button of a message of the status zone says:
     /// it asks for notifications, launches the Docker.app that the panel
     /// found when it showed (R761), opens Full Disk Access (R766), or opens
-    /// the Health tab at the part of the message. The app to open is that
+    /// the status view at the part of the message (`pressLearnMore`). The app to open is that
     /// look-up of a fixed bundle ID, and the settings URL is a constant,
     /// never text of the feed or of a scan.
     private func statusAct(_ action: StatusAction) {
@@ -298,7 +285,7 @@ public struct PanelView: View {
         case .launchDocker:
             if let dockerApp { dockerLaunch?.launch(app: dockerApp) }
         case .openSettings: chromeAccess?.openSettings()
-        case .learnMore(let part): showHealth(at: part)
+        case .learnMore(let part): pressLearnMore(part, model: model)
         }
     }
 
@@ -309,15 +296,6 @@ public struct PanelView: View {
     private func showFolders() {
         settings?.tab = .folders
         openSettingsInFront()
-    }
-
-    /// showHealth opens the Settings window on the Health tab at `part`, for
-    /// "Learn more" of a message and a click on the status line (stage 1,
-    /// M17). The tab is set first, so the window opens on it and not on the
-    /// tab that the person saw last. The old popover had the same function.
-    private func showHealth(at part: HealthPart) {
-        settings?.tab = .health
-        presentSettings(at: part)
     }
 
     /// presentSettings opens the Settings window with its Health tab set to

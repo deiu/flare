@@ -4,10 +4,12 @@ import SwiftUI
 // plan of the two-part panel, Task 7; M17, R801). `statusLine` decides what
 // it shows; this file only draws it. A line of 40 points holds the lamp and
 // its words, or the scan words while a scan runs; a click on it opens the
-// Health tab of Settings at its top (stage 1; stage 2 makes it the status
-// view of the panel). A message has a box that grows with the sentence,
-// with its button under the sentence, because the messages of today are
-// longer than one line of the list (prototype `.q-foot.warn`, `.notice`).
+// status view of the pane, and a second click closes it (plan Task 11, the
+// prototype's `status`), and the line looks pressed while the view shows
+// (`.state[aria-pressed]`). A message has a box that grows with the
+// sentence, with its button under the sentence, because the messages of
+// today are longer than one line of the list (prototype `.q-foot.warn`,
+// `.notice`); the box looks pressed too while the view shows (`.notice.on`).
 // The note of an Ignore is not here: it shows above the action bar (O6).
 
 /// StatusZone draws one `StatusLine`.
@@ -17,14 +19,13 @@ struct StatusZone: View {
     /// person saw, so a state that changes between the draw and the click
     /// cannot change what the button does.
     let act: (StatusAction) -> Void
-    /// Opens the Health tab at its top, for a click on the line, or nil when
-    /// the panel has no Settings. It is the one value that says whether the
-    /// panel can open Settings, for the line and for "Learn more"
-    /// (`statusAction`), so the two never differ.
-    let openHealth: (() -> Void)?
-
-    /// True when the panel can open Settings (`openHealth`).
-    private var canLearnMore: Bool { openHealth != nil }
+    /// The click on the line: it opens or closes the status view
+    /// (`pressStatusLine`).
+    let press: () -> Void
+    /// The status view shows, so the line and the box of a message look
+    /// pressed. It is a value, not a closure that reads the model, because
+    /// SwiftUI skips the body of a view whose stored values did not change.
+    let pressed: Bool
     /// Reduce motion, as the slot read it: the ring of the scan words
     /// stands still then.
     let reduceMotion: Bool
@@ -41,9 +42,9 @@ struct StatusZone: View {
             case .scanning:
                 scanWords
             case .lamp(let tone, let words):
-                lineButton(help: "Open the Health page in Settings") {
+                lineButton {
                     Circle()
-                        .fill(lampColor(tone))
+                        .fill(tone.lampColor)
                         .frame(width: 7, height: 7)
                         .accessibilityHidden(true)
                     Text(words)
@@ -53,7 +54,7 @@ struct StatusZone: View {
                     if scanWordsAbove {
                         scanWords
                     }
-                    MessageBox(message: message, action: statusAction(message, canLearnMore: canLearnMore), act: act)
+                    MessageBox(message: message, action: statusAction(message), pressed: pressed, act: act)
                         .padding(.horizontal, 8)
                         .padding(.top, scanWordsAbove ? 0 : 8)
                         .padding(.bottom, 8)
@@ -70,7 +71,7 @@ struct StatusZone: View {
     /// scanWords is the line of a running scan: the ring of the header, which
     /// stands still with Reduce motion, and "Scanning…".
     private var scanWords: some View {
-        lineButton(help: "Open the Health page in Settings") {
+        lineButton {
             ScanRing(size: 13, lineWidth: 1.8, turning: !reduceMotion)
             Text(statusScanningWords)
         }
@@ -78,46 +79,55 @@ struct StatusZone: View {
 
     /// lineButton is the line of 40 points: a button of 28 points whose
     /// hover fill starts 6 points before the lamp, as the prototype's
-    /// `.state`, so the lamp sits 14 points from the edge. With no Settings
-    /// (no `openHealth`) the line is plain words: no hover, no tooltip and
-    /// no press, because it would open nothing.
-    @ViewBuilder
-    private func lineButton(help: String, @ViewBuilder content: () -> some View) -> some View {
-        if let openHealth {
-            Button(action: openHealth) {
-                HoverLine(content: content(), hovers: true)
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 8)
-            .frame(height: Self.lineHeight)
-            .help(help)
-        } else {
-            HoverLine(content: content(), hovers: false)
-                .padding(.horizontal, 8)
-                .frame(height: Self.lineHeight)
+    /// `.state`, so the lamp sits 14 points from the edge. It is a toggle:
+    /// its tooltip says what a click does now, and VoiceOver reads it as
+    /// selected while the status view shows.
+    private func lineButton(@ViewBuilder content: () -> some View) -> some View {
+        Button(action: press) {
+            HoverLine(content: content(), pressed: pressed)
         }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .frame(height: Self.lineHeight)
+        .help(StatusLineWords.help(statusShows: pressed))
+        .accessibilityAddTraits(pressed ? .isSelected : [])
     }
+}
 
+/// The colors of each tone: the one map that the lamp of the status line and
+/// the tile of the status view (`StatusPane.swift`) take, so the tile never
+/// has another color than the lamp.
+extension StatusTone {
     /// The lamp of each tone: green, warm ochre or red (prototype `.lamp`,
     /// `.lamp.warn`, `.lamp.bad`), and `t4` when the Health tab draws no
     /// light: a dot in the color of marks, which reads as no state in both
     /// schemes, as the tab shows no light then.
-    private func lampColor(_ tone: StatusTone) -> Color {
-        switch tone {
+    var lampColor: Color {
+        switch self {
         case .working: PanelTheme.ok
         case .aging: PanelTheme.aging
         case .attention: PanelTheme.attack
         case .quiet: PanelTheme.t4
         }
     }
+
+    /// The glyph of the tile of the status view: the color of the lamp,
+    /// except `t3` for the quiet tone. The glyph of 20 points is the only
+    /// sign of the tile's state, and `t4` is about 2.7 to 1 on the light
+    /// ground, under the 3 to 1 that a glyph with a meaning needs; the dot of
+    /// the lamp has its words beside it.
+    var tileColor: Color {
+        self == .quiet ? PanelTheme.t3 : lampColor
+    }
 }
 
 /// HoverLine is the content of the status line on its hover fill: the
-/// words in `t2`, cut at the end, because the line is one row. With
-/// `hovers` false it has no fill.
+/// words in `t2`, cut at the end, because the line is one row. While the
+/// status view shows (`pressed`) it has the accent tint and the words in
+/// `t1`, as the prototype's pressed `.state`.
 private struct HoverLine<Content: View>: View {
     let content: Content
-    let hovers: Bool
+    let pressed: Bool
     @State private var hovered = false
 
     var body: some View {
@@ -125,14 +135,15 @@ private struct HoverLine<Content: View>: View {
             content
         }
         .font(PanelTheme.font(.label))
-        .foregroundStyle(PanelTheme.t2)
+        .foregroundStyle(pressed ? PanelTheme.t1 : PanelTheme.t2)
         .lineLimit(1)
         .truncationMode(.tail)
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: 28)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hovers && hovered ? PanelTheme.hover : .clear))
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(pressed ? PanelTheme.accentTint : hovered ? PanelTheme.hover : .clear))
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .accessibilityElement(children: .combine)
@@ -141,10 +152,12 @@ private struct HoverLine<Content: View>: View {
 
 /// MessageBox is one message in its box (prototype `.notice`): the glyph in
 /// the tone of the message, the sentence in full, and the button under it.
-/// The box grows with the sentence, so no word is ever cut.
+/// The box grows with the sentence, so no word is ever cut. While the status
+/// view shows (`pressed`), the box has the accent tint (`.notice.on`).
 private struct MessageBox: View {
     let message: BottomMessage
     let action: StatusAction?
+    let pressed: Bool
     let act: (StatusAction) -> Void
 
     var body: some View {
@@ -172,7 +185,8 @@ private struct MessageBox: View {
         // The button of 24 points has room around its words, so the box ends
         // closer under it, as the prototype's padding of 5.
         .padding(.bottom, action == nil ? 8 : 5)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(PanelTheme.soft))
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous).fill(pressed ? PanelTheme.accentTint : PanelTheme.soft))
     }
 
     private func color(_ tone: MessageTone) -> Color {
@@ -221,9 +235,10 @@ struct StatusZoneSlot: View {
     let chromeAccess: ChromeAccessCheck?
     let inputs: StatusInputs
     let act: (StatusAction) -> Void
-    /// Opens the Health tab, or nil when the panel has no Settings
-    /// (`StatusZone.openHealth`).
-    let openHealth: (() -> Void)?
+    /// The click on the line (`StatusZone.press`).
+    let press: () -> Void
+    /// The status view shows (`StatusZone.pressed`).
+    let pressed: Bool
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.panelReduceMotion) private var renderReduceMotion
 
@@ -238,7 +253,7 @@ struct StatusZoneSlot: View {
                     let line = inputs.line(
                         notifications: notifications, dockerStarting: starting, chromeChecking: checking)
                     StatusZone(
-                        line: line, act: act, openHealth: openHealth,
+                        line: line, act: act, press: press, pressed: pressed,
                         reduceMotion: reduceMotion,
                         scanWordsAbove: statusScanWordsAbove(
                             line: line, scanning: inputs.screen.scanning, reduceMotion: reduceMotion))

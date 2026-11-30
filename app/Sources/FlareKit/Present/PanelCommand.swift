@@ -71,9 +71,11 @@ public enum PanelCommand: CaseIterable, Sendable {
     /// which has no "Ignore" (B11). ⌘Z needs the Undo of the note. ⌘R does
     /// not start a scan while one runs, as the scan button does not, or when
     /// no scan can run (a notice). ⌘, and ⌘Q work everywhere. Escape works
-    /// while there is something to leave, first the search, then the Ignored
-    /// list (M22); else it is off, so the panel's own `cancelOperation`
-    /// closes the panel, as today.
+    /// while there is something to leave, first the search, then the status
+    /// view, then the Ignored list (M22); else it is off, so the panel's own
+    /// `cancelOperation` closes the panel, as today. While the status view
+    /// shows, its bar has no "Ignore" and no "Check again", so ⌘I and ⌘K are
+    /// off, and Return is its "Scan Now" when it offers one.
     public func isEnabled(_ state: PanelKeyState) -> Bool {
         switch self {
         case .up, .down: state.hasRows
@@ -86,7 +88,7 @@ public enum PanelCommand: CaseIterable, Sendable {
         case .undo: state.canUndo && !state.searchFocused
         case .scanNow: !state.scanning && !state.notice
         case .settings, .quit: true
-        case .escape: state.searchShows || state.mode != .updates
+        case .escape: state.searchShows || state.statusShows || state.mode != .updates
         }
     }
 
@@ -171,6 +173,9 @@ public struct PanelKeyState: Equatable {
     var tabs = false
     /// What the list column shows.
     var mode: PanelModel.Mode = .updates
+    /// The status view shows in the pane (plan Task 11), which Escape
+    /// closes.
+    var statusShows = false
 
     /// submits says whether Return in the focused search field presses the
     /// main button of the bar, through the field's submit: the path of
@@ -181,10 +186,11 @@ public struct PanelKeyState: Equatable {
     /// bar gives this state with the buttons of `actions`, the action bar
     /// that the pane draws: the one rule of what the bar offers
     /// (`panelActions`, `goneActions`), so a key has no second copy of it.
-    /// The ring of a check that runs is no "Check again".
+    /// The ring of a check that runs is no "Check again", and "Scanning…"
+    /// is no main button (`takesPress`).
     func bar(_ actions: PanelActions) -> PanelKeyState {
         var state = self
-        state.mainButton = actions.main != nil
+        state.mainButton = actions.main?.takesPress ?? false
         state.canIgnore = actions.left.contains(.ignore)
         state.canCheck = actions.left.contains(.checkAgain)
         return state

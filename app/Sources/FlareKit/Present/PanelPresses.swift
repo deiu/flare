@@ -168,6 +168,10 @@ extension Presenter {
 func settleAndShow(model: PanelModel, checks: CheckController?, presenter: Presenter) {
     settlePanel(model, presenter: presenter)
     guard model.clicked != nil, panelShowsGone(presenter.screen.state), let id = model.takeClick() else { return }
+    // The person can open the status view between the click and this
+    // settle; the click asks the pane for its update, so the view closes for
+    // every target, also the Ignored list, which changes no pane by itself.
+    model.closeStatus()
     switch presenter.panelClickTarget(id) {
     case .row(let row, let tab, let entry):
         pressTab(tab, model: model, checks: checks, presenter: presenter)
@@ -274,11 +278,12 @@ func panelTabAfterPress(
 /// on the way out of an empty tab, a notification that names a tab, or the
 /// commit of a preview of the search: a step of the person, so it ends a held
 /// check result, as the tab bar of the old popover did, and no running check
-/// keeps its tab any more (`PanelModel.tabChosen`). It closes the search and
-/// leaves the Ignored list, as a tab does in the prototype (`tab()`): the
-/// person asks for the list of that tab.
+/// keeps its tab any more (`PanelModel.tabChosen`). It closes the status
+/// view and the search and leaves the Ignored list, as a tab does in the
+/// prototype (`tab()`): the person asks for the list of that tab.
 @MainActor
 func pressTab(_ tab: UrgencyTab, model: PanelModel, checks: CheckController?, presenter: Presenter) {
+    model.closeStatus()
     model.closeSearch()
     model.showUpdates()
     checks?.dismissHeld()
@@ -337,7 +342,11 @@ func commitPreview(_ pane: PaneSight, model: PanelModel, checks: CheckController
 
 /// pressStep is the key up or down (`command`): it takes the row of
 /// `panelStep` in the rows that the list draws (`sight.keyRows`), from the
-/// row that the list marks, or from the place of a gone result. A result of
+/// row that the list marks, or from the place of a gone result; under the
+/// status view, from the selection of the tab that the view covers
+/// (`PanelSight.stepFrom`), as with no status view. A key that works closes
+/// the status view, also at an edge where it moves no row, because the
+/// person asks for the list. A result of
 /// the search becomes the preview (`PanelModel.pickResult`), with no change
 /// of a tab, a selection or a held result (B10); a row of the tab is
 /// selected as a click does (`pressRow`), so a key ends a held result and
@@ -347,9 +356,11 @@ func commitPreview(_ pane: PaneSight, model: PanelModel, checks: CheckController
 func pressStep(
     _ command: PanelCommand, sight: PanelSight, model: PanelModel, checks: CheckController?, presenter: Presenter
 ) {
-    guard command.isEnabled(sight.keys),
-        let row = panelStep(command, rows: sight.keyRows, selection: sight.selection, gone: sight.gone)
-    else { return }
+    guard command.isEnabled(sight.keys) else { return }
+    model.closeStatus()
+    guard let row = panelStep(command, rows: sight.keyRows, selection: sight.stepFrom, gone: sight.gone) else {
+        return
+    }
     if row.result {
         model.pickResult(row.id)
     } else {
@@ -358,14 +369,15 @@ func pressStep(
 }
 
 /// pressEscape is the key Escape, in the order of M22: it closes the search
-/// first, then leaves the Ignored list. While it is off (`isEnabled`) the
-/// panel gets the key and closes, as today; the stage 2 status view comes
-/// between the two.
+/// first, then the status view, then leaves the Ignored list. While it is
+/// off (`isEnabled`) the panel gets the key and closes, as today.
 @MainActor
 func pressEscape(keys: PanelKeyState, model: PanelModel) {
     guard PanelCommand.escape.isEnabled(keys) else { return }
     if keys.searchShows {
         model.closeSearch()
+    } else if keys.statusShows {
+        model.closeStatus()
     } else if model.mode == .ignored {
         model.showUpdates()
     }
@@ -377,11 +389,15 @@ func pressEscape(keys: PanelKeyState, model: PanelModel) {
 /// and it closes the search as Escape does (`closeSearch`, R813, point 2),
 /// with no commit of the preview, so the next open, maybe hours later, shows
 /// the tab and its selection as they were before the search, and not the old
-/// words. The Ignored list and the selection of each tab stay (M14).
+/// words. The status view closes too, so a later open shows the updates;
+/// a click on "Flare cannot see" opens it again before the panel shows
+/// (`PanelModel.openHealth`). The Ignored list and the selection of each
+/// tab stay (M14).
 @MainActor
 func leavePanel(model: PanelModel, checks: CheckController?) {
     checks?.clear()
     model.closeSearch()
+    model.closeStatus()
 }
 
 /// PanelKeyEffects are the effects of the keys of the root that only a view
@@ -429,10 +445,19 @@ func pressKey(
 /// button, "Open in Claude", "Copy prompt"), whose effect only the bar has.
 enum PanelBarPress: Equatable {
     case ignore, checkAgain, showAgain, next, end
+    /// "Copy the technical details" and "Scan Now" of the bar of the status
+    /// view (plan Task 11).
+    case copyDetails, scanNow
 
-    /// The press of the main button `main`.
+    /// The press of the main button `main`. "Scanning…" takes no press; it
+    /// maps to "Scan Now", whose press does nothing while a scan runs
+    /// (`pressScanNow`), and its key is off (`PanelKeyState.bar`).
     init(main: PanelMainButton) {
-        self = main == .next ? .next : .end
+        switch main {
+        case .next: self = .next
+        case .end: self = .end
+        case .scanNow, .scanning: self = .scanNow
+        }
     }
 
     /// The press of the key `command` of the bar, with the main button of
@@ -464,7 +489,13 @@ enum PanelBarPress: Equatable {
 /// button, on the update of the pane or on the update that the pane keeps
 /// while its check runs, makes the row the person's choice (`pressPane`) and
 /// runs `effect` (it opens or copies). A press that does not fit what the pane shows does
-/// nothing. It does not decide what the bar offers: the bar draws only the
+/// nothing. "Copy the technical details" and "Scan Now" of the status view
+/// run `pressCopyDetails`, which gives its text to `copy` (the clipboard in
+/// the app; a test passes its own) and then runs `effect` (the "Copied" of
+/// the button), and `pressScanNow`, whose effect is the scan. While the
+/// status view shows, a press that comes with another pane (read before the
+/// view opened, in the same turn) does nothing, because the person does not
+/// see that bar. It does not decide what the bar offers: the bar draws only the
 /// buttons of `paneBar`, and a key of the bar is off without its button
 /// (`PanelKeyState.bar`). It gives the task of a press that waits for a
 /// controller (Ignore, Check again, Show again), else nil.
@@ -472,8 +503,15 @@ enum PanelBarPress: Equatable {
 @discardableResult
 func pressBar(
     _ press: PanelBarPress, pane: PaneSight, model: PanelModel, checks: CheckController?,
-    ignore: IgnoreController?, presenter: Presenter, now: Date, effect: () -> Void = {}
+    ignore: IgnoreController?, presenter: Presenter, now: Date, effect: () -> Void = {},
+    copy: (String) -> Void = { _ in }
 ) -> Task<Void, Never>? {
+    // A pane read before the status view opened (a press in the same turn as
+    // the open) is a bar that the person no longer sees: only the bar of the
+    // status view acts while it shows (plan Task 11).
+    if model.status != nil {
+        guard case .status = pane.shown else { return nil }
+    }
     let commit = { commitPreview(pane, model: model, checks: checks, presenter: presenter) }
     switch (press, pane.shown) {
     case (.ignore, .update(let thing)):
@@ -507,6 +545,11 @@ func pressBar(
         pressHeldNext(model: model, checks: checks, presenter: presenter)
     case (.next, .gone), (.next, .noDockerEntryLeft):
         model.moveOn(tab: pane.tab)
+    case (.copyDetails, .status):
+        pressCopyDetails(presenter: presenter, now: now, copy: copy)
+        effect()
+    case (.scanNow, .status):
+        pressScanNow(presenter: presenter, scan: effect)
     case (.end, _) where pane.shown.thing != nil:
         // The end button acts on the update of the pane, also on the update
         // that the pane keeps while its check runs: the bar draws it there by
@@ -583,6 +626,9 @@ func pressHeldNext(model: PanelModel, checks: CheckController, presenter: Presen
 func pressRow(
     _ id: Thing.ID, tab: UrgencyTab, model: PanelModel, checks: CheckController?, presenter: Presenter
 ) {
+    // A click on a row asks the pane for that row, also on the row that the
+    // status view covers, so the view closes first (plan Task 11).
+    model.closeStatus()
     let heldRow = checks?.held.map { $0.id == id && $0.tab == tab } ?? false
     let rows = panelOutputRows(presenter)[tab]
     if heldRow, rows?.contains(id) != true {
@@ -807,4 +853,75 @@ func pressShowAgain(_ row: IgnoredRow, ignore: IgnoreController, presenter: Pres
     } else if let item = presenter.screen.ignored.first(where: { $0.id == row.id }) {
         await ignore.showAgain(item)
     }
+}
+
+// MARK: The status view (plan Task 11)
+
+/// pressStatusLine is the click on the status line at the bottom of the list
+/// (the lamp, or "Scanning…"): it opens the status view at its top, and a
+/// second click closes it, a toggle (the prototype's `status`). The view is a
+/// look (R813): it changes no selection, ends no held result and no kept
+/// pane, and moves no tab, so after the close the pane shows what it showed.
+@MainActor
+func pressStatusLine(model: PanelModel) {
+    if model.status == nil {
+        model.openStatus(at: .top)
+    } else {
+        model.closeStatus()
+    }
+}
+
+/// pressLearnMore is "Learn more" of a message of the status zone: it opens
+/// the status view at the part of the message (`learnMorePart`), whose row
+/// opens and comes into sight (`statusAsk`), also when the view shows
+/// already.
+@MainActor
+func pressLearnMore(_ part: HealthPart, model: PanelModel) {
+    model.openStatus(at: part)
+}
+
+/// pressStatusRow is a click on a row of the status view that opens: it
+/// opens the row in place to its raw lines, or closes it. It reads the rows
+/// that show open now (`statusShownRows`), so a row that "Learn more" opened
+/// closes at the first click.
+@MainActor
+func pressStatusRow(_ row: HealthRow, model: PanelModel, presenter: Presenter) {
+    guard let state = model.status else { return }
+    var rows = statusShownRows(state, page: healthPage(presenter.output), scanFailed: presenter.screen.scanFailed)
+    if rows.contains(row) {
+        rows.remove(row)
+    } else {
+        rows.insert(row)
+    }
+    model.setStatusRows(rows)
+}
+
+/// statusRevealed is what the pane does once it brought the asked part of
+/// the status view into sight: the rows that show open stay open, and the
+/// asked part is taken in, so a later scan that changes the page moves
+/// nothing and the next ask scrolls again.
+@MainActor
+func statusRevealed(model: PanelModel, presenter: Presenter) {
+    guard let state = model.status, state.asked != nil else { return }
+    model.setStatusRows(
+        statusShownRows(state, page: healthPage(presenter.output), scanFailed: presenter.screen.scanFailed))
+}
+
+/// pressCopyDetails is "Copy the technical details" of the status view: it
+/// makes the text at the press, with the lines of that moment
+/// (`technicalDetails`), and gives it to `copy`, the clipboard of this Mac in
+/// the app. The text goes nowhere else.
+@MainActor
+func pressCopyDetails(presenter: Presenter, now: Date, copy: (String) -> Void) {
+    copy(technicalDetails(page: healthPage(presenter.output), screen: presenter.screen, now: now))
+}
+
+/// pressScanNow is "Scan Now" of the status view: it starts a scan through
+/// `scan`, the app's scheduler, unless a scan runs already, as the button of
+/// the Health tab did. The bar offers it only when a scan can help
+/// (`statusBar`). It does not close the status view, which shows the scan.
+@MainActor
+func pressScanNow(presenter: Presenter, scan: () -> Void) {
+    guard !presenter.screen.scanning else { return }
+    scan()
 }

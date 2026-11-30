@@ -1,14 +1,10 @@
 /// waitForPanel waits until `shows` says that Flare's panel shows, with
 /// `pause` between two checks, at most `maxPauses` pauses, and says whether
-/// the panel showed. A click on "Flare cannot see" asks for the Health tab
-/// and then opens the panel a turn later, so the view of the panel can see
-/// the request before the panel shows. Settings must open after the panel
-/// shows: the open closes the panel first (R765), and a panel that opens
-/// after that would cover the Settings window. When the panel never shows (the
-/// menu bar icon had no place on a screen, R794), the caller still opens
-/// Settings after the bound, but only when the view of the panel exists.
-/// Before the first show no view exists, so the request waits for the next
-/// open.
+/// the panel showed. `MenuBarController` uses it for a show before the menu
+/// bar item has its place (the pending show and its retry, R794). Before
+/// plan Task 11 the open of the Health tab of Settings after a click on
+/// "Flare cannot see" used it too; that click now shows the status view of
+/// the panel, which needs no wait.
 @MainActor
 public func waitForPanel(shows: () -> Bool, pause: () async -> Void, maxPauses: Int = 20) async -> Bool {
     for _ in 0..<maxPauses {

@@ -448,25 +448,95 @@ fileprivate func eachNotificationClickResolvesAtTheNextSettle(row: ClickRow) asy
     #expect(walk.stable, "\(row.name)")
 }
 
-// A click on the alert "Flare cannot see" asks for the Health tab, drops a
-// tab request and a click on one update of earlier clicks, and shows the
-// updates behind Settings, until the panel says that it took the request
-// (R703, R765). The rows of `aClickOnABlindAlertAsksForTheHealthPage` of the
-// popover's router.
+// A click on the alert "Flare cannot see" opens the status view at its top
+// (plan Task 11, R703), drops a tab request and a click on one update of
+// earlier clicks, closes the search and shows the updates in the list. The
+// rows of `aClickOnABlindAlertAsksForTheHealthPage` of the popover's router;
+// the model keeps the view until the panel shows it, because the model
+// lives for the whole app.
 @MainActor
-@Test func aClickOnABlindAlertAsksThePanelForTheHealthPage() {
+@Test func aClickOnABlindAlertOpensTheStatusView() {
     let model = PanelModel()
     model.showIgnored()
     model.show(tab: .high)
-    model.showIgnored()
+    model.openSearch()
     model.show(thing: "app|chrome")
+    model.openSearch()
+    model.showIgnored()
     model.openHealth()
-    #expect(model.healthRequested)
+    #expect(model.status == StatusViewState(open: [], asked: .top))
     #expect(model.requestedTab == nil)
     #expect(model.clicked == nil)
+    #expect(model.search == nil)
     #expect(model.mode == .updates)
-    model.healthShown()
-    #expect(!model.healthRequested)
+}
+
+// The state of the status view (plan Task 11): it opens at a part and keeps
+// the rows that the person opened when a second part is asked for; the
+// search and the status view never show together, because the pane shows
+// one thing; a click on a notification closes it; a change of the list
+// column (the Ignored list and back) keeps it, because the pane does not
+// change; the rows are set only while it shows.
+@MainActor
+@Test(arguments: [
+    "an open asks for its part",
+    "a second ask keeps the open rows",
+    "the rows take the ask in",
+    "a closed view takes no rows",
+    "the search closes it",
+    "it closes the search",
+    "a click on an update closes it",
+    "a click on a tab closes it",
+    "the Ignored list keeps it",
+])
+func theStatusViewOpensAndCloses(row: String) {
+    let model = PanelModel()
+    let errors = HealthRow.problem("errors")
+    switch row {
+    case "an open asks for its part":
+        model.openStatus(at: .failedAreas)
+        #expect(model.status == StatusViewState(open: [], asked: .failedAreas))
+        model.closeStatus()
+        #expect(model.status == nil)
+    case "a second ask keeps the open rows":
+        model.openStatus(at: .top)
+        model.setStatusRows([errors])
+        model.openStatus(at: .notChecked(reason: "r"))
+        #expect(model.status == StatusViewState(open: [errors], asked: .notChecked(reason: "r")))
+    case "the rows take the ask in":
+        model.openStatus(at: .top)
+        model.setStatusRows([errors])
+        #expect(model.status == StatusViewState(open: [errors], asked: nil))
+    case "a closed view takes no rows":
+        model.setStatusRows([errors])
+        #expect(model.status == nil)
+    case "the search closes it":
+        model.openStatus(at: .top)
+        model.openSearch()
+        #expect(model.status == nil)
+        #expect(model.search != nil)
+    case "it closes the search":
+        model.openSearch()
+        model.openStatus(at: .top)
+        #expect(model.search == nil)
+        #expect(model.status != nil)
+    case "a click on an update closes it":
+        model.openStatus(at: .top)
+        model.show(thing: "a")
+        #expect(model.status == nil)
+    case "a click on a tab closes it":
+        model.openStatus(at: .top)
+        model.show(tab: .low)
+        #expect(model.status == nil)
+    case "the Ignored list keeps it":
+        model.openStatus(at: .top)
+        model.showIgnored()
+        #expect(model.status != nil)
+        model.showUpdates()
+        #expect(model.status != nil)
+    default:
+        Issue.record("no row \(row)")
+    }
 }
 
 /// PressRow is one row of the table of `checkStarted`.

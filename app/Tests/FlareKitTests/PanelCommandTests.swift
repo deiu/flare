@@ -66,7 +66,8 @@ private func state(_ change: (inout PanelKeyState) -> Void = { _ in }) -> PanelK
     "⌘Z needs the Undo of the note",
     "⌘R not while scanning or with a notice",
     "⌘, and ⌘Q always",
-    "Escape: the search, then the Ignored list, else the panel",
+    "the bar of the status view: Return is Scan Now, never Scanning",
+    "Escape: the search, then the status view, then the Ignored list, else the panel",
 ])
 func eachKeyWorksOnlyWhereItCan(row: String) throws {
     switch row {
@@ -165,11 +166,23 @@ func eachKeyWorksOnlyWhereItCan(row: String) throws {
         for command in [PanelCommand.settings, .quit] {
             #expect(command.isEnabled(nothing) && command.isEnabled(everything), "\(command)")
         }
+    case "the bar of the status view: Return is Scan Now, never Scanning":
+        // Plan Task 11: the bar has no "Ignore" and no "Check again", so ⌘I
+        // and ⌘K are off; Return presses "Scan Now", and "Scanning…" takes
+        // no press, as the ring of a check takes none.
+        let offered = state().bar(statusBar(offers: true, scanning: false, notice: false, reduceMotion: false))
+        #expect(PanelCommand.mainButton.isEnabled(offered))
+        #expect(!PanelCommand.ignore.isEnabled(offered) && !PanelCommand.checkAgain.isEnabled(offered))
+        let scanning = state().bar(statusBar(offers: true, scanning: true, notice: false, reduceMotion: false))
+        #expect(!PanelCommand.mainButton.isEnabled(scanning))
+        let none = state().bar(statusBar(offers: false, scanning: false, notice: false, reduceMotion: false))
+        #expect(!PanelCommand.mainButton.isEnabled(none))
     default:
         // With nothing to leave the key is off, so the panel takes it
         // and closes, as today (`MenuPanel.cancelOperation`).
         #expect(!PanelCommand.escape.isEnabled(state()))
         #expect(PanelCommand.escape.isEnabled(state { $0.searchShows = true }))
+        #expect(PanelCommand.escape.isEnabled(state { $0.statusShows = true }))
         #expect(PanelCommand.escape.isEnabled(state { $0.mode = .ignored }))
     }
 }

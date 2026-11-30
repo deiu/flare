@@ -115,8 +115,8 @@ func theNextPanelShowAfterThePressChecksTheMacOnce(
 
 // The panel runs the check from its panel-show hook, with the reasons of
 // the output that it shows, and its status zone follows the controller:
-// "Open Settings" with a controller, none with no controller and no
-// Settings, the waiting words while the check runs, and the button again
+// "Open Settings" with a controller, "Learn more" with no controller, the
+// waiting words while the check runs, and the button again
 // when the check ends with the folder still blocked (R766, R768). The
 // press goes through the controller, and the hosted panel's first appear is
 // the panel show.
@@ -129,15 +129,25 @@ func theNextPanelShowAfterThePressChecksTheMacOnce(
     let rig = AccessRig()
     let gate = Gate()
     rig.checker.gate = gate
-    // The waiting zone is the waiting words with no button. The reference
-    // draws those words through the "Learn more" branch with no Settings,
-    // so it has no button and does not share the branch of the waiting
-    // state that it checks. Its height is the band that every picture takes.
+    // The waiting zone is the waiting words with no button. Its pixels come
+    // from the waiting message drawn alone, which shares the branch of the
+    // state that it checks; so the proof that it has no button comes from
+    // another branch of `statusAction`: the same words with "Open Settings"
+    // make a taller box, because the button sits under the sentence. The
+    // message of a Docker that starts is no reference, because it shares
+    // the branch of the waiting message. Its height is the band that every
+    // picture takes.
     let waiting = try await zoneAlone(
         .message(
             .notChecked(
                 words: BottomLineWords.chromeChecking, part: .notChecked(reason: "browser_data_not_readable"),
-                access: .learnMore)))
+                access: .checking)))
+    let withButton = try await zoneAlone(
+        .message(
+            .notChecked(
+                words: BottomLineWords.chromeChecking, part: .notChecked(reason: "browser_data_not_readable"),
+                access: .openSettings)))
+    #expect(waiting.height < withButton.height, "the waiting zone has a button")
     let zone = PanelRegion.statusZone(height: waiting.height)
 
     let noController = await HostedPanel(PanelView(presenter: presenter, model: PanelModel(), now: now, scanNow: {}))

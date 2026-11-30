@@ -405,7 +405,9 @@ private struct EntryButton: View {
             .padding(.horizontal, 9)
             .frame(height: 24)
             .accessibilityElement(children: .combine)
-        case .showAgain:
+        case .showAgain, .copyDetails:
+            // An entry has neither: "Show again" is in the list of its
+            // ignored entries, and the details are the status view's.
             EmptyView()
         }
     }

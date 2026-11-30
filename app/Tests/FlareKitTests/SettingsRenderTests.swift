@@ -694,7 +694,7 @@ func theHealthTabOpensARowInPlace(scheme: ColorScheme) async throws {
 /// healthPresenter gives a presenter that shows the case `output` of
 /// theHealthTabRenders, and the time to draw it at.
 @MainActor
-private func healthPresenter(_ output: String) throws -> (Presenter, Date) {
+func healthPresenter(_ output: String) throws -> (Presenter, Date) {
     let presenter = Presenter()
     var now = Date(timeIntervalSince1970: 1_793_000_000)
     var scan: ScanOutput?
@@ -772,7 +772,7 @@ func healthOutput(
 
 /// healthProblemsOutput is a scan with something in every part of the
 /// Health tab. The feed is 5 days old, so the age turns warm.
-private func healthProblemsOutput() throws -> ScanOutput {
+func healthProblemsOutput() throws -> ScanOutput {
     var notChecked: [[String: String]] = (1...7).map {
         ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
          "location": "/Applications/Tool \($0).app", "reason": "not_in_mapping"]

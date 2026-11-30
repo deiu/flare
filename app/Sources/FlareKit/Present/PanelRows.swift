@@ -908,6 +908,9 @@ enum PanelLeftButton: Equatable {
     case checking(turns: Bool)
     /// "Show again" of a gone update that is ignored (R734).
     case showAgain
+    /// "Copy the technical details" of the status view (plan Task 11), with
+    /// "Copied" for 2 seconds after a press.
+    case copyDetails
 }
 
 /// PanelMainButton is the main button at the right of the action bar, with
@@ -919,6 +922,19 @@ enum PanelMainButton: Equatable {
     /// "Next" (`CheckWords.next`): after a result that ends the update, or
     /// on a gone result.
     case next
+    /// "Scan Now" of the status view, when a scan can help (plan Task 11).
+    case scanNow
+    /// "Scanning…" of the status view while a scan runs, with the ring,
+    /// which turns only when `turns`: the words of the Health tab's button
+    /// then. It takes no press, as the ring of a check takes none.
+    case scanning(turns: Bool)
+
+    /// takesPress says whether the button runs a press, so Return works:
+    /// every main button but "Scanning…".
+    var takesPress: Bool {
+        if case .scanning = self { return false }
+        return true
+    }
 }
 
 /// PanelActions is what the action bar of the pane shows.
@@ -1037,7 +1053,7 @@ extension Presenter {
     /// view).
     func paneBar(
         _ shown: PaneShown, held: HeldCard?, checks: CheckController?, canIgnore: Bool,
-        end: (Thing, ShownDockerGroup?) -> CardEndButton, reduceMotion: Bool, now: Date
+        end: (Thing, ShownDockerGroup?) -> CardEndButton, reduceMotion: Bool, now: Date, notice: Bool = false
     ) -> PanelActions {
         if let thing = shown.thing {
             let offer = paneOffer(for: shown, canIgnore: canIgnore, canCheck: checks != nil)
@@ -1053,6 +1069,11 @@ extension Presenter {
                 reduceMotion: reduceMotion)
         case .noDockerEntryLeft(_, let gone):
             return noDockerEntryActions(gone: gone)
+        case .status:
+            let reading = healthReading(page: healthPage(output), screen: screen, now: now)
+            return statusBar(
+                offers: offersScanNow(page: reading.page, problems: reading.problems, now: now),
+                scanning: screen.scanning, notice: notice, reduceMotion: reduceMotion)
         case .update, .checking, .empty, .notice, .firstScan, .needsUpdate, .allClear, .nothing:
             return PanelActions(left: [], main: nil)
         }
@@ -1066,6 +1087,26 @@ extension Presenter {
             id: id, shown: lastShown(id), output: output, askedBack: askedBack, check: checks?.state(for: id),
             checkDecidedAt: checks?.decidedAt(for: id))
     }
+}
+
+/// statusBar gives the action bar of the status view (plan Task 11):
+/// "Copy the technical details" always, and at the right "Scan Now" only
+/// when a scan can help (`offers`, `offersScanNow`), as the main button,
+/// which Return presses; while a scan runs, "Scanning…" with the ring in
+/// its place, also when no scan could help, as the button of the Health tab
+/// showed it (`offersScan || scanning`). With a notice (the engine is
+/// missing) no scan can run, as ⌘R and the scan button of the header say,
+/// so there is no "Scan Now".
+func statusBar(offers: Bool, scanning: Bool, notice: Bool, reduceMotion: Bool) -> PanelActions {
+    let main: PanelMainButton?
+    if notice {
+        main = nil
+    } else if scanning {
+        main = .scanning(turns: !reduceMotion)
+    } else {
+        main = offers ? .scanNow : nil
+    }
+    return PanelActions(left: [.copyDetails], main: main)
 }
 
 /// goneActions gives the action bar of a gone result (R734, M13). An ignored
@@ -1315,8 +1356,16 @@ struct PanelSight {
     /// The rows of the groups, in their order.
     let rows: [Thing.ID]
     /// The row that the list marks: the preview while results show, else
-    /// the selection of the tab (`panelSelection`).
+    /// the selection of the tab (`panelSelection`); none while the status
+    /// view shows.
     let selection: Thing.ID?
+    /// The row from which up and down step (`panelStep`): the row that the
+    /// list marks, and under the status view the selection of the tab that
+    /// the view covers, so a step acts as with no status view.
+    let stepFrom: Thing.ID?
+    /// The status view shows in the pane (plan Task 11): the status line
+    /// looks pressed.
+    let statusShows: Bool
     /// What the pane shows, and for which tab and row.
     let pane: PaneSight
     /// The rows of up and down (`panelKeyRows`).
@@ -1356,6 +1405,8 @@ struct PaneSight {
     var row: Thing.ID? {
         switch shown {
         case .update(let thing), .checking(let thing): row(showing: thing)
+        // The status view acts on no row: a press there claims none.
+        case .status: nil
         default: selection
         }
     }
@@ -1401,6 +1452,9 @@ enum PaneShown {
     /// Nothing: the results of a scan list rows, and no row is selected
     /// yet (the moment before the first settle).
     case nothing
+    /// The status view (plan Task 11, O3), which covers every other pane
+    /// while it shows, in every state of the screen.
+    case status
 
     /// thing is the update of a pane of one update: the selected update, or
     /// the update that the pane keeps while its check runs; nil for every
@@ -1497,8 +1551,10 @@ extension Presenter {
     /// the preview (`panelPreview`) and the pane shows that update in its tab
     /// as the output lists it, with no held result and no kept pane, which
     /// show again when the search closes (B10). With no match the pane shows
-    /// nothing and has no bar, so no key of the bar acts. `PanelView` draws
-    /// it, and the walks of the tests read it.
+    /// nothing and has no bar, so no key of the bar acts. While the status
+    /// view shows, the pane is the status view (`.status`), before every
+    /// other pane, and the list marks no row. `PanelView` draws it, and the
+    /// walks of the tests read it.
     func panelSight(model: PanelModel, held: HeldCard?, notice: Bool, searchFocused: Bool = false) -> PanelSight {
         let tab = panelTab(held: held, shown: shownTab, kept: model.keptTab)
         let groups = panelGroups(of: tab, held: held, presses: model.presses)
@@ -1535,9 +1591,22 @@ extension Presenter {
             searchFocused: searchFocused, scanning: screen.scanning, notice: notice, mode: model.mode)
         let raised: UrgencyTab?
         if case .off = search { raised = tab } else { raised = nil }
+        // The status view covers the pane of the tab, in every state of the
+        // screen (plan Task 11). It is a look: the list marks no row, and the
+        // pane under it, with its selection, its held result and its gone
+        // result, stays as it is, so up and down step from that selection
+        // and from the place of that gone result, and the pane shows it
+        // again when the view closes.
+        let statusShows = model.status != nil
+        let shownPane =
+            statusShows
+            ? PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: .status, preview: nil) : pane
+        var statusKeys = keys
+        statusKeys.statusShows = statusShows
         return PanelSight(
             list: list, offer: offer, searchShows: searchShows, search: search, tab: tab, raisedTab: raised,
-            groups: groups, rows: rows, selection: pane.selection, pane: pane, keyRows: keyRows, gone: gone, keys: keys)
+            groups: groups, rows: rows, selection: shownPane.selection, stepFrom: pane.selection,
+            statusShows: statusShows, pane: shownPane, keyRows: keyRows, gone: gone, keys: statusKeys)
     }
 
     /// panePreview gives the pane of the result `preview` of the search: the

@@ -176,7 +176,7 @@ func renderPanel(
 
 /// zoneAlone draws `line` in the status zone alone, at the width of the list
 /// column without its edge line, on the ground of the list, under the dark
-/// look, with no Settings (so no "Learn more"), and gives its pixels and its
+/// look, with the status view closed, and gives its pixels and its
 /// height, so a test compares it with the band of a hosted panel
 /// (`PanelRegion.statusZone`).
 @MainActor
@@ -184,7 +184,7 @@ func zoneAlone(_ line: StatusLine) async throws -> (pixels: Data, height: CGFloa
     let width = PanelTheme.listWidth - 1
     let hosting = NSHostingView(
         rootView: StatusZone(
-            line: line, act: { _ in }, openHealth: nil, reduceMotion: false,
+            line: line, act: { _ in }, press: {}, pressed: false, reduceMotion: false,
             scanWordsAbove: false)
             .frame(width: width)
             .fixedSize(horizontal: false, vertical: true)

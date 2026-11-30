@@ -16,7 +16,9 @@ import SwiftUI
 // open button only opens an app, the App Store or System Settings, "Open in
 // Claude" only fills the prompt into Claude Desktop, which sends nothing
 // until the person presses Return there, and a prompt is made and copied
-// only on a press (inventory-stays-on-the-mac).
+// only on a press (inventory-stays-on-the-mac). The bar of the status view
+// (plan Task 11, `statusBar`) has "Copy the technical details" on the left
+// and "Scan Now" as its main button, or "Scanning…" while a scan runs.
 
 /// ActionBar is the bar of the actions of one update or one gone result.
 struct ActionBar: View {
@@ -39,16 +41,19 @@ struct ActionBar: View {
     let submit: PanelSubmit?
     /// Tells the root that the bar answered the request of this token.
     let answered: (Int) -> Void
+    /// Starts a scan, for "Scan Now" of the status view (`pressScanNow`).
+    let scanNow: () -> Void
 
-    /// "Copied" for 2 seconds after "Copy prompt" or a press of "Open in
-    /// Claude" that could only copy (R691). The bar is drawn again for each
+    /// "Copied" for 2 seconds after "Copy prompt", a press of "Open in
+    /// Claude" that could only copy, or "Copy the technical details" (R691). The bar is drawn again for each
     /// update (the pane gives it the update's ID), so a step to the next
     /// update never shows the copied words of the one before.
     private var copied = CopiedFlag(for: .seconds(2))
 
     init(
         actions: PanelActions, prompt: Thing? = nil, press: @escaping (PanelBarPress, () -> Void) -> Void,
-        keys: PanelKeyState, row: PanelSubmitKey?, submit: PanelSubmit?, answered: @escaping (Int) -> Void
+        keys: PanelKeyState, row: PanelSubmitKey?, submit: PanelSubmit?, answered: @escaping (Int) -> Void,
+        scanNow: @escaping () -> Void = {}
     ) {
         self.actions = actions
         self.prompt = prompt
@@ -57,6 +62,7 @@ struct ActionBar: View {
         self.row = row
         self.submit = submit
         self.answered = answered
+        self.scanNow = scanNow
     }
 
     var body: some View {
@@ -122,6 +128,13 @@ struct ActionBar: View {
         case .showAgain:
             GhostButton(words: CheckWords.showAgain, symbol: "eye") { run(.showAgain) }
                 .help("Stop ignoring this item")
+        case .copyDetails:
+            // The words of the Health tab's button; "Copied" in their place
+            // for 2 seconds, as the prototype's button.
+            GhostButton(
+                words: copied.isOn ? CopyLabel.copied : "Copy the technical details",
+                symbol: copied.isOn ? "checkmark" : "doc.on.doc"
+            ) { run(.copyDetails) }
         }
     }
 
@@ -132,6 +145,21 @@ struct ActionBar: View {
                 .help("Show the next item")
         case .end(let end):
             endButton(end)
+        case .scanNow:
+            PrimaryButton(words: "Scan Now", symbol: "arrow.clockwise") { run(.scanNow) }
+        case .scanning(let turns):
+            // A scan runs: the ring and the words of the Health tab's button
+            // then, with no press, as "Checking…" of a check.
+            HStack(spacing: 6) {
+                ScanRing(size: 13, lineWidth: 1.8, turning: turns)
+                    .frame(width: 15)
+                Text(statusScanningWords)
+                    .font(PanelTheme.font(.small, .medium))
+            }
+            .foregroundStyle(PanelTheme.t2)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .accessibilityElement(children: .combine)
         }
     }
 
@@ -140,11 +168,17 @@ struct ActionBar: View {
     /// button for the main button (`endEffect`). "Open in Claude" and "Copy
     /// prompt" show "Copied" when they copy, also after Return.
     private func run(_ barPress: PanelBarPress) {
-        guard barPress == .end else {
+        switch barPress {
+        case .end:
+            if case .end(let end) = actions.main { press(.end) { endEffect(end)() } }
+        case .copyDetails:
+            // The press copies the text that it made; the bar shows "Copied".
+            press(.copyDetails) { copied.show() }
+        case .scanNow:
+            press(.scanNow) { scanNow() }
+        case .ignore, .checkAgain, .showAgain, .next:
             press(barPress) {}
-            return
         }
-        if case .end(let end) = actions.main { press(.end) { endEffect(end)() } }
     }
 
     /// endEffect is what the end button `end` does once the press made its

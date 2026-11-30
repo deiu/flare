@@ -1258,6 +1258,7 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
         case .needsUpdate: "needs update"
         case .allClear: "all clear"
         case .nothing: "nothing"
+        case .status: "status"
         }
     }
     let rows: [(String, Thing.ID?, Thing?, Thing.ID?, Screen.State, [Thing.ID], String)] = [
@@ -1789,4 +1790,91 @@ func aClickOnAnEntryOpensItOrClosesIt(name: String, open: String?, entry: String
     for (name, held, kept, want) in rows {
         #expect(panelTab(held: held, shown: .high, kept: kept) == want, "\(name)")
     }
+}
+
+// MARK: The status view (plan Task 11)
+
+// The bar of the status view: "Copy the technical details" always; "Scan
+// Now" as the main button only when a scan can help; "Scanning…" with the
+// ring while a scan runs, also when no scan could help, as the Health tab's
+// button (`offersScan || scanning`), still with Reduce motion; and no scan
+// button with a notice, where no scan can run.
+@Test(arguments: [
+    ("a scan can help", true, false, false, false, PanelMainButton?.some(.scanNow)),
+    ("no scan can help", false, false, false, false, nil),
+    ("a scan runs", true, true, false, false, .scanning(turns: true)),
+    ("a scan runs where no scan could help", false, true, false, false, .scanning(turns: true)),
+    ("a scan runs with Reduce motion", true, true, false, true, .scanning(turns: false)),
+    ("a notice", true, false, true, false, nil),
+] as [(String, Bool, Bool, Bool, Bool, PanelMainButton?)])
+func theBarOfTheStatusViewOffersScanNowOnlyWhenItCanHelp(
+    row: String, offers: Bool, scanning: Bool, notice: Bool, reduceMotion: Bool, main: PanelMainButton?
+) {
+    let bar = statusBar(offers: offers, scanning: scanning, notice: notice, reduceMotion: reduceMotion)
+    #expect(bar.left == [.copyDetails], "\(row)")
+    #expect(bar.main == main, "\(row)")
+}
+
+/// statusSight gives what the panel shows in the state `row`, with the
+/// status view closed and open: a list of a and b in the Urgent tab with b
+/// selected by the person, and the states made from it.
+@MainActor
+private func statusSight(_ row: String) throws -> (closed: PanelSight, open: PanelSight) {
+    let presenter: Presenter
+    let model: PanelModel
+    if row == "the first scan" {
+        presenter = Presenter()
+        model = PanelModel()
+    } else {
+        let walk = try PanelWalk(walkList(urgent: ["a", "b"], high: ["h1"]), select: "b")
+        presenter = walk.presenter
+        model = walk.model
+    }
+    switch row {
+    case "a gone result":
+        presenter.apply(.output(try walkOutput(walkList(urgent: ["a"], high: ["h1"]), minute: 44)), now: walkStart)
+        model.settle(rows: panelOutputRows(presenter))
+    case "all clear":
+        presenter.apply(.output(try walkOutput([], minute: 44)), now: walkStart)
+    case "an engine that needs an update":
+        presenter.apply(.needsUpdate(schema: 9), now: walkStart)
+    default:
+        break
+    }
+    let notice = row == "a notice"
+    let closed = presenter.panelSight(model: model, held: nil, notice: notice)
+    model.openStatus(at: .top)
+    return (closed, presenter.panelSight(model: model, held: nil, notice: notice))
+}
+
+// The status view covers the pane in every state of the screen (a list, a
+// gone result, all clear, the first scan, an engine that needs an update,
+// a notice), before every other pane, and it is a look: the list marks no
+// row and the line looks pressed, the rows of up and down and the place
+// they step from stay those of the pane under it, its bar acts on no row,
+// and the list column does not change.
+@MainActor
+@Test(arguments: [
+    "a list", "a gone result", "all clear", "the first scan", "an engine that needs an update", "a notice",
+])
+func theStatusViewCoversThePaneInEveryState(row: String) throws {
+    let (closed, open) = try statusSight(row)
+    guard case .status = open.pane.shown else {
+        Issue.record("\(row): the pane does not show the status view")
+        return
+    }
+    #expect(open.statusShows && !closed.statusShows, "\(row)")
+    #expect(open.selection == nil, "\(row)")
+    #expect(open.pane.row == nil, "\(row)")
+    #expect(open.stepFrom == closed.selection, "\(row)")
+    #expect(open.keyRows == closed.keyRows, "\(row)")
+    #expect(open.gone == closed.gone, "\(row)")
+    #expect(open.list == closed.list, "\(row)")
+    #expect(open.rows == closed.rows, "\(row)")
+    #expect(open.tab == closed.tab, "\(row)")
+    #expect(open.keys.statusShows && !closed.keys.statusShows, "\(row)")
+    // The place that up and down step from is the person's row, or the
+    // place of the gone result of b.
+    if row == "a list" { #expect(open.stepFrom == "b") }
+    if row == "a gone result" { #expect(open.gone == 1) }
 }

@@ -702,10 +702,9 @@ func notCheckedRows(
 /// The text goes only to the clipboard of this Mac, by the person's click.
 func technicalDetails(page: HealthPage, screen: Screen, now: Date) -> String {
     let iso = ISO8601DateFormatter()
-    let problems = healthProblems(page: page, screen: screen, now: now)
-    let verdict = healthVerdict(
-        page: page, problems: problems, laterScanGaveNoOutput: screen.laterScanGaveNoOutput,
-        scanFailed: screen.scanFailed, now: now)
+    let reading = healthReading(page: page, screen: screen, now: now)
+    let problems = reading.problems
+    let verdict = reading.verdict
     var lines = ["Flare health, \(iso.string(from: now))", "Verdict: \(verdict.words)"]
     if let light = verdict.light {
         lines.append("Light: \(light)")
@@ -745,4 +744,280 @@ func technicalDetails(page: HealthPage, screen: Screen, now: Date) -> String {
         }
     }
     return lines.joined(separator: "\n")
+}
+
+// MARK: The keys of the rows that open
+
+/// HealthRow names a row of the tab that opens, so the tab can keep which
+/// rows are open, and a test can draw one open.
+enum HealthRow: Hashable {
+    /// A row of "Problems", by its kind (HealthProblemKind.rowKey).
+    case problem(String)
+    /// A row of "Not checked", by its reason code.
+    case notChecked(String)
+}
+
+extension HealthProblemKind {
+    /// rowKey names the row of a kind. Each data cause and each other kind
+    /// is at most one row, so the key is unique in the group.
+    var rowKey: String {
+        switch self {
+        case .data(.feedNotPublished): "feedNotPublished"
+        case .data(.notScannedSince): "notScannedSince"
+        case .data(.partsNotUpdated): "partsNotUpdated"
+        case .data(.feedExpired): "feedExpired"
+        case .data(.feedNotRead): "feedNotRead"
+        case .partFailed: "partFailed"
+        case .errors: "errors"
+        case .lastScanFailed: "lastScanFailed"
+        }
+    }
+}
+
+// MARK: The reading of the page
+
+/// HealthReading is what the three steps of the Health page give: the page
+/// of the output, its problem rows and the verdict that counts them.
+struct HealthReading: Equatable {
+    let page: HealthPage
+    let problems: [HealthProblem]
+    let verdict: HealthVerdict
+}
+
+/// healthReading makes the problem rows and the verdict of `page` on
+/// `screen` at `now`: the one place of the steps that the status line
+/// (`statusVerdict`), the technical details and the status view of the
+/// panel (`statusViewRows`) share, so the three never say different things.
+/// The page is the first step (`healthPage`); a caller with an output makes
+/// it first. `Settings/HealthTab.swift` keeps its own copy of these steps
+/// until plan Task 12 removes the tab.
+func healthReading(page: HealthPage, screen: Screen, now: Date) -> HealthReading {
+    let problems = healthProblems(page: page, screen: screen, now: now)
+    let verdict = healthVerdict(
+        page: page, problems: problems, laterScanGaveNoOutput: screen.laterScanGaveNoOutput,
+        scanFailed: screen.scanFailed, now: now)
+    return HealthReading(page: page, problems: problems, verdict: verdict)
+}
+
+// MARK: The status view of the panel
+
+// The status view of the two-part panel (plan of the two-part panel, Task
+// 11; O3, M11): the Health tab of today in the pane. The rules below give
+// all that the view draws, so the view decides nothing. The words are the
+// words of the Health tab, except the heading "What Flare did not check",
+// which the plan names.
+
+/// StatusFact is one fact of the status view, as a label and a value, in
+/// the order of the Health tab.
+struct StatusFact: Equatable {
+    let label: String
+    let value: String
+    /// The small line under the label: where the data comes from
+    /// (`feedLine`), or nil.
+    var note: String? = nil
+    /// The value is warm, because the data is old (`dataIsOld`), so it
+    /// agrees with the light (R263, R318).
+    var warm = false
+}
+
+/// StatusItem is one input that Flare did not check, as an open row of
+/// "What Flare did not check" shows it: its name, and where it is, with the
+/// home folder as ~, or nil when the place says nothing more than the name.
+/// `help` is the full place, the tooltip.
+struct StatusItem: Equatable {
+    let name: String
+    let place: String?
+    let help: String?
+}
+
+/// statusItem gives the line of one input, as the Health tab draws it.
+func statusItem(_ entry: NotCheckedEntry) -> StatusItem {
+    guard !entry.location.isEmpty, entry.location != entry.name else {
+        return StatusItem(name: entry.name, place: nil, help: nil)
+    }
+    return StatusItem(
+        name: entry.name, place: (entry.location as NSString).abbreviatingWithTildeInPath, help: entry.location)
+}
+
+/// StatusFold is one row of the status view that can open in place: a row
+/// of "Problems" (or "Notes") with its raw lines, or a row of "What Flare
+/// did not check" with its inputs.
+struct StatusFold: Equatable {
+    /// The key of the row, also the key of the scroll to it.
+    let row: HealthRow
+    let words: String
+    /// The second line: `problemNote`, or `otherReasonsNote`.
+    let note: String?
+    /// The count of the inputs of a not checked row; nil for a problem.
+    let count: Int?
+    /// The raw lines of a problem, never reworded (R196).
+    let lines: [String]
+    /// The inputs of a not checked row.
+    let items: [StatusItem]
+
+    /// The row opens only when it has something to show, as the tab's
+    /// `hasDetail`: a footer error with no raw text is plain words.
+    var opens: Bool { !lines.isEmpty || !items.isEmpty }
+}
+
+/// StatusViewRows is everything that the status view draws.
+struct StatusViewRows: Equatable {
+    /// The verdict: its words are the title, its light the light of R309.
+    let verdict: HealthVerdict
+    /// The small lines under the title (the tab's `verdictLines`).
+    let lines: [String]
+    /// The tone of the tile: the tone of the lamp of the status line
+    /// (`statusTone`), so the tile and the lamp never differ.
+    let tone: StatusTone
+    /// The light of the data under the lines (`statusLight`), or nil when
+    /// the verdict has no light: the tab draws none then.
+    let light: StatusLight?
+    let facts: [StatusFact]
+    /// "Problems", or "Notes" under "Flare is working" (`heading`).
+    let problemsHeading: String
+    let problems: [StatusFold]
+    let notChecked: [StatusFold]
+}
+
+/// StatusLight is the light of the data (R309) as the head of the status
+/// view draws it: the glyph of its level, the color of that level as a tone
+/// of the lamp, and its words.
+struct StatusLight: Equatable {
+    let symbol: String
+    let words: String
+    let tone: StatusTone
+}
+
+/// StatusViewWords are the words of the status view that the Health tab of
+/// today does not have.
+enum StatusViewWords {
+    /// The heading of the not checked rows (the plan, Task 11; the tab says
+    /// "Not checked").
+    static let notChecked = "What Flare did not check"
+    /// The tooltip of a row that opens, closed and open: the words of the
+    /// rows of the Health tab. The status line has its own words
+    /// (`StatusLineWords`), so a change of one does not change the other.
+    static let showDetails = "Show the details"
+    static let hideDetails = "Hide the details"
+
+    /// rowHelp gives the tooltip of a row that opens: what a click does now.
+    static func rowHelp(isOpen: Bool) -> String {
+        isOpen ? hideDetails : showDetails
+    }
+}
+
+/// statusLight gives the light of each level (R309) as the Health tab draws
+/// it: the same glyphs (filled, and a triangle for yellow, so the three
+/// levels differ in shape) and the same words, so a person who cannot tell
+/// the colors apart, or who uses VoiceOver, still reads the level. Its color
+/// is green, yellow or red, the tones of the lamp. `Settings/HealthTab.swift`
+/// keeps its own copy until plan Task 12 removes the tab.
+func statusLight(_ light: Freshness) -> StatusLight {
+    switch light {
+    case .fresh: StatusLight(symbol: "checkmark.circle.fill", words: "Data is up to date", tone: .working)
+    case .aging: StatusLight(symbol: "exclamationmark.triangle.fill", words: "Data is getting old", tone: .aging)
+    case .stale: StatusLight(symbol: "xmark.circle.fill", words: "Data is old", tone: .attention)
+    }
+}
+
+/// statusTileSymbol gives the glyph of the tile of the status view for its
+/// tone. Each tone has its own shape, so the tile does not speak by color
+/// alone: a shield with a check for green, a clock for warm, a triangle for
+/// red (the prototype's glyph of "Flare needs attention"), and a plain
+/// shield with no color.
+func statusTileSymbol(_ tone: StatusTone) -> String {
+    switch tone {
+    case .working: "checkmark.shield"
+    case .aging: "clock"
+    case .attention: "exclamationmark.triangle"
+    case .quiet: "shield"
+    }
+}
+
+/// statusViewRows gives what the status view shows, from the rules of the
+/// Health tab (M11): the verdict (`healthReading`) with the lines under it,
+/// the tone of the lamp, the facts in the order of the tab ("Last scan",
+/// "Vulnerability data" with where the data comes from, and "Why the last
+/// scan ran" only when the app knows it for the scan shown, `reasonWords`),
+/// the light of the data, the problem rows with their notes and raw lines,
+/// and the not checked rows with their counts and inputs. Whether "Scan
+/// Now" shows is the bar's (`Presenter.paneBar`, `statusBar`). With no
+/// output there are no facts. There is no "Next scan" row: no data gives a
+/// next scan time (M11).
+func statusViewRows(page: HealthPage, screen: Screen, reason: ScanReasonRecord?, now: Date) -> StatusViewRows {
+    let reading = healthReading(page: page, screen: screen, now: now)
+    let verdict = reading.verdict
+    var lines = verdict.line.map { [$0] } ?? []
+    if page.lastScan == nil {
+        lines.append(noOutputWords(screen))
+    } else if showsClearLine(page: page, footerError: screen.footerError, now: now) {
+        lines.append(HealthPage.clearWords)
+    }
+    var facts: [StatusFact] = []
+    if let lastScan = page.lastScan {
+        facts.append(StatusFact(label: "Last scan", value: checkedAgo(lastScan, now: now)))
+        facts.append(
+            StatusFact(
+                label: "Vulnerability data", value: dataAgeValue(page, now: now), note: feedLine(page),
+                warm: dataIsOld(page, now: now)))
+        if let words = reasonWords(reason, lastScan: lastScan) {
+            facts.append(StatusFact(label: "Why the last scan ran", value: words))
+        }
+    }
+    let problems = reading.problems.map { problem in
+        StatusFold(
+            row: .problem(problem.kind.rowKey), words: problem.words, note: problemNote(problem.kind), count: nil,
+            lines: problem.detail, items: [])
+    }
+    let notChecked = notCheckedRows(page: page, sentence: page.sentence(of:)).map { row in
+        StatusFold(
+            row: .notChecked(row.reason), words: row.words, note: otherReasonsNote(row), count: row.count, lines: [],
+            items: (page.notChecked.first { $0.reason == row.reason }?.items ?? []).map(statusItem))
+    }
+    return StatusViewRows(
+        verdict: verdict, lines: lines, tone: statusTone(verdict, late: screen.scanIsOverdue(now: now)),
+        light: verdict.light.map(statusLight), facts: facts, problemsHeading: verdict.heading, problems: problems,
+        notChecked: notChecked)
+}
+
+/// StatusAsk is what a part of the status view that the person asked for
+/// gives: the row that opens, and the row that the view scrolls to (nil:
+/// the top, the verdict).
+struct StatusAsk: Equatable {
+    let open: HealthRow?
+    let scroll: HealthRow?
+}
+
+/// statusAsk gives the row of `part` on `page` that opens, and where the
+/// view scrolls, as the Health tab did for "Learn more" (R676): a part that
+/// the page no longer shows gives the top (`shownPart`); the row of a not
+/// checked reason or of the failed parts opens and comes into sight; at the
+/// top the row of a failed scan opens, because "Learn more" of "The last
+/// scan failed." asks for the top, where the row sits right under the
+/// verdict (review of R742).
+func statusAsk(_ part: HealthPart, page: HealthPage, scanFailed: Bool) -> StatusAsk {
+    switch shownPart(part, on: page) {
+    case .notChecked(let reason):
+        let row = HealthRow.notChecked(reason)
+        return StatusAsk(open: row, scroll: row)
+    case .failedAreas:
+        let row = HealthRow.problem(HealthProblemKind.partFailed(area: "").rowKey)
+        return StatusAsk(open: row, scroll: row)
+    case .top:
+        return StatusAsk(open: scanFailed ? .problem(HealthProblemKind.lastScanFailed.rowKey) : nil, scroll: nil)
+    }
+}
+
+/// statusShownRows gives the rows of the status view that show open: the
+/// rows that the person opened, and the row of the part that was asked for
+/// and not yet taken in (`StatusViewState.asked`), resolved on the page of
+/// the moment. The ask is taken in when the pane has brought the part into
+/// sight (`statusRevealed`): the rows that show open then stay open, and a
+/// part whose row the page does not have at that moment opens nothing, also
+/// when a later output has the row.
+func statusShownRows(_ state: StatusViewState, page: HealthPage, scanFailed: Bool) -> Set<HealthRow> {
+    guard let asked = state.asked, let row = statusAsk(asked, page: page, scanFailed: scanFailed).open else {
+        return state.open
+    }
+    return state.open.union([row])
 }

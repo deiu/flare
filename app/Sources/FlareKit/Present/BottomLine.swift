@@ -18,7 +18,7 @@ import Foundation
 /// BottomMessage is the one message of the status zone.
 public enum BottomMessage: Equatable, Sendable {
     /// An error of the last scan, or a notification that the person may
-    /// have missed. `part` is where "Learn more" opens the Health tab.
+    /// have missed. `part` is where "Learn more" opens the status view.
     case error(words: String, part: HealthPart)
     /// A warning that changes the results: old or outdated data, or a part
     /// of the scan that failed.
@@ -37,15 +37,15 @@ public enum BottomMessage: Equatable, Sendable {
     case dockerOff(DockerStart)
     /// An input that the scan did not check and that the person can fix
     /// outside Flare: the Chrome data folder that macOS keeps Flare out of
-    /// (R709, R712). `part` is where "Learn more" opens the Health tab.
+    /// (R709, R712). `part` is where "Learn more" opens the status view.
     /// `access` says what the line offers: "Open Settings", which opens Full
     /// Disk Access, when the panel can do that, no button while the check
     /// after the person's return runs, else "Learn more" (owner,
     /// 2026-11-24; R766).
     case notChecked(words: String, part: HealthPart, access: ChromeAccess)
 
-    /// learnMorePart is where "Learn more" of the message opens the Health
-    /// tab (R676): the part that an error, a warning or the Chrome note with
+    /// learnMorePart is where "Learn more" of the message opens the status
+    /// view of the panel (R676, plan Task 11): the part that an error, a warning or the Chrome note with
     /// no button names, and for Docker off with no Docker.app the group of
     /// the not checked list for Docker. A message with a button of its own
     /// ("Launch Docker" and "Open Settings" among them), or a line that
@@ -65,7 +65,7 @@ public enum BottomMessage: Equatable, Sendable {
 /// 2026-11-24; R761).
 public enum DockerStart: Equatable, Sendable {
     /// Docker.app is not on this Mac, or the panel has no way to start it:
-    /// "Learn more" opens the Docker group of the Health tab, as before. A
+    /// "Learn more" opens the Docker row of the status view, as before. A
     /// Mac with Colima or another Docker has no Docker.app, and Flare does
     /// not know how that Docker starts.
     case learnMore
@@ -193,7 +193,7 @@ enum BottomLineWords {
     /// The Chrome note says what Flare did not check and why. What the
     /// person can do is give Flare Full Disk Access: "Open Settings" opens
     /// that place of System Settings (R766), and with no controller "Learn
-    /// more" opens the Health tab, which says it, because the line has room
+    /// more" opens the status view, which says it, because the line has room
     /// for one short sentence. The words have the form of the Docker line,
     /// because the sentence of R712 did not fit in two rows beside the
     /// button (R766).

@@ -35,7 +35,7 @@ public struct Screen: Sendable, Equatable {
     /// The raw text of a failed scan, which the Health tab shows; nil for
     /// every other footer error. The bottom line of the old popover had room
     /// for one short sentence, so a failed scan says only that it failed
-    /// (`Presenter.scanFailedLine`), and "Learn more" opens the Health tab,
+    /// (`Presenter.scanFailedLine`), and "Learn more" opens the status view,
     /// which has this text (R693). It travels with `footerError`: each step
     /// that keeps the error keeps it, and each that sets another clears it.
     public var footerErrorDetail: String?
@@ -484,7 +484,7 @@ public enum IconState: Sendable, Equatable {
     // the warnings below it and every message that the bottom line ranks
     // after them, so the bottom line reads it from `notCheckedReasons`
     // (controller ruling of 2026-11-16 on R693). Each warning names the part
-    // of the Health tab that says more, so the footer link opens there
+    // of the status view that says more, so the footer link opens there
     // (R676); the words and the part come from one decision, so they cannot
     // disagree.
     private static func warning(for output: ScanOutput, now: Date) -> (words: String, part: HealthPart)? {

@@ -52,7 +52,7 @@ public enum NotificationKind: String, Sendable {
     /// The daily summary and the weekly reminder.
     case summary
     /// "Flare cannot see": the data or the scans are old. Its click opens the
-    /// Health page, where the reason is.
+    /// status view of the panel, where the reason is.
     case health
     /// A new version of Flare, found by the hourly probe (R791). Its click
     /// starts a check that the person starts, which offers the newest
@@ -69,7 +69,8 @@ public enum NotificationTarget: Equatable, Sendable {
     /// The list of updates on one tab: a banner of several Urgent items, or
     /// a summary with more news than one item.
     case tab(UrgencyTab)
-    /// The Health tab of the Settings window.
+    /// The status view of the panel (`PanelModel.openHealth`, plan Task
+    /// 11).
     case health
     /// Sparkle's update window, through `UpdateModel.update()`.
     case update

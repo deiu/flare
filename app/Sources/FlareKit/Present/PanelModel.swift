@@ -23,7 +23,8 @@ import Foundation
 
 /// PanelModel holds what the panel shows besides the scan: the selected row
 /// of each tab, the gone result of a selection that left, what the list
-/// column shows (`mode`), and the "Check again" presses (`presses`).
+/// column shows (`mode`), the status view of the pane (`status`), and the
+/// "Check again" presses (`presses`).
 @MainActor public final class PanelModel: ObservableObject {
     /// GoneSelection is a selection of the person that a new screen no
     /// longer lists: its ID, for the gone result of the pane, and its index
@@ -208,11 +209,13 @@ import Foundation
     /// also when the click launched Flare before the panel existed. The
     /// panel takes it as a choice of the person (`pressTab`) and clears it.
     @Published public internal(set) var requestedTab: UrgencyTab?
-    /// True while a click on the alert "Flare cannot see" waits for the
-    /// panel to open the Health tab of Settings (R703, R765). Only a view can
-    /// open the Settings window, so the model keeps the request, also when
-    /// the click launched Flare before the panel existed.
-    @Published public private(set) var healthRequested = false
+    /// The status view of the pane while it shows, nil while it is closed
+    /// (plan Task 11, O3). It is a look, as the preview of the search is
+    /// (R813): it covers the pane and changes no selection, no held result,
+    /// no kept pane and no tab, so when it closes the pane shows what it
+    /// showed before. It is not a mode of the list column, which keeps what
+    /// it shows (the updates or the Ignored list).
+    @Published private(set) var status: StatusViewState?
     /// The update that a click on a notification names, until the next
     /// settle of the panel resolves it (`settleAndShow`, M15). Only that
     /// settle knows the rows, the Docker group of an entry and the held
@@ -236,6 +239,7 @@ import Foundation
     public func show(thing id: Thing.ID?) {
         mode = .updates
         search = nil
+        status = nil
         requestedTab = nil
         clicked = id
     }
@@ -248,21 +252,54 @@ import Foundation
     public func show(tab: UrgencyTab) {
         mode = .updates
         search = nil
+        status = nil
         clicked = nil
         requestedTab = tab
     }
 
-    /// openHealth asks for the Health tab of the Settings window, and shows
-    /// the updates in the panel behind it with no search, as the old router
-    /// showed the main view. A tab request or a click on one update that the
-    /// panel has not taken yet is from an earlier click; it must not move the
-    /// panel under this one.
+    /// openHealth is a click on the alert "Flare cannot see" (R703): it shows
+    /// the status view at its top, with the updates in the list column and
+    /// no search, as the old router showed the main view. A tab request or a
+    /// click on one update that the panel has not taken yet is from an
+    /// earlier click; it must not move the panel under this one. The panel
+    /// that the click opens shows it; a click while the panel is closed
+    /// keeps it until then, because the model lives for the whole app.
     public func openHealth() {
         mode = .updates
-        search = nil
         requestedTab = nil
         clicked = nil
-        healthRequested = true
+        openStatus(at: .top)
+    }
+
+    /// openStatus shows the status view and asks for `part` (`asked`): its
+    /// row opens and comes into sight, as "Learn more" of a message asks.
+    /// The search closes, because the pane shows one thing (the preview of
+    /// the search or the status view). A status view that shows keeps the
+    /// rows that the person opened.
+    func openStatus(at part: HealthPart) {
+        search = nil
+        var state = status ?? StatusViewState()
+        state.asked = part
+        status = state
+    }
+
+    /// closeStatus closes the status view: Escape, the click on the status
+    /// line, and every step that asks the pane for something else (a row, a
+    /// tab, an arrow, the search, a notification click, also the settle that
+    /// resolves it) and the leave of the panel. "Next" cannot close it: the
+    /// bar of the view has no "Next", and a covered bar does nothing
+    /// (`pressBar`). The rows that the person opened are forgotten, as
+    /// the tab of today forgot them when Settings closed.
+    func closeStatus() {
+        status = nil
+    }
+
+    /// setStatusRows keeps `rows` as the rows of the status view that show
+    /// open, and takes the asked part in, so a later toggle acts on what the
+    /// person sees (`statusShownRows`). A closed view stays closed.
+    func setStatusRows(_ rows: Set<HealthRow>) {
+        guard status != nil else { return }
+        status = StatusViewState(open: rows, asked: nil)
     }
 
     /// takeClick gives the click that waits and forgets it, so it resolves
@@ -294,11 +331,6 @@ import Foundation
         choose(nil, in: tab, by: .person)
         gone[tab] = GoneSelection(id: id, index: index)
         dropUnselectedFlaws()
-    }
-
-    /// The panel calls this once it has taken the request of the Health tab.
-    public func healthShown() {
-        healthRequested = false
     }
 
     /// showAllFlaws unfolds every flaw of the update `id` in the pane.
@@ -382,7 +414,7 @@ import Foundation
 
     /// showIgnored shows the Ignored list in the list column ("Ignored N").
     /// The search closes, as in the prototype: the Ignored list has no
-    /// search.
+    /// search. A status view stays: the list column changes, not the pane.
     func showIgnored() {
         mode = .ignored
         search = nil
@@ -393,6 +425,7 @@ import Foundation
     /// search.
     func openSearch() {
         mode = .updates
+        status = nil
         if search == nil { search = Search(query: "") }
     }
 
@@ -831,4 +864,15 @@ import Foundation
     private static func row(at index: Int, in list: [Thing.ID]) -> Thing.ID? {
         list.indices.contains(index) ? list[index] : list.last
     }
+}
+
+/// StatusViewState is the state of the status view while it shows (plan
+/// Task 11): the rows that the person opened, and the part that "Learn
+/// more", the status line or a click on "Flare cannot see" asked for, until
+/// the pane has brought it into sight. The asked part is resolved on the
+/// page of the moment (`statusAsk`, `statusShownRows`), because a click can
+/// come before the output that holds its row.
+struct StatusViewState: Equatable {
+    var open: Set<HealthRow> = []
+    var asked: HealthPart?
 }

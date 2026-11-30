@@ -109,7 +109,11 @@ struct PopoverContent: View {
                         chromeAccess: model.chromeAccess,
                         update: ready, installUpdate: model.update.update,
                         panelOpen: { AppDelegate.notifier?.panelOpen = $0 }, noCodeFolders: noCode,
-                        popover: AppDelegate.menuBar)
+                        popover: AppDelegate.menuBar,
+                        // The reasons of the last scan, which the scheduler
+                        // keeps in the app's defaults (R592), for the status
+                        // view.
+                        reasonStore: DefaultsChoiceStore())
                 }
             }
             // The icons of the rows come from this Mac only
@@ -342,8 +346,7 @@ final class AppModel: ObservableObject {
     /// plan design, section 4.5).
     let chooser = EditorChooser(environment: MacEditorEnvironment(), store: DefaultsChoiceStore())
     /// The tab of the Settings window, kept for the life of the app, so the
-    /// more menu opens the tab that the person last saw, and "Learn more" of
-    /// the status zone of the panel can open the Health tab.
+    /// more menu opens the tab that the person last saw.
     let settings = SettingsNavigation()
     /// Start at login, through SMAppService.mainApp (ruling R197). It is off
     /// until the person turns it on in the General tab.
@@ -445,7 +448,7 @@ final class AppModel: ObservableObject {
         // engine check, so a click also opens a bundle without its engine,
         // where the panel says what is wrong.
         AppDelegate.notifier?.onOpen = { [panel] target in
-            // "Flare cannot see" opens the Health tab (ruling R703), and a
+            // "Flare cannot see" opens the status view (ruling R703), and a
             // banner of several Urgent items or a summary with news opens a
             // tab of the list (ruling R788); the panel acts on both requests.
             // An update opens Sparkle's window and not the panel, which

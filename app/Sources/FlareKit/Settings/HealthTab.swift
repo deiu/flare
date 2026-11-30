@@ -13,15 +13,6 @@ import SwiftUI
 // rows come from Present/Health.swift; this view only lays them out. Paths
 // show only here, in the app on this Mac.
 
-/// HealthRow names a row of the tab that opens, so the tab can keep which
-/// rows are open, and a test can draw one open.
-enum HealthRow: Hashable {
-    /// A row of "Problems", by its kind (HealthProblemKind.rowKey).
-    case problem(String)
-    /// A row of "Not checked", by its reason code.
-    case notChecked(String)
-}
-
 /// HealthTab is the fourth tab of the Settings window.
 struct HealthTab: View {
     @ObservedObject var presenter: Presenter
@@ -213,23 +204,6 @@ struct HealthTab: View {
         // the scroll stops at the start: the tab shows as it opens.
         Task { @MainActor in
             proxy.scrollTo(part, anchor: part == .top ? .bottom : .top)
-        }
-    }
-}
-
-extension HealthProblemKind {
-    /// rowKey names the row of a kind. Each data cause and each other kind
-    /// is at most one row, so the key is unique in the group.
-    var rowKey: String {
-        switch self {
-        case .data(.feedNotPublished): "feedNotPublished"
-        case .data(.notScannedSince): "notScannedSince"
-        case .data(.partsNotUpdated): "partsNotUpdated"
-        case .data(.feedExpired): "feedExpired"
-        case .data(.feedNotRead): "feedNotRead"
-        case .partFailed: "partFailed"
-        case .errors: "errors"
-        case .lastScanFailed: "lastScanFailed"
         }
     }
 }

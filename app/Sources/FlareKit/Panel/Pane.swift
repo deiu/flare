@@ -21,7 +21,9 @@ import SwiftUI
 // its plan in place of "How to fix" (`paneBody`, `PlanPane`), and every repo
 // has its editor button in the header. The Docker group shows its sections
 // and entries in place of "How to fix" and the flaws (`DockerPane`), and a
-// group with no entry left to show says so (`paneShown`).
+// group with no entry left to show says so (`paneShown`). The status view
+// (plan Task 11, `StatusPane.swift`) takes the place of all of these while
+// it shows, with its own bar, and the note of an Ignore stays above it.
 
 /// Pane is the right part of the panel.
 struct Pane: View {
@@ -62,6 +64,11 @@ struct Pane: View {
     /// (`EditorLists`). It lives above the identity of the selection, so a
     /// return to a repo does not ask macOS again.
     @Binding var editorLists: EditorLists
+    /// Starts a scan, for "Scan Now" of the status view.
+    var scanNow: () -> Void = {}
+    /// Where the app keeps the reasons of the last scan, for the fact "Why
+    /// the last scan ran" of the status view; nil shows none.
+    var reasonStore: (any ChoiceStore)? = nil
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.panelReduceMotion) private var renderReduceMotion
 
@@ -129,6 +136,8 @@ struct Pane: View {
             case .nothing:
                 Spacer(minLength: 0)
                 note
+            case .status:
+                statusPane
             }
         }
     }
@@ -148,7 +157,7 @@ struct Pane: View {
             end: { thing, group in
                 cardEndButton(
                     for: thing, prompt: cardPromptThing(thing, groupMain: group?.main), exists: exists, claude: claude)
-            }, reduceMotion: reduceMotion, now: now)
+            }, reduceMotion: reduceMotion, now: now, notice: notice != nil)
     }
 
     /// press runs a press of the action bar on what the pane shows
@@ -157,7 +166,7 @@ struct Pane: View {
     private func press(_ press: PanelBarPress, _ effect: () -> Void) {
         pressBar(
             press, pane: sight, model: model, checks: checks, ignore: ignore, presenter: presenter, now: now,
-            effect: effect)
+            effect: effect, copy: Opener.copy)
     }
 
     /// updatePane is the pane of one update, with what it may offer
@@ -232,6 +241,33 @@ struct Pane: View {
                 // never shows on the next.
                 .id(thing.id)
         }
+    }
+
+    // MARK: The status view
+
+    /// statusPane is the status view (plan Task 11): the rows of
+    /// `statusViewRows`, the rows that show open (`statusShownRows`) and the
+    /// asked part to bring into sight (`statusAsk`), then the note and the
+    /// bar of `statusBar`. The page and the reasons are read at the draw, as
+    /// the Health tab read them.
+    @ViewBuilder private var statusPane: some View {
+        let page = healthPage(presenter.output)
+        let screen = presenter.screen
+        let state = model.status ?? StatusViewState()
+        StatusPane(
+            rows: statusViewRows(
+                page: page, screen: screen, reason: reasonStore.flatMap(ScanReasonRecord.load(from:)), now: now),
+            open: statusShownRows(state, page: page, scanFailed: screen.scanFailed),
+            asked: state.asked,
+            scroll: state.asked.map { statusAsk($0, page: page, scanFailed: screen.scanFailed).scroll } ?? nil,
+            toggle: { row in pressStatusRow(row, model: model, presenter: presenter) },
+            revealed: { statusRevealed(model: model, presenter: presenter) })
+        note
+        ActionBar(
+            actions: bar(.status), press: press, keys: keys, row: nil, submit: submit, answered: answered,
+            scanNow: scanNow)
+            // The bar of the status view has its own "Copied".
+            .id("status")
     }
 
     // MARK: A gone result

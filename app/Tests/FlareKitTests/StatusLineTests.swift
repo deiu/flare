@@ -169,31 +169,29 @@ private let chromePart = HealthPart.notChecked(reason: "browser_data_not_readabl
 
 // The button under the sentence of a message: no button while a wait
 // answers what a press would ask (R761, R766), "Learn more" at the part of
-// the message only when the panel can open Settings, and the button of its
-// own for notifications, Docker and the Chrome note. The glyph is red only
-// for an error and warm for the messages about what the results miss.
+// the message always, because it opens the status view of the panel and
+// needs no Settings window (plan Task 11, which changes R812 point 11), and
+// the button of its own for notifications, Docker and the Chrome note. The
+// glyph is red only for an error and warm for the messages about what the
+// results miss.
 @Test(arguments: [
     ("an error has Learn more at its part", BottomMessage.error(words: "The last scan failed.", part: .failedAreas),
-     true, StatusAction?.some(.learnMore(.failedAreas)), MessageTone.error),
-    ("an error has no button with no Settings", .error(words: "The last scan failed.", part: .failedAreas), false,
-     nil, .error),
-    ("old data has Learn more", .data(words: "Old data", part: .top), true, .learnMore(.top), .warning),
-    ("notifications off has its own button", .notificationsOff(.turnOn), true, .notifications(.turnOn), .quiet),
-    ("Docker off with Docker.app has Launch Docker", .dockerOff(.launch), true, .launchDocker, .warning),
-    ("Docker off while it starts has no button", .dockerOff(.starting), true, nil, .warning),
-    ("Docker off with no Docker.app has Learn more at the Docker group", .dockerOff(.learnMore), true,
+     StatusAction?.some(.learnMore(.failedAreas)), MessageTone.error),
+    ("old data has Learn more", .data(words: "Old data", part: .top), .learnMore(.top), .warning),
+    ("notifications off has its own button", .notificationsOff(.turnOn), .notifications(.turnOn), .quiet),
+    ("Docker off with Docker.app has Launch Docker", .dockerOff(.launch), .launchDocker, .warning),
+    ("Docker off while it starts has no button", .dockerOff(.starting), nil, .warning),
+    ("Docker off with no Docker.app has Learn more at the Docker group", .dockerOff(.learnMore),
      .learnMore(.notChecked(reason: "docker_not_running")), .warning),
     ("the Chrome note has Open Settings", .notChecked(words: "Chrome", part: chromePart, access: .openSettings),
-     true, .openSettings, .warning),
+     .openSettings, .warning),
     ("the Chrome note while its check runs has no button",
-     .notChecked(words: "Chrome", part: chromePart, access: .checking), true, nil, .warning),
+     .notChecked(words: "Chrome", part: chromePart, access: .checking), nil, .warning),
     ("the Chrome note with no controller has Learn more",
-     .notChecked(words: "Chrome", part: chromePart, access: .learnMore), true, .learnMore(chromePart), .warning),
-] as [(String, BottomMessage, Bool, StatusAction?, MessageTone)])
-func eachMessageGivesItsButtonAndTone(
-    row: String, message: BottomMessage, canLearnMore: Bool, want: StatusAction?, tone: MessageTone
-) {
-    #expect(statusAction(message, canLearnMore: canLearnMore) == want, "\(row)")
+     .notChecked(words: "Chrome", part: chromePart, access: .learnMore), .learnMore(chromePart), .warning),
+] as [(String, BottomMessage, StatusAction?, MessageTone)])
+func eachMessageGivesItsButtonAndTone(row: String, message: BottomMessage, want: StatusAction?, tone: MessageTone) {
+    #expect(statusAction(message) == want, "\(row)")
     #expect(message.glyph.tone == tone, "\(row)")
 }
 

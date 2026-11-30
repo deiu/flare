@@ -225,7 +225,7 @@ final class PanelWalk {
     /// the bar's main button is "Next"; "none left" for the Docker group with
     /// no entry left; "empty" for an empty tab; the words of the state for a
     /// pane with no update ("all clear", "first scan", "needs update",
-    /// "notice"), and "nothing" for none.
+    /// "notice"), "status" for the status view, and "nothing" for none.
     var pane: String {
         switch shown {
         case .update(let thing):
@@ -251,6 +251,8 @@ final class PanelWalk {
             return "all clear"
         case .nothing:
             return "nothing"
+        case .status:
+            return "status"
         }
     }
 
@@ -2969,4 +2971,433 @@ private func withEntryPutAside(_ id: Thing.ID) throws -> [String: Any] {
     #expect(walk.pane.hasPrefix("gone docker|unused "))
     walk.next()
     #expect(walk.marked == "docker")
+}
+
+// MARK: The status view (plan Task 11)
+
+extension PanelWalk {
+    /// statusShows says that the pane shows the status view.
+    var statusShows: Bool { sight.statusShows }
+
+    /// statusLine is a click on the status line, the toggle of the view.
+    func statusLine() {
+        pressStatusLine(model: model)
+    }
+
+    /// learnMore is "Learn more" of a message at `part`.
+    func learnMore(_ part: HealthPart) {
+        pressLearnMore(part, model: model)
+    }
+
+    /// statusRow is a click on a row of the status view that opens.
+    func statusRow(_ row: HealthRow) {
+        pressStatusRow(row, model: model, presenter: presenter)
+    }
+
+    /// shownRows are the rows of the status view that show open.
+    var shownRows: Set<HealthRow> {
+        guard let state = model.status else { return [] }
+        return statusShownRows(
+            state, page: healthPage(presenter.output), scanFailed: presenter.screen.scanFailed)
+    }
+
+    /// copyDetails is "Copy the technical details" of the bar of the status
+    /// view, as `ActionBar` runs it; it gives the text that went to the
+    /// clipboard, and counts the "Copied" in `endPresses`.
+    func copyDetails() -> String? {
+        var copied: String?
+        pressBar(
+            .copyDetails, pane: sight.pane, model: model, checks: checks, ignore: ignore, presenter: presenter,
+            now: walkStart, effect: { self.endPresses += 1 }, copy: { copied = $0 })
+        return copied
+    }
+
+    /// searchButton is a click on the search button of the header.
+    func searchButton() {
+        pressSearchButton(sight: sight, model: model)
+    }
+
+    /// leave is the leave of the panel, with no new open.
+    func leave() {
+        leavePanel(model: model, checks: checks)
+    }
+
+    /// choices are the selection and the gone result of each tab, which no
+    /// open and no close of the status view may change.
+    var choices: String {
+        "\(model.selected.sorted { $0.key.rawValue < $1.key.rawValue }) \(model.gone.mapValues(\.id).sorted { $0.key.rawValue < $1.key.rawValue }) \(tab)"
+    }
+}
+
+// Each way to open the status view (plan Task 11): the click on the status
+// line, "Learn more" of a message at its part (whose row opens), and a click
+// on "Flare cannot see" (`openHealth`), which also drops a click and a tab
+// request that wait and shows the updates in the list. None of them changes
+// the selection of a tab or the tab, and the list marks no row while it
+// shows.
+@MainActor
+@Test(arguments: ["the status line", "Learn more", "Flare cannot see"])
+func eachWayOpensTheStatusView(way: String) throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    walk.presenter.apply(.output(try healthProblemsOutput()), now: walkStart)
+    walk.settle()
+    walk.showTab(.urgent)
+    let before = walk.choices
+    switch way {
+    case "the status line":
+        walk.statusLine()
+        #expect(walk.shownRows.isEmpty)
+    case "Learn more":
+        walk.learnMore(.notChecked(reason: "folder_not_found"))
+        #expect(walk.shownRows == [.notChecked("folder_not_found")])
+    default:
+        walk.model.showIgnored()
+        walk.model.show(tab: .high)
+        walk.model.show(thing: "h1")
+        walk.model.openHealth()
+        #expect(walk.model.mode == .updates)
+        #expect(walk.model.requestedTab == nil && walk.model.clicked == nil)
+    }
+    #expect(walk.statusShows)
+    #expect(walk.pane == "status")
+    #expect(walk.marked == nil)
+    walk.settle()
+    #expect(walk.statusShows)
+    #expect(walk.choices == before)
+}
+
+// Each way to close the status view, and what the pane shows then: Escape
+// and the click on the status line give back the pane as it was; a click on
+// a row (also the row that the view covered), a tab, an arrow (a step from
+// the covered selection, as with no view), the search (`/`, ⌘F, the search
+// button) and the leave of the panel each close it and act as with no view.
+// A click on a notification of an update or of a tab closes it at the click,
+// before a settle: `theStatusViewOpensAndCloses` in `PanelModelTests` holds
+// those rows, and `aClickThatResolvesClosesTheStatusView` the settle.
+@MainActor
+@Test(arguments: [
+    "Escape", "the status line", "a click on the covered row", "a click on another row", "a tab", "the key 2",
+    "down", "up", "/", "⌘F", "the search button", "the leave",
+])
+func eachStepClosesTheStatusView(step: String) async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    let before = walk.choices
+    walk.statusLine()
+    #expect(walk.statusShows)
+    var pane = "b"
+    switch step {
+    case "Escape": await walk.key(.escape).value
+    case "the status line": walk.statusLine()
+    case "a click on the covered row": walk.click("b")
+    case "a click on another row":
+        walk.click("d")
+        pane = "d"
+    case "a tab":
+        walk.showTab(.high)
+        pane = "h1"
+    case "the key 2":
+        await walk.key(.tab2).value
+        pane = "h1"
+    case "down":
+        await walk.key(.down).value
+        pane = "c"
+    case "up":
+        await walk.key(.up).value
+        pane = "a"
+    case "/":
+        await walk.key(.search).value
+        #expect(walk.model.search != nil)
+    case "⌘F":
+        await walk.key(.find).value
+        #expect(walk.model.search != nil)
+    case "the search button":
+        walk.searchButton()
+        #expect(walk.model.search != nil)
+    default:
+        walk.closeAndOpen()
+    }
+    #expect(!walk.statusShows, "\(step)")
+    #expect(walk.pane == pane, "\(step)")
+    if pane == "b" {
+        #expect(walk.choices == before, "\(step)")
+        #expect(walk.marked == "b", "\(step)")
+    }
+}
+
+// An arrow at the edge of the list moves no row and still closes the view,
+// because the person asks for the list; the row stays.
+@MainActor
+@Test func anArrowAtTheEdgeClosesTheStatusViewAndKeepsTheRow() async throws {
+    let walk = try PanelWalk(walkList(), select: "a")
+    walk.statusLine()
+    await walk.key(.up).value
+    #expect(!walk.statusShows)
+    #expect(walk.pane == "a")
+}
+
+// The status view is a look over what the pane keeps (R810, R813): over a
+// held result, over the update that a running check keeps, and over a gone
+// result, an open and a close change nothing, and the pane shows what it
+// showed before.
+@MainActor
+@Test(arguments: ["a held result", "a kept pane", "a gone result"])
+func theStatusViewLeavesWhatThePaneKeeps(kept: String) async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    let check = walk.plan(.output(try fixedC()))
+    let press = try await walk.pressCheck()
+    await walk.applied(check)
+    walk.settle()
+    switch kept {
+    case "a held result":
+        await walk.end(check, press)
+        walk.settle()
+        #expect(walk.pane == "c fixed next")
+    case "a kept pane":
+        #expect(walk.pane == "c checking")
+    default:
+        await walk.end(check, press)
+        walk.closeAndOpen()
+        #expect(walk.pane == "gone c fixed next")
+    }
+    let pane = walk.pane
+    let marked = walk.marked
+    let before = walk.choices
+    let held = walk.checks.held?.id
+    walk.statusLine()
+    #expect(walk.pane == "status", "\(kept)")
+    walk.settle()
+    walk.statusLine()
+    #expect(walk.pane == pane, "\(kept)")
+    #expect(walk.marked == marked, "\(kept)")
+    #expect(walk.choices == before, "\(kept)")
+    #expect(walk.checks.held?.id == held, "\(kept)")
+    if kept == "a kept pane" {
+        await walk.end(check, press)
+        walk.settle()
+        #expect(walk.pane == "c fixed next")
+    }
+}
+
+// A check that ends while the status view shows holds its result under the
+// view; the view stays, and its close shows the result.
+@MainActor
+@Test func aCheckThatEndsUnderTheStatusViewShowsItsResultAfterTheClose() async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    let check = walk.plan(.output(try fixedC()))
+    let press = try await walk.pressCheck()
+    walk.statusLine()
+    await walk.applied(check)
+    walk.settle()
+    await walk.end(check, press)
+    walk.settle()
+    #expect(walk.pane == "status")
+    await walk.key(.escape).value
+    #expect(walk.pane == "c fixed next")
+}
+
+// The Ignored list in the list column: the status view opens over the pane
+// and the list stays; a change of the list (back to the updates, and to the
+// Ignored list again) keeps the view, because the pane does not change; and
+// Escape closes the view first, then the Ignored list, then nothing (the
+// panel closes).
+@MainActor
+@Test func escapeClosesTheStatusViewThenTheIgnoredList() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    walk.model.showIgnored()
+    walk.statusLine()
+    #expect(walk.sight.list == .ignored && walk.statusShows)
+    walk.model.showUpdates()
+    walk.model.showIgnored()
+    #expect(walk.statusShows)
+    await walk.key(.escape).value
+    #expect(!walk.statusShows && walk.model.mode == .ignored)
+    await walk.key(.escape).value
+    #expect(walk.model.mode == .updates)
+    #expect(!PanelCommand.escape.isEnabled(walk.keys))
+    #expect(walk.pane == "b")
+}
+
+// The search and the status view never show together: the view closes the
+// search with no commit of its preview, and the search closes the view.
+@MainActor
+@Test func theSearchAndTheStatusViewCloseEachOther() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    await walk.key(.find).value
+    walk.type("Example d")
+    #expect(walk.marked == "d")
+    walk.statusLine()
+    #expect(walk.model.search == nil && walk.statusShows)
+    await walk.key(.escape).value
+    #expect(walk.pane == "b")
+    walk.statusLine()
+    await walk.key(.search).value
+    #expect(!walk.statusShows && walk.model.search != nil)
+    #expect(walk.pane == "b")
+}
+
+// A click on "Flare cannot see" while the panel is closed keeps the status
+// view until the open, which shows it; the leave closes it, so the open
+// after that shows the updates.
+@MainActor
+@Test func flareCannotSeeWhileThePanelIsClosedShowsTheViewAtTheOpen() throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    walk.statusLine()
+    walk.leave()
+    #expect(!walk.statusShows)
+    walk.model.openHealth()
+    walk.settle()
+    #expect(walk.statusShows)
+    walk.closeAndOpen()
+    #expect(!walk.statusShows)
+    #expect(walk.pane == "b")
+}
+
+// The keys while the status view shows (M22): Return presses "Scan Now"
+// when the view offers it (a failed scan) and nothing when it does not;
+// ⌘I and ⌘K are off; ⌘R scans as always. Nothing of it closes the view.
+@MainActor
+@Test(arguments: [true, false])
+func theKeysOfTheStatusView(offered: Bool) async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    if offered {
+        walk.presenter.apply(.failed("The scan stopped."), now: walkStart)
+    }
+    walk.statusLine()
+    #expect(PanelCommand.mainButton.isEnabled(walk.keys) == offered)
+    #expect(!PanelCommand.ignore.isEnabled(walk.keys))
+    #expect(!PanelCommand.checkAgain.isEnabled(walk.keys))
+    #expect(PanelCommand.scanNow.isEnabled(walk.keys))
+    await walk.key(.mainButton).value
+    #expect(walk.endPresses == (offered ? 1 : 0))
+    await walk.key(.ignore).value
+    await walk.key(.checkAgain).value
+    #expect(walk.marks.calls == 0 && walk.checker.plans.isEmpty)
+    #expect(walk.statusShows)
+    // While a scan runs, "Scanning…" takes no press.
+    walk.presenter.scanStarted()
+    #expect(!PanelCommand.mainButton.isEnabled(walk.keys))
+    // A press from a bar drawn before the scan started starts no second scan.
+    var scans = 0
+    pressScanNow(presenter: walk.presenter) { scans += 1 }
+    #expect(scans == 0)
+}
+
+// A row of the status view opens in place and closes again, also a row that
+// "Learn more" opened; "Copy the technical details" gives the text of the
+// moment with its raw lines and keeps the view.
+@MainActor
+@Test func aRowOpensInPlaceAndTheDetailsCopy() throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    walk.presenter.apply(.output(try healthProblemsOutput()), now: walkStart)
+    walk.settle()
+    walk.learnMore(.failedAreas)
+    #expect(walk.shownRows == [.problem("partFailed")])
+    walk.statusRow(.problem("partFailed"))
+    #expect(walk.shownRows.isEmpty)
+    walk.statusRow(.problem("errors"))
+    walk.statusRow(.notChecked("not_in_mapping"))
+    #expect(walk.shownRows == [.problem("errors"), .notChecked("not_in_mapping")])
+    // The pane says that it brought the asked part into sight; the open rows
+    // stay, and a second ask opens its row too.
+    statusRevealed(model: walk.model, presenter: walk.presenter)
+    walk.learnMore(.notChecked(reason: "folder_not_found"))
+    #expect(walk.shownRows.count == 3)
+    // Once the pane brought the second ask into sight, the ask is taken in
+    // and its row stays open, so the same ask later scrolls again.
+    statusRevealed(model: walk.model, presenter: walk.presenter)
+    #expect(walk.model.status?.asked == nil)
+    #expect(walk.shownRows.count == 3)
+    let text = try #require(walk.copyDetails())
+    #expect(text.contains("docker: image \"web:latest\": manifest unknown"))
+    #expect(walk.endPresses == 1)
+    #expect(walk.statusShows)
+}
+
+// R816 with the status view: the view is no step of the person, so after an
+// open, a copy of the details and a close, a new first row still takes the
+// selection that the model chose at the open.
+@MainActor
+@Test func theStatusViewMakesNoRowThePersonsChoice() throws {
+    let walk = try PanelWalk(walkList())
+    #expect(walk.marked == "a")
+    walk.statusLine()
+    _ = walk.copyDetails()
+    walk.statusLine()
+    walk.scan(try walkOutput(walkList(urgent: ["n", "a", "b", "c", "d"]), minute: 44))
+    walk.settle()
+    #expect(walk.marked == "n")
+}
+
+// A press of the action bar that comes with the pane of an update while the
+// status view shows does nothing (plan Task 11): the press read the pane
+// before the view opened, in the same turn, and the person does not see that
+// bar. So no Ignore, no check, no "Next" and no end button acts on the
+// covered update, and the view stays.
+@MainActor
+@Test(arguments: [PanelBarPress.ignore, .checkAgain, .end, .next])
+func aPressOfACoveredBarDoesNothing(press: PanelBarPress) async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    if press == .next {
+        // "Next" shows on a gone result.
+        let check = walk.plan(.output(try fixedC()))
+        let pressed = try await walk.pressCheck()
+        await walk.end(check, pressed)
+        walk.closeAndOpen()
+        #expect(walk.pane == "gone c fixed next")
+    }
+    // A check that the press could start has an answer, so a wrong press
+    // runs and does not stop the test.
+    let check = walk.plan(.output(try walkOutput(walkList(), minute: 50)))
+    let pane = walk.sight.pane
+    let before = walk.choices
+    walk.statusLine()
+    let task = pressBar(
+        press, pane: pane, model: walk.model, checks: walk.checks, ignore: walk.ignore, presenter: walk.presenter,
+        now: walkStart, effect: { walk.endPresses += 1 })
+    #expect(task == nil, "\(press)")
+    #expect(!check.started, "\(press)")
+    #expect(walk.endPresses == 0, "\(press)")
+    #expect(walk.choices == before, "\(press)")
+    #expect(walk.statusShows, "\(press)")
+}
+
+// A click on a notification that the next settle resolves closes the status
+// view for every target (plan Task 11): the person can open the view between
+// the click and that settle, and the clicked update must then show. A listed
+// update, a gone update and an update whose Ignore waits (the Ignored list).
+@MainActor
+@Test(arguments: ["a listed update", "a gone update", "an update whose Ignore waits"])
+func aClickThatResolvesClosesTheStatusView(target: String) async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    switch target {
+    case "a listed update": walk.notify("h2")
+    case "a gone update": walk.notify("x")
+    default:
+        try await walk.pressIgnore()
+        walk.notify("c")
+    }
+    walk.statusLine()
+    #expect(walk.statusShows, "\(target)")
+    walk.settle()
+    #expect(!walk.statusShows, "\(target)")
+    if target == "an update whose Ignore waits" {
+        #expect(walk.model.mode == .ignored)
+    }
+}
+
+// ⌘Z under the status view (M22): the note of an Ignore sits under every
+// state of the pane, so its Undo acts while the view shows, and the view
+// stays; its close shows the update again, as the person's choice.
+@MainActor
+@Test func theUndoOfANoteActsUnderTheStatusView() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    try await walk.pressIgnore()
+    #expect(!walk.rows(.urgent).contains("b"))
+    walk.statusLine()
+    #expect(PanelCommand.undo.isEnabled(walk.keys))
+    await walk.key(.undo).value
+    #expect(walk.rows(.urgent).contains("b"))
+    #expect(walk.statusShows)
+    walk.statusLine()
+    #expect(walk.pane == "b")
 }

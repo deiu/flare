@@ -98,19 +98,13 @@ func statusTone(_ verdict: HealthVerdict, late: Bool) -> StatusTone {
     return verdict.light == .fresh ? .working : .quiet
 }
 
-/// statusVerdict gives the verdict of the Health tab for the status line:
-/// the same three steps as the tab itself (`healthPage`, `healthProblems`,
-/// `healthVerdict`), so the words of the line are the words of the tab, and
-/// the lamp has the color of the tab's light, except a late scan with no
-/// light (`statusTone`). `Present/Health.swift` has no function that gives
-/// the verdict from the output, the screen and the time: the tab and
-/// `technicalDetails` each make the three steps themselves.
+/// statusVerdict gives the verdict of the status view for the status line:
+/// the steps of `healthReading`, which the status view and
+/// `technicalDetails` take too, so the words of the line are the words of
+/// the view, and the lamp has the color of its light, except a late scan
+/// with no light (`statusTone`).
 func statusVerdict(output: ScanOutput?, screen: Screen, now: Date) -> HealthVerdict {
-    let page = healthPage(output)
-    let problems = healthProblems(page: page, screen: screen, now: now)
-    return healthVerdict(
-        page: page, problems: problems, laterScanGaveNoOutput: screen.laterScanGaveNoOutput,
-        scanFailed: screen.scanFailed, now: now)
+    healthReading(page: healthPage(output), screen: screen, now: now).verdict
 }
 
 /// StatusInputs is the state of the panel that decides the status zone,
@@ -182,8 +176,8 @@ extension BottomMessage {
 
 /// StatusAction is the button under the sentence of a message.
 enum StatusAction: Equatable {
-    /// "Learn more": opens the Health tab of Settings at the part (stage 1,
-    /// M17).
+    /// "Learn more": opens the status view of the panel at the part (plan
+    /// Task 11, O3).
     case learnMore(HealthPart)
     /// "Allow" or "Turn on" (`NotificationsOff.button`).
     case notifications(NotificationsOff)
@@ -203,10 +197,12 @@ enum StatusAction: Equatable {
     }
 
     /// The tooltip of the button, which says where it goes: the tooltips of
-    /// the bottom line of the old popover.
+    /// the bottom line of the old popover, and for "Learn more" the tooltip
+    /// of a row of the Health tab that opens, because it opens the status
+    /// view, and no Settings window any more.
     var help: String {
         switch self {
-        case .learnMore: "Open the Health page in Settings"
+        case .learnMore: StatusLineWords.showDetails
         case .notifications(let off): off.help
         case .launchDocker: "Open Docker, then check the Docker images when it runs"
         case .openSettings:
@@ -217,17 +213,30 @@ enum StatusAction: Equatable {
 
 /// statusAction gives the button of `message`, or nil for none: no button
 /// while Docker starts or the Chrome check runs, because a press would ask
-/// what the wait answers (R761, R766), and "Learn more" only when the panel
-/// can open Settings (`canLearnMore`), as the old bottom line had no link
-/// with no Settings window.
-func statusAction(_ message: BottomMessage, canLearnMore: Bool) -> StatusAction? {
+/// what the wait answers (R761, R766). "Learn more" always shows: it opens
+/// the status view of the panel, which needs no Settings window (plan Task
+/// 11; this changes R812 point 11).
+func statusAction(_ message: BottomMessage) -> StatusAction? {
     switch message {
     case .notificationsOff(let off): return .notifications(off)
     case .dockerOff(.launch): return .launchDocker
     case .notChecked(_, _, .openSettings): return .openSettings
     case .dockerOff(.starting), .notChecked(_, _, .checking): return nil
     case .error, .data, .dockerOff(.learnMore), .notChecked(_, _, .learnMore):
-        guard canLearnMore, let part = message.learnMorePart else { return nil }
+        guard let part = message.learnMorePart else { return nil }
         return .learnMore(part)
+    }
+}
+
+/// StatusLineWords are the tooltips of the status line and of "Learn more":
+/// the tooltips of a row of the Health tab that opens, because the line
+/// opens and closes the status view as such a row opens and closes.
+enum StatusLineWords {
+    static let showDetails = "Show the details"
+    static let hideDetails = "Hide the details"
+
+    /// help gives the tooltip of the status line: what a click does now.
+    static func help(statusShows: Bool) -> String {
+        statusShows ? hideDetails : showDetails
     }
 }
