@@ -142,9 +142,23 @@ struct SettingsForm<Content: View>: View {
                     content()
                 }
                 .formStyle(.grouped)
-                .font(Theme.text(.body))
-                // The form draws on the surface of the window, as the
-                // popover does, and not on the system's window color.
+                // The form's own font is the font of a row's label: 13
+                // points, medium (the prototype's `.frow .lab b`, weight
+                // 560; plan M23). The string labels of a Picker and of a
+                // LabeledContent take it with no change of the control.
+                // Every other text of a form (a sentence, a path, a help
+                // line) sets its own font, and so does a glyph, which would
+                // else take the medium weight and look heavier than the
+                // same glyph in the panel.
+                .font(PanelTheme.font(.body, .medium))
+                // The form draws on the ground of the window (the
+                // prototype's `.win`, `ink1`), as the panel's pane does, and
+                // not on the system's window color. The groups keep the
+                // native fill of the grouped form: the grouped form
+                // ignored `listRowBackground` in the render tests (a try on
+                // the form, a section and a row drew the same pixels, plan
+                // Task 13), and the native fill is within a few steps of
+                // the prototype's `calm-tint` on this ground.
                 .scrollContentBackground(.hidden)
                 .onChange(of: scrollTo, initial: true) { _, id in
                     if let id { proxy.scrollTo(id) }
@@ -152,13 +166,14 @@ struct SettingsForm<Content: View>: View {
             }
             .settingsScroll()
         }
-        .background(Theme.surface)
-        .foregroundStyle(Theme.text)
+        .background(PanelTheme.ink1)
+        .foregroundStyle(PanelTheme.t1)
     }
 }
 
-/// FormHeader is the name of a group of a Settings form (the caption style
-/// of a section name, redesign proposal 4.1).
+/// FormHeader is the name of a group of a Settings form. It has the look of
+/// the headings of the panel's sections ("How to fix", "Problems" of the
+/// status view), so Settings and the panel name a group in one way.
 struct FormHeader: View {
     let words: String
 
@@ -168,8 +183,8 @@ struct FormHeader: View {
 
     var body: some View {
         Text(words)
-            .font(Theme.text(.captionSemibold))
-            .foregroundStyle(Theme.soft)
+            .font(PanelTheme.font(.label, .semibold))
+            .foregroundStyle(PanelTheme.t3)
     }
 }
 
@@ -185,8 +200,8 @@ struct FormFooter: View {
 
     var body: some View {
         Text(words)
-            .font(Theme.text(.caption))
-            .foregroundStyle(Theme.quiet)
+            .font(PanelTheme.font(.label))
+            .foregroundStyle(PanelTheme.t3)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -194,7 +209,8 @@ struct FormFooter: View {
 }
 
 /// FormSubtitle is the second line of a row's label: the help text of a
-/// control, shown only when it adds a fact (R699).
+/// control, shown only when it adds a fact (R699). It has the look of the
+/// prototype's `.frow .lab small`: 12 points, regular, `t3`.
 struct FormSubtitle: View {
     let words: String
 
@@ -204,8 +220,8 @@ struct FormSubtitle: View {
 
     var body: some View {
         Text(words)
-            .font(Theme.text(.caption))
-            .foregroundStyle(Theme.muted)
+            .font(PanelTheme.font(.label))
+            .foregroundStyle(PanelTheme.t3)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -227,11 +243,17 @@ struct ProblemRow: View {
                 .help(help ?? "")
         } label: {
             Label {
+                // A sentence and not the name of a setting, so it has the
+                // regular weight of body text, not the medium of a label.
                 Text(words)
+                    .font(PanelTheme.font(.body))
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
+                // The warning tone of the panel's status zone: a problem
+                // to fix, not a threat.
                 Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(Theme.apricot)
+                    .font(PanelTheme.font(.body))
+                    .foregroundStyle(PanelTheme.aging)
             }
         }
     }

@@ -88,15 +88,16 @@ public struct SettingsView: View {
                 .tag(SettingsTab.about)
         }
         .frame(width: settingsWidth)
-        .background(Theme.surface)
+        .background(PanelTheme.ink1)
         // The anchor sits on the root, not in a tab, so a tab change does
         // not move it, and it records the window for each open (R765).
         .background(SettingsFrontAnchor(front: navigation.front))
         // No color scheme is forced here: the window takes the appearance
         // that the setting "Appearance" gives the whole app (R706), and its
-        // native controls and the colors of Theme follow it.
+        // native controls and the colors of PanelTheme follow it.
         // The native controls (switches, the picker) take the one accent
-        // of the app and not the system blue (R690).
-        .tint(Theme.accent)
+        // of the app and not the system blue (R690; plan of the two-part
+        // panel, Task 13).
+        .tint(PanelTheme.accent)
     }
 }

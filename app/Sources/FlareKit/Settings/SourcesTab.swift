@@ -16,21 +16,21 @@ struct SourcesTab: View {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Data sources")
-                        .font(Theme.text(.bodyMedium))
-                        .foregroundStyle(Theme.text)
+                        .font(PanelTheme.font(.body, .medium))
+                        .foregroundStyle(PanelTheme.t1)
                     Text(DataSources.changed)
-                        .font(Theme.text(.small))
-                        .foregroundStyle(Theme.soft)
+                        .font(PanelTheme.font(.label))
+                        .foregroundStyle(PanelTheme.t2)
                         .fixedSize(horizontal: false, vertical: true)
                     // The NVD asks for this notice word for word, so it
                     // stands on its own line at the top, not inside the list.
                     Text(DataSources.nvdNotice)
-                        .font(Theme.text(.smallMedium))
-                        .foregroundStyle(Theme.text)
+                        .font(PanelTheme.font(.label, .medium))
+                        .foregroundStyle(PanelTheme.t1)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(DataSources.fullNotice)
-                        .font(Theme.text(.small))
-                        .foregroundStyle(Theme.muted)
+                        .font(PanelTheme.font(.label))
+                        .foregroundStyle(PanelTheme.t3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -52,20 +52,20 @@ private struct SourceRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(source.name)
-                .font(Theme.text(.bodyMedium))
-                .foregroundStyle(Theme.text)
-            line(source.takes, color: Theme.soft)
+                .font(PanelTheme.font(.body, .medium))
+                .foregroundStyle(PanelTheme.t1)
+            line(source.takes, color: PanelTheme.t2)
             if let license = source.license {
-                line("License: \(license)", color: Theme.soft)
+                line("License: \(license)", color: PanelTheme.t2)
             }
-            line(source.credit, color: Theme.muted)
+            line(source.credit, color: PanelTheme.t3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func line(_ words: String, color: Color) -> some View {
         Text(words)
-            .font(Theme.text(.caption))
+            .font(PanelTheme.font(.label))
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
     }

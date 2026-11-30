@@ -67,21 +67,22 @@ struct FoldersTab: View {
     /// emptyView is the standard empty view of a list with no folder, with
     /// its one next step. It is the one main button of the pane.
     private var emptyView: some View {
-        // The fonts are the app's title and small styles (proposal 4.1), not
-        // the large title of the standard view.
+        // The fonts are the panel's title and help sizes, not the large
+        // title of the standard view, which would be too big for a group of
+        // the form. The glyph is a mark, so it takes the color of marks.
         ContentUnavailableView {
             Label {
                 Text("No code folders")
-                    .font(Theme.text(.title))
-                    .foregroundStyle(Theme.text)
+                    .font(PanelTheme.font(.title, .semibold))
+                    .foregroundStyle(PanelTheme.t1)
             } icon: {
                 Image(systemName: "folder")
-                    .foregroundStyle(Theme.faint)
+                    .foregroundStyle(PanelTheme.t4)
             }
         } description: {
             Text("Add the folders where you keep your projects.")
-                .font(Theme.text(.small))
-                .foregroundStyle(Theme.muted)
+                .font(PanelTheme.font(.label))
+                .foregroundStyle(PanelTheme.t3)
         } actions: {
             Button("Add Folder\u{2026}") { Task { await model.add() } }
                 .buttonStyle(FlareButtonStyle(.main))
@@ -181,12 +182,16 @@ struct FolderRow: View {
         Button(action: select) {
             HStack(alignment: .center, spacing: 8) {
                 Image(systemName: "folder")
-                    .foregroundStyle(Theme.quiet)
+                    .font(PanelTheme.font(.body))
+                    .foregroundStyle(PanelTheme.t3)
                 // The home folder shows as ~, as in Finder's path bar, so a
                 // long path keeps the part that tells the folders apart. The
                 // full path is the help text and what VoiceOver says.
+                // A path is body text, not the name of a setting, so it
+                // has the regular weight and not the medium of a label.
                 Text((folder as NSString).abbreviatingWithTildeInPath)
-                    .foregroundStyle(Theme.soft)
+                    .font(PanelTheme.font(.body))
+                    .foregroundStyle(PanelTheme.t2)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 0)
@@ -199,12 +204,13 @@ struct FolderRow: View {
         .buttonStyle(.plain)
         .help(folder)
         // A grouped form on macOS draws no row background of its own, so the
-        // selection is a rounded fill of the accent, a little wider than the
-        // row's words, as System Settings draws a selected row.
+        // selection is a rounded fill of the accent tint (the panel's fill
+        // of a pressed or selected part), a little wider than the row's
+        // words, as System Settings draws a selected row.
         .background {
             if selected {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Theme.accent.opacity(0.14))
+                    .fill(PanelTheme.accentTint)
                     .padding(.horizontal, -6)
                     .padding(.vertical, -4)
             }
@@ -246,16 +252,21 @@ private struct ProblemLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
+                // The warning tone of the panel's status zone: a problem
+                // to fix, not a threat.
                 Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(Theme.apricot)
+                    .font(PanelTheme.font(.body))
+                    .foregroundStyle(PanelTheme.aging)
                 Text(problem.sentence)
-                    .foregroundStyle(Theme.soft)
+                    .font(PanelTheme.font(.body))
+                    .foregroundStyle(PanelTheme.t2)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
             if case .refused(_, let command?) = problem {
                 Text("To make this change, run this in a terminal and type yes:")
-                    .foregroundStyle(Theme.muted)
+                    .font(PanelTheme.font(.body))
+                    .foregroundStyle(PanelTheme.t3)
                     .fixedSize(horizontal: false, vertical: true)
                 CodeBlock(
                     text: command, copyText: command, moreWords: "Show the whole command")

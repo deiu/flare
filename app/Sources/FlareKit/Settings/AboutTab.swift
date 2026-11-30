@@ -77,11 +77,11 @@ struct AboutTab: View {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Flare")
-                            .font(Theme.text(.bodyMedium))
-                            .foregroundStyle(Theme.text)
+                            .font(PanelTheme.font(.body, .medium))
+                            .foregroundStyle(PanelTheme.t1)
                         Text(version)
-                            .font(Theme.text(.caption))
-                            .foregroundStyle(Theme.muted)
+                            .font(PanelTheme.font(.label))
+                            .foregroundStyle(PanelTheme.t3)
                     }
                     Spacer(minLength: 0)
                 }
@@ -97,8 +97,8 @@ struct AboutTab: View {
                     // before the click.
                     Link(destination: Self.contact) {
                         Text(Self.address)
-                            .font(Theme.text(.smallMedium))
-                            .foregroundStyle(Theme.accent)
+                            .font(PanelTheme.font(.label, .medium))
+                            .foregroundStyle(PanelTheme.accent)
                             .hoverFill(outset: 6, outsetY: 3)
                     }
                     .buttonStyle(.plain)

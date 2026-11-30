@@ -7,7 +7,8 @@ import Testing
 
 // The render tests of the Settings window (app stages 3 and 4 plan, Tasks 14
 // to 18). As in RenderTests.swift, they write PNG files for a person to read
-// next to board D, and assert only sizes. The window's controls are native
+// next to the Settings window of the prototype
+// (`docs/design/ui/mockups-2026-11-28/index.html`), and assert only sizes. The window's controls are native
 // (the time picker), and ImageRenderer draws a native control as a
 // placeholder, so these tests draw through an NSHostingView that sits in no
 // window: AppKit draws it, and no window opens on the screen.
@@ -111,7 +112,7 @@ private func generalPane(
         model.set(true)
     }
     return GeneralTab(store: store, teller: teller, login: model, notificationsButton: { _ in }, timeChanged: {})
-        .tint(Theme.accent)
+        .tint(PanelTheme.accent)
 }
 
 // The macOS state shows only while the switch "Notifications" is on (R669):
@@ -224,7 +225,7 @@ func theFoldersTabRenders(stored: [String], refused: Bool, worktrees: Bool, swit
     #expect(FoldersTab.content(of: await model([], read: true, fails: true)) == .list)
     // One layout pass: the tab's own read has not ended.
     _ = try renderSettings(
-        FoldersTab(model: await model([], read: false)).tint(Theme.accent), name: "settings-folders-unread")
+        FoldersTab(model: await model([], read: false)).tint(PanelTheme.accent), name: "settings-folders-unread")
     let none = try await renderFoldersTab(stored: [], name: "settings-folders-empty")
     let two = try await renderFoldersTab(
         stored: ["/Users/me/dev", "/Users/me/Documents/Projects"], name: "settings-folders-two")
@@ -285,7 +286,7 @@ private func renderFoldersTab(stored: [String], name: String) async throws -> CG
         runner: FakeSettingsRunner(stored: stored), picker: FakeFolderPicker([]),
         engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"), scanNow: {})
     await model.load()
-    return try renderSettings(FoldersTab(model: model).tint(Theme.accent), name: name)
+    return try renderSettings(FoldersTab(model: model).tint(PanelTheme.accent), name: name)
 }
 
 /// settingsWindow hosts `view` as the SwiftUI Settings window does on macOS
@@ -346,15 +347,15 @@ private func agentTab(
 ] as [(Bool, Bool, AgentChoice, String)])
 func theAgentTabShowsOneAgent(on: Bool, refused: Bool, choice: AgentChoice, name: String) async throws {
     let (tab, _, _) = await agentTab(on: on, refused: refused, choice: choice)
-    let size = try renderSettings(tab.tint(Theme.accent), name: name)
-    _ = try renderSettings(tab.tint(Theme.accent), name: "\(name)-light", scheme: .light)
+    let size = try renderSettings(tab.tint(PanelTheme.accent), name: name)
+    _ = try renderSettings(tab.tint(PanelTheme.accent), name: "\(name)-light", scheme: .light)
     #expect(size.width == settingsWidth)
     // The switch row, and the picker with the setup below it.
     #expect(size.height >= 3 * 44)
     // The groups keep the margin of the form at the right too: a row wider
     // than the window, as the segments of "Connect an agent" were, runs its
     // group past the right edge, where the form draws it cut.
-    let hosting = NSHostingView(rootView: tab.tint(Theme.accent).environment(\.colorScheme, .dark))
+    let hosting = NSHostingView(rootView: tab.tint(PanelTheme.accent).environment(\.colorScheme, .dark))
     hosting.appearance = NSAppearance(named: .darkAqua)
     hosting.frame.size = hosting.fittingSize
     hosting.layoutSubtreeIfNeeded()
@@ -524,7 +525,7 @@ func aSettingsTabScrollsWhenItGrowsInAWindowThatDoesNotGrow(tab: String, refused
     }
     func tab(_ driver: Driver?) -> some View {
         AboutTab(icon: NSImage(), version: "Version 0.1.0 (412)", update: UpdateModel(driver: driver))
-            .tint(Theme.accent)
+            .tint(PanelTheme.accent)
     }
     let size = try renderSettings(tab(Driver(canCheck: true)), name: "settings-about-updates")
     _ = try renderSettings(tab(Driver(canCheck: true)), name: "settings-about-updates-light", scheme: .light)
