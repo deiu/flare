@@ -10,7 +10,7 @@ func TestFlareCannotSee(t *testing.T) {
 	ago := func(h int) time.Time { return now.Add(-time.Duration(h) * time.Hour) }
 	hours := func(h int) time.Time { return now.Add(time.Duration(h) * time.Hour) }
 	const feedTitle = "No new security data for 3 days"
-	const action = "Flare can miss new problems. The Health page says why."
+	const action = "Flare can miss new problems."
 
 	steps := []struct {
 		name         string
@@ -49,10 +49,12 @@ func TestFlareCannotSee(t *testing.T) {
 	}
 }
 
-// The "Flare cannot see" alert names no app, counts days, and sends the
-// person to the Health page, which is where its reason is (the owner's words,
-// ruling R703). Its body is the alert's Action, as for every alert.
-func TestBlindWordsNameNoAppAndPointToHealth(t *testing.T) {
+// The "Flare cannot see" alert names no app and counts days, and its body
+// says what the person can lose. The words are the owner's (ruling R703),
+// without the sentence that named the Health page, because the Health tab
+// left Settings (ruling R820). Its body is the alert's Action, as for every
+// alert.
+func TestBlindWordsNameNoAppAndCountDays(t *testing.T) {
 	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	ago := func(h int) time.Time { return now.Add(-time.Duration(h) * time.Hour) }
 	for _, c := range []struct {
@@ -64,7 +66,7 @@ func TestBlindWordsNameNoAppAndPointToHealth(t *testing.T) {
 		{"an old feed", ago(100), ago(1), "No new security data for 4 days"},
 	} {
 		n, _ := Blind(c.feed, c.scan, BlindState{Since: ago(12)}, now)
-		if n == nil || n.Title != c.title || n.Action != "Flare can miss new problems. The Health page says why." {
+		if n == nil || n.Title != c.title || n.Action != "Flare can miss new problems." {
 			t.Errorf("%s: alert = %+v, want title %q", c.name, n, c.title)
 		}
 	}

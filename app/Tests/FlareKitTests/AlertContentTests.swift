@@ -327,11 +327,11 @@ func onlyASummaryHidesItsBannerWhileThePopoverIsOpen(kind: NotificationKind, pan
     #expect(app.kind == .health)
     #expect(app.target == .health)
     #expect(app.title == "No scan has finished for 3 days")
-    #expect(app.body == "Flare can miss new problems. The Health page says why.")
+    #expect(app.body == "Flare can miss new problems.")
 
     let output = try scanOutput(
         alerts: [alertJSON("flare:blind", keys: [])],
-        banner: #"{"title": "No new security data for 3 days", "body": "Flare can miss new problems. The Health page says why.", "count": 1}"#)
+        banner: #"{"title": "No new security data for 3 days", "body": "Flare can miss new problems.", "count": 1}"#)
     let engine = try #require(scanNotification(output))
     // It has no finding keys, so it never meets a thing, although every
     // thing has keys; its ID is the alert's, as for any single alert.

@@ -56,7 +56,7 @@ func Blind(feedTime, lastComplete time.Time, st BlindState, now time.Time) (*Not
 		VulnID:      BlindVulnID,
 		Title:       title,
 		Severity:    "high",
-		Action:      "Flare can miss new problems. The Health page says why.",
+		Action:      "Flare can miss new problems.",
 		FindingKeys: []string{},
 	}, st
 }

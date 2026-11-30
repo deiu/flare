@@ -90,7 +90,7 @@ public func blindNotification(days: Int) -> NotificationContent {
     NotificationContent(
         id: "blind", thread: "health",
         title: "No scan has finished for \(days) days",
-        body: "Flare can miss new problems. The Health page says why.",
+        body: "Flare can miss new problems.",
         thingID: nil, kind: .health)
 }
 
