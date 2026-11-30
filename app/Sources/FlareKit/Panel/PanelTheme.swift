@@ -65,9 +65,10 @@ enum PanelTheme {
     /// ground, a blue gray on the light one.
     static let segShadow = tint(dark: (0x000000, 0.35), light: (0x141828, 0.16))
 
-    /// The ground of the action bar: `ink0` mixed into `ink1` at 45 % in
-    /// sRGB, as the prototype's color-mix(in srgb). SwiftUI mixes the form
-    /// of each scheme.
+    /// The ground of the action bar, and of the footer strip of the
+    /// welcome window (the prototype's `.welcome-foot`, which has the same
+    /// rule): `ink0` mixed into `ink1` at 45 % in sRGB, as the prototype's
+    /// color-mix(in srgb). SwiftUI mixes the form of each scheme.
     static let actionBarFill = ink1.mix(with: ink0, by: 0.45, in: .device)
 
     /// tokens names every color of PanelTheme. ThemeTests checks that each

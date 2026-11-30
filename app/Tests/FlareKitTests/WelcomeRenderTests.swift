@@ -115,8 +115,8 @@ enum AgentShown: String, CaseIterable, Sendable {
 
 /// expectFits draws `model` with the height of its content and checks that
 /// the page and the buttons fit the fixed window. In the fixed frame a page
-/// that is too tall runs under the buttons and the size still matches, so
-/// only this draw can see it.
+/// that is too tall is cut or hidden by the footer strip and the size still
+/// matches, so only this draw can see it.
 @MainActor
 private func expectFits(_ model: WelcomeModel, presenter: Presenter, name: String, scheme: ColorScheme) async throws {
     var view = WelcomeView(model: model, presenter: presenter, openFlare: {}, openFolders: {}, icon: masterIcon())
