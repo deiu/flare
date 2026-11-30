@@ -24,18 +24,18 @@ struct IgnoredBackRow: View {
                     .frame(width: 15)
                     .accessibilityHidden(true)
                 Text("Ignored")
-                    .font(PanelTheme.font(.body, .semibold))
+                    .font(Theme.font(.body, .semibold))
                 Text("\(count)")
-                    .font(PanelTheme.font(.body, .medium))
+                    .font(Theme.font(.body, .medium))
                     .monospacedDigit()
-                    .foregroundStyle(PanelTheme.t3)
+                    .foregroundStyle(Theme.t3)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(PanelTheme.t1)
+            .foregroundStyle(Theme.t1)
             .padding(.horizontal, 8)
             .frame(height: 34)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovered ? PanelTheme.hover : .clear))
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovered ? Theme.hover : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -83,16 +83,16 @@ struct IgnoredRowLine: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(row.name)
-                    .font(PanelTheme.font(.body, .medium))
-                    .foregroundStyle(PanelTheme.t1)
+                    .font(Theme.font(.body, .medium))
+                    .foregroundStyle(Theme.t1)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .lineBox(.body)
                 let note = ignoredRowNote(row, tab: tab)
                 if !note.isEmpty {
                     Text(note)
-                        .font(PanelTheme.font(.caption))
-                        .foregroundStyle(PanelTheme.t3)
+                        .font(Theme.font(.caption))
+                        .foregroundStyle(Theme.t3)
                         .lineBox((PanelTextSize.caption.points * 1.35).rounded(), size: .caption)
                         .lineLimit(1)
                 }
@@ -126,14 +126,14 @@ struct PanelSmallButtonStyle: ButtonStyle {
         var body: some View {
             let strong = hovered || configuration.isPressed
             configuration.label
-                .font(PanelTheme.font(.caption, .semibold))
-                .foregroundStyle(strong ? PanelTheme.t1 : PanelTheme.t2)
+                .font(Theme.font(.caption, .semibold))
+                .foregroundStyle(strong ? Theme.t1 : Theme.t2)
                 .lineLimit(1)
                 .padding(.horizontal, 9)
                 .frame(height: 24)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(strong ? PanelTheme.softHi : PanelTheme.soft))
+                        .fill(strong ? Theme.softHi : Theme.soft))
                 .fixedSize()
                 .contentShape(Rectangle())
                 .onHover { hovered = $0 }

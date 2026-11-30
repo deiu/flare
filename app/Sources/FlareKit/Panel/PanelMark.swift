@@ -20,10 +20,10 @@ struct PanelMark: View {
         if outline {
             ZStack {
                 MarkTrail()
-                    .stroke(PanelTheme.t4, style: StrokeStyle(lineWidth: 1.6 * scale, lineCap: .round))
+                    .stroke(Theme.t4, style: StrokeStyle(lineWidth: 1.6 * scale, lineCap: .round))
                 MarkSpark()
-                    .stroke(PanelTheme.accent, style: StrokeStyle(lineWidth: 0.9 * scale, lineJoin: .round))
-                    .shadow(color: PanelTheme.accentLine, radius: 5)
+                    .stroke(Theme.accent, style: StrokeStyle(lineWidth: 0.9 * scale, lineJoin: .round))
+                    .shadow(color: Theme.accentLine, radius: 5)
             }
             .frame(width: size, height: size)
             .accessibilityHidden(true)
@@ -35,14 +35,14 @@ struct PanelMark: View {
     private func mark(scale: CGFloat) -> some View {
         ZStack {
             MarkTrail()
-                .stroke(PanelTheme.t3, style: StrokeStyle(lineWidth: 2.1 * scale, lineCap: .round))
+                .stroke(Theme.t3, style: StrokeStyle(lineWidth: 2.1 * scale, lineCap: .round))
                 .opacity(0.75)
             if lit {
                 MarkSpark()
-                    .fill(PanelTheme.ember)
-                    .shadow(color: PanelTheme.ember, radius: 2.5)
+                    .fill(Theme.ember)
+                    .shadow(color: Theme.ember, radius: 2.5)
             } else {
-                MarkSpark().fill(PanelTheme.t2)
+                MarkSpark().fill(Theme.t2)
             }
         }
         .frame(width: size, height: size)

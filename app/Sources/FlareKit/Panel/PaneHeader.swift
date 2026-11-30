@@ -32,8 +32,8 @@ struct PaneHeader: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let eyebrow {
                     Text(eyebrow)
-                        .font(PanelTheme.font(.caption, .semibold))
-                        .foregroundStyle(PanelTheme.accent)
+                        .font(Theme.font(.caption, .semibold))
+                        .foregroundStyle(Theme.accent)
                         .lineBox(.caption)
                         .padding(.bottom, 2)
                 }
@@ -44,8 +44,8 @@ struct PaneHeader: View {
                     .textSelection(.enabled)
                 if let about = thing.about {
                     Text(about)
-                        .font(PanelTheme.font(.small))
-                        .foregroundStyle(PanelTheme.t2)
+                        .font(Theme.font(.small))
+                        .foregroundStyle(Theme.t2)
                         .lineBox(.small)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
@@ -62,9 +62,9 @@ struct PaneHeader: View {
     /// (the Docker group: "Docker images · 6", as the old group view's
     /// header), in one text, so a long title wraps with its count.
     private var titleText: Text {
-        let title = Text(verbatim: words.title).font(PanelTheme.font(.title, .semibold)).foregroundStyle(PanelTheme.t1)
+        let title = Text(verbatim: words.title).font(Theme.font(.title, .semibold)).foregroundStyle(Theme.t1)
         guard let count = words.count else { return title }
-        let tail = Text(verbatim: " \(count)").font(PanelTheme.font(.title)).foregroundStyle(PanelTheme.t3)
+        let tail = Text(verbatim: " \(count)").font(Theme.font(.title)).foregroundStyle(Theme.t3)
         return Text("\(title)\(tail)")
     }
 
@@ -97,8 +97,8 @@ struct PaneHeader: View {
 
     private func subtitleText(_ words: String) -> some View {
         Text(words)
-            .font(PanelTheme.font(.small))
-            .foregroundStyle(PanelTheme.t3)
+            .font(Theme.font(.small))
+            .foregroundStyle(Theme.t3)
             .lineBox(.small)
             .textSelection(.enabled)
     }
@@ -132,7 +132,7 @@ private struct PaneTile: View {
             .overlay {
                 if inDoubt {
                     RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .strokeBorder(PanelTheme.t3, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
+                        .strokeBorder(Theme.t3, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
                         .padding(-2)
                         .accessibilityHidden(true)
                 }
@@ -159,8 +159,8 @@ private struct PaneLinkButton: View {
             press { openURL(link.url) }
         } label: {
             Text(link.words)
-                .font(PanelTheme.font(.small, .medium))
-                .foregroundStyle(PanelTheme.accent)
+                .font(Theme.font(.small, .medium))
+                .foregroundStyle(Theme.accent)
                 .underline(hovered)
                 .lineBox(.small)
         }
@@ -211,8 +211,8 @@ private struct PaneEditorButton: View {
                 editor.open(editor.editor)
             } label: {
                 Text("Open in \(editor.editor.name)")
-                    .font(PanelTheme.font(.small, .medium))
-                    .foregroundStyle(PanelTheme.accent)
+                    .font(Theme.font(.small, .medium))
+                    .foregroundStyle(Theme.accent)
                     .underline(hovered)
                     .lineBox(.small)
                     .lineLimit(1)
@@ -230,7 +230,7 @@ private struct PaneEditorButton: View {
                 } label: {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(PanelTheme.accent)
+                        .foregroundStyle(Theme.accent)
                         .frame(width: 16, height: 16)
                         .contentShape(Rectangle())
                 }

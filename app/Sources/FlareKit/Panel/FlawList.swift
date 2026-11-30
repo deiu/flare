@@ -45,8 +45,8 @@ struct FlawList: View {
                     // one hedge of a host browser (Part B row 15,
                     // doubt-means-not-sure), under the chips as today.
                     Text(note)
-                        .font(PanelTheme.font(.small))
-                        .foregroundStyle(PanelTheme.t3)
+                        .font(Theme.font(.small))
+                        .foregroundStyle(Theme.t3)
                         .lineBox(.small)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
@@ -76,15 +76,15 @@ private struct PanelChip: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         Text(chip.words)
-            .font(PanelTheme.font(.caption, .medium))
+            .font(Theme.font(.caption, .medium))
             .monospacedDigit()
-            .foregroundStyle(chip.urgent ? PanelTheme.attack : PanelTheme.t2)
+            .foregroundStyle(chip.urgent ? Theme.attack : Theme.t2)
             .lineLimit(1)
             .padding(.horizontal, 8)
             .frame(height: 22)
-            .background(shape.fill(chip.urgent ? PanelTheme.attackTint : PanelTheme.soft))
+            .background(shape.fill(chip.urgent ? Theme.attackTint : Theme.soft))
             .overlay {
-                if chip.urgent { shape.strokeBorder(PanelTheme.attackLine, lineWidth: 1) }
+                if chip.urgent { shape.strokeBorder(Theme.attackLine, lineWidth: 1) }
             }
     }
 }
@@ -139,8 +139,8 @@ private struct PanelFlawRow: View {
                 HStack(spacing: 10) {
                     PanelFlawMark(mark: flawMark(flaw))
                     Text(flaw.title)
-                        .font(PanelTheme.font(.body))
-                        .foregroundStyle(PanelTheme.t1)
+                        .font(Theme.font(.body))
+                        .foregroundStyle(Theme.t1)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .lineBox(.body)
@@ -152,7 +152,7 @@ private struct PanelFlawRow: View {
             if opens {
                 Image(systemName: "arrow.up.right")
                     .font(.system(size: 11))
-                    .foregroundStyle(hovered ? PanelTheme.t2 : PanelTheme.t4)
+                    .foregroundStyle(hovered ? Theme.t2 : Theme.t4)
                     .frame(width: 24, height: 24)
                     .accessibilityHidden(true)
             }
@@ -163,12 +163,12 @@ private struct PanelFlawRow: View {
         .padding(.bottom, 8)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(hovered ? PanelTheme.hover : .clear)
+                .fill(hovered ? Theme.hover : .clear)
                 .padding(.top, 1)
                 .padding(.horizontal, -6)
         )
         .overlay(alignment: .top) {
-            Rectangle().fill(PanelTheme.line).frame(height: 1)
+            Rectangle().fill(Theme.line).frame(height: 1)
         }
         .contentShape(Rectangle())
     }
@@ -184,8 +184,8 @@ private struct PanelFlawRow: View {
             }
             secondLineParts(fixed: nil)
         }
-        .font(PanelTheme.font(.caption))
-        .foregroundStyle(PanelTheme.t3)
+        .font(Theme.font(.caption))
+        .foregroundStyle(Theme.t3)
         .lineBox(.caption)
     }
 
@@ -195,14 +195,14 @@ private struct PanelFlawRow: View {
                 Text(levelWords(flaw.level))
                 ForEach(flawTags(flaw), id: \.words) { tag in
                     Text(tag.words)
-                        .font(PanelTheme.font(.caption, tag.attack ? .semibold : .regular))
-                        .foregroundStyle(tag.attack ? PanelTheme.attack : PanelTheme.t3)
+                        .font(Theme.font(.caption, tag.attack ? .semibold : .regular))
+                        .foregroundStyle(tag.attack ? Theme.attack : Theme.t3)
                 }
             }
             .lineLimit(1)
             .layoutPriority(2)
             Text(flaw.id)
-                .font(PanelTheme.mono(.tiny))
+                .font(Theme.mono(.tiny))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .layoutPriority(3)
@@ -226,11 +226,11 @@ struct PanelFlawMark: View {
         let shape = RoundedRectangle(cornerRadius: 2.5, style: .continuous)
         Group {
             switch mark {
-            case .attack: shape.fill(PanelTheme.attack)
-            case .critical: shape.fill(PanelTheme.critical)
-            case .high: shape.fill(PanelTheme.critical.mix(with: PanelTheme.t4, by: 0.45, in: .device))
-            case .quiet: shape.fill(PanelTheme.t4)
-            case .unrated: shape.strokeBorder(PanelTheme.t4, style: StrokeStyle(lineWidth: 1.2, dash: [2, 1.5]))
+            case .attack: shape.fill(Theme.attack)
+            case .critical: shape.fill(Theme.critical)
+            case .high: shape.fill(Theme.critical.mix(with: Theme.t4, by: 0.45, in: .device))
+            case .quiet: shape.fill(Theme.t4)
+            case .unrated: shape.strokeBorder(Theme.t4, style: StrokeStyle(lineWidth: 1.2, dash: [2, 1.5]))
             }
         }
         .frame(width: 8, height: 8)

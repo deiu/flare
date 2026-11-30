@@ -3,7 +3,7 @@ import SwiftUI
 /// ScanRing is the look of a scan that runs: a thin track in the stronger
 /// soft color with a quarter arc in the accent color, which turns once in
 /// 0.8 seconds (owner, 2026-11-24, ruling R784). It is drawn with shapes and
-/// takes its colors from PanelTheme, so it shows in the light and the dark
+/// takes its colors from Theme, so it shows in the light and the dark
 /// scheme, as the system spinner did before (R706, R784). The track is
 /// `softHi`, the track of the prototype's `.ring`: with the fainter `soft`
 /// the track could hardly be seen on the dark pane, and an arc with no track
@@ -48,10 +48,10 @@ struct ScanRing: View {
 
     private func ring(angle: Double) -> some View {
         ZStack {
-            Circle().stroke(PanelTheme.softHi, lineWidth: lineWidth)
+            Circle().stroke(Theme.softHi, lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: Self.arcLength)
-                .stroke(PanelTheme.accent, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .stroke(Theme.accent, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(angle - 90))
         }
         // The stroke is centered on the edge, so the frame leaves half a line

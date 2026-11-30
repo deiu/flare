@@ -62,12 +62,12 @@ struct SmallNote: View {
         HStack(alignment: .center, spacing: 10) {
             Image(systemName: look.failed ? "exclamationmark.circle" : "eye.slash")
                 .font(.system(size: 13))
-                .foregroundStyle(look.failed ? PanelTheme.attack : PanelTheme.t3)
+                .foregroundStyle(look.failed ? Theme.attack : Theme.t3)
                 .frame(width: 16)
                 .accessibilityHidden(true)
             Text(look.text)
-                .font(PanelTheme.font(.body, .medium))
-                .foregroundStyle(PanelTheme.t1)
+                .font(Theme.font(.body, .medium))
+                .foregroundStyle(Theme.t1)
                 .lineLimit(look.lineLimit)
                 .lineBox(.body)
                 .fixedSize(horizontal: false, vertical: true)
@@ -80,8 +80,8 @@ struct SmallNote: View {
         .padding(.trailing, look.undo == nil ? 14 : 6)
         .padding(.vertical, 7)
         .frame(minHeight: 38)
-        .background(shape.fill(look.failed ? PanelTheme.attackTint : PanelTheme.ink3))
-        .overlay(shape.strokeBorder(look.failed ? PanelTheme.attackLine : PanelTheme.line2, lineWidth: 1))
+        .background(shape.fill(look.failed ? Theme.attackTint : Theme.ink3))
+        .overlay(shape.strokeBorder(look.failed ? Theme.attackLine : Theme.line2, lineWidth: 1))
     }
 }
 
@@ -94,13 +94,13 @@ private struct UndoButton: View {
     var body: some View {
         Button(action: action) {
             Text("Undo")
-                .font(PanelTheme.font(.label, .semibold))
-                .foregroundStyle(PanelTheme.accent)
+                .font(Theme.font(.label, .semibold))
+                .foregroundStyle(Theme.accent)
                 .padding(.horizontal, 8)
                 .frame(height: 26)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(hovered ? PanelTheme.accentTint : .clear)
+                        .fill(hovered ? Theme.accentTint : .clear)
                 )
                 .contentShape(Rectangle())
         }

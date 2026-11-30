@@ -60,7 +60,7 @@ struct FlareButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .font(PanelTheme.font(.label, style.look.weight))
+                .font(Theme.font(.label, style.look.weight))
                 .padding(.horizontal, style.iconOnly ? 0 : style.size == .regular ? 12 : 8)
                 .frame(minHeight: style.size.height)
                 .modifier(
@@ -89,8 +89,8 @@ extension FlareButtonStyle.Look {
     /// lights.
     var words: ButtonWords {
         switch self {
-        case .main: ButtonWords(rest: PanelTheme.onAccent, lit: PanelTheme.onAccent)
-        case .neutral, .plain: ButtonWords(rest: PanelTheme.t2, lit: PanelTheme.t1)
+        case .main: ButtonWords(rest: Theme.onAccent, lit: Theme.onAccent)
+        case .neutral, .plain: ButtonWords(rest: Theme.t2, lit: Theme.t1)
         }
     }
 
@@ -163,17 +163,17 @@ enum ButtonFill: Equatable {
         }
     }
 
-    /// The color of the fill, from PanelTheme, so it has a dark and a light
+    /// The color of the fill, from Theme, so it has a dark and a light
     /// form.
     var color: Color {
         switch self {
         case .clear: .clear
-        case .row: PanelTheme.hover
-        case .soft: PanelTheme.soft
-        case .softHover: PanelTheme.softHi
-        case .accent: PanelTheme.accent
-        case .accentHover: PanelTheme.accentHi
-        case .accentTint: PanelTheme.accentTint
+        case .row: Theme.hover
+        case .soft: Theme.soft
+        case .softHover: Theme.softHi
+        case .accent: Theme.accent
+        case .accentHover: Theme.accentHi
+        case .accentTint: Theme.accentTint
         }
     }
 }

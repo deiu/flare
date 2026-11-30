@@ -75,7 +75,7 @@ private let paneTexts: [String: String] = [
 @MainActor
 @discardableResult
 private func renderPane(
-    _ thing: [String: Any], name: String, size: CGSize = PanelTheme.panelSize,
+    _ thing: [String: Any], name: String, size: CGSize = Theme.panelSize,
     prepare: (PanelModel) -> Void = { _ in }
 ) async throws -> PanelModel {
     let body: [String: Any] = [
@@ -125,7 +125,7 @@ private func renderPane(
     ]
     try await renderPane(paneThing(flaws), name: "pane-flaws-60")
     try await renderPane(paneThing(flaws), name: "pane-flaws-60-all") { $0.showAllFlaws(of: "app|browser") }
-    let tall = CGSize(width: PanelTheme.panelWidth, height: 3700)
+    let tall = CGSize(width: Theme.panelWidth, height: 3700)
     try await renderPane(paneThing(flaws), name: "pane-flaws-60-all-tall", size: tall) {
         $0.showAllFlaws(of: "app|browser")
     }
@@ -150,9 +150,9 @@ private func renderPane(
             "flaw_list": [["id": id, "title": "Example flaw", "level": level, "likely": likely, "fixed": fixed]],
         ])))
         let list = FlawList(thing: thing, heading: "Fixes 1 flaw", showsAll: false, showAll: {}, fold: {})
-        let width = PanelTheme.panelWidth - PanelTheme.listWidth
+        let width = Theme.panelWidth - Theme.listWidth
         let hosted = await HostedPanel(
-            list.padding(.horizontal, 24).background(PanelTheme.ink1), size: CGSize(width: width, height: 120))
+            list.padding(.horizontal, 24).background(Theme.ink1), size: CGSize(width: width, height: 120))
         return try #require(try await hosted.image().tiffRepresentation)
     }
     let long = "GHSA-x2m4-9fq7-w3hv-an-advisory-id-far-longer-than-any-real-one"

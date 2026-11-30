@@ -159,7 +159,7 @@ struct SummaryRow: View {
         // sees.
         DatePicker(selection: time, displayedComponents: .hourAndMinute) {
             Text("Daily summary at")
-                .foregroundStyle(switchOn ? PanelTheme.t1 : PanelTheme.t3)
+                .foregroundStyle(switchOn ? Theme.t1 : Theme.t3)
             FormSubtitle(line)
         }
         .datePickerStyle(.stepperField)
@@ -211,13 +211,13 @@ struct NotificationsRows: View {
         case .allowed:
             Label {
                 Text(MacNotificationsLine.allowed.sentence)
-                    .font(PanelTheme.font(.label))
-                    .foregroundStyle(PanelTheme.t3)
+                    .font(Theme.font(.label))
+                    .foregroundStyle(Theme.t3)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "bell")
-                    .font(PanelTheme.font(.body))
-                    .foregroundStyle(PanelTheme.t3)
+                    .font(Theme.font(.body))
+                    .foregroundStyle(Theme.t3)
             }
         case .temporary:
             // The same button and settings page as "Turn on" (R790), so the

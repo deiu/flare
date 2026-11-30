@@ -93,9 +93,9 @@ struct ActionBar: View {
             answered(submit.token)
             run(barPress)
         }
-        .background(PanelTheme.actionBarFill)
+        .background(Theme.actionBarFill)
         .overlay(alignment: .top) {
-            Rectangle().fill(PanelTheme.line).frame(height: 1)
+            Rectangle().fill(Theme.line).frame(height: 1)
         }
     }
 
@@ -119,9 +119,9 @@ struct ActionBar: View {
                 ScanRing(size: 13, lineWidth: 1.8, turning: turns)
                     .frame(width: 15)
                 Text(CheckAgainLook.checkingWords)
-                    .font(PanelTheme.font(.small, .medium))
+                    .font(Theme.font(.small, .medium))
             }
-            .foregroundStyle(PanelTheme.t2)
+            .foregroundStyle(Theme.t2)
             .padding(.horizontal, 10)
             .frame(height: 30)
             .accessibilityElement(children: .combine)
@@ -154,9 +154,9 @@ struct ActionBar: View {
                 ScanRing(size: 13, lineWidth: 1.8, turning: turns)
                     .frame(width: 15)
                 Text(statusScanningWords)
-                    .font(PanelTheme.font(.small, .medium))
+                    .font(Theme.font(.small, .medium))
             }
-            .foregroundStyle(PanelTheme.t2)
+            .foregroundStyle(Theme.t2)
             .padding(.horizontal, 10)
             .frame(height: 30)
             .accessibilityElement(children: .combine)
@@ -217,7 +217,7 @@ struct ActionBar: View {
                 } label: {
                     Image(systemName: "chevron.up")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(PanelTheme.onAccent)
+                        .foregroundStyle(Theme.onAccent)
                         .frame(width: 26, height: 30)
                         .contentShape(Rectangle())
                 }
@@ -229,10 +229,10 @@ struct ActionBar: View {
                     UnevenRoundedRectangle(
                         cornerRadii: RectangleCornerRadii(bottomTrailing: 8, topTrailing: 8), style: .continuous
                     )
-                    .fill(PanelTheme.accent)
+                    .fill(Theme.accent)
                 )
                 .overlay(alignment: .leading) {
-                    Rectangle().fill(PanelTheme.onAccent.opacity(0.22)).frame(width: 1)
+                    Rectangle().fill(Theme.onAccent.opacity(0.22)).frame(width: 1)
                 }
                 .help("Copy a prompt for your agent")
                 .accessibilityLabel("More: Copy prompt")
@@ -292,13 +292,13 @@ private struct GhostButton: View {
                     .font(.system(size: 12))
                     .frame(width: 15)
                 Text(words)
-                    .font(PanelTheme.font(.small, .medium))
+                    .font(Theme.font(.small, .medium))
             }
-            .foregroundStyle(hovered ? PanelTheme.t1 : PanelTheme.t2)
+            .foregroundStyle(hovered ? Theme.t1 : Theme.t2)
             .padding(.horizontal, 10)
             .frame(height: 30)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovered ? PanelTheme.hover : .clear)
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovered ? Theme.hover : .clear)
             )
             .contentShape(Rectangle())
         }
@@ -343,26 +343,26 @@ private struct PrimaryButton: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 CopyLabel(words: words, symbol: symbol, isOn: copied)
-                    .font(PanelTheme.font(.small, .semibold))
+                    .font(Theme.font(.small, .semibold))
                 if key, let sign = PanelCommand.mainButton.symbol {
                     Image(systemName: sign)
                         .font(.system(size: 9.5, weight: .semibold))
                         .frame(minWidth: 18, minHeight: 18)
                         .background(
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .fill(PanelTheme.onAccent.opacity(0.16))
+                                .fill(Theme.onAccent.opacity(0.16))
                         )
                         .accessibilityHidden(true)
                 }
             }
             .lineLimit(1)
-            .foregroundStyle(PanelTheme.onAccent)
+            .foregroundStyle(Theme.onAccent)
             .padding(.leading, 13)
             .padding(.trailing, key ? 6 : 12)
             .frame(height: 30)
             .background(
                 UnevenRoundedRectangle(cornerRadii: corners, style: .continuous)
-                    .fill(hovered ? PanelTheme.accentHi : PanelTheme.accent)
+                    .fill(hovered ? Theme.accentHi : Theme.accent)
             )
             .contentShape(Rectangle())
         }

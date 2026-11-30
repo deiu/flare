@@ -61,9 +61,9 @@ struct CommandBox: View {
             if !folder.isEmpty {
                 // Today's words of a command with a folder; the folder is
                 // mono, as the prototype's `.where .mono`.
-                Text("In \(Text(folder).font(PanelTheme.mono(.caption)))")
-                    .font(PanelTheme.font(.caption))
-                    .foregroundStyle(PanelTheme.t3)
+                Text("In \(Text(folder).font(Theme.mono(.caption)))")
+                    .font(Theme.font(.caption))
+                    .foregroundStyle(Theme.t3)
                     .lineBox(.caption)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -75,18 +75,18 @@ struct CommandBox: View {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     if prompt {
                         Text("$ ")
-                            .foregroundStyle(PanelTheme.t3)
+                            .foregroundStyle(Theme.t3)
                             .accessibilityHidden(true)
                     }
                     Text(command)
-                        .foregroundStyle(PanelTheme.t1)
+                        .foregroundStyle(Theme.t1)
                         .lineLimit(capped ? paneCommandLines : nil)
                         .truncationMode(.tail)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(PanelTheme.mono())
+                .font(Theme.mono())
                 .lineBox(18, size: .mono)
                 .padding(.top, 3)
                 if let copy {
@@ -106,8 +106,8 @@ struct CommandBox: View {
             .padding(.bottom, 9)
             .padding(.leading, 12)
             .padding(.trailing, 9)
-            .background(shape.fill(PanelTheme.well))
-            .overlay(shape.strokeBorder(PanelTheme.line, lineWidth: 1))
+            .background(shape.fill(Theme.well))
+            .overlay(shape.strokeBorder(Theme.line, lineWidth: 1))
             if capped {
                 MoreLink(words: moreWords) { showsAll = true }
                     .padding(.top, 6)
@@ -129,7 +129,7 @@ private struct CopyWords: View {
                 .accessibilityHidden(true)
             Text(copied ? "Copied" : "Copy")
         }
-        .foregroundStyle(copied ? AnyShapeStyle(PanelTheme.ok) : AnyShapeStyle(.foreground))
+        .foregroundStyle(copied ? AnyShapeStyle(Theme.ok) : AnyShapeStyle(.foreground))
     }
 }
 
@@ -149,13 +149,13 @@ struct MoreLink: View {
             press(action)
         } label: {
             Text(words)
-                .font(PanelTheme.font(.small, .semibold))
-                .foregroundStyle(PanelTheme.accent)
+                .font(Theme.font(.small, .semibold))
+                .foregroundStyle(Theme.accent)
                 .padding(.horizontal, 8)
                 .frame(height: 28)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(hovered ? PanelTheme.accentTint : .clear)
+                        .fill(hovered ? Theme.accentTint : .clear)
                 )
                 .contentShape(Rectangle())
         }

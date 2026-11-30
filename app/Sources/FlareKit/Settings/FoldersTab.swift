@@ -73,16 +73,16 @@ struct FoldersTab: View {
         ContentUnavailableView {
             Label {
                 Text("No code folders")
-                    .font(PanelTheme.font(.title, .semibold))
-                    .foregroundStyle(PanelTheme.t1)
+                    .font(Theme.font(.title, .semibold))
+                    .foregroundStyle(Theme.t1)
             } icon: {
                 Image(systemName: "folder")
-                    .foregroundStyle(PanelTheme.t4)
+                    .foregroundStyle(Theme.t4)
             }
         } description: {
             Text("Add the folders where you keep your projects.")
-                .font(PanelTheme.font(.label))
-                .foregroundStyle(PanelTheme.t3)
+                .font(Theme.font(.label))
+                .foregroundStyle(Theme.t3)
         } actions: {
             Button("Add Folder\u{2026}") { Task { await model.add() } }
                 .buttonStyle(FlareButtonStyle(.main))
@@ -182,16 +182,16 @@ struct FolderRow: View {
         Button(action: select) {
             HStack(alignment: .center, spacing: 8) {
                 Image(systemName: "folder")
-                    .font(PanelTheme.font(.body))
-                    .foregroundStyle(PanelTheme.t3)
+                    .font(Theme.font(.body))
+                    .foregroundStyle(Theme.t3)
                 // The home folder shows as ~, as in Finder's path bar, so a
                 // long path keeps the part that tells the folders apart. The
                 // full path is the help text and what VoiceOver says.
                 // A path is body text, not the name of a setting, so it
                 // has the regular weight and not the medium of a label.
                 Text((folder as NSString).abbreviatingWithTildeInPath)
-                    .font(PanelTheme.font(.body))
-                    .foregroundStyle(PanelTheme.t2)
+                    .font(Theme.font(.body))
+                    .foregroundStyle(Theme.t2)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 0)
@@ -210,7 +210,7 @@ struct FolderRow: View {
         .background {
             if selected {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(PanelTheme.accentTint)
+                    .fill(Theme.accentTint)
                     .padding(.horizontal, -6)
                     .padding(.vertical, -4)
             }
@@ -255,18 +255,18 @@ private struct ProblemLine: View {
                 // The warning tone of the panel's status zone: a problem
                 // to fix, not a threat.
                 Image(systemName: "exclamationmark.triangle")
-                    .font(PanelTheme.font(.body))
-                    .foregroundStyle(PanelTheme.aging)
+                    .font(Theme.font(.body))
+                    .foregroundStyle(Theme.aging)
                 Text(problem.sentence)
-                    .font(PanelTheme.font(.body))
-                    .foregroundStyle(PanelTheme.t2)
+                    .font(Theme.font(.body))
+                    .foregroundStyle(Theme.t2)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
             if case .refused(_, let command?) = problem {
                 Text("To make this change, run this in a terminal and type yes:")
-                    .font(PanelTheme.font(.body))
-                    .foregroundStyle(PanelTheme.t3)
+                    .font(Theme.font(.body))
+                    .foregroundStyle(Theme.t3)
                     .fixedSize(horizontal: false, vertical: true)
                 CodeBlock(
                     text: command, copyText: command, moreWords: "Show the whole command")

@@ -12,27 +12,27 @@ extension PanelTone {
     /// The color of the words.
     var words: Color {
         switch self {
-        case .attack: PanelTheme.attack
-        case .critical: PanelTheme.critical
-        case .calm: PanelTheme.t1
+        case .attack: Theme.attack
+        case .critical: Theme.critical
+        case .calm: Theme.t1
         }
     }
 
     /// The fill of a box of this tone.
     var fill: Color {
         switch self {
-        case .attack: PanelTheme.attackTint
-        case .critical: PanelTheme.criticalTint
-        case .calm: PanelTheme.calmTint
+        case .attack: Theme.attackTint
+        case .critical: Theme.criticalTint
+        case .calm: Theme.calmTint
         }
     }
 
     /// The 1 point line around a box of this tone.
     var border: Color {
         switch self {
-        case .attack: PanelTheme.attackLine
-        case .critical: PanelTheme.criticalLine
-        case .calm: PanelTheme.line
+        case .attack: Theme.attackLine
+        case .critical: Theme.criticalLine
+        case .calm: Theme.line
         }
     }
 }
@@ -55,7 +55,7 @@ struct ReasonBox: View {
                             .font(.system(size: 14, weight: .semibold))
                     }
                     Text(reason.label)
-                        .font(PanelTheme.font(.body, .semibold))
+                        .font(Theme.font(.body, .semibold))
                         .lineBox(.body)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -64,22 +64,22 @@ struct ReasonBox: View {
                 HStack(spacing: 6) {
                     Image(systemName: "clock")
                         .font(.system(size: 12))
-                        .foregroundStyle(PanelTheme.t3)
+                        .foregroundStyle(Theme.t3)
                     Text(reason.effort)
-                        .font(PanelTheme.font(.label))
-                        .foregroundStyle(PanelTheme.t2)
+                        .font(Theme.font(.label))
+                        .foregroundStyle(Theme.t2)
                         .lineLimit(1)
                 }
                 .fixedSize()
             }
             if let sentence = reason.sentence {
-                line(sentence, color: PanelTheme.t2)
+                line(sentence, color: Theme.t2)
             }
             // The detail comes after the sentence and is quieter, as the
             // prototype's second paragraph (`.why p + p`): the sentence says
             // what the reason means, the detail where it applies.
             if let detail = reason.detail {
-                line(detail, color: PanelTheme.t3)
+                line(detail, color: Theme.t3)
             }
             if let notChecked = reason.notChecked {
                 PaneNotCheckedLine(notChecked: notChecked)
@@ -96,7 +96,7 @@ struct ReasonBox: View {
 
     private func line(_ words: String, color: Color) -> some View {
         Text(words)
-            .font(PanelTheme.font(.small))
+            .font(Theme.font(.small))
             .foregroundStyle(color)
             .lineBox(.small)
             .fixedSize(horizontal: false, vertical: true)
@@ -116,18 +116,18 @@ struct PaneNotCheckedLine: View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: "eye.slash")
                 .font(.system(size: 12))
-                .foregroundStyle(PanelTheme.t3)
+                .foregroundStyle(Theme.t3)
                 .frame(width: 16)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text(PaneNotChecked.title)
-                    .font(PanelTheme.font(.small, .medium))
-                    .foregroundStyle(PanelTheme.t2)
+                    .font(Theme.font(.small, .medium))
+                    .foregroundStyle(Theme.t2)
                     .lineBox(.small)
                 if let sentence = notChecked.sentence {
                     Text(sentence)
-                        .font(PanelTheme.font(.small))
-                        .foregroundStyle(PanelTheme.t3)
+                        .font(Theme.font(.small))
+                        .foregroundStyle(Theme.t3)
                         .lineBox(.small)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)

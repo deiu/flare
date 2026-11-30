@@ -62,9 +62,9 @@ struct StatusZone: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PanelTheme.ink0)
+        .background(Theme.ink0)
         .overlay(alignment: .top) {
-            Rectangle().fill(PanelTheme.line).frame(height: 1)
+            Rectangle().fill(Theme.line).frame(height: 1)
         }
     }
 
@@ -104,10 +104,10 @@ extension StatusTone {
     /// schemes, as the view shows no light then.
     var lampColor: Color {
         switch self {
-        case .working: PanelTheme.ok
-        case .aging: PanelTheme.aging
-        case .attention: PanelTheme.attack
-        case .quiet: PanelTheme.t4
+        case .working: Theme.ok
+        case .aging: Theme.aging
+        case .attention: Theme.attack
+        case .quiet: Theme.t4
         }
     }
 
@@ -117,7 +117,7 @@ extension StatusTone {
     /// ground, under the 3 to 1 that a glyph with a meaning needs; the dot of
     /// the lamp has its words beside it.
     var tileColor: Color {
-        self == .quiet ? PanelTheme.t3 : lampColor
+        self == .quiet ? Theme.t3 : lampColor
     }
 }
 
@@ -134,8 +134,8 @@ private struct HoverLine<Content: View>: View {
         HStack(spacing: 8) {
             content
         }
-        .font(PanelTheme.font(.label))
-        .foregroundStyle(pressed ? PanelTheme.t1 : PanelTheme.t2)
+        .font(Theme.font(.label))
+        .foregroundStyle(pressed ? Theme.t1 : Theme.t2)
         .lineLimit(1)
         .truncationMode(.tail)
         .padding(.horizontal, 6)
@@ -143,7 +143,7 @@ private struct HoverLine<Content: View>: View {
         .frame(height: 28)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(pressed ? PanelTheme.accentTint : hovered ? PanelTheme.hover : .clear))
+                .fill(pressed ? Theme.accentTint : hovered ? Theme.hover : .clear))
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .accessibilityElement(children: .combine)
@@ -170,8 +170,8 @@ private struct MessageBox: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text(message.words)
-                    .font(PanelTheme.font(.label))
-                    .foregroundStyle(PanelTheme.t1)
+                    .font(Theme.font(.label))
+                    .foregroundStyle(Theme.t1)
                     .fixedSize(horizontal: false, vertical: true)
                     .lineBox(.label)
                 if let action {
@@ -186,14 +186,14 @@ private struct MessageBox: View {
         // closer under it, as the prototype's padding of 5.
         .padding(.bottom, action == nil ? 8 : 5)
         .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous).fill(pressed ? PanelTheme.accentTint : PanelTheme.soft))
+            RoundedRectangle(cornerRadius: 9, style: .continuous).fill(pressed ? Theme.accentTint : Theme.soft))
     }
 
     private func color(_ tone: MessageTone) -> Color {
         switch tone {
-        case .error: PanelTheme.attack
-        case .warning: PanelTheme.aging
-        case .quiet: PanelTheme.t3
+        case .error: Theme.attack
+        case .warning: Theme.aging
+        case .quiet: Theme.t3
         }
     }
 }
@@ -209,9 +209,9 @@ private struct TextButton: View {
     var body: some View {
         Button(action: press) {
             Text(action.words)
-                .font(PanelTheme.font(.label, .semibold))
+                .font(Theme.font(.label, .semibold))
                 .underline(hovered)
-                .foregroundStyle(PanelTheme.accent)
+                .foregroundStyle(Theme.accent)
                 .frame(height: 24)
                 .contentShape(Rectangle())
         }

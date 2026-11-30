@@ -114,9 +114,9 @@ struct ListColumn<Footer: View>: View {
             if lit { EmberGlow() }
         }
         .clipped()
-        .background(PanelTheme.ink0)
+        .background(Theme.ink0)
         .overlay(alignment: .trailing) {
-            Rectangle().fill(PanelTheme.line).frame(width: 1)
+            Rectangle().fill(Theme.line).frame(width: 1)
         }
     }
 
@@ -182,7 +182,7 @@ struct ListColumn<Footer: View>: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(results.indices, id: \.self) { at in
                         let result = results[at]
-                        ListHeading(title: result.tab.title, count: result.ids.count, color: PanelTheme.t3)
+                        ListHeading(title: result.tab.title, count: result.ids.count, color: Theme.t3)
                         ForEach(result.ids, id: \.self) { id in
                             if let thing = presenter.thing(id) {
                                 UpdateRow(
@@ -214,9 +214,9 @@ struct ListColumn<Footer: View>: View {
     /// code are calm.
     private func color(of group: ReasonGroup) -> Color {
         switch panelTone(of: group) {
-        case .attack: PanelTheme.attack
-        case .critical: PanelTheme.critical
-        case .calm: PanelTheme.t3
+        case .attack: Theme.attack
+        case .critical: Theme.critical
+        case .calm: Theme.t3
         }
     }
 
@@ -230,12 +230,12 @@ struct ListColumn<Footer: View>: View {
                 if !rows.isEmpty {
                     HStack(spacing: 6) {
                         Text(fixedLatelyTitle)
-                            .font(PanelTheme.font(.caption, .semibold))
+                            .font(Theme.font(.caption, .semibold))
                         Text("\(rows.count)")
-                            .font(PanelTheme.font(.caption, .medium))
+                            .font(Theme.font(.caption, .medium))
                             .monospacedDigit()
                     }
-                    .foregroundStyle(PanelTheme.t3)
+                    .foregroundStyle(Theme.t3)
                     .padding(.horizontal, 8)
                     .frame(height: 22)
                     .padding(.top, 6)
@@ -294,21 +294,21 @@ private struct FixedLatelyLine: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text(row.name)
-                    .font(PanelTheme.font(.body, .medium))
-                    .foregroundStyle(PanelTheme.t1)
+                    .font(Theme.font(.body, .medium))
+                    .foregroundStyle(Theme.t1)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if let words = row.words {
                     Text(words)
-                        .font(PanelTheme.font(.caption))
-                        .foregroundStyle(PanelTheme.t3)
+                        .font(Theme.font(.caption))
+                        .foregroundStyle(Theme.t3)
                         .lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "checkmark")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(PanelTheme.ok)
+                .foregroundStyle(Theme.ok)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 8)
@@ -331,11 +331,11 @@ private struct PlaceholderRows: View {
             ForEach(Array(Self.lengths.enumerated()), id: \.offset) { _, length in
                 HStack(spacing: 10) {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(PanelTheme.softHi)
+                        .fill(Theme.softHi)
                         .frame(width: 24, height: 24)
                     GeometryReader { space in
                         Capsule()
-                            .fill(PanelTheme.soft)
+                            .fill(Theme.soft)
                             .frame(width: space.size.width * length, height: 8)
                             .frame(maxHeight: .infinity, alignment: .center)
                     }
@@ -358,12 +358,12 @@ private struct PlaceholderRows: View {
 private struct EmberGlow: View {
     var body: some View {
         EllipticalGradient(
-            colors: [PanelTheme.emberGlow, PanelTheme.emberGlow.opacity(0)], center: .center,
+            colors: [Theme.emberGlow, Theme.emberGlow.opacity(0)], center: .center,
             startRadiusFraction: 0, endRadiusFraction: 0.5 * 0.72
         )
         .frame(width: 460, height: 240)
         .offset(x: 26 - 230, y: 24 - 120)
-        .frame(width: PanelTheme.listWidth, height: 150, alignment: .topLeading)
+        .frame(width: Theme.listWidth, height: 150, alignment: .topLeading)
         .clipped()
         .allowsHitTesting(false)
     }
@@ -389,7 +389,7 @@ private struct PanelTabBar: View {
             }
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(PanelTheme.soft))
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.soft))
         .padding(.horizontal, 12)
     }
 
@@ -404,15 +404,15 @@ private struct PanelTabBar: View {
         } label: {
             HStack(spacing: 6) {
                 if panelTabLit(tab, tabs: presenter.screen.tabs) {
-                    Circle().fill(PanelTheme.attack).frame(width: 6, height: 6)
+                    Circle().fill(Theme.attack).frame(width: 6, height: 6)
                 }
                 Text(tab.title)
-                    .font(PanelTheme.font(.small, .medium))
-                    .foregroundStyle(isShown ? PanelTheme.t1 : PanelTheme.t3)
+                    .font(Theme.font(.small, .medium))
+                    .foregroundStyle(isShown ? Theme.t1 : Theme.t3)
                 Text("\(count)")
-                    .font(PanelTheme.font(.small, .medium))
+                    .font(Theme.font(.small, .medium))
                     .monospacedDigit()
-                    .foregroundStyle(PanelTheme.t3)
+                    .foregroundStyle(Theme.t3)
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity)
@@ -420,8 +420,8 @@ private struct PanelTabBar: View {
             .background {
                 if isShown {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(PanelTheme.ink3)
-                        .shadow(color: PanelTheme.segShadow, radius: 1, y: 1)
+                        .fill(Theme.ink3)
+                        .shadow(color: Theme.segShadow, radius: 1, y: 1)
                 }
             }
             .contentShape(Rectangle())
@@ -441,19 +441,19 @@ private struct PanelProgressLine: View {
     var body: some View {
         HStack(spacing: 10) {
             Text(progress.words)
-                .font(PanelTheme.font(.caption))
+                .font(Theme.font(.caption))
                 .monospacedDigit()
-                .foregroundStyle(PanelTheme.t3)
+                .foregroundStyle(Theme.t3)
                 .lineLimit(1)
                 .fixedSize()
                 .lineBox(.caption)
             Capsule()
-                .fill(PanelTheme.soft)
+                .fill(Theme.soft)
                 .frame(height: 3)
                 .overlay(alignment: .leading) {
                     GeometryReader { space in
                         Capsule()
-                            .fill(PanelTheme.accent)
+                            .fill(Theme.accent)
                             .frame(width: space.size.width * progress.fraction)
                     }
                 }
@@ -478,13 +478,13 @@ private struct ListHeading: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(title)
-                .font(PanelTheme.font(.caption, .semibold))
+                .font(Theme.font(.caption, .semibold))
                 .foregroundStyle(color)
                 .lineLimit(1)
             Text("\(count)")
-                .font(PanelTheme.font(.caption, .medium))
+                .font(Theme.font(.caption, .medium))
                 .monospacedDigit()
-                .foregroundStyle(PanelTheme.t3)
+                .foregroundStyle(Theme.t3)
                 .fixedSize()
             Spacer(minLength: 0)
         }
@@ -507,11 +507,11 @@ private struct ListNote: View {
     var body: some View {
         VStack(spacing: 10) {
             Text(title)
-                .font(PanelTheme.font(.body, .semibold))
-                .foregroundStyle(PanelTheme.t1)
+                .font(Theme.font(.body, .semibold))
+                .foregroundStyle(Theme.t1)
             Text(line)
-                .font(PanelTheme.font(.small))
-                .foregroundStyle(PanelTheme.t3)
+                .font(Theme.font(.small))
+                .foregroundStyle(Theme.t3)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
@@ -539,15 +539,15 @@ private struct PanelIgnoredLink: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(PanelTheme.t4)
+                    .foregroundStyle(Theme.t4)
                     .accessibilityHidden(true)
             }
-            .font(PanelTheme.font(.label))
-            .foregroundStyle(hovered ? PanelTheme.t1 : PanelTheme.t3)
+            .font(Theme.font(.label))
+            .foregroundStyle(hovered ? Theme.t1 : Theme.t3)
             .padding(.horizontal, 8)
             .frame(height: 32)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovered ? PanelTheme.hover : .clear))
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovered ? Theme.hover : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -569,13 +569,13 @@ private struct PanelNoCodeRow: View {
         HStack(spacing: 8) {
             Image(systemName: "folder")
                 .font(.system(size: 12))
-                .foregroundStyle(PanelTheme.t3)
+                .foregroundStyle(Theme.t3)
                 .accessibilityHidden(true)
             // The sentence is the point of the row, so it takes a second
             // line before it is cut; the button keeps its size.
             Text("Flare checks no code yet.")
-                .font(PanelTheme.font(.label))
-                .foregroundStyle(PanelTheme.t3)
+                .font(Theme.font(.label))
+                .foregroundStyle(Theme.t3)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -588,7 +588,7 @@ private struct PanelNoCodeRow: View {
         .padding(.vertical, 8)
         .frame(minHeight: 40)
         .overlay(alignment: .top) {
-            Rectangle().fill(PanelTheme.line).frame(height: 1)
+            Rectangle().fill(Theme.line).frame(height: 1)
         }
     }
 }

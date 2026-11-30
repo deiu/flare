@@ -75,8 +75,8 @@ struct StatusPane: View {
         if !folds.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(heading)
-                    .font(PanelTheme.font(.label, .semibold))
-                    .foregroundStyle(PanelTheme.t3)
+                    .font(Theme.font(.label, .semibold))
+                    .foregroundStyle(Theme.t3)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(folds, id: \.row) { fold in
                     StatusFoldRow(fold: fold, isOpen: open.contains(fold.row)) { toggle(fold.row) }
@@ -101,15 +101,15 @@ private struct StatusVerdict: View {
             StatusTile(tone: rows.tone)
             VStack(alignment: .leading, spacing: 3) {
                 Text(rows.verdict.words)
-                    .font(PanelTheme.font(.title, .semibold))
-                    .foregroundStyle(PanelTheme.t1)
+                    .font(Theme.font(.title, .semibold))
+                    .foregroundStyle(Theme.t1)
                     .tracking(-0.2)
                     .lineBox(22, size: .title)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(rows.lines, id: \.self) { line in
                     Text(line)
-                        .font(PanelTheme.font(.small))
-                        .foregroundStyle(PanelTheme.t3)
+                        .font(Theme.font(.small))
+                        .foregroundStyle(Theme.t3)
                         .lineBox(.small)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -119,8 +119,8 @@ private struct StatusVerdict: View {
                             .font(.system(size: 11))
                             .foregroundStyle(light.tone.lampColor)
                         Text(light.words)
-                            .font(PanelTheme.font(.small))
-                            .foregroundStyle(PanelTheme.t2)
+                            .font(Theme.font(.small))
+                            .foregroundStyle(Theme.t2)
                             .lineBox(.small)
                     }
                     .padding(.top, 3)
@@ -170,33 +170,33 @@ private struct StatusFacts: View {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(fact.label)
-                            .foregroundStyle(PanelTheme.t1)
+                            .foregroundStyle(Theme.t1)
                         if let note = fact.note {
                             Text(note)
-                                .font(PanelTheme.font(.caption))
-                                .foregroundStyle(PanelTheme.t3)
+                                .font(Theme.font(.caption))
+                                .foregroundStyle(Theme.t3)
                                 .textSelection(.enabled)
                         }
                     }
                     Spacer(minLength: 12)
                     Text(fact.value)
-                        .foregroundStyle(fact.warm ? PanelTheme.aging : PanelTheme.t2)
+                        .foregroundStyle(fact.warm ? Theme.aging : Theme.t2)
                         .multilineTextAlignment(.trailing)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .font(PanelTheme.font(.body))
+                .font(Theme.font(.body))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .overlay(alignment: .top) {
                     if index > 0 {
-                        Rectangle().fill(PanelTheme.line).frame(height: 1)
+                        Rectangle().fill(Theme.line).frame(height: 1)
                     }
                 }
                 .accessibilityElement(children: .combine)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(PanelTheme.calmTint))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(PanelTheme.line))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.calmTint))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
     }
 }
 
@@ -227,8 +227,8 @@ private struct StatusFoldRow: View {
                 head
             }
         }
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(PanelTheme.calmTint))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(PanelTheme.line))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.calmTint))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
@@ -236,13 +236,13 @@ private struct StatusFoldRow: View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(fold.words)
-                    .font(PanelTheme.font(.body, .semibold))
-                    .foregroundStyle(PanelTheme.t1)
+                    .font(Theme.font(.body, .semibold))
+                    .foregroundStyle(Theme.t1)
                     .fixedSize(horizontal: false, vertical: true)
                 if let note = fold.note {
                     Text(note)
-                        .font(PanelTheme.font(.caption))
-                        .foregroundStyle(PanelTheme.t3)
+                        .font(Theme.font(.caption))
+                        .foregroundStyle(Theme.t3)
                         .lineBox(.caption)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -250,14 +250,14 @@ private struct StatusFoldRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if let count = fold.count {
                 Text("\(count)")
-                    .font(PanelTheme.font(.caption))
+                    .font(Theme.font(.caption))
                     .monospacedDigit()
-                    .foregroundStyle(PanelTheme.t3)
+                    .foregroundStyle(Theme.t3)
             }
             if fold.opens {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(PanelTheme.t4)
+                    .foregroundStyle(Theme.t4)
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
                     .frame(width: 14)
                     .accessibilityHidden(true)
@@ -266,7 +266,7 @@ private struct StatusFoldRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .frame(minHeight: 40)
-        .background(fold.opens && hovered ? PanelTheme.hover : .clear)
+        .background(fold.opens && hovered ? Theme.hover : .clear)
         .contentShape(Rectangle())
     }
 
@@ -275,8 +275,8 @@ private struct StatusFoldRow: View {
     @ViewBuilder private var detail: some View {
         if !fold.lines.isEmpty {
             Text(fold.lines.joined(separator: "\n"))
-                .font(PanelTheme.mono(.caption))
-                .foregroundStyle(PanelTheme.t3)
+                .font(Theme.mono(.caption))
+                .foregroundStyle(Theme.t3)
                 .lineSpacing(3)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -289,13 +289,13 @@ private struct StatusFoldRow: View {
                 ForEach(Array(fold.items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(item.name)
-                            .foregroundStyle(PanelTheme.t2)
+                            .foregroundStyle(Theme.t2)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .layoutPriority(1)
                         if let place = item.place {
                             Text(place)
-                                .foregroundStyle(PanelTheme.t3)
+                                .foregroundStyle(Theme.t3)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                                 .help(item.help ?? place)
@@ -304,7 +304,7 @@ private struct StatusFoldRow: View {
                     }
                 }
             }
-            .font(PanelTheme.mono(.caption))
+            .font(Theme.mono(.caption))
             .textSelection(.enabled)
             .padding(.horizontal, 12)
             .padding(.top, 8)

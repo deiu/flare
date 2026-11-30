@@ -31,15 +31,15 @@ struct SearchField: View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(PanelTheme.t3)
+                .foregroundStyle(Theme.t3)
                 .accessibilityHidden(true)
             TextField(
                 "", text: $query,
-                prompt: Text(PanelSearchWords.placeholder).foregroundStyle(PanelTheme.t3)
+                prompt: Text(PanelSearchWords.placeholder).foregroundStyle(Theme.t3)
             )
             .textFieldStyle(.plain)
-            .font(PanelTheme.font(.body))
-            .foregroundStyle(PanelTheme.t1)
+            .font(Theme.font(.body))
+            .foregroundStyle(Theme.t1)
             .focused(focused)
             .accessibilityLabel(PanelSearchWords.placeholder)
             .onKeyPress(.upArrow) {
@@ -55,10 +55,10 @@ struct SearchField: View {
         }
         .padding(.horizontal, 9)
         .frame(height: 30)
-        .background(shape.fill(PanelTheme.soft))
+        .background(shape.fill(Theme.soft))
         .overlay {
             if renderFocused ?? focused.wrappedValue {
-                shape.strokeBorder(PanelTheme.accentLine, lineWidth: 1.5)
+                shape.strokeBorder(Theme.accentLine, lineWidth: 1.5)
             }
         }
         .padding(.horizontal, 12)

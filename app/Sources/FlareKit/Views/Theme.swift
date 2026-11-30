@@ -5,17 +5,15 @@ import SwiftUI
 // the two-part panel that the owner approved on 2026-11-28
 // (docs/design/ui/mockups-2026-11-28/style.css). The panel, Settings, the
 // welcome window, the drag helper and the shared pieces of Views/ draw with
-// it, so one window never has a color that another lacks. A commit of its
-// own renames PanelTheme to Theme (plan B2, R806), so that the rename is not
-// mixed with a change of look. Every view takes its
-// colors from here and never from the system palette, so a render test gives
-// the same picture on every Mac. Each color is a pair (R706): the dark form
+// it, so one window never has a color that another lacks. Every view takes
+// its colors from here and never from the system palette, so a render test
+// gives the same picture on every Mac. Each color is a pair (R706): the dark form
 // is the `:root` value of style.css and the light form the `.scheme-light`
 // value, and SwiftUI picks one by the color scheme of the view, which follows
 // the appearance of its window, so no view picks a color by appearance.
 
-/// PanelTheme holds the colors, fonts and sizes of the two-part panel.
-enum PanelTheme {
+/// Theme holds the colors, fonts and sizes of the two-part panel.
+enum Theme {
     // MARK: Colors
 
     // The grounds, from the darkest: the list column (`ink0`), the pane
@@ -76,7 +74,7 @@ enum PanelTheme {
     /// color-mix(in srgb). SwiftUI mixes the form of each scheme.
     static let actionBarFill = ink1.mix(with: ink0, by: 0.45, in: .device)
 
-    /// tokens names every color of PanelTheme. ThemeTests checks that each
+    /// tokens names every color of Theme. ThemeTests checks that each
     /// one has a light and a dark form, so a new color must be added here.
     static let tokens: [(String, Color)] = [
         ("ink0", ink0), ("ink1", ink1), ("ink2", ink2), ("ink3", ink3), ("well", well),

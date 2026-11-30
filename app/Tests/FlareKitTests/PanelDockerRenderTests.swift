@@ -261,11 +261,11 @@ private struct DockerRig {
 }
 
 /// A taller panel, for a state at the end of the pane: the whole pane shows.
-private let tallPanel = CGSize(width: PanelTheme.panelWidth, height: 1_400)
+private let tallPanel = CGSize(width: Theme.panelWidth, height: 1_400)
 
 /// The panel of the pull advice, whose group has many entries: tall enough
 /// that each open entry shows whole.
-private let advicePanel = CGSize(width: PanelTheme.panelWidth, height: 2_200)
+private let advicePanel = CGSize(width: Theme.panelWidth, height: 2_200)
 
 /// afterFix is `json` after a scan where the fix of the entry `id` took it
 /// out of the group, with its done row, as the check of the entry gives it.
@@ -439,7 +439,7 @@ private func withEntryFields(_ fields: [String: Any], on id: String, in json: [S
     ])
     #expect(rig.model.selected[rig.presenter.shownTab] == "docker")
     try await renderPanel(
-        rig.view(), name: "docker-ignored", size: CGSize(width: PanelTheme.panelWidth, height: 1_800))
+        rig.view(), name: "docker-ignored", size: CGSize(width: Theme.panelWidth, height: 1_800))
 }
 
 // When the person ignores the last entry that shows, the group row leaves the

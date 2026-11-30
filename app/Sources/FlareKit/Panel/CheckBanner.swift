@@ -37,19 +37,19 @@ private struct ResultLineBanner: View {
         HStack(alignment: .center, spacing: 10) {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .regular))
-                .foregroundStyle(fixed ? PanelTheme.ok : PanelTheme.t2)
+                .foregroundStyle(fixed ? Theme.ok : Theme.t2)
                 .frame(width: 18)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(line.headline)
-                    .font(PanelTheme.font(.body, .semibold))
-                    .foregroundStyle(fixed ? PanelTheme.ok : PanelTheme.t1)
+                    .font(Theme.font(.body, .semibold))
+                    .foregroundStyle(fixed ? Theme.ok : Theme.t1)
                     .lineBox(.body)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(line.lines, id: \.self) { words in
                     Text(words)
-                        .font(PanelTheme.font(.label))
-                        .foregroundStyle(PanelTheme.t2)
+                        .font(Theme.font(.label))
+                        .foregroundStyle(Theme.t2)
                         .lineBox(.label)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -60,8 +60,8 @@ private struct ResultLineBanner: View {
         .padding(.leading, 14)
         .padding(.trailing, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(shape.fill(fixed ? PanelTheme.okTint : PanelTheme.calmTint))
-        .overlay(shape.strokeBorder(fixed ? PanelTheme.okLine : PanelTheme.line, lineWidth: 1))
+        .background(shape.fill(fixed ? Theme.okTint : Theme.calmTint))
+        .overlay(shape.strokeBorder(fixed ? Theme.okLine : Theme.line, lineWidth: 1))
         .accessibilityElement(children: .combine)
     }
 

@@ -424,7 +424,7 @@ func onlyARemoveStepIsTheStepOfTheMaliciousPackages(kind: String, want: Bool) th
 
 /// The width of the content of the pane: the pane of 780 - 304 points less
 /// its padding of 24 on each side.
-private let paneTestWidth = PanelTheme.panelWidth - PanelTheme.listWidth - 48
+private let paneTestWidth = Theme.panelWidth - Theme.listWidth - 48
 
 private struct PanePlanUnderTest: View {
     let thing: Thing

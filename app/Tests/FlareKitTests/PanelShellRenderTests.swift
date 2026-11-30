@@ -99,7 +99,7 @@ func sliceOutput(extra: Int = 0) throws -> ScanOutput {
 // The panel at the least height and at the least width that `panelSize`
 // gives on a real screen (M20, B7): the list and the pane scroll inside the
 // height, and the action bar and the status zone stay in view. The list keeps
-// its 304 points (`PanelTheme.listWidth`) and the pane takes the rest.
+// its 304 points (`Theme.listWidth`) and the pane takes the rest.
 @MainActor
 @Test func thePanelDrawsAtTheSizesOfTheRule() async throws {
     let output = try sliceOutput(extra: 14)

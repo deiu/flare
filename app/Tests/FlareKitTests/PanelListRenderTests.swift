@@ -279,7 +279,7 @@ private func shown(_ output: ScanOutput) -> (Presenter, Date) {
 
     // The row has the width that the list column gives it: the column less
     // its edge line and the padding of 8 points at each side.
-    let size = CGSize(width: PanelTheme.listWidth - 17, height: 36)
+    let size = CGSize(width: Theme.listWidth - 17, height: 36)
     /// end draws the row of an app named `name` with the effort `words`
     /// and gives the pixels of its right end, which is `width` points wide
     /// and ends at the padding of the row.
@@ -287,7 +287,7 @@ private func shown(_ output: ScanOutput) -> (Presenter, Date) {
         let thing = try JSONDecoder().decode(
             Thing.self, from: JSONSerialization.data(withJSONObject: listThing("app|row", name: name)))
         let row = UpdateRow(thing: thing, end: .effort(words), selected: false, select: {})
-        let hosted = await HostedPanel(row.background(PanelTheme.ink0), size: size)
+        let hosted = await HostedPanel(row.background(Theme.ink0), size: size)
         let rect = CGRect(x: size.width - 8 - width, y: 0, width: width, height: size.height)
         return try #require(try await hosted.image(of: rect).tiffRepresentation)
     }
@@ -301,7 +301,7 @@ private func shown(_ output: ScanOutput) -> (Presenter, Date) {
         // The width of the words, plus 4 points, which stays inside the
         // gap of 10 points between the name and the effort, so the cut
         // name never reaches the strip.
-        let measure = NSHostingView(rootView: Text(words).font(PanelTheme.font(.caption)).fixedSize())
+        let measure = NSHostingView(rootView: Text(words).font(Theme.font(.caption)).fixedSize())
         let width = measure.fittingSize.width.rounded(.up) + 4
         let long = try await end(
             name: "Example Application With A Very Long Name That Cannot Fit In One Row", words: words, width: width)

@@ -34,7 +34,7 @@ struct ListHeader: View {
         HStack(spacing: 8) {
             PanelMark(lit: lit)
             Text("Flare")
-                .font(PanelTheme.font(.wordmark, .semibold))
+                .font(Theme.font(.wordmark, .semibold))
                 .tracking(-0.15)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
@@ -86,13 +86,13 @@ private struct UpdatePill: View {
                     .font(.system(size: 12, weight: .medium))
                     .accessibilityHidden(true)
                 Text(UpdateWords.update)
-                    .font(PanelTheme.font(.caption, .semibold))
+                    .font(Theme.font(.caption, .semibold))
             }
-            .foregroundStyle(PanelTheme.accent)
+            .foregroundStyle(Theme.accent)
             .padding(.horizontal, 9)
             .frame(height: 22)
-            .background(pill.fill(hovered ? PanelTheme.accentTint : .clear))
-            .overlay(pill.strokeBorder(PanelTheme.accentLine, lineWidth: 1))
+            .background(pill.fill(hovered ? Theme.accentTint : .clear))
+            .overlay(pill.strokeBorder(Theme.accentLine, lineWidth: 1))
             .contentShape(pill)
         }
         .buttonStyle(.plain)
@@ -140,11 +140,11 @@ private struct HeaderGlyph: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(hovered || pressed ? PanelTheme.t1 : PanelTheme.t3)
+            .foregroundStyle(hovered || pressed ? Theme.t1 : Theme.t3)
             .frame(width: 28, height: 28)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(pressed ? PanelTheme.soft : hovered ? PanelTheme.hover : .clear))
+                    .fill(pressed ? Theme.soft : hovered ? Theme.hover : .clear))
             .contentShape(Rectangle())
             .accessibilityHidden(true)
     }

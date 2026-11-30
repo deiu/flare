@@ -217,7 +217,7 @@ public struct PanelView: View {
                     // (plan Task 11), and looks pressed while it shows.
                     press: { pressStatusLine(model: model) }, pressed: sight.statusShows)
             )
-            .frame(width: PanelTheme.listWidth)
+            .frame(width: Theme.listWidth)
             Pane(
                 presenter: presenter, model: model, sight: sight.pane,
                 now: now, exists: exists, claude: claudeApp, chooser: chooser, checks: checks, ignore: ignore,
@@ -236,9 +236,9 @@ public struct PanelView: View {
             KeyButtons(owner: .root, state: sight.keys, perform: perform)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PanelTheme.ink1)
-        .foregroundStyle(PanelTheme.t1)
-        .font(PanelTheme.font(.body))
+        .background(Theme.ink1)
+        .foregroundStyle(Theme.t1)
+        .font(Theme.font(.body))
         // Each new screen fits the selection of each tab to the rows that
         // the output lists (R799), in the order of the groups. The row of a
         // held result is drawn over the selection and is not settled on

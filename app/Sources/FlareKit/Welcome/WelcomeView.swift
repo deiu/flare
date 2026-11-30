@@ -5,7 +5,7 @@ import SwiftUI
 // One page shows at a time, with "Back" and the page dots at the bottom left
 // (R776) and the buttons at the bottom right. The view holds no setting:
 // each press goes to WelcomeModel, which changes the setting through the
-// model that owns it (spec 5). The colors and the type come from PanelTheme
+// model that owns it (spec 5). The colors and the type come from Theme
 // only (plan of the two-part panel, Task 14), after the welcome window of
 // the prototype that the owner approved on 2026-11-28, so the window has the
 // look of the panel and a dark and a light form (R706). The buttons are the
@@ -90,7 +90,7 @@ public struct WelcomeView: View {
         }
         .frame(width: welcomeSize.width, height: naturalHeight ? nil : welcomeSize.height)
         // The ground of the pane of the panel (the prototype's `.win`).
-        .background(PanelTheme.ink1)
+        .background(Theme.ink1)
     }
 
     @ViewBuilder private var page: some View {
@@ -143,9 +143,9 @@ public struct WelcomeView: View {
         // top hairline of the panel's action bar, which has the same rule
         // in the prototype, so the two footers agree.
         .frame(maxWidth: .infinity)
-        .background(PanelTheme.actionBarFill)
+        .background(Theme.actionBarFill)
         .overlay(alignment: .top) {
-            Rectangle().fill(PanelTheme.line).frame(height: 1)
+            Rectangle().fill(Theme.line).frame(height: 1)
         }
     }
 
@@ -230,7 +230,7 @@ private struct WelcomeDots: View {
         HStack(spacing: 6) {
             ForEach(pages.indices, id: \.self) { i in
                 Circle()
-                    .fill(i == index ? PanelTheme.accent : PanelTheme.softHi)
+                    .fill(i == index ? Theme.accent : Theme.softHi)
                     .frame(width: 6, height: 6)
             }
         }
@@ -250,15 +250,15 @@ private struct WelcomeTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(PanelTheme.font(.heading, .semibold))
+                .font(Theme.font(.heading, .semibold))
                 .tracking(-0.3)
-                .foregroundStyle(PanelTheme.t1)
+                .foregroundStyle(Theme.t1)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             ForEach(lines, id: \.self) { line in
                 Text(line)
-                    .font(PanelTheme.font(.body))
-                    .foregroundStyle(PanelTheme.t2)
+                    .font(Theme.font(.body))
+                    .foregroundStyle(Theme.t2)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -298,8 +298,8 @@ private struct WelcomeIntroPage: View {
                 ])
             // The small quiet line of the prototype's `.lockline`.
             Text("Flare is checking your Mac now.")
-                .font(PanelTheme.font(.label))
-                .foregroundStyle(PanelTheme.t3)
+                .font(Theme.font(.label))
+                .foregroundStyle(Theme.t3)
         }
     }
 }
@@ -326,8 +326,8 @@ private struct WelcomeCodePage: View {
                 // The well and the hairline of the panel's command box, as
                 // the setup block of the Agent Access tab.
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .background(PanelTheme.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(PanelTheme.line))
+                .background(Theme.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line))
             }
             Button("Choose a folder…") {
                 Task { await model.chooseFolder() }
@@ -340,7 +340,7 @@ private struct WelcomeCodePage: View {
     private var rowList: some View {
         VStack(spacing: 0) {
             ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
-                if index > 0 { Rule(color: PanelTheme.line) }
+                if index > 0 { Rule(color: Theme.line) }
                 WelcomeCodeRow(row: row) { model.toggle(row.path) }
             }
         }
@@ -364,29 +364,29 @@ private struct WelcomeCodeRow: View {
                     // has the regular weight. It is the main text of its
                     // row here, so it is `t1`.
                     Text((row.path as NSString).abbreviatingWithTildeInPath)
-                        .font(PanelTheme.font(.body))
-                        .foregroundStyle(PanelTheme.t1)
+                        .font(Theme.font(.body))
+                        .foregroundStyle(Theme.t1)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer(minLength: 0)
                     if let words = welcomeRepoWords(row.repoCount) {
                         Text(words)
-                            .font(PanelTheme.font(.label))
+                            .font(Theme.font(.label))
                             .monospacedDigit()
-                            .foregroundStyle(PanelTheme.t3)
+                            .foregroundStyle(Theme.t3)
                     }
                 }
                 if row.protected {
                     Text("macOS asks whether Flare may read this folder. Choose Allow, or Flare cannot check this code.")
-                        .font(PanelTheme.font(.label))
-                        .foregroundStyle(PanelTheme.t3)
+                        .font(Theme.font(.label))
+                        .foregroundStyle(Theme.t3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .toggleStyle(.checkbox)
-        .tint(PanelTheme.accent)
+        .tint(Theme.accent)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
     }
@@ -430,22 +430,22 @@ private struct WelcomeLoginPage: View {
                     Toggle("Start Flare at login", isOn: $model.startAtLogin)
                         .labelsHidden()
                         .toggleStyle(.switch)
-                        .tint(PanelTheme.accent)
+                        .tint(Theme.accent)
                         .disabled(!model.loginAvailable)
                 } label: {
                     Text("Start Flare at login")
-                        .font(PanelTheme.font(.body, .medium))
-                        .foregroundStyle(PanelTheme.t1)
+                        .font(Theme.font(.body, .medium))
+                        .foregroundStyle(Theme.t1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(PanelTheme.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(PanelTheme.line))
+                .background(Theme.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line))
                 if !model.loginAvailable {
                     Text("Move Flare to the Applications folder and open it again. Flare can start at login only from there.")
-                        .font(PanelTheme.font(.label))
-                        .foregroundStyle(PanelTheme.t3)
+                        .font(Theme.font(.label))
+                        .foregroundStyle(Theme.t3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -473,14 +473,14 @@ private struct WelcomeDonePage: View {
             VStack(alignment: .leading, spacing: 6) {
                 // The look of the title of every other page (WelcomeTitle).
                 Text("Flare is in the menu bar")
-                    .font(PanelTheme.font(.heading, .semibold))
+                    .font(Theme.font(.heading, .semibold))
                     .tracking(-0.3)
-                    .foregroundStyle(PanelTheme.t1)
+                    .foregroundStyle(Theme.t1)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(welcomeDoneLines(screen: presenter.screen, folders: model.folders), id: \.self) { line in
                     Text(line)
-                        .font(PanelTheme.font(.body))
-                        .foregroundStyle(PanelTheme.t2)
+                        .font(Theme.font(.body))
+                        .foregroundStyle(Theme.t2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let failed = welcomeFoldersFailedRow(model.folders) {
@@ -489,8 +489,8 @@ private struct WelcomeDonePage: View {
                     // the window can stay short (R781).
                     HStack(spacing: 12) {
                         Text(failed)
-                            .font(PanelTheme.font(.body))
-                            .foregroundStyle(PanelTheme.t2)
+                            .font(Theme.font(.body))
+                            .foregroundStyle(Theme.t2)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         Button("Open Settings", action: openFolders)
@@ -516,8 +516,8 @@ private struct WelcomePrivacyPoints: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(welcomePrivacyPoints, id: \.self) { line in
                 Text(line)
-                    .font(PanelTheme.font(.label))
-                    .foregroundStyle(PanelTheme.t2)
+                    .font(Theme.font(.label))
+                    .foregroundStyle(Theme.t2)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -545,21 +545,21 @@ private struct WelcomeAgentSwitch: View {
                 Toggle("Let agents read what Flare found", isOn: isOn)
                     .labelsHidden()
                     .toggleStyle(.switch)
-                    .tint(PanelTheme.accent)
+                    .tint(Theme.accent)
                     .disabled(agent.busy)
             } label: {
                 Text("Let agents read what Flare found")
-                    .font(PanelTheme.font(.body, .medium))
-                    .foregroundStyle(PanelTheme.t1)
+                    .font(Theme.font(.body, .medium))
+                    .foregroundStyle(Theme.t1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(PanelTheme.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(PanelTheme.line))
+            .background(Theme.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line))
             Text(welcomeAgentLine(on: agent.on, waitingToTurn: agent.waitingToTurn, problem: agent.problem))
-                .font(PanelTheme.font(.label))
-                .foregroundStyle(PanelTheme.t3)
+                .font(Theme.font(.label))
+                .foregroundStyle(Theme.t3)
                 .fixedSize(horizontal: false, vertical: true)
         }
         // A terminal or the Settings tab can change the access, so the
@@ -614,29 +614,29 @@ private struct MenuBarPointer: View {
                     // The other items are marks, not words, so they take
                     // the color of marks (`t4`), as soft as before.
                     ForEach([18, 26, 14], id: \.self) { width in
-                        Capsule().fill(PanelTheme.t4.opacity(0.5)).frame(width: CGFloat(width), height: 6)
+                        Capsule().fill(Theme.t4.opacity(0.5)).frame(width: CGFloat(width), height: 6)
                     }
                     // The Flare item is lit as a selected part of the panel
                     // is (`accentTint`).
                     Image(nsImage: MenuIcon.image(for: .idle))
                         .renderingMode(.template)
-                        .foregroundStyle(PanelTheme.t1)
+                        .foregroundStyle(Theme.t1)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
-                        .background(PanelTheme.accentTint, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .background(Theme.accentTint, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                     Text("9:41")
-                        .font(PanelTheme.font(.label, .medium))
-                        .foregroundStyle(PanelTheme.t3)
+                        .font(Theme.font(.label, .medium))
+                        .foregroundStyle(Theme.t3)
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 30)
-                .background(PanelTheme.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(PanelTheme.line))
+                .background(Theme.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line))
                 // The arrow sits below and left of the icon and points at it,
                 // toward the top right of the screen, where the icon is.
                 Image(systemName: "arrow.up.right")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(PanelTheme.accent)
+                    .foregroundStyle(Theme.accent)
                     .padding(.trailing, 82)
             }
         }

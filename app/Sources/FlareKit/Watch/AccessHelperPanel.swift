@@ -10,7 +10,7 @@ import SwiftUI
 // the panel, is what to drag (R783). No test makes this panel, because a
 // test process must not put a window on the owner's screen; the render test
 // draws only its content view, in a window that never shows. The colors and
-// the type are those of the two-part panel (`PanelTheme`, plan Task 15).
+// the type are those of the two-part panel (`Theme`, plan Task 15).
 
 /// HelperWords are the words of the helper (R770).
 enum HelperWords {
@@ -161,12 +161,12 @@ final class HelperContent: NSView {
         let iconView = HelperIconView(icon: icon, bundle: bundle, onDragEnd: onDragEnd)
         let arrow = HelperArrowView()
         let label = NSTextField(wrappingLabelWithString: HelperWords.line)
-        // The body type of the panel, `PanelTheme.font(.body)`, as an
+        // The body type of the panel, `Theme.font(.body)`, as an
         // NSFont: the system font at the same size and the regular weight.
         label.font = .systemFont(ofSize: PanelTextSize.body.points)
         // A dynamic color: the field resolves it under its own appearance
         // each time it draws, so it follows a change of "Appearance".
-        label.textColor = NSColor(PanelTheme.t1)
+        label.textColor = NSColor(Theme.t1)
         label.preferredMaxLayoutWidth = 220
         let close = FirstClickButton(onPress: onClose)
         for view in [iconView, arrow, label, close] as [NSView] {
@@ -207,8 +207,8 @@ final class HelperContent: NSView {
         // by itself, so the colors are read again under the view's own
         // appearance each time it changes.
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor(PanelTheme.ink1).cgColor
-            layer?.borderColor = NSColor(PanelTheme.line2).cgColor
+            layer?.backgroundColor = NSColor(Theme.ink1).cgColor
+            layer?.borderColor = NSColor(Theme.line2).cgColor
         }
     }
 }
@@ -253,7 +253,7 @@ private final class HelperArrowView: NSView {
         setAccessibilityElement(false)
         let host = NSHostingView(
             rootView: HelperArrowShape()
-                .stroke(PanelTheme.accent, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                .stroke(Theme.accent, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                 .accessibilityHidden(true))
         host.translatesAutoresizingMaskIntoConstraints = false
         addSubview(host)
@@ -284,7 +284,7 @@ private final class FirstClickButton: NSButton {
         imagePosition = .imageOnly
         isBordered = false
         // The quiet tone of the panel's icon buttons (`ListHeader.swift`).
-        contentTintColor = NSColor(PanelTheme.t3)
+        contentTintColor = NSColor(Theme.t3)
         toolTip = HelperWords.close
         setAccessibilityLabel(HelperWords.close)
         target = self

@@ -47,7 +47,7 @@ private func makeHelperContent() -> HelperContent {
         let rep = NSBitmapImageRep(cgImage: image)
         // Under the two lines of words, away from the edge and the icon.
         let pixel = try #require(rep.colorAt(x: rep.pixelsWide * 5 / 9, y: rep.pixelsHigh * 7 / 8)?.usingColorSpace(.sRGB))
-        let ground = try rgba(PanelTheme.ink1, scheme)
+        let ground = try rgba(Theme.ink1, scheme)
         let drawn = [pixel.redComponent, pixel.greenComponent, pixel.blueComponent].map { Double($0) }
         for (part, want) in zip(drawn, ground) {
             #expect(abs(part - want) < 0.02, "the ground of the \(scheme) helper is \(drawn), not ink1 \(ground)")

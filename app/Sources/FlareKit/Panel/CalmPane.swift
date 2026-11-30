@@ -55,16 +55,16 @@ struct CalmPane: View {
         VStack(spacing: 10) {
             Image(systemName: "checkmark.circle")
                 .font(.system(size: 34, weight: .light))
-                .foregroundStyle(PanelTheme.ok)
+                .foregroundStyle(Theme.ok)
                 .accessibilityHidden(true)
             Text(title)
-                .font(PanelTheme.font(.heading, .semibold))
+                .font(Theme.font(.heading, .semibold))
                 .tracking(-0.3)
-                .foregroundStyle(PanelTheme.t1)
+                .foregroundStyle(Theme.t1)
                 .padding(.top, 6)
             Text(line)
-                .font(PanelTheme.font(.body))
-                .foregroundStyle(PanelTheme.t2)
+                .font(Theme.font(.body))
+                .foregroundStyle(Theme.t2)
             if link != nil || ignored != nil {
                 VStack(spacing: 2) {
                     if let link {
@@ -100,22 +100,22 @@ private struct WayOut: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Text(title)
-                    .foregroundStyle(quiet && !hovered ? PanelTheme.t3 : PanelTheme.t1)
+                    .foregroundStyle(quiet && !hovered ? Theme.t3 : Theme.t1)
                 Text("\(count)")
                     .monospacedDigit()
-                    .foregroundStyle(PanelTheme.t3)
+                    .foregroundStyle(Theme.t3)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(PanelTheme.t4)
+                    .foregroundStyle(Theme.t4)
                     .accessibilityHidden(true)
             }
-            .font(PanelTheme.font(.small, .medium))
+            .font(Theme.font(.small, .medium))
             .padding(.horizontal, 10)
             .frame(height: 32)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(hovered ? PanelTheme.hover : PanelTheme.calmTint))
+                    .fill(hovered ? Theme.hover : Theme.calmTint))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -135,15 +135,15 @@ private struct RestBlock<Mark: View>: View {
         VStack(spacing: 10) {
             mark()
             Text(title)
-                .font(PanelTheme.font(.heading, .semibold))
+                .font(Theme.font(.heading, .semibold))
                 .tracking(-0.3)
-                .foregroundStyle(PanelTheme.t1)
+                .foregroundStyle(Theme.t1)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
             if let line {
                 Text(line)
-                    .font(PanelTheme.font(.body))
-                    .foregroundStyle(PanelTheme.t2)
+                    .font(Theme.font(.body))
+                    .foregroundStyle(Theme.t2)
                     .lineBox(.body)
                     .fixedSize(horizontal: false, vertical: true)
                     // The prototype's 34ch keeps the line short enough to
@@ -194,7 +194,7 @@ struct FirstScanPane: View {
                 ScanRing(size: 40, lineWidth: 3)
                     .frame(width: 48, height: 48)
             } else {
-                StateTile(symbol: "magnifyingglass", tone: PanelTheme.accent, tint: PanelTheme.accentTint)
+                StateTile(symbol: "magnifyingglass", tone: Theme.accent, tint: Theme.accentTint)
             }
         }
     }
@@ -208,7 +208,7 @@ struct NoticePane: View {
 
     var body: some View {
         RestBlock(title: notice, line: nil) {
-            StateTile(symbol: "exclamationmark.triangle", tone: PanelTheme.attack, tint: PanelTheme.attackTint)
+            StateTile(symbol: "exclamationmark.triangle", tone: Theme.attack, tint: Theme.attackTint)
         }
     }
 }
@@ -218,7 +218,7 @@ struct NoticePane: View {
 struct NeedsUpdatePane: View {
     var body: some View {
         RestBlock(title: NeedsUpdateWords.title, line: NeedsUpdateWords.line) {
-            StateTile(symbol: "arrow.down.circle", tone: PanelTheme.accent, tint: PanelTheme.accentTint)
+            StateTile(symbol: "arrow.down.circle", tone: Theme.accent, tint: Theme.accentTint)
         }
     }
 }

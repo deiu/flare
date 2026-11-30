@@ -107,8 +107,8 @@ struct DockerPane: View {
                 // `t3`, not the prototype's `t4`, which is for marks only in
                 // the panel (ThemeTests), as in FixSection.
                 Text("Flare never runs a command.")
-                    .font(PanelTheme.font(.caption))
-                    .foregroundStyle(PanelTheme.t3)
+                    .font(Theme.font(.caption))
+                    .foregroundStyle(Theme.t3)
                     .lineBox(.caption)
                     .padding(.top, 12)
             }
@@ -155,8 +155,8 @@ private struct DockerHeading: View {
 
     var body: some View {
         Text(words)
-            .font(PanelTheme.font(.caption, .semibold))
-            .foregroundStyle(PanelTheme.t3)
+            .font(Theme.font(.caption, .semibold))
+            .foregroundStyle(Theme.t3)
             .lineBox(.caption)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 14)
@@ -210,7 +210,7 @@ private struct DockerEntryView: View {
         }
         .overlay(alignment: .top) {
             if !first {
-                Rectangle().fill(PanelTheme.line).frame(height: 1)
+                Rectangle().fill(Theme.line).frame(height: 1)
             }
         }
     }
@@ -219,8 +219,8 @@ private struct DockerEntryView: View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.action.title)
-                    .font(PanelTheme.font(.body, .medium))
-                    .foregroundStyle(PanelTheme.t1)
+                    .font(Theme.font(.body, .medium))
+                    .foregroundStyle(Theme.t1)
                     .lineBox(.body)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -238,8 +238,8 @@ private struct DockerEntryView: View {
             // with only a largest width would take all 130 points always.
             let effort = shortEffort(entry.effort)
             Text(effort)
-                .font(PanelTheme.font(.caption))
-                .foregroundStyle(PanelTheme.t3)
+                .font(Theme.font(.caption))
+                .foregroundStyle(Theme.t3)
                 .lineBox(.caption)
                 .multilineTextAlignment(.trailing)
                 .fixedSize(horizontal: false, vertical: true)
@@ -249,7 +249,7 @@ private struct DockerEntryView: View {
             // turns with Reduce motion on.
             Image(systemName: isOpen ? "chevron.down" : "chevron.right")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(hovered ? PanelTheme.t2 : PanelTheme.t4)
+                .foregroundStyle(hovered ? Theme.t2 : Theme.t4)
                 .frame(width: 12, height: 18)
                 .accessibilityHidden(true)
         }
@@ -257,7 +257,7 @@ private struct DockerEntryView: View {
         .padding(.bottom, 9)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(hovered ? PanelTheme.hover : .clear)
+                .fill(hovered ? Theme.hover : .clear)
                 .padding(.top, 1)
                 .padding(.horizontal, -6)
         )
@@ -281,10 +281,10 @@ private struct DockerEntryView: View {
         let color: Color
         switch dockerReasonWordInk(entry) {
         case .tone(let tone): color = tone.words
-        case .t2: color = PanelTheme.t2
+        case .t2: color = Theme.t2
         }
         return Text(
-            "\(Text(sign.words).font(PanelTheme.font(.caption, .semibold)).foregroundStyle(color))\(Text(rest).font(PanelTheme.font(.caption)).foregroundStyle(PanelTheme.t3))"
+            "\(Text(sign.words).font(Theme.font(.caption, .semibold)).foregroundStyle(color))\(Text(rest).font(Theme.font(.caption)).foregroundStyle(Theme.t3))"
         )
     }
 }
@@ -351,10 +351,10 @@ private struct DockerEntryBody: View {
     private func reasonNote(_ reason: PaneReason) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             if let sentence = reason.sentence {
-                noteLine(sentence, color: PanelTheme.t2)
+                noteLine(sentence, color: Theme.t2)
             }
             if let detail = reason.detail {
-                noteLine(detail, color: PanelTheme.t3)
+                noteLine(detail, color: Theme.t3)
             }
             if let notChecked = reason.notChecked {
                 PaneNotCheckedLine(notChecked: notChecked)
@@ -365,7 +365,7 @@ private struct DockerEntryBody: View {
 
     private func noteLine(_ words: String, color: Color) -> some View {
         Text(words)
-            .font(PanelTheme.font(.small))
+            .font(Theme.font(.small))
             .foregroundStyle(color)
             .lineBox(.small)
             .fixedSize(horizontal: false, vertical: true)
@@ -400,8 +400,8 @@ private struct EntryButton: View {
                     .frame(width: 13)
                 Text(CheckAgainLook.checkingWords)
             }
-            .font(PanelTheme.font(.caption, .semibold))
-            .foregroundStyle(PanelTheme.t2)
+            .font(Theme.font(.caption, .semibold))
+            .foregroundStyle(Theme.t2)
             .padding(.horizontal, 9)
             .frame(height: 24)
             .accessibilityElement(children: .combine)
@@ -436,21 +436,21 @@ private struct NotCheckedRow: View {
             Button(action: toggle) {
                 HStack(alignment: .top, spacing: 10) {
                     Text(notCheckedRowWords(lines))
-                        .font(PanelTheme.font(.body))
-                        .foregroundStyle(PanelTheme.t2)
+                        .font(Theme.font(.body))
+                        .foregroundStyle(Theme.t2)
                         .lineBox(.body)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: isOpen ? "chevron.down" : "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(hovered ? PanelTheme.t2 : PanelTheme.t4)
+                        .foregroundStyle(hovered ? Theme.t2 : Theme.t4)
                         .frame(width: 12, height: 18)
                         .accessibilityHidden(true)
                 }
                 .padding(.vertical, 10)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(hovered ? PanelTheme.hover : .clear)
+                        .fill(hovered ? Theme.hover : .clear)
                         .padding(.top, 1)
                         .padding(.horizontal, -6)
                 )
@@ -473,7 +473,7 @@ private struct NotCheckedRow: View {
         // rule did; it has no heading (R697, controller ruling 3).
         .padding(.top, 10)
         .overlay(alignment: .top) {
-            Rectangle().fill(PanelTheme.line).frame(height: 1).padding(.top, 10)
+            Rectangle().fill(Theme.line).frame(height: 1).padding(.top, 10)
         }
     }
 }
@@ -494,14 +494,14 @@ private struct NotCheckedLine: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(verbatim: fromWords)
-                    .font(PanelTheme.mono(.caption))
-                    .foregroundStyle(PanelTheme.t2)
+                    .font(Theme.mono(.caption))
+                    .foregroundStyle(Theme.t2)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
                 Text(relativeToFolder(from.dockerfile, folder: from.repo))
-                    .font(PanelTheme.font(.caption))
-                    .foregroundStyle(PanelTheme.t3)
+                    .font(Theme.font(.caption))
+                    .foregroundStyle(Theme.t3)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 0)
@@ -523,18 +523,18 @@ private struct DockerOffLine: View {
         HStack(spacing: 8) {
             Image(systemName: "eye.slash")
                 .font(.system(size: 12))
-                .foregroundStyle(PanelTheme.t3)
+                .foregroundStyle(Theme.t3)
                 .accessibilityHidden(true)
             Text(DockerSection.dockerOff.title)
-                .font(PanelTheme.font(.small, .medium))
-                .foregroundStyle(PanelTheme.t2)
+                .font(Theme.font(.small, .medium))
+                .foregroundStyle(Theme.t2)
                 .lineBox(.small)
             Spacer(minLength: 0)
         }
         .padding(.vertical, 12)
         .padding(.top, 10)
         .overlay(alignment: .top) {
-            Rectangle().fill(PanelTheme.line).frame(height: 1).padding(.top, 10)
+            Rectangle().fill(Theme.line).frame(height: 1).padding(.top, 10)
         }
     }
 }

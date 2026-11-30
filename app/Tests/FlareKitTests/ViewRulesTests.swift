@@ -610,9 +610,9 @@ func aButtonLightsUnderThePointerOnlyWhenEnabled(look: HoverLook) {
 // look `onAccent` in both states, the neutral and the plain look `t2` that
 // turns `t1`.
 @Test(arguments: [
-    ("main", FlareButtonStyle.Look.main, PanelTheme.onAccent, PanelTheme.onAccent),
-    ("neutral", .neutral, PanelTheme.t2, PanelTheme.t1),
-    ("plain", .plain, PanelTheme.t2, PanelTheme.t1),
+    ("main", FlareButtonStyle.Look.main, Theme.onAccent, Theme.onAccent),
+    ("neutral", .neutral, Theme.t2, Theme.t1),
+    ("plain", .plain, Theme.t2, Theme.t1),
 ])
 func theWordsOfAButtonLightOnlyWithItsFill(row: String, look: FlareButtonStyle.Look, rest: Color, lit: Color) {
     let words = look.words

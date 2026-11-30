@@ -120,18 +120,18 @@ private struct AgentProblemLine: View {
                 // The warning tone of the panel's status zone: a problem
                 // to fix, not a threat.
                 Image(systemName: "exclamationmark.triangle")
-                    .font(PanelTheme.font(.body))
-                    .foregroundStyle(PanelTheme.aging)
+                    .font(Theme.font(.body))
+                    .foregroundStyle(Theme.aging)
                 Text(problem.sentence)
-                    .font(PanelTheme.font(.body))
-                    .foregroundStyle(PanelTheme.t2)
+                    .font(Theme.font(.body))
+                    .foregroundStyle(Theme.t2)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
             if case .refused(_, let command?) = problem {
                 Text("To turn access on, run this in a terminal and type yes:")
-                    .font(PanelTheme.font(.body))
-                    .foregroundStyle(PanelTheme.t3)
+                    .font(Theme.font(.body))
+                    .foregroundStyle(Theme.t3)
                     .fixedSize(horizontal: false, vertical: true)
                 CodeBlock(
                     text: command, copyText: command, moreWords: "Show the whole command")
@@ -160,15 +160,15 @@ private struct SetupRows: View {
                     .id(choice)
                 if choice == .codex, let words = model.chatGPTWords {
                     Text(words)
-                        .font(PanelTheme.font(.body))
-                        .foregroundStyle(PanelTheme.t3)
+                        .font(Theme.font(.body))
+                        .foregroundStyle(Theme.t3)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
             } else if model.isBlocked(choice) {
                 Text(AgentModel.controlWords)
-                    .font(PanelTheme.font(.body))
-                    .foregroundStyle(PanelTheme.t3)
+                    .font(Theme.font(.body))
+                    .foregroundStyle(Theme.t3)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -194,7 +194,7 @@ private struct ClaudeDesktopRow: View {
                 // A sentence and not the name of a setting, so it has the
                 // regular weight of body text, not the medium of a label.
                 Text("Flare installs as an extension of Claude Desktop.")
-                    .font(PanelTheme.font(.body))
+                    .font(Theme.font(.body))
                     .fixedSize(horizontal: false, vertical: true)
                 if case .unavailable(let reason) = model.desktop {
                     FormSubtitle(reason)
@@ -221,13 +221,13 @@ private struct SetupBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(lead)
-                .font(PanelTheme.font(.label))
-                .foregroundStyle(PanelTheme.t3)
+                .font(Theme.font(.label))
+                .foregroundStyle(Theme.t3)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 8) {
                 Text(text)
-                    .font(PanelTheme.mono())
-                    .foregroundStyle(PanelTheme.t1)
+                    .font(Theme.mono())
+                    .foregroundStyle(Theme.t1)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -243,8 +243,8 @@ private struct SetupBlock: View {
             .padding(.trailing, 6)
             .padding(.vertical, 6)
             // The well and the hairline of the panel's command box.
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(PanelTheme.well))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(PanelTheme.line))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.well))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.line))
         }
     }
 }

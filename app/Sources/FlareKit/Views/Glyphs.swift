@@ -46,17 +46,17 @@ enum Glyph: Equatable, Sendable {
         }
     }
 
-    /// The tint of the tile. The colors are PanelTheme tokens, so each has a
-    /// light form (R706); PanelTheme says why each kind has its hue.
+    /// The tint of the tile. The colors are Theme tokens, so each has a
+    /// light form (R706); Theme says why each kind has its hue.
     var tint: Color {
         switch self {
-        case .laptop: PanelTheme.tileMac
-        case .compass, .globe: PanelTheme.tileBrowser
-        case .appWindow: PanelTheme.tileApp
-        case .terminal: PanelTheme.tileTerminal
-        case .puzzle: PanelTheme.tileExtension
-        case .box: PanelTheme.tilePackage
-        case .folder: PanelTheme.tileFolder
+        case .laptop: Theme.tileMac
+        case .compass, .globe: Theme.tileBrowser
+        case .appWindow: Theme.tileApp
+        case .terminal: Theme.tileTerminal
+        case .puzzle: Theme.tileExtension
+        case .box: Theme.tilePackage
+        case .folder: Theme.tileFolder
         }
     }
 }

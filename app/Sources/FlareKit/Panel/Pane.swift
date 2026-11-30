@@ -91,7 +91,7 @@ struct Pane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PanelTheme.ink1)
+        .background(Theme.ink1)
     }
 
     @ViewBuilder private var content: some View {

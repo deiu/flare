@@ -54,9 +54,9 @@ public func panelSize(icon: CGRect, screens: [PanelScreen]) -> CGSize? {
         return nil
     }
     let margins: CGFloat = 8
-    let width = min(PanelTheme.panelWidth, screen.visibleFrame.width - margins)
+    let width = min(Theme.panelWidth, screen.visibleFrame.width - margins)
     let room = icon.minY - screen.visibleFrame.minY - margins
-    let height = max(PanelTheme.panelMinHeight, min(PanelTheme.panelHeight, room))
+    let height = max(Theme.panelMinHeight, min(Theme.panelHeight, room))
     return CGSize(width: width, height: height)
 }
 

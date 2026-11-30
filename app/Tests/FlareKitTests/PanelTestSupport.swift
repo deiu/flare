@@ -25,7 +25,7 @@ final class HostedPanel {
     /// Holds `view` at `size` in `scheme`. The hosting view gets the
     /// appearance of the scheme too, so AppKit's own controls in it and the
     /// color pairs agree.
-    init(_ view: some View, size: CGSize = PanelTheme.panelSize, scheme: ColorScheme = .dark) async {
+    init(_ view: some View, size: CGSize = Theme.panelSize, scheme: ColorScheme = .dark) async {
         self.size = size
         hosting = NSHostingView(
             rootView: AnyView(
@@ -92,7 +92,7 @@ enum PanelRegion {
     case statusZone(height: CGFloat)
 
     func rect(in size: CGSize) -> CGRect {
-        let list = PanelTheme.listWidth
+        let list = Theme.listWidth
         let bar = ActionBar.height
         switch self {
         case .list: return CGRect(x: 0, y: 0, width: list, height: size.height)
@@ -153,7 +153,7 @@ final class HostBox {
 @MainActor
 @discardableResult
 func renderPanel(
-    _ view: some View, name: String, size: CGSize = PanelTheme.panelSize
+    _ view: some View, name: String, size: CGSize = Theme.panelSize
 ) async throws -> (dark: CGImage, light: CGImage) {
     var images: [CGImage] = []
     for (scheme, suffix) in [(ColorScheme.dark, ""), (.light, "-light")] {
@@ -181,7 +181,7 @@ func renderPanel(
 /// (`PanelRegion.statusZone`).
 @MainActor
 func zoneAlone(_ line: StatusLine) async throws -> (pixels: Data, height: CGFloat) {
-    let width = PanelTheme.listWidth - 1
+    let width = Theme.listWidth - 1
     let hosting = NSHostingView(
         rootView: StatusZone(
             line: line, act: { _ in }, press: {}, pressed: false, reduceMotion: false,

@@ -19,13 +19,13 @@ struct UpdateRow: View {
             HStack(spacing: 10) {
                 ThingIcon(thing: thing, size: 24)
                 Text(panelRowName(thing))
-                    .font(PanelTheme.font(.body, .medium))
+                    .font(Theme.font(.body, .medium))
                     .foregroundStyle(nameColor)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 endView
-                    .font(PanelTheme.font(.caption))
+                    .font(Theme.font(.caption))
                     .lineLimit(1)
                     .fixedSize()
                     .layoutPriority(1)
@@ -34,7 +34,7 @@ struct UpdateRow: View {
             .frame(height: 36)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(selected ? PanelTheme.accentTint : hovered ? PanelTheme.hover : .clear)
+                    .fill(selected ? Theme.accentTint : hovered ? Theme.hover : .clear)
             )
             .contentShape(Rectangle())
         }
@@ -48,15 +48,15 @@ struct UpdateRow: View {
     /// 4.5 to 1 in the light scheme, so a selected fixed row is `t2`, as the
     /// effort of a selected row is (ThemeTests).
     private var nameColor: Color {
-        guard end == .fixed else { return PanelTheme.t1 }
-        return selected ? PanelTheme.t2 : PanelTheme.t3
+        guard end == .fixed else { return Theme.t1 }
+        return selected ? Theme.t2 : Theme.t3
     }
 
     @ViewBuilder private var endView: some View {
         switch end {
         case .effort(let words):
             Text(words)
-                .foregroundStyle(selected ? PanelTheme.t2 : PanelTheme.t3)
+                .foregroundStyle(selected ? Theme.t2 : Theme.t3)
         case .fixed:
             HStack(spacing: 4) {
                 Image(systemName: "checkmark")
@@ -64,7 +64,7 @@ struct UpdateRow: View {
                     .accessibilityHidden(true)
                 Text("Fixed")
             }
-            .foregroundStyle(PanelTheme.ok)
+            .foregroundStyle(Theme.ok)
         }
     }
 }

@@ -4,12 +4,12 @@ import Testing
 
 @testable import FlareKit
 
-// The two palettes of PanelTheme (R706): every color has a dark form and a
+// The two palettes of Theme (R706): every color has a dark form and a
 // light form, and SwiftUI picks one by the color scheme of the view.
 // The colors are resolved as SwiftUI draws them, through the environment,
 // so a color that a view mixes or fades is checked as the view shows it.
 //
-// Each test runs on the main actor, as a view draws. A PanelTheme color is an
+// Each test runs on the main actor, as a view draws. A Theme color is an
 // AppKit color with a provider, and SwiftUI resolves it through NSAppearance
 // on the main thread: off the main thread, `Color.resolve(in:)` waits for the
 // main thread (UpdateGroup.syncMain), which an idle test process never
@@ -56,11 +56,11 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
 
 // A token whose light form is its dark form would show a dark color on the
 // light panel. No token is meant to stay the same, so the test names no
-// exception. The tile tints are tokens too (`PanelTheme.tiles`).
+// exception. The tile tints are tokens too (`Theme.tiles`).
 @MainActor
 @Test func everyThemeColorHasALightAndADarkForm() throws {
-    #expect(!PanelTheme.tokens.isEmpty)
-    for (name, color) in PanelTheme.tokens {
+    #expect(!Theme.tokens.isEmpty)
+    for (name, color) in Theme.tokens {
         let light = try rgba(color, .light)
         let dark = try rgba(color, .dark)
         let differs = zip(light, dark).contains { abs($0 - $1) > 1.0 / 255 }
@@ -85,7 +85,7 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
 @MainActor
 @Test(arguments: [ColorScheme.light, .dark])
 func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
-    let P = PanelTheme.self
+    let P = Theme.self
     // Each ground names the colors of the words that the panel puts on it.
     // A selected row has no `t3`: its effort turns `t2`, as the prototype's
     // `.row[aria-selected] .eff`.
@@ -210,7 +210,7 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
 @MainActor
 @Test(arguments: [ColorScheme.light, .dark])
 func theGlyphOfEachTileCanBeSeenOnItsTint(scheme: ColorScheme) throws {
-    let P = PanelTheme.self
+    let P = Theme.self
     let grounds: [(String, [Color])] = [
         ("list", [P.ink0]), ("selected row", [P.ink0, P.accentTint]), ("hovered row", [P.ink0, P.hover]),
         ("pane", [P.ink1]),
@@ -244,7 +244,7 @@ func theTileOfTheStatusViewHasTheColorOfTheLampAndCanBeSeen(scheme: ColorScheme)
             #expect(tile == lamp, "\(tone): the tile is not the color of the lamp")
         }
         // The tile is the glyph's color at 17 % over the pane (`StatusTile`).
-        let ground = [PanelTheme.ink1, tone.tileColor.opacity(0.17)]
+        let ground = [Theme.ink1, tone.tileColor.opacity(0.17)]
         let ratio = contrast(try layered(ground + [tone.tileColor], scheme), try layered(ground, scheme))
         #expect(ratio >= 3, "\(tone): the glyph of the tile is \(String(format: "%.2f", ratio)) to 1")
     }

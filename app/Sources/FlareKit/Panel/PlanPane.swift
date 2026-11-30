@@ -117,8 +117,8 @@ struct PlanPane: View {
                     // which is for marks only in the panel (ThemeTests), so
                     // it is `t3`, as the other counts.
                     Text(count)
-                        .font(PanelTheme.font(.label))
-                        .foregroundStyle(PanelTheme.t3)
+                        .font(Theme.font(.label))
+                        .foregroundStyle(Theme.t3)
                         .monospacedDigit()
                         .lineBox(.label)
                         .padding(.bottom, 8)
@@ -154,8 +154,8 @@ struct PlanPane: View {
                 // `t3`, not the prototype's `t4`, which is for marks only in
                 // the panel (ThemeTests), as in FixSection.
                 Text("Flare never runs a command.")
-                    .font(PanelTheme.font(.caption))
-                    .foregroundStyle(PanelTheme.t3)
+                    .font(Theme.font(.caption))
+                    .foregroundStyle(Theme.t3)
                     .lineBox(.caption)
                     .padding(.top, 8)
             }
@@ -191,8 +191,8 @@ private struct PaneFolderBox<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(PanelTheme.calmTint))
-            .overlay(shape.strokeBorder(PanelTheme.line, lineWidth: 1))
+            .background(shape.fill(Theme.calmTint))
+            .overlay(shape.strokeBorder(Theme.line, lineWidth: 1))
             .clipShape(shape)
     }
 }
@@ -209,24 +209,24 @@ private struct PaneFolderHead: View {
         HStack(alignment: .center, spacing: 10) {
             Image(systemName: "folder")
                 .font(.system(size: 13))
-                .foregroundStyle(PanelTheme.t2)
+                .foregroundStyle(Theme.t2)
                 .frame(width: 16)
                 .accessibilityHidden(true)
             Text(words)
-                .font(PanelTheme.font(.body, .semibold))
-                .foregroundStyle(PanelTheme.t1)
+                .font(Theme.font(.body, .semibold))
+                .foregroundStyle(Theme.t1)
                 .lineBox(.body)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(count)
-                .font(PanelTheme.font(.caption))
-                .foregroundStyle(PanelTheme.t3)
+                .font(Theme.font(.caption))
+                .foregroundStyle(Theme.t3)
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize()
             Image(systemName: isOpen ? "chevron.down" : "chevron.right")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(hovered ? PanelTheme.t2 : PanelTheme.t4)
+                .foregroundStyle(hovered ? Theme.t2 : Theme.t4)
                 .frame(width: 12)
                 .accessibilityHidden(true)
         }
@@ -254,7 +254,7 @@ private struct PaneFolderRow: View {
                     words: planFolderWords(folder, repoName: repoName), count: planFoldedFolderWords(folder),
                     isOpen: false, hovered: hovered
                 )
-                .background(hovered ? PanelTheme.hover : .clear)
+                .background(hovered ? Theme.hover : .clear)
                 .accessibilityElement(children: .combine)
                 .accessibilityValue("collapsed")
             }
@@ -314,8 +314,8 @@ private struct PaneOpenFolder: View {
                     }
                     if !folder.closing.isEmpty {
                         Text(planClosingWords(folder.closing))
-                            .font(PanelTheme.font(.small))
-                            .foregroundStyle(PanelTheme.t3)
+                            .font(Theme.font(.small))
+                            .foregroundStyle(Theme.t3)
                             .lineBox(.small)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
@@ -331,8 +331,8 @@ private struct PaneOpenFolder: View {
 
     private func note(_ words: String) -> some View {
         Text(words)
-            .font(PanelTheme.font(.small))
-            .foregroundStyle(PanelTheme.t3)
+            .font(Theme.font(.small))
+            .foregroundStyle(Theme.t3)
             .lineBox(.small)
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
@@ -391,7 +391,7 @@ private struct PaneStepView: View {
             }
         }
         .overlay(alignment: .top) {
-            Rectangle().fill(PanelTheme.line).frame(height: 1)
+            Rectangle().fill(Theme.line).frame(height: 1)
         }
     }
 
@@ -402,29 +402,29 @@ private struct PaneStepView: View {
         let removes = planStepRemoves(step)
         return HStack(alignment: .center, spacing: 10) {
             Text("\(number)")
-                .font(PanelTheme.font(.tiny, .semibold))
-                .foregroundStyle(removes ? PanelTheme.attack : PanelTheme.t2)
+                .font(Theme.font(.tiny, .semibold))
+                .foregroundStyle(removes ? Theme.attack : Theme.t2)
                 .monospacedDigit()
                 .frame(width: 20, height: 20)
-                .background(Circle().fill(removes ? PanelTheme.attackTint : PanelTheme.soft))
+                .background(Circle().fill(removes ? Theme.attackTint : Theme.soft))
                 .overlay {
-                    if removes { Circle().strokeBorder(PanelTheme.attackLine, lineWidth: 1) }
+                    if removes { Circle().strokeBorder(Theme.attackLine, lineWidth: 1) }
                 }
             Text(step.title)
-                .font(PanelTheme.font(.body, .medium))
-                .foregroundStyle(hovered ? PanelTheme.accentHi : PanelTheme.t1)
+                .font(Theme.font(.body, .medium))
+                .foregroundStyle(hovered ? Theme.accentHi : Theme.t1)
                 .lineBox(18, size: .body)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(planStepCountWords(step))
-                .font(PanelTheme.font(.caption))
-                .foregroundStyle(PanelTheme.t3)
+                .font(Theme.font(.caption))
+                .foregroundStyle(Theme.t3)
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize()
             Image(systemName: isOpen ? "chevron.down" : "chevron.right")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(hovered ? PanelTheme.t2 : PanelTheme.t4)
+                .foregroundStyle(hovered ? Theme.t2 : Theme.t4)
                 .frame(width: 12)
         }
         .padding(.vertical, 8)
@@ -467,7 +467,7 @@ private struct PaneStepBody: View {
                 // The note to rotate the secrets has the warm color of the
                 // prototype's `.warnline`, because it asks for an act
                 // outside the project.
-                noteText(note, color: note == rotateSecretsNote ? PanelTheme.critical : PanelTheme.t2)
+                noteText(note, color: note == rotateSecretsNote ? Theme.critical : Theme.t2)
             }
             if !step.checks.isEmpty {
                 // The checks come after the notes and under their own label,
@@ -487,7 +487,7 @@ private struct PaneStepBody: View {
                 ) { folds.notesOpen = !open }
                 if open {
                     ForEach(Array(notes.folded.enumerated()), id: \.offset) { _, note in
-                        noteText(note, color: PanelTheme.t2)
+                        noteText(note, color: Theme.t2)
                     }
                 }
             }
@@ -533,14 +533,14 @@ private struct PaneStepBody: View {
 
     private func label(_ words: String) -> some View {
         Text(words)
-            .font(PanelTheme.font(.caption, .semibold))
-            .foregroundStyle(PanelTheme.t3)
+            .font(Theme.font(.caption, .semibold))
+            .foregroundStyle(Theme.t3)
             .lineBox(.caption)
     }
 
     private func noteText(_ words: String, color: Color) -> some View {
         Text(words)
-            .font(PanelTheme.font(.small))
+            .font(Theme.font(.small))
             .foregroundStyle(color)
             .lineBox(.small)
             .fixedSize(horizontal: false, vertical: true)
@@ -570,11 +570,11 @@ private struct PaneFoldRow: View {
                     .frame(width: 12)
                     .accessibilityHidden(true)
                 Text(words)
-                    .font(PanelTheme.font(.small, .medium))
+                    .font(Theme.font(.small, .medium))
                     .lineBox(.small)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .foregroundStyle(hovered ? PanelTheme.t1 : PanelTheme.t2)
+            .foregroundStyle(hovered ? Theme.t1 : Theme.t2)
             .frame(minHeight: 26)
             .contentShape(Rectangle())
         }
@@ -615,8 +615,8 @@ private struct PanePackageRow: View {
             // A name and versions that do not fit one line together wrap,
             // as the last form, so nothing is cut.
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(Text(package.name).foregroundStyle(PanelTheme.t1)) \(Text(line.versions).foregroundStyle(PanelTheme.t3))")
-                    .font(PanelTheme.mono())
+                Text("\(Text(package.name).foregroundStyle(Theme.t1)) \(Text(line.versions).foregroundStyle(Theme.t3))")
+                    .font(Theme.mono())
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -629,11 +629,11 @@ private struct PanePackageRow: View {
     private func nameAndVersions(_ versions: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Text(package.name)
-                .foregroundStyle(PanelTheme.t1)
+                .foregroundStyle(Theme.t1)
             Text(versions)
-                .foregroundStyle(PanelTheme.t3)
+                .foregroundStyle(Theme.t3)
         }
-        .font(PanelTheme.mono())
+        .font(Theme.mono())
         .lineLimit(1)
         .fixedSize()
         .textSelection(.enabled)
@@ -643,13 +643,13 @@ private struct PanePackageRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             if package.malicious {
                 Text("Malicious")
-                    .font(PanelTheme.font(.caption, .semibold))
-                    .foregroundStyle(PanelTheme.attack)
+                    .font(Theme.font(.caption, .semibold))
+                    .foregroundStyle(Theme.attack)
             }
             if let via {
                 Text(via)
-                    .font(PanelTheme.font(.caption))
-                    .foregroundStyle(PanelTheme.t3)
+                    .font(Theme.font(.caption))
+                    .foregroundStyle(Theme.t3)
             }
             if let words = manifestWords(package.manifest, line: package.line) {
                 manifestLink(words)
@@ -673,8 +673,8 @@ private struct PanePackageRow: View {
                 .accessibilityLabel(help)
         } else {
             Text(words)
-                .font(PanelTheme.font(.caption))
-                .foregroundStyle(PanelTheme.t3)
+                .font(Theme.font(.caption))
+                .foregroundStyle(Theme.t3)
                 .help(manifestHelp(package, opens: false))
         }
     }
@@ -696,8 +696,8 @@ private struct PaneSmallLink: View {
             press(action)
         } label: {
             Text(words)
-                .font(PanelTheme.font(.caption, .medium))
-                .foregroundStyle(PanelTheme.accent)
+                .font(Theme.font(.caption, .medium))
+                .foregroundStyle(Theme.accent)
                 .underline(hovered)
                 .contentShape(Rectangle())
         }
@@ -725,8 +725,8 @@ private struct PaneWebLink: View {
             press { openURL(url) }
         } label: {
             Text(words)
-                .font(PanelTheme.font(.caption, .medium))
-                .foregroundStyle(PanelTheme.accent)
+                .font(Theme.font(.caption, .medium))
+                .foregroundStyle(Theme.accent)
                 .underline(hovered)
         }
         .buttonStyle(.plain)

@@ -150,7 +150,7 @@ struct SettingsForm<Content: View>: View {
                 // line) sets its own font, and so does a glyph, which would
                 // else take the medium weight and look heavier than the
                 // same glyph in the panel.
-                .font(PanelTheme.font(.body, .medium))
+                .font(Theme.font(.body, .medium))
                 // The form draws on the ground of the window (the
                 // prototype's `.win`, `ink1`), as the panel's pane does, and
                 // not on the system's window color. The groups keep the
@@ -166,8 +166,8 @@ struct SettingsForm<Content: View>: View {
             }
             .settingsScroll()
         }
-        .background(PanelTheme.ink1)
-        .foregroundStyle(PanelTheme.t1)
+        .background(Theme.ink1)
+        .foregroundStyle(Theme.t1)
     }
 }
 
@@ -183,8 +183,8 @@ struct FormHeader: View {
 
     var body: some View {
         Text(words)
-            .font(PanelTheme.font(.label, .semibold))
-            .foregroundStyle(PanelTheme.t3)
+            .font(Theme.font(.label, .semibold))
+            .foregroundStyle(Theme.t3)
     }
 }
 
@@ -200,8 +200,8 @@ struct FormFooter: View {
 
     var body: some View {
         Text(words)
-            .font(PanelTheme.font(.label))
-            .foregroundStyle(PanelTheme.t3)
+            .font(Theme.font(.label))
+            .foregroundStyle(Theme.t3)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -220,8 +220,8 @@ struct FormSubtitle: View {
 
     var body: some View {
         Text(words)
-            .font(PanelTheme.font(.label))
-            .foregroundStyle(PanelTheme.t3)
+            .font(Theme.font(.label))
+            .foregroundStyle(Theme.t3)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -246,14 +246,14 @@ struct ProblemRow: View {
                 // A sentence and not the name of a setting, so it has the
                 // regular weight of body text, not the medium of a label.
                 Text(words)
-                    .font(PanelTheme.font(.body))
+                    .font(Theme.font(.body))
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 // The warning tone of the panel's status zone: a problem
                 // to fix, not a threat.
                 Image(systemName: "exclamationmark.triangle")
-                    .font(PanelTheme.font(.body))
-                    .foregroundStyle(PanelTheme.aging)
+                    .font(Theme.font(.body))
+                    .foregroundStyle(Theme.aging)
             }
         }
     }

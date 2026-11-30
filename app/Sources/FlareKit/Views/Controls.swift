@@ -54,8 +54,8 @@ struct CodeBlock: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 8) {
                 Text(text)
-                    .font(PanelTheme.mono())
-                    .foregroundStyle(PanelTheme.t1)
+                    .font(Theme.mono())
+                    .foregroundStyle(Theme.t1)
                     .lineLimit(capped ? Self.lines : nil)
                     .truncationMode(.tail)
                     .textSelection(.enabled)
@@ -71,8 +71,8 @@ struct CodeBlock: View {
             .padding(.vertical, 8)
             // The well and the hairline of the panel's command box, as the
             // setup block of the Agent Access tab.
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(PanelTheme.well))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(PanelTheme.line))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.well))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.line))
             if capped {
                 ShowMoreButton(words: moreWords) { showsAll = true }
             }
@@ -103,7 +103,7 @@ struct CopyButton: View {
         Button(action: action) {
             let label = CopyLabel(words: "Copy", isOn: isOn).frame(minWidth: 52)
             if isOn {
-                label.foregroundStyle(PanelTheme.ok)
+                label.foregroundStyle(Theme.ok)
             } else {
                 label
             }
@@ -123,8 +123,8 @@ struct ShowMoreButton: View {
     var body: some View {
         Button(action: action) {
             Text(words)
-                .font(PanelTheme.font(.label, .semibold))
-                .foregroundStyle(PanelTheme.accent)
+                .font(Theme.font(.label, .semibold))
+                .foregroundStyle(Theme.accent)
                 .frame(minHeight: 28)
                 .hoverFill(.link, radius: 7, outset: 6)
                 .contentShape(Rectangle())

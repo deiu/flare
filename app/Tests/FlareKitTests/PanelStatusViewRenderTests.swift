@@ -63,7 +63,7 @@ func theStatusViewRenders(output: String, name: String) async throws {
     let (presenter, now) = try healthPresenter("problems")
     try await renderPanel(
         statusView(presenter, now: now, open: [.notChecked("not_in_mapping")]), name: "status-view-inputs",
-        size: CGSize(width: PanelTheme.panelWidth, height: 1_000))
+        size: CGSize(width: Theme.panelWidth, height: 1_000))
 }
 
 // "Why the last scan ran" shows only when the app knows the reason of the
@@ -82,7 +82,7 @@ func theStatusViewRenders(output: String, name: String) async throws {
         let shown = await HostedPanel(statusView(presenter, now: now, store: store))
         // The pane above its action bar and the note slot over the bar.
         let rect = CGRect(
-            x: PanelTheme.listWidth, y: 0, width: shown.size.width - PanelTheme.listWidth,
+            x: Theme.listWidth, y: 0, width: shown.size.width - Theme.listWidth,
             height: shown.size.height - 2 * ActionBar.height)
         return drawnBottom(try await shown.image(of: rect))
     }
@@ -163,12 +163,12 @@ func theStatusViewRenders(output: String, name: String) async throws {
 @MainActor
 @Test func anOpenRowOfTheStatusViewDrawsItsLines() async throws {
     let (presenter, now) = try healthPresenter("problems")
-    let size = CGSize(width: PanelTheme.panelWidth, height: 1_200)
+    let size = CGSize(width: Theme.panelWidth, height: 1_200)
     func bottom(_ open: Set<HealthRow>) async throws -> CGFloat {
         let shown = await HostedPanel(statusView(presenter, now: now, open: open), size: size)
         // The pane above its action bar and the note slot over the bar.
         let rect = CGRect(
-            x: PanelTheme.listWidth, y: 0, width: size.width - PanelTheme.listWidth,
+            x: Theme.listWidth, y: 0, width: size.width - Theme.listWidth,
             height: size.height - 2 * ActionBar.height)
         return drawnBottom(try await shown.image(of: rect))
     }
@@ -189,7 +189,7 @@ func theStatusViewRenders(output: String, name: String) async throws {
         problemsHeading: rows.problemsHeading, problems: rows.problems, notChecked: rows.notChecked)
     func head(_ rows: StatusViewRows) async throws -> Data {
         let pane = StatusPane(rows: rows, open: [], asked: nil, scroll: nil, toggle: { _ in }, revealed: {})
-        let size = CGSize(width: PanelTheme.panelWidth - PanelTheme.listWidth, height: 160)
+        let size = CGSize(width: Theme.panelWidth - Theme.listWidth, height: 160)
         let shown = await HostedPanel(pane, size: size)
         return try #require(try await shown.image().tiffRepresentation)
     }

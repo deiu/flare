@@ -210,7 +210,7 @@ private func editorChooser(_ names: [String]) -> EditorChooser {
 @discardableResult
 private func renderPlan(
     _ repo: [String: Any], name: String, chooser: EditorChooser? = nil, claude: EditorApp? = claudeDesktop,
-    start: PlanPaneStart? = nil, size: CGSize = PanelTheme.panelSize, ignore: IgnoreController? = nil,
+    start: PlanPaneStart? = nil, size: CGSize = Theme.panelSize, ignore: IgnoreController? = nil,
     checks: CheckController? = nil
 ) async throws -> Thing {
     let body: [String: Any] = [
@@ -271,7 +271,7 @@ func theOpenStepsOfThePlanRender(step: Int) async throws {
     steps.open(folder: 0, step: step)
     try await renderPlan(
         planRepo(plan), name: "plan-step\(step + 1)", chooser: editorChooser(["Example Editor"]),
-        start: PlanPaneStart(steps: steps, foldsOpen: true), size: CGSize(width: PanelTheme.panelWidth, height: 1300))
+        start: PlanPaneStart(steps: steps, foldsOpen: true), size: CGSize(width: Theme.panelWidth, height: 1300))
 }
 
 /// renderPlanThing decodes the repo of `plan` without drawing, so a test can
@@ -296,10 +296,10 @@ private func renderPlanThing(_ plan: [[String: Any]]) throws -> Thing {
     let repo = planRepo(plan)
     try await renderPlan(repo, name: "plan-folded")
     try await renderPlan(
-        repo, name: "plan-folded-tall", size: CGSize(width: PanelTheme.panelWidth, height: 1200))
+        repo, name: "plan-folded-tall", size: CGSize(width: Theme.panelWidth, height: 1200))
     try await renderPlan(
         repo, name: "plan-folded-all", start: PlanPaneStart(showsAll: true),
-        size: CGSize(width: PanelTheme.panelWidth, height: 1900))
+        size: CGSize(width: Theme.panelWidth, height: 1900))
     let late = (1...24).map { memberFolder($0, remove: $0 == 12) }
     try await renderPlan(planRepo(late), name: "plan-folded-late")
 }
@@ -331,12 +331,12 @@ private func renderPlanThing(_ plan: [[String: Any]]) throws -> Thing {
         [folder], reason: ("critical", "Critical flaw"), action: ("bump_dependency", "Update transitive-package-1"))
     try await renderPlan(
         repo, name: "plan-long", start: PlanPaneStart(foldsOpen: true),
-        size: CGSize(width: PanelTheme.panelWidth, height: 1000))
+        size: CGSize(width: Theme.panelWidth, height: 1000))
     // After "Show all 85 packages": every package line, and under them the
     // folded notes and the override.
     try await renderPlan(
         repo, name: "plan-long-all", start: PlanPaneStart(showsAll: true),
-        size: CGSize(width: PanelTheme.panelWidth, height: 3800))
+        size: CGSize(width: Theme.panelWidth, height: 3800))
 }
 
 // A pip folder (R176): the step changes the pins and has no command, so its

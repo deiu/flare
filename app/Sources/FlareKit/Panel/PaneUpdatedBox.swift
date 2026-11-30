@@ -27,15 +27,15 @@ struct PaneUpdatedBox: View {
                         .font(.system(size: 12))
                         .accessibilityHidden(true)
                     Text(title)
-                        .font(PanelTheme.font(.small, .semibold))
+                        .font(Theme.font(.small, .semibold))
                         .lineBox(.small)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .foregroundStyle(PanelTheme.ok)
+                .foregroundStyle(Theme.ok)
             }
             Text(note.headline)
-                .font(PanelTheme.font(.small, .medium))
-                .foregroundStyle(note.sure ? PanelTheme.attack : PanelTheme.t2)
+                .font(Theme.font(.small, .medium))
+                .foregroundStyle(note.sure ? Theme.attack : Theme.t2)
                 .lineBox(.small)
                 .fixedSize(horizontal: false, vertical: true)
             if !box.rows.isEmpty {
@@ -45,26 +45,26 @@ struct PaneUpdatedBox: View {
                         HStack(spacing: 8) {
                             PanelFlawMark(mark: flawMark(flaw))
                             Text(flaw.id)
-                                .font(PanelTheme.mono(.tiny))
-                                .foregroundStyle(PanelTheme.t2)
+                                .font(Theme.mono(.tiny))
+                                .foregroundStyle(Theme.t2)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                             Text(levelWords(flaw.level))
-                                .foregroundStyle(PanelTheme.t2)
+                                .foregroundStyle(Theme.t2)
                             ForEach(row.tags, id: \.words) { tag in
                                 Text(tag.words)
-                                    .font(PanelTheme.font(.caption, tag.attack ? .semibold : .regular))
-                                    .foregroundStyle(tag.attack ? PanelTheme.attack : PanelTheme.t2)
+                                    .font(Theme.font(.caption, tag.attack ? .semibold : .regular))
+                                    .foregroundStyle(tag.attack ? Theme.attack : Theme.t2)
                             }
                         }
-                        .font(PanelTheme.font(.caption))
+                        .font(Theme.font(.caption))
                         .lineLimit(1)
                         .lineBox(.caption)
                     }
                     if let more = box.more {
                         Text(CheckWords.more(more))
-                            .font(PanelTheme.font(.caption))
-                            .foregroundStyle(PanelTheme.t2)
+                            .font(Theme.font(.caption))
+                            .foregroundStyle(Theme.t2)
                             .lineBox(.caption)
                     }
                 }
@@ -75,7 +75,7 @@ struct PaneUpdatedBox: View {
         .padding(.leading, 14)
         .padding(.trailing, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(shape.fill(note.sure ? PanelTheme.attackTint : PanelTheme.calmTint))
-        .overlay(shape.strokeBorder(note.sure ? PanelTheme.attackLine : PanelTheme.line, lineWidth: 1))
+        .background(shape.fill(note.sure ? Theme.attackTint : Theme.calmTint))
+        .overlay(shape.strokeBorder(note.sure ? Theme.attackLine : Theme.line, lineWidth: 1))
     }
 }

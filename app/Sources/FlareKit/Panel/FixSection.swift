@@ -39,8 +39,8 @@ struct FixSection: View {
                     // only in the panel (ThemeTests), so the sentence takes
                     // `t3`.
                     Text("Flare never runs a command.")
-                        .font(PanelTheme.font(.caption))
-                        .foregroundStyle(PanelTheme.t3)
+                        .font(Theme.font(.caption))
+                        .foregroundStyle(Theme.t3)
                         .lineBox(.caption)
                 }
             }
@@ -62,8 +62,8 @@ struct FixBlock: View {
         VStack(alignment: .leading, spacing: 10) {
             if let title = block.title {
                 Text(title)
-                    .font(PanelTheme.font(.body, .semibold))
-                    .foregroundStyle(PanelTheme.t1)
+                    .font(Theme.font(.body, .semibold))
+                    .foregroundStyle(Theme.t1)
                     .lineBox(.body)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -85,13 +85,13 @@ struct FixBlock: View {
                 ForEach(Array(block.steps.enumerated()), id: \.offset) { index, step in
                     HStack(alignment: .top, spacing: 10) {
                         Text("\(index + 1)")
-                            .font(PanelTheme.font(.tiny, .semibold))
-                            .foregroundStyle(PanelTheme.t2)
+                            .font(Theme.font(.tiny, .semibold))
+                            .foregroundStyle(Theme.t2)
                             .frame(width: 20, height: 20)
-                            .background(Circle().fill(PanelTheme.soft))
+                            .background(Circle().fill(Theme.soft))
                         Text(step)
-                            .font(PanelTheme.font(.body))
-                            .foregroundStyle(PanelTheme.t1)
+                            .font(Theme.font(.body))
+                            .foregroundStyle(Theme.t1)
                             .lineBox(19, size: .body)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
@@ -119,8 +119,8 @@ struct SectionHeading: View {
 
     var body: some View {
         Text(words)
-            .font(PanelTheme.font(.label, .semibold))
-            .foregroundStyle(PanelTheme.t3)
+            .font(Theme.font(.label, .semibold))
+            .foregroundStyle(Theme.t3)
             .lineBox(.label)
             .padding(.bottom, 8)
     }
