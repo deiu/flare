@@ -32,9 +32,10 @@ public struct PanelView: View {
     let chromeAccess: ChromeAccessCheck?
     let update: String?
     let installUpdate: () -> Void
-    /// Called with true when the panel opens and false when it leaves, so
-    /// the notifier can leave out the banner of a summary while the panel
-    /// shows it (R703).
+    /// Called with true when the panel opens or the window becomes key, and
+    /// false when the panel leaves or the window resigns key or closes, so
+    /// the notifier can leave out the banner of a summary while the person
+    /// sees the list (R703, `panelDuties`).
     let panelOpen: (Bool) -> Void
     let noCodeFolders: Bool
     let popover: (any PopoverControl)?
@@ -47,6 +48,9 @@ public struct PanelView: View {
     /// `SettingsFront.open`, as the old popover did (R765); `popover` closes
     /// Flare's own panel.
     @Environment(\.dismiss) private var dismiss
+    /// The surface that shows this content (`PanelSurface`): the width of
+    /// the list, the hairline at the top and the open of Settings follow it.
+    @Environment(\.panelSurface) private var surface
     /// The file check of the open button of the action bar (openTarget,
     /// R736). A render test gives its own, because the apps of its output
     /// are not on the Mac that draws it.
@@ -113,7 +117,9 @@ public struct PanelView: View {
         // the held result changes. The panel leaving clears the results
         // (R674); onDisappear would not say it, because the panel keeps its
         // views between opens (R794). The leave also closes the search
-        // (`leavePanel`).
+        // (`leavePanel`). The window of "Keep open in a window" leaves only
+        // when it closes; when it only resigns key, the notifier is told and
+        // the state stays (`panelDuties`).
         Group {
             if let checks {
                 PanelCheckObserver(checks: checks) { content }
@@ -122,10 +128,8 @@ public struct PanelView: View {
             }
         }
         .onPanelLeave(
-            {
-                leavePanel(model: model, checks: checks)
-                panelOpen(false)
-            },
+            { leavePanel(model: model, checks: checks) },
+            away: { panelOpen(false) },
             onEnter: {
                 panelOpen(true)
                 claudeApp = findClaude?()
@@ -217,7 +221,7 @@ public struct PanelView: View {
                     // (plan Task 11), and looks pressed while it shows.
                     press: { pressStatusLine(model: model) }, status: model.status)
             )
-            .frame(width: Theme.listWidth)
+            .frame(width: surface.listWidth)
             Pane(
                 presenter: presenter, model: model, sight: sight.pane,
                 now: now, exists: exists, claude: claudeApp, chooser: chooser, checks: checks, ignore: ignore,
@@ -237,6 +241,15 @@ public struct PanelView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.ink1)
+        // The window has the hairline of the prototype's title row under
+        // its title bar, across both columns. It is an overlay, so it moves
+        // no column; the top point of each column that it covers holds no
+        // word and no control, only the ground and the glow of a lit mark.
+        .overlay(alignment: .top) {
+            if surface.drawsTopHairline {
+                Rectangle().fill(Theme.line).frame(height: 1).allowsHitTesting(false)
+            }
+        }
         .foregroundStyle(Theme.t1)
         .font(Theme.font(.body))
         // Each new screen fits the selection of each tab to the rows that
@@ -303,11 +316,13 @@ public struct PanelView: View {
     /// window (R765). `SettingsFront` makes Flare a regular app while
     /// Settings is open and brings the window to the front on every open;
     /// the panel closes before the bring (`PopoverControl.closed`), so it
-    /// does not cover the window. With no navigation (some tests) the window
-    /// only opens.
+    /// does not cover the window. The window of "Keep open in a window"
+    /// stays open: `settingsPopover` gives it no panel, and with no panel
+    /// the front calls no dismiss. With no navigation (some tests) the
+    /// window only opens.
     private func openSettingsInFront() {
         if let front = settings?.front {
-            front.open(popover: popover, dismiss: { dismiss() }) { openSettings() }
+            front.open(popover: settingsPopover(popover, on: surface), dismiss: { dismiss() }) { openSettings() }
         } else {
             openSettings()
         }

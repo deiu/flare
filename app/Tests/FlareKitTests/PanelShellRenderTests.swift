@@ -114,3 +114,61 @@ func sliceOutput(extra: Int = 0) throws -> ScanOutput {
         #expect(model.selected[.urgent] == "app|browser", "\(name)")
     }
 }
+
+// The window of "Keep open in a window" (stage 3, O8): the state of
+// `panel-slice` at the content size of the window, with the window surface in
+// the environment, so the two pictures compare. The list column is 320
+// points wide on the window and 304 on the panel, and the window draws the
+// hairline of the prototype's title row across its top. The edge line of the
+// list column is read from the pixels of both pictures, at a height where
+// both columns show only their grounds next to the edge.
+@MainActor
+@Test func theWindowDrawsItsOwnListWidthAndTopHairline() async throws {
+    let output = try sliceOutput()
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    /// view is the slice with its first update selected, as the slice draws.
+    func view() -> some View {
+        var view = PanelView(presenter: presenter, model: PanelModel(), now: now, scanNow: {})
+        view.exists = { _ in true }
+        return view
+    }
+    let surface = PanelSurface.window
+    let drawn = try await renderPanel(
+        view().environment(\.panelSurface, surface), name: "window", size: surface.contentSize)
+    let window = NSBitmapImageRep(cgImage: drawn.dark)
+    // The panel is held, not written, because `panel-slice` is its picture.
+    let panel = try await HostedPanel(view()).image()
+    #expect(listEdge(of: panel, at: edgeHeight) == Theme.listWidth - 1)
+    #expect(listEdge(of: window, at: edgeHeight) == Theme.windowListWidth - 1)
+    // The hairline crosses the top of both columns on the window only: the
+    // top point differs from the point under it in the list and in the pane.
+    for x in [CGFloat(250), 600] {
+        #expect(color(of: window, x: x, y: 0.5) != color(of: window, x: x, y: 1.5), "no hairline at \(x)")
+        #expect(color(of: panel, x: x, y: 0.5) == color(of: panel, x: x, y: 1.5), "a hairline at \(x)")
+    }
+}
+
+/// edgeHeight is a height of the slice, in points, where the list column and
+/// the pane show only their grounds near the edge of the list.
+private let edgeHeight: CGFloat = 400
+
+/// listEdge gives the x, in points, of the one point between 280 and 340
+/// whose color differs from both its neighbors at height `y`: the edge line
+/// of the list column. It gives nil when there is none or more than one.
+private func listEdge(of rep: NSBitmapImageRep, at y: CGFloat) -> CGFloat? {
+    let xs = stride(from: CGFloat(280), through: 340, by: 1).filter { x in
+        let here = color(of: rep, x: x + 0.5, y: y)
+        return here != color(of: rep, x: x - 0.5, y: y) && here != color(of: rep, x: x + 1.5, y: y)
+    }
+    return xs.count == 1 ? xs[0] : nil
+}
+
+/// color gives the bytes of the pixel at the point (`x`, `y`) of a picture
+/// drawn at scale 2, from its top left corner.
+private func color(of rep: NSBitmapImageRep, x: CGFloat, y: CGFloat) -> [Int] {
+    var pixel = [Int](repeating: 0, count: 4)
+    rep.getPixel(&pixel, atX: Int(x * 2), y: Int(y * 2))
+    return pixel
+}

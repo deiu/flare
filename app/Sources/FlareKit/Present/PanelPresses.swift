@@ -383,8 +383,9 @@ func pressEscape(keys: PanelKeyState, model: PanelModel) {
     }
 }
 
-/// leavePanel is what the panel does when it stops being key or closes
-/// (`onPanelLeave` of `PanelView`): it forgets every check result that ended,
+/// leavePanel is what the content does when the panel stops being key or
+/// closes, or the window of "Keep open in a window" closes (`onPanelLeave`
+/// of `PanelView`, `panelDuties`): it forgets every check result that ended,
 /// also the held one (`CheckController.clear`, R674),
 /// and it closes the search as Escape does (`closeSearch`, R813, point 2),
 /// with no commit of the preview, so the next open, maybe hours later, shows

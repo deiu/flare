@@ -211,11 +211,43 @@ private func toolThing(command: String) -> [String: Any] {
 @Test func thePaneOfAToolWithACommandRenders() async throws {
     try await renderPane(toolThing(command: "brew upgrade node"), name: "pane-tool")
     let long = "brew upgrade " + (1...14).map { "example-formula-\($0)" }.joined(separator: " ")
-    #expect(paneCommandIsLong(long))
+    #expect(paneCommandIsLong(long, lineChars: commandLineChars(.pane, on: .menuBar)))
     try await renderPane(toolThing(command: long), name: "pane-tool-long")
     // The narrowest panel that `panelSize` gives (692 points, M20) has a
     // narrower pane, so the read of the cap of four lines is by eye.
     try await renderPane(toolThing(command: long), name: "pane-tool-long-narrow", size: CGSize(width: 692, height: 580))
+}
+
+/// boxHeight lays out a command box with no Copy button, the widest line of
+/// its place (`commandLineChars`), at the width of `place` on `surface`
+/// (`commandBoxWidth`), and gives the height that it draws.
+@MainActor
+private func boxHeight(_ command: String, place: CommandBoxPlace, surface: PanelSurface) -> CGFloat {
+    let hosting = NSHostingView(
+        rootView: CommandBox(command: command, copy: nil, prompt: place != .planSnippet, place: place)
+            .frame(width: commandBoxWidth(place, on: surface))
+            .fixedSize(horizontal: false, vertical: true)
+            .environment(\.panelSurface, surface))
+    hosting.layoutSubtreeIfNeeded()
+    return hosting.fittingSize.height
+}
+
+// The line count of each command box is arithmetic (`commandLineChars`), so
+// this measures it against the drawn text: at the width of its place, a
+// command of exactly the count draws one line, as high as a command of one
+// character, and one more character wraps to a second line. Each is far
+// under the cap of 4 lines, so no box is cut.
+@MainActor
+@Test(arguments: [PanelSurface.menuBar, .window])
+func aLineOfTheCountFitsTheDrawnBoxAndOneMoreWraps(surface: PanelSurface) {
+    for place in CommandBoxPlace.allCases {
+        let count = commandLineChars(place, on: surface)
+        let one = boxHeight("a", place: place, surface: surface)
+        let full = boxHeight(String(repeating: "a", count: count), place: place, surface: surface)
+        let over = boxHeight(String(repeating: "a", count: count + 1), place: place, surface: surface)
+        #expect(full == one, "\(place) on \(surface): \(count) characters do not fit one line")
+        #expect(over > full, "\(place) on \(surface): \(count + 1) characters fit one line")
+    }
 }
 
 // A thing in doubt: the dashed tile, the calm reason box with the question

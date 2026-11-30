@@ -451,7 +451,7 @@ private struct PaneStepBody: View {
         let foldsOpen = start?.foldsOpen ?? false
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(zip(step.commands, copyLines).enumerated()), id: \.offset) { _, pair in
-                CommandBox(command: pair.0, copy: pair.1, lineChars: planCommandLineChars)
+                CommandBox(command: pair.0, copy: pair.1, place: .planStep)
             }
             if !step.cooldownCommands.isEmpty {
                 // The commands in the form that keeps the cooldown of the
@@ -460,7 +460,7 @@ private struct PaneStepBody: View {
                 // both (R728).
                 label(planCooldownWords(days: step.cooldownDays) + ":")
                 ForEach(Array(zip(step.cooldownCommands, cooldownLines).enumerated()), id: \.offset) { _, pair in
-                    CommandBox(command: pair.0, copy: pair.1, lineChars: planCommandLineChars)
+                    CommandBox(command: pair.0, copy: pair.1, place: .planStep)
                 }
             }
             ForEach(Array(notes.open.enumerated()), id: \.offset) { _, note in
@@ -476,7 +476,7 @@ private struct PaneStepBody: View {
                 // changed file (R176).
                 label("Optional check")
                 ForEach(Array(zip(step.checks, checkLines).enumerated()), id: \.offset) { _, pair in
-                    CommandBox(command: pair.0, copy: pair.1, lineChars: planCommandLineChars)
+                    CommandBox(command: pair.0, copy: pair.1, place: .planStep)
                 }
             }
             packages
@@ -504,7 +504,7 @@ private struct PaneStepBody: View {
                 if open {
                     CommandBox(
                         command: step.override, copy: step.override, moreWords: "Show the full snippet", prompt: false,
-                        lineChars: planSnippetLineChars)
+                        place: .planSnippet)
                 }
             }
         }

@@ -171,6 +171,11 @@ enum Theme {
     static let windowWidth: CGFloat = 860
     static let windowHeight: CGFloat = 606
     static let windowListWidth: CGFloat = 320
+    /// The title row of the window. The prototype draws its own title row of
+    /// 30 points inside the 606 (`.flare.window` in `style.css`:
+    /// `grid-template-rows: 30px`), so the content under it is 606 - 30 =
+    /// 576 points high (`PanelSurface.contentSize`).
+    static let windowTitleHeight: CGFloat = 30
 
     /// The panel at its full size, for the render tests and the root.
     static let panelSize = CGSize(width: panelWidth, height: panelHeight)

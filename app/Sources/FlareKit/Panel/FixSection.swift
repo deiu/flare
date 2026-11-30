@@ -54,9 +54,9 @@ struct FixSection: View {
 /// draws its fix with it too (`dockerEntryFix`).
 struct FixBlock: View {
     let block: PaneFixBlock
-    /// The most characters that one line of its command boxes holds at their
-    /// width (`paneCommandLineChars`, `dockerCommandLineChars`).
-    var lineChars = paneCommandLineChars
+    /// Where its command boxes sit (`.pane`, or `.dockerEntry` for an open
+    /// entry of the Docker group), for the line count of each box.
+    var place = CommandBoxPlace.pane
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -105,7 +105,7 @@ struct FixBlock: View {
         if !block.commands.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(block.commands.enumerated()), id: \.offset) { _, line in
-                    CommandBox(folder: line.folder, command: line.command, copy: line.copy, lineChars: lineChars)
+                    CommandBox(folder: line.folder, command: line.command, copy: line.copy, place: place)
                 }
             }
         }

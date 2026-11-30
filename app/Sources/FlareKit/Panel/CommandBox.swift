@@ -28,34 +28,37 @@ struct CommandBox: View {
     /// goes into a file): it shows with no "$" in front, as the prototype's
     /// `.cmd.snippet`.
     let prompt: Bool
-    /// The most characters that one line of this box holds at its width
-    /// (`paneCommandLineChars`, `planCommandLineChars`,
-    /// `planSnippetLineChars`), for the cap of a long text.
-    let lineChars: Int
+    /// Where the box sits, which with the surface gives the most characters
+    /// that one of its lines holds (`commandLineChars`), for the cap of a
+    /// long text.
+    let place: CommandBoxPlace
 
     @State private var showsAll = false
     private var copied = CopiedFlag(for: .seconds(2))
     /// Makes the row of the pane the person's choice before Copy acts
     /// (`PanePress`, R810).
     @Environment(\.panePress) private var press
+    /// The surface decides how wide the pane is, so the line count of the
+    /// box comes from it (`commandLineChars`).
+    @Environment(\.panelSurface) private var surface
 
     init(
         folder: String = "", command: String, copy: String?, moreWords: String = "Show the full command",
-        prompt: Bool = true, lineChars: Int = paneCommandLineChars
+        prompt: Bool = true, place: CommandBoxPlace = .pane
     ) {
         self.folder = folder
         self.command = command
         self.copy = copy
         self.moreWords = moreWords
         self.prompt = prompt
-        self.lineChars = lineChars
+        self.place = place
     }
 
     var body: some View {
         // The cap is `paneCommandIsLong`, the rule of a long command at the
         // width of the box: it counts characters and lines, never the drawn
         // text, so it is the same on every draw (R662).
-        let capped = paneCommandIsLong(command, lineChars: lineChars) && !showsAll
+        let capped = paneCommandIsLong(command, lineChars: commandLineChars(place, on: surface)) && !showsAll
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             if !folder.isEmpty {

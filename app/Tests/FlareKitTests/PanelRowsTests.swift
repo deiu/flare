@@ -737,7 +737,38 @@ func theFlawsFoldAfterFiveAndFoldBack(name: String, total: Int, showAll: Bool, c
     ("209 characters, just over the count", String(repeating: "a ", count: 104) + "b", true),
 ])
 func aCommandOfThePaneIsLongPastFourLines(name: String, command: String, want: Bool) {
-    #expect(paneCommandIsLong(command) == want, "\(name)")
+    #expect(paneCommandIsLong(command, lineChars: commandLineChars(.pane, on: .menuBar)) == want, "\(name)")
+}
+
+// The line count of each command box is one rule of the width of its place
+// on its surface (`commandLineChars`): the widest pane less the padding of
+// the pane, the indent of the place, the well and "$ ", over the advance of
+// the mono font, rounded down. The counts of the menu bar panel must stay
+// 52, 52, 45 and 47. The counts of the window are checked against the drawn
+// text (`aLineOfTheCountFitsTheDrawnBoxAndOneMoreWraps`).
+@Test(arguments: [
+    ("How to fix", CommandBoxPlace.pane, 52),
+    ("a Docker entry", .dockerEntry, 52),
+    ("a plan step", .planStep, 45),
+    ("a snippet", .planSnippet, 47),
+])
+func eachCommandBoxOfThePanelKeepsItsLineCount(name: String, place: CommandBoxPlace, want: Int) {
+    #expect(commandLineChars(place, on: .menuBar) == want, "\(name)")
+}
+
+// What the count is for: a command of one line that would wrap to 5 lines
+// in the panel is long there and gets "Show the full command", and the same
+// command shows whole in the wider pane of the window, where it wraps to 4.
+@Test(arguments: [
+    ("208 characters", 208, false, false),
+    ("209 characters", 209, true, false),
+    ("244 characters", 244, true, false),
+    ("245 characters", 245, true, true),
+])
+func aCommandThatIsLongInThePanelCanShowWholeInTheWindow(name: String, length: Int, panel: Bool, window: Bool) {
+    let command = String(repeating: "a", count: length)
+    #expect(paneCommandIsLong(command, lineChars: commandLineChars(.pane, on: .menuBar)) == panel, "\(name)")
+    #expect(paneCommandIsLong(command, lineChars: commandLineChars(.pane, on: .window)) == window, "\(name)")
 }
 
 // The command box of an open plan step is narrower than the one of "How to
@@ -745,18 +776,18 @@ func aCommandOfThePaneIsLongPastFourLines(name: String, command: String, want: B
 // "$", and 4 x 47 = 188 for the snippet with none. A command of the plan
 // that the wide box would show whole wraps past 4 lines there.
 @Test(arguments: [
-    ("180 characters in a step", String(repeating: "a ", count: 90), planCommandLineChars, false),
-    ("181 characters in a step", String(repeating: "a ", count: 90) + "b", planCommandLineChars, true),
-    ("188 characters of a snippet", String(repeating: "a ", count: 94), planSnippetLineChars, false),
-    ("189 characters of a snippet", String(repeating: "a ", count: 94) + "b", planSnippetLineChars, true),
-    ("5 lines in a step", "a\nb\nc\nd\ne", planCommandLineChars, true),
+    ("180 characters in a step", String(repeating: "a ", count: 90), commandLineChars(.planStep, on: .menuBar), false),
+    ("181 characters in a step", String(repeating: "a ", count: 90) + "b", commandLineChars(.planStep, on: .menuBar), true),
+    ("188 characters of a snippet", String(repeating: "a ", count: 94), commandLineChars(.planSnippet, on: .menuBar), false),
+    ("189 characters of a snippet", String(repeating: "a ", count: 94) + "b", commandLineChars(.planSnippet, on: .menuBar), true),
+    ("5 lines in a step", "a\nb\nc\nd\ne", commandLineChars(.planStep, on: .menuBar), true),
     // The line ends are no characters of a line: 4 full lines of 45 draw 4
     // lines, though the text is 183 characters long.
     ("4 lines of 45 in a step", Array(repeating: String(repeating: "a", count: 45), count: 4).joined(separator: "\n"),
-     planCommandLineChars, false),
-    ("one line of 181 in a step", String(repeating: "a", count: 181), planCommandLineChars, true),
+     commandLineChars(.planStep, on: .menuBar), false),
+    ("one line of 181 in a step", String(repeating: "a", count: 181), commandLineChars(.planStep, on: .menuBar), true),
     ("2 lines that wrap to 5 in a step", String(repeating: "a", count: 90) + "\n" + String(repeating: "a", count: 91),
-     planCommandLineChars, true),
+     commandLineChars(.planStep, on: .menuBar), true),
 ] as [(String, String, Int, Bool)])
 func aCommandOfThePlanIsLongAtItsOwnWidth(name: String, command: String, lineChars: Int, want: Bool) {
     #expect(paneCommandIsLong(command, lineChars: lineChars) == want, "\(name)")

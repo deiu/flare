@@ -547,49 +547,96 @@ private func paneCommands(_ action: Action) -> [PaneCommand] {
 /// the pane shows before "Show the full command".
 let paneCommandLines = 4
 
-/// paneCommandLineChars is the most characters that one line of the command
-/// box of the pane can hold. The pane is at most 780 - 304 = 476 points wide
-/// (R803; a smaller screen makes it narrower, never wider), less its padding
-/// of 24 on each side: 428. The well takes 12 at the left and 9 at the
-/// right: 407. "$ " takes two characters of the mono font of 12 points,
-/// whose advance is 7.42 points: 14.84. A command with no Copy button (R291)
-/// has the widest line: 407 - 14.84 = 392 points, and 392 / 7.42 = 52.9, so
-/// no line holds more than 52 characters. The window of stage 3 (a pane of
-/// 860 - 320 points) is wider, and must work this number out again.
-let paneCommandLineChars = 52
+/// CommandBoxPlace is where a command box of the panel sits, which decides
+/// how wide it is (`commandBoxWidth`) and so how many characters one of its
+/// lines holds (`commandLineChars`).
+enum CommandBoxPlace: CaseIterable, Sendable {
+    /// The commands of "How to fix" and "Other fixes" (`Panel/FixSection.swift`).
+    case pane
+    /// The commands of an open entry of the Docker group, and the pull
+    /// command of a FROM line that Flare cannot check
+    /// (`Panel/DockerPane.swift`). The body of an open entry has no indent,
+    /// as the prototype's `.entry-body`, so its box is as wide as the box of
+    /// "How to fix". It is a place of its own so that an indent of the entry
+    /// body changes only this case of `CommandBoxMeasure.indent`.
+    case dockerEntry
+    /// A command, a check or a cooldown command of an open step of the repo
+    /// plan (`Panel/PlanPane.swift`).
+    case planStep
+    /// The override snippet of a step of the repo plan, which has no "$" in
+    /// front (the prototype's `.cmd.snippet`).
+    case planSnippet
+}
+
+/// CommandBoxMeasure holds the named parts of the width of a command box and
+/// of one character in it, from the views and the prototype.
+enum CommandBoxMeasure {
+    /// The padding of the pane on each side (`Pane.swift`, the prototype's
+    /// `.pane-scroll`).
+    static let paneInset: CGFloat = 24
+    /// The padding of a folder box of the plan on each side (the prototype's
+    /// `.fold-body`).
+    static let foldInset: CGFloat = 12
+    /// The indent of the body of a plan step (the prototype's `.step-body`).
+    static let stepIndent: CGFloat = 30
+    /// The padding of the well at the left and at the right of the text
+    /// (`CommandBox`).
+    static let wellLeading: CGFloat = 12
+    static let wellTrailing: CGFloat = 9
+    /// The advance of one character of the mono font of 12 points.
+    static let advance: CGFloat = 7.42
+    /// "$ " in front of a command: two characters of the mono font.
+    static let prompt: CGFloat = 2 * advance
+
+    /// indent is what the place of a box takes from the pane's content, on
+    /// both sides together.
+    static func indent(_ place: CommandBoxPlace) -> CGFloat {
+        switch place {
+        case .pane, .dockerEntry: return 0
+        case .planStep, .planSnippet: return 2 * foldInset + stepIndent
+        }
+    }
+}
+
+/// commandBoxWidth is the widest that a command box at `place` can be on
+/// `surface`: the widest pane (`PanelSurface.widestPane`) less the padding of
+/// the pane and the indent of the place.
+func commandBoxWidth(_ place: CommandBoxPlace, on surface: PanelSurface) -> CGFloat {
+    surface.widestPane - 2 * CommandBoxMeasure.paneInset - CommandBoxMeasure.indent(place)
+}
+
+/// commandLineChars is the most characters that one line of a command box at
+/// `place` can hold on `surface`, for the cap of a long command
+/// (`paneCommandIsLong`). The line of a box is widest with no Copy button (a
+/// command with a control character, R291): the box less the well and, for a
+/// command, "$ ". The count rounds down, so no line holds more characters
+/// than it says, and a command that the cap calls long always draws past
+/// `paneCommandLines` lines. A box with Copy is narrower and wraps sooner,
+/// which keeps that true. The results are 52, 52, 45 and 47 on the menu bar
+/// panel (`PanelRowsTests`), and 61, 61, 54 and 56 on the window
+/// (`aLineOfTheCountFitsTheDrawnBoxAndOneMoreWraps` checks each count
+/// against the drawn text).
+func commandLineChars(_ place: CommandBoxPlace, on surface: PanelSurface) -> Int {
+    let text = commandBoxWidth(place, on: surface) - CommandBoxMeasure.wellLeading - CommandBoxMeasure.wellTrailing
+        - (place == .planSnippet ? 0 : CommandBoxMeasure.prompt)
+    return Int((text / CommandBoxMeasure.advance).rounded(.down))
+}
 
 /// paneCommandIsLong says whether a command of the pane is long: more than
-/// `paneCommandLines` lines once each line wraps at `paneCommandLineChars`
-/// (a line of up to that count is one line, a longer one is that many more,
-/// an empty line is one). The count is the least number of lines that the
-/// box can draw, because a line never holds more characters than that, so
-/// a long command always draws past 4 lines and its button always shows
-/// more. Only a long command shows its first lines and "Show the full
-/// command"; any other shows whole, also when it wraps to more lines, so the
-/// box never hides text without a button. It counts and never measures, so
-/// it is the same on every draw (R662). `CodeBlock.isLong` keeps its own cap
-/// for the narrower boxes of Settings.
-func paneCommandIsLong(_ command: String, lineChars: Int = paneCommandLineChars) -> Bool {
+/// `paneCommandLines` lines once each line wraps at `lineChars`, the count
+/// of its box (`commandLineChars`; a line of up to that count is one line, a
+/// longer one is that many more, an empty line is one). The count is the
+/// least number of lines that the box can draw, because a line never holds
+/// more characters than that, so a long command always draws past 4 lines
+/// and its button always shows more. Only a long command shows its first
+/// lines and "Show the full command"; any other shows whole, also when it
+/// wraps to more lines, so the box never hides text without a button. It
+/// counts and never measures, so it is the same on every draw (R662).
+/// `CodeBlock.isLong` keeps its own cap for the narrower boxes of Settings.
+func paneCommandIsLong(_ command: String, lineChars: Int) -> Bool {
     let lines = command.split(separator: "\n", omittingEmptySubsequences: false)
     return lines.reduce(0) { $0 + max(1, ($1.count + lineChars - 1) / lineChars) } > paneCommandLines
 }
-
-/// planCommandLineChars is the most characters that one line of a command
-/// box in an open step of the repo plan can hold (`Panel/PlanPane.swift`).
-/// The box sits deeper than the one of "How to fix": the 428 points of the
-/// pane (see `paneCommandLineChars`) lose 12 on each side to the box of the
-/// folder (the prototype's `.fold-body`) and 30 to the indent of the step
-/// (`.step-body`): 428 - 24 - 30 = 374. The well takes 12 at the left and 9
-/// at the right: 353. "$ " takes 14.84: 338.16 points, and 338.16 / 7.42 =
-/// 45.6, so no line holds more than 45 characters. A larger number would let
-/// a command of 5 or 6 wrapped lines show whole; it would still hide nothing,
-/// because only a long command gets the line limit and its button.
-let planCommandLineChars = 45
-
-/// planSnippetLineChars is the same count for the override snippet, which
-/// has no "$" in front (the prototype's `.cmd.snippet`): 353 / 7.42 = 47.6,
-/// so 47 characters.
-let planSnippetLineChars = 47
 
 // MARK: The repo plan (Task 5)
 
@@ -1763,16 +1810,6 @@ func dockerEntryFix(_ entry: Thing) -> PaneFixBlock {
     return PaneFixBlock(
         title: nil, steps: dockerEntrySteps(entry), commands: fix.commands, commandsFirst: fix.commandsFirst)
 }
-
-/// dockerCommandLineChars is the most characters that one line of a command
-/// box in an open entry of the Docker group can hold
-/// (`Panel/DockerPane.swift`). The body of an open entry has no indent, as
-/// the prototype's `.entry-body`, so its box is as wide as the box of "How
-/// to fix": the 428 points of the pane less the well and "$", 52 characters
-/// (`paneCommandLineChars`). The pull command of a FROM line that Flare
-/// cannot check sits at the same width. An indent of the entry body must
-/// work this number out again.
-let dockerCommandLineChars = paneCommandLineChars
 
 /// dockerEntryResult gives the result block under an open entry: the result
 /// of a check of that entry that ended (`paneResult`), and nothing while it

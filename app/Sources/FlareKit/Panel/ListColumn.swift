@@ -104,7 +104,7 @@ struct ListColumn<Footer: View>: View {
             footer
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        // The line at the right edge takes 1 point of the 304, as the
+        // The line at the right edge takes 1 point of the list width, as the
         // prototype's border-right, so the content keeps clear of it.
         .padding(.trailing, 1)
         // The glow lies over the tabs and the top rows, as the prototype's
@@ -356,6 +356,9 @@ private struct PlaceholderRows: View {
 /// EmberGlow is the warm light behind the lit mark: the prototype's radial
 /// gradient of 230 by 120 points around (26, 24), fading out at 72 %.
 private struct EmberGlow: View {
+    /// The glow is clipped to the list column, whose width is the surface's.
+    @Environment(\.panelSurface) private var surface
+
     var body: some View {
         EllipticalGradient(
             colors: [Theme.emberGlow, Theme.emberGlow.opacity(0)], center: .center,
@@ -363,7 +366,7 @@ private struct EmberGlow: View {
         )
         .frame(width: 460, height: 240)
         .offset(x: 26 - 230, y: 24 - 120)
-        .frame(width: Theme.listWidth, height: 150, alignment: .topLeading)
+        .frame(width: surface.listWidth, height: 150, alignment: .topLeading)
         .clipped()
         .allowsHitTesting(false)
     }

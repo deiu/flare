@@ -117,8 +117,8 @@ public final class MenuBarController: NSObject, PopoverControl {
             contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         // The level of a pop-up menu, as the MenuBarExtra panel had: it shows
-        // over every normal window, and SettingsFront and onPanelLeave
-        // find or leave out the panel by it as before.
+        // over every normal window, and SettingsFront finds or leaves out
+        // the panel by it as before; onPanelLeave knows it as an NSPanel.
         panel.level = .popUpMenu
         panel.isOpaque = false
         panel.backgroundColor = .clear

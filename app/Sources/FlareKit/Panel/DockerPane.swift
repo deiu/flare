@@ -323,7 +323,7 @@ private struct DockerEntryBody: View {
                 reasonNote(reason)
             }
             if !fix.isEmpty {
-                FixBlock(block: fix, lineChars: dockerCommandLineChars)
+                FixBlock(block: fix, place: .dockerEntry)
             }
             if !buttons.isEmpty {
                 HStack(spacing: 6) {
@@ -508,7 +508,7 @@ private struct NotCheckedLine: View {
             }
             .help(fromHelp)
             if !from.command.isEmpty {
-                CommandBox(command: from.command, copy: notCheckedCopyText(from), lineChars: dockerCommandLineChars)
+                CommandBox(command: from.command, copy: notCheckedCopyText(from), place: .dockerEntry)
             }
         }
     }
