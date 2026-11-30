@@ -1,11 +1,16 @@
 import SwiftUI
 
-// The three button looks of the app (redesign proposal 4.3, R691): main (the
-// lavender fill, at most one in a view), neutral (a soft fill, for every
-// button that acts) and plain (words only). One style draws all three, so a
-// button never differs from another of its look by a stray padding or
-// radius. A button is 28 points high, and 24 inside a row or a command
-// block.
+// The three button looks of Settings and the welcome window (redesign
+// proposal 4.3, R691): main (the lavender fill, at most one in a view),
+// neutral (a soft fill, for every button that acts) and plain (words only).
+// One style draws all three, so a button never differs from another of its
+// look by a stray padding or radius. A button is 28 points high, and 24
+// inside a row or a command block. Each look has the colors of the button of
+// the panel with the same role (plan Task 16): main is the primary button of
+// the action bar, neutral the soft button of the prototype's `.btn`
+// (`PanelSmallButtonStyle`), plain the ghost button of the action bar. The
+// heights, paddings and the 12 point size stay, because the welcome window
+// and the Settings tabs are laid out for them.
 
 struct FlareButtonStyle: ButtonStyle {
     enum Look { case main, neutral, plain }
@@ -15,7 +20,9 @@ struct FlareButtonStyle: ButtonStyle {
 
         /// The height of the button, in points.
         var height: CGFloat { self == .regular ? 28 : 24 }
-        var radius: CGFloat { self == .regular ? 7 : 6 }
+        /// The radius of the prototype: 8 for a button of 28 to 30 points,
+        /// 6 for a button of 24.
+        var radius: CGFloat { self == .regular ? 8 : 6 }
     }
 
     let look: Look
@@ -44,8 +51,8 @@ struct FlareButtonStyle: ButtonStyle {
 
     /// A style cannot read the environment, so the view inside it does: a
     /// disabled button is dimmed, and a pressed one a little less. The fill
-    /// and its hover come from HoverFill, as for every other button of the
-    /// app (R733).
+    /// and its hover, and the color of the words, come from HoverFill, as
+    /// for the plain buttons of Settings that draw their own label (R733).
     struct StyledLabel: View {
         let configuration: Configuration
         let style: FlareButtonStyle
@@ -53,17 +60,15 @@ struct FlareButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .font(Theme.text(.smallMedium))
-                .foregroundStyle(foreground)
+                .font(PanelTheme.font(.label, style.look.weight))
                 .padding(.horizontal, style.iconOnly ? 0 : style.size == .regular ? 12 : 8)
                 .frame(minHeight: style.size.height)
-                .modifier(HoverFill(look: style.look.hoverLook, radius: style.size.radius, pressed: configuration.isPressed))
+                .modifier(
+                    HoverFill(
+                        look: style.look.hoverLook, radius: style.size.radius, pressed: configuration.isPressed,
+                        words: style.look.words))
                 .contentShape(Rectangle())
                 .opacity(FlareButtonStyle.opacity(isEnabled: isEnabled, isPressed: configuration.isPressed))
-        }
-
-        private var foreground: Color {
-            style.look == .main ? Theme.onAccent : Theme.soft
         }
     }
 }
@@ -77,79 +82,125 @@ extension FlareButtonStyle.Look {
         case .plain: .plain
         }
     }
+
+    /// words is the color of the words at rest and under the pointer, as
+    /// the buttons of the panel: on the accent always `onAccent`; on the
+    /// soft fill and with no fill `t2`, which turns `t1` when the button
+    /// lights.
+    var words: ButtonWords {
+        switch self {
+        case .main: ButtonWords(rest: PanelTheme.onAccent, lit: PanelTheme.onAccent)
+        case .neutral, .plain: ButtonWords(rest: PanelTheme.t2, lit: PanelTheme.t1)
+        }
+    }
+
+    /// weight is the weight of the words, named as M23 asks: the primary
+    /// and the soft buttons of the prototype are 600 to 650, semibold; its
+    /// ghost button is 560, medium.
+    var weight: Font.Weight {
+        self == .plain ? .medium : .semibold
+    }
 }
 
-// The hover state of every button of the app (R733). A button shows a fill
-// under the pointer, so the person sees what a click would hit. One rule
-// decides the fill (ButtonFill.of) and one modifier draws it (HoverFill), for
-// the buttons of FlareButtonStyle and for the buttons that draw their own
-// label in the plain style of SwiftUI: the links, the rows and the soft
-// buttons of Settings. The fill is a background, so it never
-// changes the size of a button, and it never shows on a disabled button.
+/// ButtonWords is the color of the words of a button at rest and while it
+/// is lit (under the pointer or pressed, and enabled).
+struct ButtonWords {
+    let rest: Color
+    let lit: Color
+
+    /// color gives the color of the words for the state of the button. It
+    /// takes the lit state from the rule of the fill (`ButtonFill.isLit`),
+    /// so the words brighten exactly when the fill does, and a disabled
+    /// button under the pointer keeps its words at rest, as its fill.
+    func color(hovered: Bool, pressed: Bool, enabled: Bool) -> Color {
+        ButtonFill.isLit(hovered: hovered, pressed: pressed, enabled: enabled) ? lit : rest
+    }
+}
+
+// The hover state of the buttons of Settings and the welcome window (R733).
+// A button shows a fill under the pointer, so the person sees what a click
+// would hit. One rule decides the fill (ButtonFill.of) and one modifier draws
+// it (HoverFill), for the buttons of FlareButtonStyle and for the buttons
+// that draw their own label in the plain style of SwiftUI: the folder row of
+// the Code Folders tab, the mail address of the About tab and
+// `ShowMoreButton` of a code block. The buttons of `Panel/` keep their own
+// hover state. The fill is a background, so it never changes the size of a
+// button, and it never shows on a disabled button.
 
 /// HoverLook is the kind of fill of a button: the three looks of
-/// FlareButtonStyle, and `row`, for a tab or a link that spans a row, which
-/// takes the faint fill of a row under the pointer.
+/// FlareButtonStyle, where `plain` also serves the folder row of the Code
+/// Folders tab, which takes the faint fill of a row under the pointer; and
+/// `link`, for words in the accent, which take the accent tint, as
+/// `MoreLink` of the panel and the prototype's `.text-btn` and `.more-link`.
 enum HoverLook {
-    case main, neutral, plain, row
+    case main, neutral, plain, link
 }
 
 /// ButtonFill is the fill behind a button.
 enum ButtonFill: Equatable {
-    case clear, row, soft, softHover, accent, accentHover
+    case clear, row, soft, softHover, accent, accentHover, accentTint
 
-    /// of gives the fill of a button of `look`. Under the pointer, or while
-    /// it is pressed, an enabled button takes the hover form of its fill: the
-    /// main look a lighter accent, the neutral look more of its soft fill,
-    /// a plain glyph or link the soft fill, and a row the row fill. A
-    /// disabled button keeps its fill at rest, also under the pointer,
-    /// because a hover would offer a click that does nothing.
+    /// isLit says whether a button shows its lit form: only an enabled
+    /// button, under the pointer or while it is pressed. A disabled button
+    /// keeps its form at rest, also under the pointer, because a hover
+    /// would offer a click that does nothing.
+    static func isLit(hovered: Bool, pressed: Bool, enabled: Bool) -> Bool {
+        enabled && (hovered || pressed)
+    }
+
+    /// of gives the fill of a button of `look`. A lit button takes the hover
+    /// form of its fill, as the buttons of the panel: the main look the
+    /// lighter accent (`accentHi`), the neutral look `softHi`, the plain look
+    /// (a plain button or a row) the faint `hover` (the ghost and icon
+    /// buttons of the panel), and a link in the accent the accent tint.
     static func of(_ look: HoverLook, hovered: Bool, pressed: Bool, enabled: Bool) -> ButtonFill {
-        let lit = enabled && (hovered || pressed)
+        let lit = isLit(hovered: hovered, pressed: pressed, enabled: enabled)
         switch look {
         case .main: return lit ? .accentHover : .accent
         case .neutral: return lit ? .softHover : .soft
-        case .plain: return lit ? .soft : .clear
-        case .row: return lit ? .row : .clear
+        case .plain: return lit ? .row : .clear
+        case .link: return lit ? .accentTint : .clear
         }
     }
 
-    /// The color of the fill, from Theme, so it has a dark and a light form.
+    /// The color of the fill, from PanelTheme, so it has a dark and a light
+    /// form.
     var color: Color {
         switch self {
         case .clear: .clear
-        case .row: Theme.hover
-        case .soft: Theme.softFill
-        case .softHover: Theme.softFillHover
-        case .accent: Theme.accent
-        case .accentHover: Theme.accentHover
+        case .row: PanelTheme.hover
+        case .soft: PanelTheme.soft
+        case .softHover: PanelTheme.softHi
+        case .accent: PanelTheme.accent
+        case .accentHover: PanelTheme.accentHi
+        case .accentTint: PanelTheme.accentTint
         }
     }
 }
 
 /// HoverFill draws the fill of a button behind its label and follows the
-/// pointer. `inset` draws the fill smaller than the label on every side (a
-/// glyph in a large hit area); `outset` draws it wider at its two sides and
-/// `outsetY` above and below (a link whose words touch its edges). None of
-/// them changes the layout, because the fill is a background.
+/// pointer. `outset` draws the fill wider at its two sides and `outsetY`
+/// above and below (a link whose words touch its edges). Neither changes the
+/// layout, because the fill is a background. `words`, when given, colors the
+/// label by `ButtonWords.color`, the same lit state as the fill; a caller
+/// that colors its own label leaves it out.
 struct HoverFill: ViewModifier {
     let look: HoverLook
-    let corners: RectangleCornerRadii
-    var inset: CGFloat = 0
+    let radius: CGFloat
     var outset: CGFloat = 0
     var outsetY: CGFloat = 0
     var pressed = false
+    var words: ButtonWords?
 
     @State private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
 
     func body(content: Content) -> some View {
         let fill = ButtonFill.of(look, hovered: hovering, pressed: pressed, enabled: isEnabled)
-        content
+        colored(content)
             .background(
-                UnevenRoundedRectangle(cornerRadii: corners, style: .continuous)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(fill.color)
-                    .padding(inset)
                     .padding(.horizontal, -outset)
                     .padding(.vertical, -outsetY))
             .onHover { hovering = $0 }
@@ -164,23 +215,16 @@ struct HoverFill: ViewModifier {
             }
             .onDisappear { hovering = false }
     }
-}
 
-extension HoverFill {
-    /// Makes the fill with one radius at its four corners.
-    init(
-        look: HoverLook, radius: CGFloat, inset: CGFloat = 0, outset: CGFloat = 0, outsetY: CGFloat = 0,
-        pressed: Bool = false
-    ) {
-        self.init(
-            look: look, corners: .all(radius), inset: inset, outset: outset, outsetY: outsetY, pressed: pressed)
-    }
-}
-
-extension RectangleCornerRadii {
-    /// all gives one radius at the four corners.
-    static func all(_ radius: CGFloat) -> RectangleCornerRadii {
-        RectangleCornerRadii(topLeading: radius, bottomLeading: radius, bottomTrailing: radius, topTrailing: radius)
+    /// colored gives the label the color of `words` for its state, or leaves
+    /// it as the caller drew it. `words` never changes for one button, so
+    /// the branch keeps the view's identity.
+    @ViewBuilder private func colored(_ content: Content) -> some View {
+        if let words {
+            content.foregroundStyle(words.color(hovered: hovering, pressed: pressed, enabled: isEnabled))
+        } else {
+            content
+        }
     }
 }
 
@@ -190,15 +234,9 @@ extension View {
     /// the label of a button in the plain style, or on a Menu, whose label
     /// SwiftUI draws as a button.
     func hoverFill(
-        _ look: HoverLook = .plain, radius: CGFloat = 6, inset: CGFloat = 0, outset: CGFloat = 0,
-        outsetY: CGFloat = 0
+        _ look: HoverLook = .plain, radius: CGFloat = 6, outset: CGFloat = 0, outsetY: CGFloat = 0
     ) -> some View {
-        modifier(HoverFill(look: look, radius: radius, inset: inset, outset: outset, outsetY: outsetY))
-    }
-
-    /// hoverFill with its own corners, for one part of a split button.
-    func hoverFill(_ look: HoverLook, corners: RectangleCornerRadii) -> some View {
-        modifier(HoverFill(look: look, corners: corners))
+        modifier(HoverFill(look: look, radius: radius, outset: outset, outsetY: outsetY))
     }
 }
 

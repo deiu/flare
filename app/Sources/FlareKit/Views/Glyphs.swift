@@ -46,17 +46,17 @@ enum Glyph: Equatable, Sendable {
         }
     }
 
-    /// The tint of the tile. The colors are Theme tokens, so each has a
-    /// light form (R706); Theme says why each kind has its hue.
+    /// The tint of the tile. The colors are PanelTheme tokens, so each has a
+    /// light form (R706); PanelTheme says why each kind has its hue.
     var tint: Color {
         switch self {
-        case .laptop: Theme.tileMac
-        case .compass, .globe: Theme.tileBrowser
-        case .appWindow: Theme.tileApp
-        case .terminal: Theme.tileTerminal
-        case .puzzle: Theme.tileExtension
-        case .box: Theme.tilePackage
-        case .folder: Theme.tileFolder
+        case .laptop: PanelTheme.tileMac
+        case .compass, .globe: PanelTheme.tileBrowser
+        case .appWindow: PanelTheme.tileApp
+        case .terminal: PanelTheme.tileTerminal
+        case .puzzle: PanelTheme.tileExtension
+        case .box: PanelTheme.tilePackage
+        case .folder: PanelTheme.tileFolder
         }
     }
 }
@@ -69,6 +69,12 @@ struct GlyphTile: View {
     let kind: String
     let name: String
     let size: CGFloat
+
+    /// fillOpacity is how much of its tint the tile is filled with: the
+    /// glyph is the tint itself, so a faint fill of the same hue keeps the
+    /// glyph the strongest mark of the tile. ThemeTests holds the glyph to
+    /// 3 to 1 on this fill.
+    static let fillOpacity = 0.14
 
     init(thing: Thing, size: CGFloat) {
         self.init(kind: thing.kind, name: thing.name, size: size)
@@ -83,7 +89,7 @@ struct GlyphTile: View {
     var body: some View {
         let glyph = Glyph.of(kind: kind, name: name)
         RoundedRectangle(cornerRadius: size / 4, style: .continuous)
-            .fill(glyph.tint.opacity(0.14))
+            .fill(glyph.tint.opacity(Self.fillOpacity))
             .frame(width: size, height: size)
             .overlay {
                 Image(systemName: glyph.symbol)

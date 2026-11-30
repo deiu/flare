@@ -1,13 +1,18 @@
 import AppKit
 import SwiftUI
 
-// The look of the two-part panel: the tokens, the type and the sizes of the
-// prototype that the owner approved on 2026-11-28
-// (docs/design/ui/mockups-2026-11-28/style.css). The tokens sit beside the
-// old Theme until stage 2, which renames PanelTheme to Theme in a commit of
-// its own (plan B2, R806). Each color is a pair, as in Theme: the dark form
+// The look of Flare: the tokens, the type and the sizes of the prototype of
+// the two-part panel that the owner approved on 2026-11-28
+// (docs/design/ui/mockups-2026-11-28/style.css). The panel, Settings, the
+// welcome window, the drag helper and the shared pieces of Views/ draw with
+// it, so one window never has a color that another lacks. A commit of its
+// own renames PanelTheme to Theme (plan B2, R806), so that the rename is not
+// mixed with a change of look. Every view takes its
+// colors from here and never from the system palette, so a render test gives
+// the same picture on every Mac. Each color is a pair (R706): the dark form
 // is the `:root` value of style.css and the light form the `.scheme-light`
-// value, and SwiftUI picks one by the color scheme of the view.
+// value, and SwiftUI picks one by the color scheme of the view, which follows
+// the appearance of its window, so no view picks a color by appearance.
 
 /// PanelTheme holds the colors, fonts and sizes of the two-part panel.
 enum PanelTheme {
@@ -15,14 +20,14 @@ enum PanelTheme {
 
     // The grounds, from the darkest: the list column (`ink0`), the pane
     // (`ink1`), raised parts (`ink2`, `ink3`) and the well of a command.
-    static let ink0 = Theme.pair(dark: 0x0D0F13, light: 0xECEEF2)
-    static let ink1 = Theme.pair(dark: 0x13161C, light: 0xF8F8FA)
-    static let ink2 = Theme.pair(dark: 0x1A1E26, light: 0xFFFFFF)
+    static let ink0 = pair(dark: 0x0D0F13, light: 0xECEEF2)
+    static let ink1 = pair(dark: 0x13161C, light: 0xF8F8FA)
+    static let ink2 = pair(dark: 0x1A1E26, light: 0xFFFFFF)
     // The prototype gives `ink3` and `ink2` the same light form; a pair with
     // one form in both schemes would fail the theme test, and these two
     // differ in the dark form, so each keeps the prototype's value.
-    static let ink3 = Theme.pair(dark: 0x252A35, light: 0xFFFFFF)
-    static let well = Theme.pair(dark: 0x090B0E, light: 0xEEF0F4)
+    static let ink3 = pair(dark: 0x252A35, light: 0xFFFFFF)
+    static let well = pair(dark: 0x090B0E, light: 0xEEF0F4)
     // The lines and the soft fills are white on the dark ground and black on
     // the light one, at the alphas of the prototype, so they show the ground
     // under them as the prototype does.
@@ -34,32 +39,32 @@ enum PanelTheme {
     // The colors of words, from the strongest to the quietest, and `t4`,
     // which is for marks and lines only: on the light ground it is about
     // 2.7 to 1, under the 4.5 to 1 of words (ThemeTests).
-    static let t1 = Theme.pair(dark: 0xECEEF3, light: 0x1B1D23)
-    static let t2 = Theme.pair(dark: 0xB7BDC9, light: 0x3B404B)
-    static let t3 = Theme.pair(dark: 0x8B93A2, light: 0x5D6471)
-    static let t4 = Theme.pair(dark: 0x5D6472, light: 0x8C929D)
+    static let t1 = pair(dark: 0xECEEF3, light: 0x1B1D23)
+    static let t2 = pair(dark: 0xB7BDC9, light: 0x3B404B)
+    static let t3 = pair(dark: 0x8B93A2, light: 0x5D6471)
+    static let t4 = pair(dark: 0x5D6472, light: 0x8C929D)
     // Moonlight: everything a person can press.
-    static let accent = Theme.pair(dark: 0xC4B5FD, light: 0x5B3FC4)
-    static let accentHi = Theme.pair(dark: 0xD6CBFE, light: 0x6F56CB)
-    static let onAccent = Theme.pair(dark: 0x15122A, light: 0xFFFFFF)
+    static let accent = pair(dark: 0xC4B5FD, light: 0x5B3FC4)
+    static let accentHi = pair(dark: 0xD6CBFE, light: 0x6F56CB)
+    static let onAccent = pair(dark: 0x15122A, light: 0xFFFFFF)
     static let accentTint = tint(dark: (0xC4B5FD, 0.15), light: (0x5B3FC4, 0.12))
     static let accentLine = tint(dark: (0xC4B5FD, 0.32), light: (0x5B3FC4, 0.30))
     // Flare light, only as a signal: the ember of the lit mark and its glow,
     // red for an attack, apricot for a critical flaw.
-    static let ember = Theme.pair(dark: 0xFF8A32, light: 0xE2640C)
+    static let ember = pair(dark: 0xFF8A32, light: 0xE2640C)
     static let emberGlow = tint(dark: (0xFF8A32, 0.16), light: (0xE2640C, 0.13))
-    static let attack = Theme.pair(dark: 0xF7867A, light: 0xA82818)
+    static let attack = pair(dark: 0xF7867A, light: 0xA82818)
     static let attackTint = tint(dark: (0xF7867A, 0.09), light: (0xA82818, 0.06))
     static let attackLine = tint(dark: (0xF7867A, 0.24), light: (0xA82818, 0.20))
-    static let critical = Theme.pair(dark: 0xF0C6A0, light: 0x8A4A08)
+    static let critical = pair(dark: 0xF0C6A0, light: 0x8A4A08)
     static let criticalTint = tint(dark: (0xF0C6A0, 0.08), light: (0x8A4A08, 0.06))
     static let criticalLine = tint(dark: (0xF0C6A0, 0.20), light: (0x8A4A08, 0.18))
     static let calmTint = alpha(dark: 0.04, light: 0.035)
     // Green for fixed and healthy, ochre for a late scan.
-    static let ok = Theme.pair(dark: 0x86D3A0, light: 0x186B3A)
+    static let ok = pair(dark: 0x86D3A0, light: 0x186B3A)
     static let okTint = tint(dark: (0x86D3A0, 0.10), light: (0x186B3A, 0.08))
     static let okLine = tint(dark: (0x86D3A0, 0.26), light: (0x186B3A, 0.22))
-    static let aging = Theme.pair(dark: 0xF2D27A, light: 0x765700)
+    static let aging = pair(dark: 0xF2D27A, light: 0x765700)
     static let agingTint = tint(dark: (0xF2D27A, 0.09), light: (0x765700, 0.08))
     /// The shadow under the selected tab (`--seg-shadow`): black on the dark
     /// ground, a blue gray on the light one.
@@ -83,20 +88,64 @@ enum PanelTheme {
         ("critical", critical), ("criticalTint", criticalTint), ("criticalLine", criticalLine),
         ("calmTint", calmTint), ("ok", ok), ("okTint", okTint), ("okLine", okLine),
         ("aging", aging), ("agingTint", agingTint), ("segShadow", segShadow), ("actionBarFill", actionBarFill),
+    ] + tiles
+
+    // The tints of the glyph tiles (`Glyph.tint`), from board D: macOS mint,
+    // browsers blue, other apps pink and repos teal; the other kinds get
+    // pastels of the same lightness, so no tile is louder than another. A
+    // pastel glyph would not show on a light tile, so the light forms are
+    // deep tones of the same hues, again of one lightness. The prototype has
+    // no light token for a tile: its flat tile (`.tile.flat` in style.css)
+    // has one hue (`FLAT` in data.js: repo, tool, extension and Docker), and
+    // in the light scheme it mixes the glyph with black. Its four hues are
+    // the dark forms of `tileFolder`, `tileTerminal`, `tileExtension` and,
+    // for Docker, `tileBrowser`.
+    // So these pairs keep the light forms that the tiles had before the
+    // panel. The prototype draws the tiles of apps as gradients, and the app
+    // shows the real icon there.
+    static let tileMac = pair(dark: 0xA9DCC6, light: 0x1F7553)
+    static let tileBrowser = pair(dark: 0xA9C8F0, light: 0x2A62AE)
+    static let tileApp = pair(dark: 0xE6B4C9, light: 0xA03E6A)
+    static let tileTerminal = pair(dark: 0xB9C2F2, light: 0x4553B8)
+    static let tileExtension = pair(dark: 0xD6BDF0, light: 0x7444B4)
+    static let tilePackage = pair(dark: 0xB7D9B0, light: 0x3E7633)
+    static let tileFolder = pair(dark: 0xA3D3DC, light: 0x1F7180)
+
+    /// tiles names the tile tints, for the contrast test and `tokens`.
+    static let tiles: [(String, Color)] = [
+        ("tileMac", tileMac), ("tileBrowser", tileBrowser), ("tileApp", tileApp), ("tileTerminal", tileTerminal),
+        ("tileExtension", tileExtension), ("tilePackage", tilePackage), ("tileFolder", tileFolder),
     ]
 
     /// alpha makes a pair of white at `dark` on the dark ground and black at
     /// `light` on the light one, as the prototype writes its lines and fills.
     private static func alpha(dark: CGFloat, light: CGFloat) -> Color {
-        Theme.pair(dark: NSColor(white: 1, alpha: dark), light: NSColor(white: 0, alpha: light))
+        pair(dark: NSColor(white: 1, alpha: dark), light: NSColor(white: 0, alpha: light))
     }
 
     /// tint makes a pair of a 0xRRGGBB color at an alpha for each scheme, as
     /// the prototype writes its tints with rgba().
     private static func tint(dark: (UInt32, CGFloat), light: (UInt32, CGFloat)) -> Color {
-        Theme.pair(
+        pair(
             dark: NSColor(hex: dark.0).withAlphaComponent(dark.1),
             light: NSColor(hex: light.0).withAlphaComponent(light.1))
+    }
+
+    /// pair makes one color with a form for each appearance from two
+    /// 0xRRGGBB values, as style.css writes colors.
+    private static func pair(dark: UInt32, light: UInt32) -> Color {
+        pair(dark: NSColor(hex: dark), light: NSColor(hex: light))
+    }
+
+    /// pair makes one color that AppKit resolves, each time it draws, to
+    /// `dark` under a dark appearance and to `light` under any other.
+    /// SwiftUI resolves it by the color scheme of the view, so one token is
+    /// right in the panel, the Settings window and a render test.
+    private static func pair(dark: NSColor, light: NSColor) -> Color {
+        Color(
+            nsColor: NSColor(name: nil) { appearance in
+                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            })
     }
 
     // MARK: Type
@@ -181,5 +230,16 @@ extension View {
     /// lineBox gives text the prototype's line of 1.4 times its size.
     func lineBox(_ size: PanelTextSize) -> some View {
         lineBox((size.points * 1.4).rounded(), size: size)
+    }
+}
+
+extension NSColor {
+    /// Makes an sRGB color from a 0xRRGGBB value, as style.css writes colors.
+    convenience init(hex: UInt32) {
+        self.init(
+            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+            green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255,
+            alpha: 1)
     }
 }

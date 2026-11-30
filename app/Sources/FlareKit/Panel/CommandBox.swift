@@ -5,7 +5,9 @@ import SwiftUI
 // checks and cooldown commands of a step, and for the override snippet, which
 // has no "$" and its own words for the button; the pane of the Docker group
 // uses it for the commands of an entry and the pull command of a FROM line
-// that Flare cannot check. `CodeBlock` stays for Settings until stage 2. The box
+// that Flare cannot check. Settings has its own `CodeBlock` of Views/, with
+// the well and the hairline of this box, because the boxes of Settings are
+// narrower and cap a command by their own count (`CodeBlock.isLong`). The box
 // only shows and copies: the app runs no command of a thing, so its one
 // button puts the copy text that the caller gives on the clipboard
 // (`actionCopyText`, `dockerCopyText`), and a command with no copy text (a

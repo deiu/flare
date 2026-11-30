@@ -9,7 +9,8 @@ import SwiftUI
 // only (plan of the two-part panel, Task 14), after the welcome window of
 // the prototype that the owner approved on 2026-11-28, so the window has the
 // look of the panel and a dark and a light form (R706). The buttons are the
-// shared ones of Views/, which keep the old Theme until plan Task 16.
+// shared ones of Views/, which have the colors of the panel's buttons since
+// plan Task 16.
 
 /// welcomeSize is the fixed size of the welcome window in points (spec 5).
 /// Every page fits it, so the window never changes its size between pages

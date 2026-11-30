@@ -4,12 +4,12 @@ import Testing
 
 @testable import FlareKit
 
-// The two palettes of Theme (R706): every color has a dark form, board D's,
-// and a light form, and SwiftUI picks one by the color scheme of the view.
+// The two palettes of PanelTheme (R706): every color has a dark form and a
+// light form, and SwiftUI picks one by the color scheme of the view.
 // The colors are resolved as SwiftUI draws them, through the environment,
 // so a color that a view mixes or fades is checked as the view shows it.
 //
-// Each test runs on the main actor, as a view draws. A Theme color is an
+// Each test runs on the main actor, as a view draws. A PanelTheme color is an
 // AppKit color with a provider, and SwiftUI resolves it through NSAppearance
 // on the main thread: off the main thread, `Color.resolve(in:)` waits for the
 // main thread (UpdateGroup.syncMain), which an idle test process never
@@ -54,94 +54,18 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
     return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 }
 
-// A token whose light form is its dark form would show board D's dark color
-// on the light popover. No token is meant to stay the same, so the test
-// names no exception. The tokens of the two-part panel (PanelTheme) are
-// checked the same way.
+// A token whose light form is its dark form would show a dark color on the
+// light panel. No token is meant to stay the same, so the test names no
+// exception. The tile tints are tokens too (`PanelTheme.tiles`).
 @MainActor
 @Test func everyThemeColorHasALightAndADarkForm() throws {
-    #expect(!Theme.tokens.isEmpty)
     #expect(!PanelTheme.tokens.isEmpty)
-    for (name, color) in Theme.tokens + PanelTheme.tokens {
+    for (name, color) in PanelTheme.tokens {
         let light = try rgba(color, .light)
         let dark = try rgba(color, .dark)
         let differs = zip(light, dark).contains { abs($0 - $1) > 1.0 / 255 }
         #expect(differs, "\(name) has one color in both appearances")
     }
-}
-
-// The light palette passes WCAG AA where the views draw it: 4.5 to 1 for
-// words, 3 to 1 for glyphs and the strokes of a sign. Words sit on the
-// popover (`surface`), the card, a code block (`ground`), a neutral button
-// (also on the card and in a code block, and under the pointer), a row under
-// the pointer and the bottom line; a pill or a box puts its
-// words on a faint fill of their own color; the main button puts its words
-// on the accent, also on its lighter form under the pointer. A glyph tile puts its glyph on a faint fill of its tint.
-// Not held to 3 to 1: the separator lines (`border`, `divider`,
-// `cardBorder`), which only part the parts of a window and whose dark forms
-// are about 1.2 to 1 too, the grounds and fills themselves, and the level square of a
-// flaw, whose level word stands next to it.
-@MainActor
-@Test func theLightPaletteMeetsTheContrastOfItsUse() throws {
-    let grounds: [(String, [Color])] = [
-        ("surface", [Theme.surface]),
-        ("card", [Theme.surface, Theme.cardFill]),
-        ("ground", [Theme.ground]),
-        ("neutral button", [Theme.surface, Theme.softFill]),
-        ("hovered row", [Theme.surface, Theme.hover]),
-        ("bottom line", [Theme.surface, Theme.footerFill]),
-        // A neutral button on the card ("Copy prompt") and in a code block
-        // ("Copy") lies over two fills.
-        ("neutral button on the card", [Theme.surface, Theme.cardFill, Theme.softFill]),
-        ("neutral button in a code block", [Theme.ground, Theme.softFill]),
-        // The same buttons under the pointer (R733).
-        ("hovered neutral button", [Theme.surface, Theme.softFillHover]),
-        ("hovered neutral button on the card", [Theme.surface, Theme.cardFill, Theme.softFillHover]),
-        ("hovered neutral button in a code block", [Theme.ground, Theme.softFillHover]),
-    ]
-    let words: [(String, Color)] = [
-        ("text", Theme.text), ("soft", Theme.soft), ("muted", Theme.muted), ("quiet", Theme.quiet),
-        ("accent", Theme.accent), ("urgent", Theme.urgent), ("apricot", Theme.apricot),
-        ("notSure", Theme.notSure), ("fresh", Theme.fresh), ("aging", Theme.aging),
-    ]
-    let glyphs: [(String, Color)] = [
-        ("faint", Theme.faint), ("notSure", Theme.notSure), ("urgent", Theme.urgent), ("accent", Theme.accent),
-        ("fresh", Theme.fresh), ("aging", Theme.aging),
-    ] + Theme.tiles
-    var failures: [String] = []
-    func check(_ name: String, _ color: Color, on groundName: String, _ layers: [Color], _ least: Double) throws {
-        let ratio = contrast(try layered(layers + [color]), try layered(layers))
-        if ratio < least {
-            failures.append("\(name) on \(groundName): \(String(format: "%.2f", ratio)) < \(least)")
-        }
-    }
-    for (name, color) in words {
-        for (groundName, layers) in grounds {
-            try check(name, color, on: groundName, layers, 4.5)
-        }
-    }
-    for (name, color) in glyphs {
-        for (groundName, layers) in grounds.prefix(2) {
-            try check(name, color, on: groundName, layers, 3)
-        }
-    }
-    // A pill and the box of a failed check put their words on 10
-    // to 14 % of their own color; a glyph tile and the all clear tile put
-    // their glyph on 14 % of its tint.
-    for (name, color) in [("urgent", Theme.urgent), ("apricot", Theme.apricot), ("muted", Theme.muted)] {
-        for (groundName, layers) in grounds.prefix(2) {
-            try check(name, color, on: "its pill on \(groundName)", layers + [color.opacity(0.14)], 4.5)
-            try check(name, color, on: "its box on \(groundName)", layers + [color.opacity(0.10)], 4.5)
-        }
-    }
-    for (name, color) in Theme.tiles + [("accent", Theme.accent), ("urgent", Theme.urgent), ("fresh", Theme.fresh)] {
-        for (groundName, layers) in grounds.prefix(2) {
-            try check(name, color, on: "its tile on \(groundName)", layers + [color.opacity(0.14)], 3)
-        }
-    }
-    try check("onAccent", Theme.onAccent, on: "accent", [Theme.accent], 4.5)
-    try check("onAccent", Theme.onAccent, on: "hovered accent", [Theme.accentHover], 4.5)
-    #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
 }
 
 // The two-part panel keeps WCAG AA for words in both schemes: 4.5 to 1 for
@@ -150,8 +74,14 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
 // (`ink0`) with its tab track, its shown tab, its selected and hovered rows;
 // the pane (`ink1`) with a chip or a step number on `soft`, the calm box and
 // the action bar. A tone puts its words on its own tinted box or chip too.
-// `t4` is not here: it is for marks and lines only. Lines and fills are not
-// held to a ratio.
+// The shared buttons of Views/ (plan Task 16) have rows of their own only
+// where no row of the panel has their ground: a neutral button on a page of
+// the welcome window is a "chip or step number" on the pane (and a "hovered
+// small button in the pane"), a Copy in a code block of Settings is a "Copy
+// in the command box"; a plain button in the footer of the welcome window is
+// the "action bar". The group fill of Settings is a macOS color and has no
+// row. `t4` is not here: it is for marks and lines
+// only. Lines and fills are not held to a ratio.
 @MainActor
 @Test(arguments: [ColorScheme.light, .dark])
 func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
@@ -210,6 +140,11 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
         ("small note", [P.ink1, P.ink3], [P.t1, P.accent]),
         ("hovered Undo", [P.ink1, P.ink3, P.accentTint], [P.accent]),
         ("failed small note", [P.ink1, P.attackTint], [P.t1]),
+        // "Back" of the welcome window, a neutral button on the strip of
+        // its footer, which has the ground of the action bar, at rest and
+        // under the pointer.
+        ("neutral button in the welcome footer", [P.actionBarFill, P.soft], [P.t2]),
+        ("hovered neutral button in the welcome footer", [P.actionBarFill, P.softHi], [P.t1]),
     ]
     let names: [(Color, String)] = [(P.t1, "t1"), (P.t2, "t2"), (P.t3, "t3"), (P.accent, "accent")]
     let tones: [(String, Color, Color)] = [
@@ -220,7 +155,7 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
     func check(_ name: String, _ color: Color, on groundName: String, _ layers: [Color]) throws {
         let ratio = contrast(try layered(layers + [color], scheme), try layered(layers, scheme))
         if ratio < 4.5 {
-            failures.append("\(name) on \(groundName): \(String(format: "%.2f", ratio))")
+            failures.append("\(name) on \(groundName): \(String(format: "%.2f", ratio)) < 4.5")
         }
     }
     for (groundName, layers, colors) in grounds {
@@ -264,6 +199,32 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
     try check("ok", P.ok, on: "selected row", [P.ink0, P.accentTint])
     try check("onAccent", P.onAccent, on: "accent", [P.accent])
     try check("onAccent", P.onAccent, on: "hovered accent", [P.accentHi])
+    #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
+}
+
+// A glyph tile (`GlyphTile`) puts its glyph in its tint on a fill of the same
+// tint (`GlyphTile.fillOpacity`), and the glyph is the only sign of the kind
+// of a thing with no icon, so it keeps 3 to 1, the ratio of a glyph, in both
+// schemes. The grounds: a row of the list, the selected and the hovered row,
+// and the header of the pane.
+@MainActor
+@Test(arguments: [ColorScheme.light, .dark])
+func theGlyphOfEachTileCanBeSeenOnItsTint(scheme: ColorScheme) throws {
+    let P = PanelTheme.self
+    let grounds: [(String, [Color])] = [
+        ("list", [P.ink0]), ("selected row", [P.ink0, P.accentTint]), ("hovered row", [P.ink0, P.hover]),
+        ("pane", [P.ink1]),
+    ]
+    var failures: [String] = []
+    for (name, tint) in P.tiles {
+        for (groundName, layers) in grounds {
+            let tile = layers + [tint.opacity(GlyphTile.fillOpacity)]
+            let ratio = contrast(try layered(tile + [tint], scheme), try layered(tile, scheme))
+            if ratio < 3 {
+                failures.append("\(name) on its tile on \(groundName): \(String(format: "%.2f", ratio)) < 3")
+            }
+        }
+    }
     #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
 }
 

@@ -99,7 +99,7 @@ struct AboutTab: View {
                         Text(Self.address)
                             .font(PanelTheme.font(.label, .medium))
                             .foregroundStyle(PanelTheme.accent)
-                            .hoverFill(outset: 6, outsetY: 3)
+                            .hoverFill(.link, outset: 6, outsetY: 3)
                     }
                     .buttonStyle(.plain)
                     .help(Self.contact.absoluteString)

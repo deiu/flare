@@ -1,11 +1,13 @@
 import SwiftUI
 
-// The small controls that Settings and the panel use: the command block of
-// Settings with its Copy button and the button that shows the rest of a
-// capped block, the copied state of a copy button (Settings and the panel)
-// and the flow layout of the chips (the pane). `CopiedFlag` is the one that Settings and the panel share now; the
-// command block and the flow layout were shared with the views of the old
-// popover too, and stayed here when those views went.
+// The small controls that Settings, the welcome window and the panel use:
+// the command block of Settings with its Copy button and the button that
+// shows the rest of a capped block, the copied state of a copy button
+// (Settings and the panel), the flow layout of the chips (the pane) and the
+// hairline between rows (the welcome window). `CopiedFlag` is the one that
+// Settings and the panel share. The command block has the look of the
+// panel's command box (`CommandBox`), so a command looks the same in
+// Settings and in the pane.
 
 /// CodeBlock is a command or a snippet in a mono block whose text can be
 /// selected, with a "Copy" button. The block shows `text`; Copy puts
@@ -52,8 +54,8 @@ struct CodeBlock: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 8) {
                 Text(text)
-                    .font(Theme.text(.code))
-                    .foregroundStyle(Theme.text)
+                    .font(PanelTheme.mono())
+                    .foregroundStyle(PanelTheme.t1)
                     .lineLimit(capped ? Self.lines : nil)
                     .truncationMode(.tail)
                     .textSelection(.enabled)
@@ -67,8 +69,10 @@ struct CodeBlock: View {
             .padding(.leading, 12)
             .padding(.trailing, 8)
             .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ground))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.border))
+            // The well and the hairline of the panel's command box, as the
+            // setup block of the Agent Access tab.
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(PanelTheme.well))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(PanelTheme.line))
             if capped {
                 ShowMoreButton(words: moreWords) { showsAll = true }
             }
@@ -87,22 +91,31 @@ struct CodeBlock: View {
 /// CopyButton is the "Copy" button of a code block; the block says what was
 /// copied by its words, which become "Copied" for a moment (R691). It is a
 /// neutral button of the row size (24 points high), as it sits inside a
-/// command block.
+/// command block. "Copied" is in the green of a done act, as the Copy of the
+/// panel's command box (the prototype's `.btn.done`); the color is set here
+/// and not in CopyLabel, because the main button of the action bar shows
+/// CopyLabel on the accent.
 struct CopyButton: View {
     var isOn = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            CopyLabel(words: "Copy", isOn: isOn)
-                .frame(minWidth: 52)
+            let label = CopyLabel(words: "Copy", isOn: isOn).frame(minWidth: 52)
+            if isOn {
+                label.foregroundStyle(PanelTheme.ok)
+            } else {
+                label
+            }
         }
         .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
         .help("Copy to the clipboard")
     }
 }
 
-/// ShowMoreButton shows the rest of a capped list in place.
+/// ShowMoreButton shows the rest of a capped list in place. It has the
+/// colors of the panel's `MoreLink`: words in the accent, and the accent
+/// tint under the pointer.
 struct ShowMoreButton: View {
     let words: String
     let action: () -> Void
@@ -110,10 +123,10 @@ struct ShowMoreButton: View {
     var body: some View {
         Button(action: action) {
             Text(words)
-                .font(Theme.text(.smallMedium))
-                .foregroundStyle(Theme.accent)
+                .font(PanelTheme.font(.label, .semibold))
+                .foregroundStyle(PanelTheme.accent)
                 .frame(minHeight: 28)
-                .hoverFill(outset: 6)
+                .hoverFill(.link, radius: 7, outset: 6)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -195,5 +208,15 @@ struct ChipFlow: Layout {
             widest = max(widest, x - spacing)
         }
         return (CGSize(width: widest, height: places.isEmpty ? 0 : y + lineHeight), places)
+    }
+}
+
+/// Rule is the 1 point line between rows. A Divider takes the system color,
+/// which the prototype does not use, so the caller gives the color.
+struct Rule: View {
+    let color: Color
+
+    var body: some View {
+        Rectangle().fill(color).frame(height: 1)
     }
 }

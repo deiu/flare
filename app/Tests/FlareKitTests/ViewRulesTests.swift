@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import FlareKit
@@ -589,14 +590,37 @@ func theCardOpensTheAppInPlaceOfThePrompt(name: String, row: String, exists: Boo
 
 // Every look of button shows a fill of its own under the pointer and while
 // it is pressed, and a disabled button keeps its fill at rest, so the pointer
-// never offers a click that does nothing (R733).
-@Test(arguments: [HoverLook.main, .neutral, .plain, .row])
+// never offers a click that does nothing (R733). `link` is the words in the
+// accent of Settings (`ShowMoreButton` of a code block and the mail address
+// of About), with the accent tint of the panel's `MoreLink`, as the prototype's
+// `.text-btn` and `.more-link`.
+@Test(arguments: [HoverLook.main, .neutral, .plain, .link])
 func aButtonLightsUnderThePointerOnlyWhenEnabled(look: HoverLook) {
     let rest = ButtonFill.of(look, hovered: false, pressed: false, enabled: true)
     #expect(ButtonFill.of(look, hovered: true, pressed: false, enabled: true) != rest, "hovered")
     #expect(ButtonFill.of(look, hovered: false, pressed: true, enabled: true) != rest, "pressed")
     #expect(ButtonFill.of(look, hovered: true, pressed: false, enabled: false) == rest, "disabled and hovered")
     #expect(ButtonFill.of(look, hovered: true, pressed: true, enabled: false) == rest, "disabled and pressed")
+}
+
+// The words of a button take their lit color exactly when its fill lights:
+// under the pointer or pressed, and only when enabled, so a disabled button
+// under the pointer keeps the words at rest as it keeps its fill (R733).
+// Each look has the words of the panel's button with the same role: the main
+// look `onAccent` in both states, the neutral and the plain look `t2` that
+// turns `t1`.
+@Test(arguments: [
+    ("main", FlareButtonStyle.Look.main, PanelTheme.onAccent, PanelTheme.onAccent),
+    ("neutral", .neutral, PanelTheme.t2, PanelTheme.t1),
+    ("plain", .plain, PanelTheme.t2, PanelTheme.t1),
+])
+func theWordsOfAButtonLightOnlyWithItsFill(row: String, look: FlareButtonStyle.Look, rest: Color, lit: Color) {
+    let words = look.words
+    #expect(words.color(hovered: false, pressed: false, enabled: true) == rest, "\(row): at rest")
+    #expect(words.color(hovered: true, pressed: false, enabled: true) == lit, "\(row): hovered")
+    #expect(words.color(hovered: false, pressed: true, enabled: true) == lit, "\(row): pressed")
+    #expect(words.color(hovered: true, pressed: false, enabled: false) == rest, "\(row): disabled and hovered")
+    #expect(words.color(hovered: true, pressed: true, enabled: false) == rest, "\(row): disabled and pressed")
 }
 
 // The progress line of the Urgent tab shows only with news: a thing fixed or
