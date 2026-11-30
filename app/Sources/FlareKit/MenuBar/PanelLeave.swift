@@ -57,24 +57,35 @@ extension View {
         _ leave: @escaping @MainActor () -> Void, away: @escaping @MainActor () -> Void = {},
         onEnter: (@MainActor () -> Void)? = nil
     ) -> some View {
+        // The first appear is the first open (R703). A move of the hosting
+        // view to another window is no open: the window that the view moved
+        // to runs the enter when it becomes key.
         background(PanelLeaveFinder(leave: leave, away: away, onEnter: onEnter))
-            .modifier(FirstAppear(onEnter: onEnter))
+            .onFirstAppear { onEnter?() }
+    }
+
+    /// onFirstAppear runs `action` at the first appear of this view only.
+    /// SwiftUI calls `onAppear` again when the hosting view of the panel
+    /// moves to another window (the panel and the window of "Keep open in a
+    /// window" share one hosting view, R827), and a view that acts on its
+    /// appear must not act again for that move. A view with a new identity
+    /// is a new view, so it runs `action` again.
+    func onFirstAppear(_ action: @escaping @MainActor () -> Void) -> some View {
+        modifier(FirstAppear(action: action))
     }
 }
 
-/// FirstAppear runs the enter at the first appear of the view only. The
-/// first appear is the first open (R703), but SwiftUI calls `onAppear` again
-/// when the hosting view moves to another window, and that move is no open:
-/// the window that the view moved to runs the enter when it becomes key.
+/// FirstAppear is the modifier of `onFirstAppear`: its state remembers that
+/// the view appeared once.
 private struct FirstAppear: ViewModifier {
-    let onEnter: (@MainActor () -> Void)?
+    let action: @MainActor () -> Void
     @State private var appeared = false
 
     func body(content: Content) -> some View {
         content.onAppear {
             guard !appeared else { return }
             appeared = true
-            onEnter?()
+            action()
         }
     }
 }

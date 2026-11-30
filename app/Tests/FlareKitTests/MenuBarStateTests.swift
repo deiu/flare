@@ -14,6 +14,9 @@ private struct StateRow: Sendable, CustomTestStringConvertible {
     let at: Int
     let action: MenuBarAction
     let open: Bool
+    /// Whether the window of "Keep open in a window" holds the content
+    /// after the event.
+    var lent = false
 
     var testDescription: String { name }
 }
@@ -34,6 +37,27 @@ private let stateRows: [StateRow] = [
     StateRow(name: "a show from code right after a close by lost key opens", before: [(.showFromCode, 0), (.lostKey, 1000)], event: .showFromCode, at: 1020, action: .open, open: true),
     StateRow(name: "a close from code closes an open panel", before: [(.showFromCode, 0)], event: .closeFromCode, at: 1000, action: .close, open: false),
     StateRow(name: "a lost key of a closed panel sets no guard", before: [(.lostKey, 0)], event: .buttonAction, at: 20, action: .open, open: true),
+    // While the window of "Keep open in a window" holds the content, the
+    // panel cannot open; each way to open it brings the window (R827).
+    StateRow(name: "the lend closes an open panel", before: [(.showFromCode, 0)], event: .contentLent, at: 1000, action: .close, open: false, lent: true),
+    StateRow(name: "the lend with a closed panel closes nothing", before: [], event: .contentLent, at: 0, action: .nothing, open: false, lent: true),
+    StateRow(name: "a show from code while lent brings the window", before: [(.contentLent, 0)], event: .showFromCode, at: 10, action: .bringWindow, open: false, lent: true),
+    StateRow(name: "a click while lent brings the window", before: [(.contentLent, 0)], event: .buttonAction, at: 10, action: .bringWindow, open: false, lent: true),
+    StateRow(name: "a click while lent right after a close by lost key brings the window", before: [(.showFromCode, 0), (.lostKey, 1000), (.contentLent, 1005)], event: .buttonAction, at: 1020, action: .bringWindow, open: false, lent: true),
+    StateRow(name: "a session begin while lent is cancelled and brings the window", before: [(.contentLent, 0)], event: .sessionBegan, at: 10, action: .cancelSessionAndBringWindow, open: false, lent: true),
+    StateRow(name: "a close from code while lent does nothing", before: [(.contentLent, 0)], event: .closeFromCode, at: 10, action: .nothing, open: false, lent: true),
+    StateRow(name: "a session end while lent does nothing", before: [(.contentLent, 0)], event: .sessionEnded, at: 10, action: .nothing, open: false, lent: true),
+    StateRow(name: "a lost key while lent does nothing", before: [(.contentLent, 0)], event: .lostKey, at: 10, action: .nothing, open: false, lent: true),
+    StateRow(name: "a second lend while lent does nothing", before: [(.contentLent, 0)], event: .contentLent, at: 10, action: .nothing, open: false, lent: true),
+    StateRow(name: "the content back with no lend leaves a closed panel", before: [], event: .contentBack, at: 0, action: .nothing, open: false),
+    StateRow(name: "the content back with no lend leaves an open panel", before: [(.showFromCode, 0)], event: .contentBack, at: 10, action: .nothing, open: true),
+    StateRow(name: "the content back leaves the panel closed",before: [(.contentLent, 0)], event: .contentBack, at: 10, action: .nothing, open: false),
+    StateRow(name: "a show from code after the content came back opens the panel", before: [(.contentLent, 0), (.contentBack, 10)], event: .showFromCode, at: 20, action: .open, open: true),
+    // The resign of key of the panel that the lend closes finds the state
+    // lent, and a guard from before the lend is dropped: the first click
+    // after the window closes opens the panel.
+    StateRow(name: "a lost key during the lend sets no guard for after it", before: [(.showFromCode, 0), (.contentLent, 1000), (.lostKey, 1001), (.contentBack, 1010)], event: .buttonAction, at: 1020, action: .open, open: true),
+    StateRow(name: "the first click after the content came back opens the panel", before: [(.showFromCode, 0), (.lostKey, 1000), (.contentLent, 1005), (.contentBack, 1010)], event: .buttonAction, at: 1020, action: .open, open: true),
 ]
 
 @Test(arguments: stateRows)
@@ -46,4 +70,5 @@ fileprivate func eachMenuBarEventGivesItsAction(row: StateRow) {
     let action = state.handle(row.event, at: base.advanced(by: .milliseconds(row.at)))
     #expect(action == row.action)
     #expect(state.isOpen == row.open)
+    #expect(state.isLent == row.lent)
 }

@@ -14,9 +14,11 @@ import os
 //
 // The welcome window of the first launch had only the calls of R748, which
 // nobody saw work, so it gets the same fallback (R775, which changes R748):
-// Flare is a regular app while the welcome shows too. This front owns the
-// activation policy for both windows, so the close of one never takes the
-// Dock icon from the other.
+// Flare is a regular app while the welcome shows too. The window of "Keep
+// open in a window" (O8) is held the same way, because it is a normal window
+// that a person must reach from the Dock and Command-Tab. This front owns the
+// activation policy for all of these windows, so the close of one never takes
+// the Dock icon from another.
 
 /// SettingsFrontSystem is what `SettingsFront` asks of AppKit. The app uses
 /// `AppKitSettingsSystem`; a test gives a fake, so that no test changes the
@@ -91,10 +93,11 @@ public enum FocusEvent: Sendable {
 /// shows (the welcome window, an update window), so a Dock icon never stays
 /// after the last of them.
 ///
-/// The welcome window goes through `holdWelcome` (R775): Flare is a regular
-/// app while it shows, and its close ends that by the same rule, once no
-/// other window of Flare shows. One front owns the policy of both windows,
-/// so the two never disagree about the Dock icon.
+/// The welcome window goes through `holdWelcome` (R775), and the window of
+/// "Keep open in a window" through `holdPanelWindow`: Flare is a regular app
+/// while each shows, and its close ends that by the same rule, once no other
+/// window of Flare shows. One front owns the policy of every window, so they
+/// never disagree about the Dock icon.
 @MainActor
 public final class SettingsFront {
     /// How many times an open looks for the window. With the pause of
@@ -126,6 +129,18 @@ public final class SettingsFront {
     /// as Settings.
     private weak var welcome: NSWindow?
     private var welcomeObserver: (any NSObjectProtocol)?
+    /// The window of "Keep open in a window" while `holdPanelWindow` holds
+    /// it, and the observer of its close. They are apart from `watched` for
+    /// the reason of `welcome`. The window lives as long as the app, so its
+    /// end drops it here; a window kept after its close would keep the Dock
+    /// icon for good.
+    private weak var panelWindow: NSWindow?
+    private var panelWindowObserver: (any NSObjectProtocol)?
+    /// Counts the holds of the window of "Keep open in a window", so that
+    /// only the loop of the newest hold brings the window. Each show of the
+    /// window holds it again, and an older loop that still runs could pull
+    /// the window forward after the person clicked another app.
+    private var panelWindowHolds = 0
     /// True from an open until the Settings window closes or the open finds
     /// no window. Only then does a window that the anchor joins get watched,
     /// so a window that SwiftUI shows with no open (the app menu item)
@@ -164,10 +179,10 @@ public final class SettingsFront {
     /// debug lines only in memory, and `log show` would miss them later.
     /// They hold numbers and flags only; the bundle ID of an activated app
     /// is private, so the log does not name it, and no path or user data
-    /// is logged. The welcome window writes its lines here too (`docs/QA.md`
-    /// section 4az), because the policy lines of both windows come from one
-    /// `setRegular`, and one `log show` must hold the whole story of the
-    /// Dock icon.
+    /// is logged. The welcome window (`docs/QA.md` section 4az) and the
+    /// window of "Keep open in a window" write their lines here too, because
+    /// the policy lines of every window come from one `setRegular`, and one
+    /// `log show` must hold the whole story of the Dock icon.
     private let log: Logger
 
     /// Makes a front that acts through `system` and writes its lines to
@@ -452,6 +467,73 @@ public final class SettingsFront {
         }
     }
 
+    /// holdPanelWindow makes Flare a regular app while the window of "Keep
+    /// open in a window" shows, activates it, and brings `window` to the
+    /// front, as `holdWelcome` does for the welcome (R775): Flare has no Dock
+    /// icon otherwise, so macOS can leave the window behind the active app,
+    /// and the person could not reach it from the Dock or Command-Tab. The
+    /// caller puts the content into the window first. The brings start one
+    /// turn of the main actor later, as the welcome's do, and stop when Flare
+    /// is active and the window key, after `maxBrings`, or when the hold has
+    /// ended. The close of the window ends the hold (`endPanelWindow`). A
+    /// second call while the window is held brings it again with a loop of
+    /// its own, and the loop of the first call stops before its next bring,
+    /// so the brings of one window never add up past `maxBrings`. It gives
+    /// back the task of the brings, so that a test can wait for it.
+    @discardableResult
+    public func holdPanelWindow(_ window: NSWindow) -> Task<Void, Never> {
+        panelWindowHolds += 1
+        let mine = panelWindowHolds
+        log.notice("panel window held: window \(window.windowNumber, privacy: .public)")
+        if let panelWindowObserver {
+            NotificationCenter.default.removeObserver(panelWindowObserver)
+        }
+        panelWindow = window
+        // AppKit posts willClose on the main thread, and the observer has no
+        // queue, so the policy changes before the close goes on.
+        panelWindowObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: window, queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.endPanelWindow() }
+        }
+        setRegular(true)
+        system.activate()
+        return Task { @MainActor [weak self, weak window] in
+            guard let self else { return }
+            for brings in 1...Self.maxBrings {
+                guard let window, window === self.panelWindow, mine == self.panelWindowHolds else { return }
+                self.log.notice(
+                    "panel window bring \(brings, privacy: .public) of window \(window.windowNumber, privacy: .public)")
+                self.system.bring(window)
+                await self.system.pause()
+                let active = self.system.isActive()
+                let key = window.isKeyWindow
+                self.log.notice("after panel window bring \(brings, privacy: .public): active \(active, privacy: .public)")
+                self.log.notice("after panel window bring \(brings, privacy: .public): key \(key, privacy: .public)")
+                if active && key { return }
+            }
+        }
+    }
+
+    /// endPanelWindow ends the hold of the window of "Keep open in a window".
+    /// Its close calls it. A second call does nothing. Flare becomes an
+    /// accessory app again only when no other window of Flare shows; while
+    /// an open of Settings is in effect, the close of Settings decides, as
+    /// for the welcome (`endWelcome`).
+    public func endPanelWindow() {
+        guard let panelWindowObserver else { return }
+        NotificationCenter.default.removeObserver(panelWindowObserver)
+        self.panelWindowObserver = nil
+        let window = panelWindow
+        panelWindow = nil
+        log.notice("panel window ends")
+        guard !inEffect else {
+            log.notice("panel window ends while a Settings open is in effect")
+            return
+        }
+        endIfAlone(closing: window)
+    }
+
     /// find gives the Settings window when it shows. First the window of the
     /// anchor, the one sure mark: the anchor is Flare's own view in the
     /// Settings content. Else the window that an earlier open found. Each of
@@ -459,8 +541,11 @@ public final class SettingsFront {
     /// back; a later look tries again. Else, when the anchor never joined,
     /// the one window that showed after this open: a visible window at the
     /// normal level that is not a panel (the popover, an open panel, an
-    /// alert) and not the welcome window. The welcome window is left out by
-    /// its identity once `holdWelcome` holds it (R775), the one sure mark.
+    /// alert), not the welcome window and not the window of "Keep open in a
+    /// window". The welcome window is left out by its identity once
+    /// `holdWelcome` holds it (R775), the one sure mark, and the window of
+    /// "Keep open in a window" by its identity while `holdPanelWindow` holds
+    /// it; that window always shows through the hold.
     /// Before that, the check by identifier works if SwiftUI gives that
     /// window an identifier that starts with its scene id "welcome", which
     /// no document promises; the welcome shows only at launch, so it is
@@ -479,7 +564,7 @@ public final class SettingsFront {
         }
         let new = system.windows().filter {
             isFlareWindow($0) && !($0.identifier?.rawValue.hasPrefix("welcome") ?? false)
-                && $0 !== welcome && !before.contains(ObjectIdentifier($0))
+                && $0 !== welcome && $0 !== panelWindow && !before.contains(ObjectIdentifier($0))
         }
         if new.count == 1 {
             log.notice("window found as the one new window")
@@ -520,14 +605,17 @@ public final class SettingsFront {
 
     /// endIfAlone makes Flare an accessory app again when no other window
     /// of Flare shows; `closing` is left out, because it still shows while
-    /// its willClose runs. A held welcome window counts also when it is
-    /// minimized, which makes it not visible: the person must reach it from
-    /// the Dock, and its close ends the hold (R775). Otherwise Flare stays a regular app, so that the
+    /// its willClose runs. A held welcome window, and a held window of "Keep
+    /// open in a window", counts also when it is minimized, which makes it
+    /// not visible: the person must reach it from the Dock, and its close
+    /// ends the hold (R775). Otherwise Flare stays a regular app, so that the
     /// other window keeps its Dock icon and stays reachable, and the close of
     /// any window checks again; the close of the last one takes the Dock
     /// icon away.
     private func endIfAlone(closing: NSWindow?) {
-        let others = system.windows().filter { $0 !== closing && (isFlareWindow($0) || $0 === welcome) }
+        let others = system.windows().filter {
+            $0 !== closing && (isFlareWindow($0) || $0 === welcome || $0 === panelWindow)
+        }
         guard others.isEmpty else {
             log.notice("stays regular while \(others.count, privacy: .public) other windows show")
             guard othersObserver == nil else { return }

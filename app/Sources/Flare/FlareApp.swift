@@ -134,6 +134,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// it the content and the icon, and the notifier's click handler opens
     /// it. Its init makes no AppKit object, so either may come first.
     static let menuBar = MenuBarController()
+    /// The window of "Keep open in a window", which `AppModel` owns; the
+    /// model gives it here (`connectMenuBar`), because the delegate cannot
+    /// reach the model, and a click on the Dock icon must bring the window
+    /// back when it is minimized (`applicationShouldHandleReopen`).
+    static var panelWindow: PanelWindowController?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // macOS gives the click that launched Flare right after launch; the
@@ -163,20 +168,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
-    /// applicationShouldHandleReopen keeps a reopen from showing a window.
-    /// A double click on Flare in Finder while it runs is a reopen, and so
-    /// is a click on Flare's Dock icon, which shows while Settings or the
-    /// welcome is open (R765, R775; the click still makes Flare active, so
-    /// the window comes forward). On a reopen, SwiftUI can present a window
-    /// scene: the welcome window, which is empty at a launch with no
-    /// welcome, and which would show the welcome again after it closed in
-    /// this session. Returning false asks AppKit to do nothing, which is
-    /// right for a menu bar app: the panel opens from the icon (R746).
-    /// This covers every reopen; a welcome window that closes itself when it
-    /// has no content would cover only the launch with no welcome, and
-    /// would flash.
+    /// applicationShouldHandleReopen keeps a reopen from showing a new
+    /// window. A double click on Flare in Finder while it runs is a reopen,
+    /// and so is a click on Flare's Dock icon, which shows while Settings,
+    /// the welcome or the window of "Keep open in a window" is open (R765,
+    /// R775, R827). The click makes Flare active, which brings a window that
+    /// is on screen forward, but leaves a minimized window in the Dock. So
+    /// while the window of "Keep open in a window" shows, the handler calls
+    /// its `show()`, which puts it back on screen and brings it; that window
+    /// is the panel's content, and the Dock icon is the person's way back to
+    /// it. A minimized Settings or welcome window stays minimized. On a
+    /// reopen, SwiftUI can present a window scene: the welcome window, which
+    /// is empty at a launch with no welcome, and which would show the
+    /// welcome again after it closed in this session. Returning false asks
+    /// AppKit to do nothing more, which is right for a menu bar app: the
+    /// panel opens from the icon (R746). This covers every reopen; a welcome
+    /// window that closes itself when it has no content would cover only
+    /// the launch with no welcome, and would flash.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        false
+        if let panelWindow = Self.panelWindow, panelWindow.isShown {
+            panelWindow.show()
+        }
+        return false
     }
 
     /// applicationShouldTerminate notes that the app quits, before any
@@ -344,6 +357,12 @@ final class AppModel: ObservableObject {
     /// The tab of the Settings window, kept for the life of the app, so the
     /// more menu opens the tab that the person last saw.
     let settings = SettingsNavigation()
+    /// The window of "Keep open in a window" (O8, R827), for the life of the
+    /// app. The model owns it and not the delegate, because it needs the
+    /// front of `settings` for its Dock icon, and the panel's content reaches
+    /// it through the model. Nothing in the app opens the window yet; the
+    /// menu items of plan Task 18 will.
+    let panelWindow: PanelWindowController
     /// Start at login, through SMAppService.mainApp (ruling R197). It is off
     /// until the person turns it on in the General tab.
     let login = LoginModel(control: MainAppLoginItem())
@@ -400,6 +419,9 @@ final class AppModel: ObservableObject {
     private var permissionObservers: [any NSObjectProtocol] = []
 
     init() {
+        // Before the early return for a missing engine below, because a
+        // bundle without its engine has the panel too, and so the window.
+        panelWindow = PanelWindowController(menuBar: AppDelegate.menuBar, front: settings.front)
         // The model owns the driver and the driver holds the model weakly,
         // so neither keeps the other alive in a cycle. This comes first: the
         // early return for a missing engine below must still give the model.
@@ -813,6 +835,10 @@ final class AppModel: ObservableObject {
         // and not passed by the panel, because the welcome window opens
         // Settings with no panel.
         settings.front.place = { AppDelegate.menuBar.topLeft(forWidth: $0) }
+        // While the window holds the content, a click on the icon, a session
+        // begin and a show from code bring the window (R827, point 2).
+        AppDelegate.menuBar.bringWindow = { [panelWindow] in panelWindow.show() }
+        AppDelegate.panelWindow = panelWindow
         // @Published gives the current state at once and each new state
         // before it is set, so the sink uses the value that it gets. The
         // image has no count, so the label says it (ruling R423).

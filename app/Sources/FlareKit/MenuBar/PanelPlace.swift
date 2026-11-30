@@ -67,3 +67,22 @@ private func iconScreen(_ icon: CGRect, in screens: [PanelScreen]) -> PanelScree
     let center = CGPoint(x: icon.midX, y: icon.midY)
     return screens.first { $0.frame.contains(center) }
 }
+
+/// panelWindowFrame gives the frame of the window of "Keep open in a window"
+/// at its first show (O8): its top-left corner at `topLeft`, the corner that
+/// `MenuBarController.topLeft` gives under the menu bar icon, moved only as
+/// far as needed to keep the frame inside the visible frame of the screen
+/// that holds that corner, so no part of it starts under the Dock or off the
+/// screen. A frame larger than the visible frame keeps its top and left
+/// edges inside, because the title bar is where the person moves and closes
+/// the window. It gives nil when no screen holds the corner. Later shows keep
+/// the place where the person left the window (its frame autosave name).
+public func panelWindowFrame(topLeft: CGPoint, size: CGSize, screens: [PanelScreen]) -> CGRect? {
+    guard let screen = screens.first(where: { $0.frame.contains(topLeft) }) else {
+        return nil
+    }
+    let visible = screen.visibleFrame
+    let x = max(min(topLeft.x, visible.maxX - size.width), visible.minX)
+    let top = min(max(topLeft.y, visible.minY + size.height), visible.maxY)
+    return CGRect(x: x, y: top - size.height, width: size.width, height: size.height)
+}

@@ -15,6 +15,11 @@ public enum MenuBarEvent: Sendable, Equatable {
     case sessionEnded
     /// The panel lost the key state (a click elsewhere, or another app).
     case lostKey
+    /// The window of "Keep open in a window" took the content of the panel
+    /// (`PanelWindowController`, O8).
+    case contentLent
+    /// The content came back to the panel after the window closed.
+    case contentBack
 }
 
 /// MenuBarAction is what the AppKit code does after an event.
@@ -27,6 +32,13 @@ public enum MenuBarAction: Sendable, Equatable {
     /// Cancel the expanded interface session, so the click does not open
     /// the panel again.
     case cancelSession
+    /// Bring the window that holds the content to the front. While the
+    /// window holds it, the panel has no content, so a show and a click on
+    /// the icon bring the window (R827, point 2).
+    case bringWindow
+    /// Cancel the expanded interface session and bring the window. A session
+    /// that opens no panel would leave the menu bar open with nothing in it.
+    case cancelSessionAndBringWindow
     /// Change nothing: the panel is already as the event asks, or the guard
     /// took the event for the click that closed the panel.
     case nothing
@@ -44,12 +56,19 @@ public enum MenuBarAction: Sendable, Equatable {
 /// the second open 19 ms and 24 ms after the close, far below the 0.3 s.
 /// An open from code has no session on macOS 27, and the person did not
 /// click the icon, so the guard never refuses `showFromCode`.
+///
+/// While the window of "Keep open in a window" holds the content (`isLent`),
+/// the panel cannot open, because the one content view shows on one surface
+/// at a time (R827, point 2). Each way to open the panel brings the window
+/// then, and the guard plays no part: no close by lost key comes between.
 public struct MenuBarState: Sendable {
     private let guardTime: Duration
     private var lostKeyAt: ContinuousClock.Instant?
 
     /// isOpen follows each `.open` and `.close` that `handle` returned.
     public private(set) var isOpen = false
+    /// isLent is true from `.contentLent` until `.contentBack`.
+    public private(set) var isLent = false
 
     public init(guardTime: Duration = .milliseconds(300)) {
         self.guardTime = guardTime
@@ -59,6 +78,7 @@ public struct MenuBarState: Sendable {
     public mutating func handle(
         _ event: MenuBarEvent, at now: ContinuousClock.Instant
     ) -> MenuBarAction {
+        if isLent { return lentAction(event) }
         switch event {
         case .showFromCode:
             return isOpen ? .nothing : opened()
@@ -74,6 +94,33 @@ public struct MenuBarState: Sendable {
             guard isOpen else { return .nothing }
             lostKeyAt = now
             return closed()
+        case .contentLent:
+            // The controller takes the content out of the panel before this
+            // event, so the resign of key that the close of the panel causes
+            // finds the state lent and sets no guard time. A guard time from
+            // before the lend is dropped: the first click on the icon after
+            // the window closes must open the panel.
+            isLent = true
+            lostKeyAt = nil
+            return isOpen ? closed() : .nothing
+        case .contentBack:
+            return .nothing
+        }
+    }
+
+    /// lentAction is the answer to an event while the window holds the
+    /// content. The panel is closed, so the closes do nothing.
+    private mutating func lentAction(_ event: MenuBarEvent) -> MenuBarAction {
+        switch event {
+        case .showFromCode, .buttonAction:
+            return .bringWindow
+        case .sessionBegan:
+            return .cancelSessionAndBringWindow
+        case .closeFromCode, .sessionEnded, .lostKey, .contentLent:
+            return .nothing
+        case .contentBack:
+            isLent = false
+            return .nothing
         }
     }
 

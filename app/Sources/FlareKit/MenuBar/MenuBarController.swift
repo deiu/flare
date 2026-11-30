@@ -17,20 +17,22 @@ import SwiftUI
 /// `MenuBarState`, and the controller does what the state answers.
 @MainActor
 public final class MenuBarController: NSObject, PopoverControl {
-    /// The corner radius of the panel. The builder chose it to look like the
-    /// MenuBarExtra window that the panel replaces; the owner compares the
-    /// two live (spec, "Left to the builder").
-    private static let cornerRadius: CGFloat = 12
-
     private var menuState = MenuBarState()
     private var statusItem: NSStatusItem?
     private var panel: MenuPanel?
-    /// The hosting view of the content, made at the first show. A hosting
-    /// view in a panel that never showed could run the first appear of the
-    /// panel's view at launch, and the view takes that appear as an open (it
-    /// tells the notifier that the panel is open, R703). So the first appear
-    /// waits for the first open, as it did in the MenuBarExtra window.
-    private var host: NSHostingView<AnyView>?
+    /// The hosting view of the content, made at the first show of the panel
+    /// or at the first lend to the window. A hosting view in a panel that
+    /// never showed could run the first appear of the panel's view at
+    /// launch, and the view takes that appear as an open (it tells the
+    /// notifier that the panel is open, R703). So the first appear waits for
+    /// the first open of a surface, as it did in the MenuBarExtra window.
+    /// It is the one content view of the app: it moves into the window of
+    /// "Keep open in a window" and back with its state (R827, point 2).
+    private var host: NSHostingView<PanelRoot>?
+    /// Called when the state answers `.bringWindow`: the app gives the show
+    /// of its `PanelWindowController`, so this controller does not know the
+    /// window type.
+    public var bringWindow: (@MainActor () -> Void)?
     /// The icon rectangle of the last show of the panel. `topLeft` uses it
     /// when the icon has no place now: with "Automatically hide and show
     /// the menu bar", the bar may hide while the person moves from the icon
@@ -69,14 +71,13 @@ public final class MenuBarController: NSObject, PopoverControl {
     }
 
     /// setContent gives the view of the panel. Before the first show it is
-    /// kept; after it, the root of the panel's hosting view changes.
+    /// kept; after it, the root of the hosting view changes, on the surface
+    /// that holds it now.
     public func setContent<Content: View>(_ content: Content) {
-        // The clip rounds the corners and changes no size: the content fills
-        // the frame that `present` gives the panel (panelSize, R803).
-        let rounded = AnyView(
-            content.clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)))
-        self.content = rounded
-        host?.rootView = rounded
+        self.content = AnyView(content)
+        if let host {
+            host.rootView = PanelRoot(content: self.content, surface: host.rootView.surface)
+        }
     }
 
     /// setIcon gives the image of the menu bar icon and its VoiceOver label.
@@ -152,8 +153,12 @@ public final class MenuBarController: NSObject, PopoverControl {
     /// already. Before `install()` it keeps one pending show and gives false.
     /// A show that finds no place in the first 2 seconds after `install()`
     /// gives false and tries again (`retryShow`).
+    /// While the window holds the content, the show brings the window and
+    /// gives true, with no pending show and no retry: the window needs no
+    /// place under the icon.
     @discardableResult
     public func show() -> Bool {
+        if menuState.isLent { return showOnce() }
         guard statusItem != nil else {
             pendingShow = true
             return false
@@ -165,11 +170,12 @@ public final class MenuBarController: NSObject, PopoverControl {
         return false
     }
 
-    /// showOnce asks the state for one show from code and says whether the
-    /// panel shows after it.
+    /// showOnce asks the state for one show from code and says whether
+    /// Flare shows after it: the panel, or the window that holds the content
+    /// and that the state brought to the front.
     private func showOnce() -> Bool {
         feed(.showFromCode)
-        return isShown
+        return isShown || menuState.isLent
     }
 
     /// retryShow tries the show again for about 2 seconds (8 pauses of
@@ -193,6 +199,47 @@ public final class MenuBarController: NSObject, PopoverControl {
     public func close() {
         feed(.closeFromCode)
     }
+
+    /// lendContent gives the one hosting view of the content to the window
+    /// of "Keep open in a window" (R827, point 2), with the window surface
+    /// in its environment, and closes the panel. When no hosting view exists
+    /// yet (the window shows before the panel ever showed), it makes one;
+    /// then the first appear of the content is the open of the window, which
+    /// is a real open too (R703). The caller puts the view into its window
+    /// before the window becomes key, so the enter of that show runs.
+    ///
+    /// The order matters. The view leaves the panel first, so the observer
+    /// of `onPanelLeave` stops observing the panel, and the close of the
+    /// panel (its resign of key) runs no leave of the content that the
+    /// window shows now. Then the state closes the panel and knows that the
+    /// content is lent, so the resign of key finds nothing to do.
+    public func lendContent() -> NSView {
+        let host = self.host ?? makeHost()
+        if let panel, panel.contentView === host {
+            panel.contentView = NSView()
+        }
+        feed(.contentLent)
+        host.setSurface(.window)
+        return host
+    }
+
+    /// takeBackContent puts the hosting view back into the panel with the
+    /// menu bar surface, after the window closed and its leave ran. The
+    /// caller has taken the view out of its window. With no panel yet (no
+    /// `install()`), the view waits in no window, and `present` puts it in.
+    /// The panel stays closed; the next click on the icon opens it.
+    public func takeBackContent() {
+        guard let host, menuState.isLent else { return }
+        host.setSurface(.menuBar)
+        if let panel {
+            panel.contentView = host
+        }
+        feed(.contentBack)
+    }
+
+    /// isLent says whether the window of "Keep open in a window" holds the
+    /// content now.
+    public var isLent: Bool { menuState.isLent }
 
     /// isShown says whether the panel shows now.
     public var isShown: Bool {
@@ -248,6 +295,11 @@ public final class MenuBarController: NSObject, PopoverControl {
             dismiss()
         case .cancelSession:
             cancel?()
+        case .bringWindow:
+            bringWindow?()
+        case .cancelSessionAndBringWindow:
+            cancel?()
+            bringWindow?()
         case .nothing:
             break
         }
@@ -296,7 +348,12 @@ public final class MenuBarController: NSObject, PopoverControl {
         else {
             return false
         }
-        let host = self.host ?? makeHost(in: panel)
+        let host = self.host ?? makeHost()
+        // The hosting view may be in no window: it came back from the window
+        // before `install()` made the panel, or it was made for the window.
+        if panel.contentView !== host {
+            panel.contentView = host
+        }
         // The two-part panel has a fixed size (M20, R803), made again at each
         // show from the screen of the icon, so a new screen or a moved Dock
         // gets the right size. The content fills it, and each part of the
@@ -356,17 +413,17 @@ public final class MenuBarController: NSObject, PopoverControl {
         self.clickMonitor = nil
     }
 
-    /// makeHost makes the hosting view of the content at the first show and
-    /// puts it in the panel (see `host`).
-    private func makeHost(in panel: MenuPanel) -> NSHostingView<AnyView> {
-        let host = NSHostingView(rootView: content)
+    /// makeHost makes the hosting view of the content at the first show of a
+    /// surface (see `host`), on the menu bar surface; the caller puts it in
+    /// its window.
+    private func makeHost() -> NSHostingView<PanelRoot> {
+        let host = NSHostingView(rootView: PanelRoot(content: content, surface: .menuBar))
         // The frame of the panel comes from panelSize, and the root view
         // fills any size. With the default options the hosting view would
         // add the minimum, ideal and maximum sizes of the content as limits
         // of the window, which could fight that frame or move it on a
         // change of the content; with none, the frame alone decides.
         host.sizingOptions = []
-        panel.contentView = host
         self.host = host
         return host
     }
@@ -443,6 +500,46 @@ extension MenuBarController: @preconcurrency NSStatusItemExpandedInterfaceDelega
     }
 }
 #endif
+
+/// PanelRoot is the root view of the one hosting view of the content: the
+/// content of `setContent` on a surface. The surface is a value of the
+/// environment (`panelSurface`), and the corners are a clip whose radius the
+/// surface gives. Both surfaces have this one view type with the same
+/// modifiers, so a move from the panel to the window and back changes no
+/// view identity, and every `@State` of the content stays (R827, point 2).
+struct PanelRoot: View {
+    /// The corner radius of the panel. The builder chose it to look like the
+    /// MenuBarExtra window that the panel replaces; the owner compares the
+    /// two live (spec, "Left to the builder").
+    static let panelCornerRadius: CGFloat = 12
+
+    let content: AnyView
+    let surface: PanelSurface
+
+    var body: some View {
+        // The clip changes no size: the content fills the frame of its
+        // window (panelSize on the panel, R803). The titled window has
+        // square corners, so its radius is 0, with the same modifier.
+        content
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .environment(\.panelSurface, surface)
+    }
+
+    private var cornerRadius: CGFloat {
+        switch surface {
+        case .menuBar: return Self.panelCornerRadius
+        case .window: return 0
+        }
+    }
+}
+
+extension NSHostingView where Content == PanelRoot {
+    /// setSurface puts the same content on `surface`. It is the one step that
+    /// changes the surface of the hosting view, so a test can play it.
+    func setSurface(_ surface: PanelSurface) {
+        rootView = PanelRoot(content: rootView.content, surface: surface)
+    }
+}
 
 /// MenuPanel is the window of the two-part panel. A borderless panel cannot
 /// become key by default, and the panel needs the key state for its keys

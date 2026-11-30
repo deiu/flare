@@ -101,3 +101,34 @@ extension PanelScreen {
         PanelScreen(frame: frame.offsetBy(dx: dx, dy: 0), visibleFrame: visibleFrame.offsetBy(dx: dx, dy: 0))
     }
 }
+
+private struct WindowFrameRow: Sendable, CustomTestStringConvertible {
+    let name: String
+    let topLeft: CGPoint
+    let screens: [PanelScreen]
+    let expected: CGRect?
+
+    var testDescription: String { name }
+}
+
+/// windowSize is the frame of the window of "Keep open in a window": the
+/// content of 860 by 576 and a title bar of 28.
+private let windowSize = CGSize(width: 860, height: 604)
+
+// The first place of the window of "Keep open in a window" (O8): its top-left
+// corner under the icon, moved only as far as needed to stay inside the
+// visible frame of the screen of that corner.
+private let windowFrameRows: [WindowFrameRow] = [
+    WindowFrameRow(name: "a corner with room keeps the window there", topLeft: CGPoint(x: 300, y: 944), screens: [mainScreen], expected: CGRect(x: 300, y: 340, width: 860, height: 604)),
+    WindowFrameRow(name: "a corner near the right edge moves the window left", topLeft: CGPoint(x: 1000, y: 944), screens: [mainScreen], expected: CGRect(x: 652, y: 340, width: 860, height: 604)),
+    WindowFrameRow(name: "a corner low on the screen moves the window up into the visible frame", topLeft: CGPoint(x: 1600, y: 300), screens: [mainScreen, secondScreen], expected: CGRect(x: 1600, y: 0, width: 860, height: 604)),
+    WindowFrameRow(name: "a window taller than the visible frame keeps its top inside", topLeft: CGPoint(x: 100, y: 526), screens: [shortScreen], expected: CGRect(x: 100, y: -74, width: 860, height: 604)),
+    WindowFrameRow(name: "a window wider than the visible frame keeps its left edge inside", topLeft: CGPoint(x: 200, y: 862), screens: [narrowScreen], expected: CGRect(x: 0, y: 258, width: 860, height: 604)),
+    WindowFrameRow(name: "the screen of the corner decides", topLeft: CGPoint(x: 2000, y: 1046), screens: [mainScreen, secondScreen], expected: CGRect(x: 2000, y: 442, width: 860, height: 604)),
+    WindowFrameRow(name: "a corner on no screen gives no frame", topLeft: CGPoint(x: -5000, y: 944), screens: [mainScreen], expected: nil),
+]
+
+@Test(arguments: windowFrameRows)
+fileprivate func eachCornerGivesItsWindowFrame(row: WindowFrameRow) {
+    #expect(panelWindowFrame(topLeft: row.topLeft, size: windowSize, screens: row.screens) == row.expected)
+}

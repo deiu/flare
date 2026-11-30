@@ -83,7 +83,8 @@ private final class ShownWindow: NSWindow {
 
 /// FrontCase is one row. The windows: 0 is the Settings window, 1 the
 /// welcome window, 2 another window of Flare (an update window, or a second
-/// Settings window that SwiftUI makes). `brought` lists the windows that the
+/// Settings window that SwiftUI makes), 3 the window of "Keep open in a
+/// window". `brought` lists the windows that the
 /// last step brings forward, in order; `regular` lists the activation changes
 /// of the last step (true for regular, false for accessory).
 struct FrontCase: Sendable, CustomTestStringConvertible {
@@ -115,6 +116,10 @@ struct FrontCase: Sendable, CustomTestStringConvertible {
         /// An open whose `openSettings` shows the Settings window (0) only
         /// at the look `atLook`, and is not waited for.
         case openShowsLater(atLook: Int)
+        /// The window of "Keep open in a window" (3) shows and its
+        /// controller hands it to the front; with `wait`, the step waits for
+        /// the brings.
+        case holdWindow(wait: Bool = true)
     }
 
     let name: String
@@ -260,12 +265,83 @@ private let frontCases: [FrontCase] = [
     FrontCase(
         name: "the welcome's close while an open of Settings looks keeps the Dock icon",
         steps: [.welcome(), .openShowsLater(atLook: 10), .waitLooks(3), .close(1)], brought: [0], regular: []),
+    // The window of "Keep open in a window" has the Dock icon while it
+    // shows, by the same rules as the welcome (R827).
+    FrontCase(
+        name: "the held window comes forward with a Dock icon",
+        steps: [.holdWindow()], brought: [3], regular: [true]),
+    FrontCase(
+        name: "a window bring that leaves the window not key is tried again",
+        steps: [.holdWindow()], keyAfterBrings: 0, brought: Array(repeating: 3, count: SettingsFront.maxBrings),
+        regular: [true]),
+    FrontCase(
+        name: "a window bring that leaves Flare not active is tried again",
+        steps: [.holdWindow()], activeAfterBrings: 2, brought: [3, 3], regular: [true]),
+    // A second hold of the same window (a click on the icon, a click on a
+    // notification) while the loop of the first one waits ends that loop,
+    // so the window is brought no more often than one loop brings it.
+    FrontCase(
+        name: "a second hold of the window ends the brings of the first",
+        steps: [.holdWindow(wait: false), .waitLooks(1), .holdWindow()], keyAfterBrings: 0,
+        brought: Array(repeating: 3, count: SettingsFront.maxBrings), regular: [true]),
+    // A close before the first bring: the brings stop, so the closed window
+    // does not come back on screen.
+    FrontCase(
+        name: "a window that closed before its brings is not brought",
+        steps: [.holdWindow(wait: false), .close(3)], brought: [], regular: [false]),
+    FrontCase(
+        name: "the held window's close alone takes the Dock icon away",
+        steps: [.holdWindow(), .close(3)], brought: [], regular: [false]),
+    // It shows after an open of Settings as the one new window, and is
+    // still not taken for Settings.
+    FrontCase(
+        name: "the held window is never taken for Settings",
+        steps: [.openShowsLater(atLook: 10), .holdWindow()], brought: [3, 0], regular: [true]),
+    FrontCase(
+        name: "a minimized held window keeps the Dock icon after Settings closes",
+        steps: [.holdWindow(), .hide(3), .open(shows: [0], joins: true), .close(0)], brought: [], regular: []),
+    FrontCase(
+        name: "Settings' close while the window is held keeps the Dock icon",
+        steps: [.holdWindow(), .open(shows: [0], joins: true), .close(0)], brought: [], regular: []),
+    FrontCase(
+        name: "the window's close after Settings' close takes the Dock icon away",
+        steps: [.holdWindow(), .open(shows: [0], joins: true), .close(0), .close(3)], brought: [], regular: [false]),
+    FrontCase(
+        name: "the window's close while Settings is open keeps the Dock icon",
+        steps: [.holdWindow(), .open(shows: [0], joins: true), .close(3)], brought: [], regular: []),
+    FrontCase(
+        name: "Settings' close after the window's close takes the Dock icon away",
+        steps: [.holdWindow(), .open(shows: [0], joins: true), .close(3), .close(0)], brought: [], regular: [false]),
+    // A Settings open that SwiftUI has not shown yet keeps the Dock icon
+    // when the window closes; the open's own end decides.
+    FrontCase(
+        name: "the window's close while an open of Settings looks keeps the Dock icon",
+        steps: [.holdWindow(), .openShowsLater(atLook: 10), .waitLooks(3), .close(3)], brought: [0], regular: []),
+    // The welcome and the window can be held at one time; each end leaves
+    // the other's Dock icon in place.
+    FrontCase(
+        name: "the welcome's close while the window is held keeps the Dock icon",
+        steps: [.welcome(), .holdWindow(), .close(1)], brought: [], regular: []),
+    FrontCase(
+        name: "the window's close after the welcome's close takes the Dock icon away",
+        steps: [.welcome(), .holdWindow(), .close(1), .close(3)], brought: [], regular: [false]),
+    FrontCase(
+        name: "the window's close while the welcome is held keeps the Dock icon",
+        steps: [.welcome(), .holdWindow(), .close(3)], brought: [], regular: []),
+    FrontCase(
+        name: "the welcome's close after the window's close takes the Dock icon away",
+        steps: [.welcome(), .holdWindow(), .close(3), .close(1)], brought: [], regular: [false]),
+    // The window lives as long as the app; once closed, it no longer counts,
+    // even though it still exists.
+    FrontCase(
+        name: "a closed window no longer keeps the Dock icon after Settings closes",
+        steps: [.holdWindow(), .close(3), .open(shows: [0], joins: true), .close(0)], brought: [], regular: [false]),
 ]
 
 @MainActor
 @Test(.serialized, arguments: frontCases)
 func theSettingsWindowComesToTheFrontAndTheDockIconGoesAfter(_ row: FrontCase) async {
-    let windows = (0..<3).map { _ in
+    let windows = (0..<4).map { _ in
         ShownWindow(
             contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled], backing: .buffered,
             defer: true)
@@ -328,6 +404,14 @@ func theSettingsWindowComesToTheFrontAndTheDockIconGoesAfter(_ row: FrontCase) a
         case .openShowsLater(let atLook):
             system.onLook = { if $0 == atLook { windows[0].shows = true } }
             pending.append(front.open {})
+        case .holdWindow(let wait):
+            windows[3].shows = true
+            let task = front.holdPanelWindow(windows[3])
+            if wait {
+                await task.value
+            } else {
+                pending.append(task)
+            }
         }
     }
     for task in pending { await task.value }

@@ -200,14 +200,18 @@ struct Pane: View {
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .onAppear {
+            .onFirstAppear {
                 // The open entry of the Docker group comes into sight when
                 // the pane shows, also when the main entry is far down the
                 // order of R569 (R697, controller ruling 1). With no anchor
                 // the scroll moves only as far as it must, so an entry in
                 // sight stays put, as in the old group view. It runs once
-                // for each selection; a new main entry after a scan does not
-                // scroll, and the open of a click scrolls below.
+                // for each selection (the `.id` below gives each selection a
+                // new view); a new main entry after a scan does not scroll,
+                // and the open of a click scrolls below. A move of the
+                // content between the panel and the window is no new
+                // appear, so the person's scroll of the pane comes along
+                // (R827, point 2).
                 if let group, let open = dockerShownOpen(model.dockerState(of: id).open, in: group) {
                     proxy.scrollTo(DockerPane.entryID(open))
                 }

@@ -1048,3 +1048,46 @@ private func lastEntryFixed(_ main: Thing, in json: [String: Any]) throws -> Sca
     #expect(!walk.entryChecks)
     await walk.end(check, press)
 }
+
+// The scroll of the pane comes along when the content moves between the
+// panel and the window of "Keep open in a window" (R827, point 2). SwiftUI
+// calls `onAppear` again when the hosting view moves to another window, and
+// the pane scrolls the open entry into sight at its first appear only
+// (`onFirstAppear`), so a pane that the person scrolled away from the open
+// entry stays where the person put it.
+@MainActor
+@Test func aMoveToAnotherWindowKeepsTheScrollOfTheDockerPane() async throws {
+    let rig = try DockerRig(try dockerAdviceJSON(main: "docker|unused"))
+    let shown = await HostedPanel(rig.view())
+    let atEntry = try await shown.pixels(.pane)
+    let scroll = try #require(paneScrollView(in: shown.hosting))
+    let clip = scroll.contentView
+    let document = try #require(scroll.documentView)
+    let top = document.isFlipped ? 0 : document.bounds.height - clip.bounds.height
+    clip.scroll(to: NSPoint(x: 0, y: top))
+    scroll.reflectScrolledClipView(clip)
+    let atTop = try await shown.pixels(.pane)
+    #expect(atTop != atEntry, "the pane did not scroll to its top")
+
+    let other = NSWindow(
+        contentRect: NSRect(origin: .zero, size: shown.size), styleMask: [.borderless], backing: .buffered,
+        defer: false)
+    shown.window.contentView = NSView()
+    other.contentView = shown.hosting
+    await shown.turns()
+    #expect(try await shown.pixels(.pane) == atTop, "the move scrolled the pane")
+}
+
+/// paneScrollView gives the scroll view of the pane: the tallest scroll view
+/// right of the list column.
+@MainActor
+private func paneScrollView(in root: NSView) -> NSScrollView? {
+    var found: [NSScrollView] = []
+    var queue = [root]
+    while let view = queue.popLast() {
+        if let scroll = view as? NSScrollView { found.append(scroll) }
+        queue.append(contentsOf: view.subviews)
+    }
+    return found.filter { root.convert($0.bounds, from: $0).minX >= Theme.listWidth - 1 }
+        .max { $0.bounds.height < $1.bounds.height }
+}
