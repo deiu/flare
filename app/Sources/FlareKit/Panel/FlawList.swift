@@ -31,7 +31,7 @@ struct FlawList: View {
         if let heading {
             VStack(alignment: .leading, spacing: 0) {
                 SectionHeading(words: heading)
-                let chips = countChips(thing, lower: true)
+                let chips = countChips(thing)
                 if !chips.isEmpty {
                     ChipFlow(spacing: 6) {
                         ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in

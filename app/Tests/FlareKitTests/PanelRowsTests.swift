@@ -983,9 +983,9 @@ private func boxThing(count: Int, doubtful: Int = 0, updated: Bool = false) thro
          PanelActions(left: [.ignore, .checkAgain], main: .end(settings))),
         ("an update with no end button has no main button", app, nil, true, true, .none, false,
          PanelActions(left: [.ignore, .checkAgain], main: nil)),
-        ("a running check turns its ring", app, .checking(name: "Example"), true, true, .copyPrompt, false,
+        ("a running check turns its ring", app, .checking, true, true, .copyPrompt, false,
          PanelActions(left: [.ignore, .checking(turns: true)], main: .end(.copyPrompt))),
-        ("a running check stands still with Reduce motion on", app, .checking(name: "Example"), true, true,
+        ("a running check stands still with Reduce motion on", app, .checking, true, true,
          .copyPrompt, true, PanelActions(left: [.ignore, .checking(turns: false)], main: .end(.copyPrompt))),
         ("a fixed result has only Next", app, .done(.fixed, name: "Example", imagesLeft: nil), true, true,
          .copyPrompt, false, PanelActions(left: [], main: .next)),
@@ -1013,7 +1013,7 @@ private func boxThing(count: Int, doubtful: Int = 0, updated: Bool = false) thro
     let kept = paneOffer(kept: true, listed: false, canIgnore: true, canCheck: true)
     let unlisted = paneOffer(kept: false, listed: false, canIgnore: true, canCheck: true)
     let offerRows: [(String, CheckState?, PaneOffer, PanelActions)] = [
-        ("the kept update", .checking(name: "Example"), kept,
+        ("the kept update", .checking, kept,
          PanelActions(left: [.checking(turns: true)], main: .end(.copyPrompt))),
         ("the kept group with no running check shown", nil, kept,
          PanelActions(left: [.checking(turns: true)], main: .end(.copyPrompt))),
@@ -1079,7 +1079,7 @@ private func boxThing(count: Int, doubtful: Int = 0, updated: Bool = false) thro
         ("a kept update with no proof offers Check again", .noProof(name: "Example", checkable: true, check: nil),
          true, true, PanelActions(left: [.checkAgain], main: .next)),
         ("its running check turns the ring",
-         .noProof(name: "Example", checkable: true, check: .checking(name: "Example")), true, true,
+         .noProof(name: "Example", checkable: true, check: .checking), true, true,
          PanelActions(left: [.checking(turns: true)], main: .next)),
         ("no check controller gives no Check again", .noProof(name: "Example", checkable: true, check: nil), true,
          false, PanelActions(left: [], main: .next)),
@@ -1121,7 +1121,7 @@ func aGoneResultShowsOnlyOverTheResultsOfAScan(name: String, state: Screen.State
     let couldNot = CheckState.done(.couldNotCheck(.busy), name: "Example", imagesLeft: nil)
     let fixed = CheckState.done(.fixed, name: "Example", imagesLeft: nil)
     let left = CheckState.done(.leftList, name: "Example", imagesLeft: nil)
-    let checking = CheckState.checking(name: "Example")
+    let checking = CheckState.checking
     let rows: [(String, Thing, Thing?, HeldCard?, [Thing.ID: CheckState], CheckState?)] = [
         ("no check shows nothing", thing, nil, nil, [:], nil),
         ("a running check shows", thing, nil, nil, ["new": checking], checking),
@@ -1200,7 +1200,7 @@ func aGoneResultShowsOnlyOverTheResultsOfAScan(name: String, state: Screen.State
     let first5 = (0..<5).map { "CVE-\($0)" }
     for (name, check) in [
         ("no check on an updated thing gives the updated box", nil as CheckState?),
-        ("a running check keeps the updated box", .checking(name: "Example Notes")),
+        ("a running check keeps the updated box", .checking),
     ] {
         guard case .box(let box)? = paneResult(check: check, thing: updated, now: paneNow) else {
             Issue.record("\(name): no box")
@@ -1220,7 +1220,7 @@ func aGoneResultShowsOnlyOverTheResultsOfAScan(name: String, state: Screen.State
 // with no proof, keeps none.
 @Test(arguments: [
     ("no check", nil as CheckState?, PaneParts(fix: true, flawsHeading: flawsHeading(5))),
-    ("checking", .checking(name: "Example"), PaneParts(fix: true, flawsHeading: flawsHeading(5))),
+    ("checking", .checking, PaneParts(fix: true, flawsHeading: flawsHeading(5))),
     ("not fixed", .done(.notFixed(count: 5), name: "Example", imagesLeft: nil),
      PaneParts(fix: true, flawsHeading: flawsHeading(5))),
     ("could not check", .done(.couldNotCheck(.busy), name: "Example", imagesLeft: nil),
@@ -1363,7 +1363,7 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
          [line(.ignored, CheckWords.ignored("Example"), [CheckWords.showsAgainAfterScan])]),
         ("no proof", .noProof(name: "Example", checkable: true, check: nil), shown, [noProof]),
         ("no proof while its check runs",
-         .noProof(name: "Example", checkable: true, check: .checking(name: "Example")), updatedShown, [noProof]),
+         .noProof(name: "Example", checkable: true, check: .checking), updatedShown, [noProof]),
         ("no proof with a check that ended not fixed", .noProof(name: "Example", checkable: true, check: notFixed),
          shown, [noProof, try #require(paneResult(check: notFixed, thing: shown, now: paneNow))]),
     ]
@@ -1572,11 +1572,11 @@ private func dockerEntry(_ fields: [String: Any] = [:]) throws -> Thing {
     let entry = try dockerEntry()
     let updated = try dockerEntry(["version": "2.0", "updated_from": "1.9", "updated_at": "2027-01-15T07:00:00Z"])
     #expect(paneResult(check: nil, thing: updated, now: paneNow) != nil)
-    #expect(paneResult(check: .checking(name: "example:1"), thing: updated, now: paneNow) != nil)
+    #expect(paneResult(check: .checking, thing: updated, now: paneNow) != nil)
     let flaw = try #require(entry.flawList.first)
     let rows: [(String, Thing, CheckState?, PaneResult?)] = [
         ("no check", updated, nil, nil),
-        ("a check that runs", updated, .checking(name: "example:1"), nil),
+        ("a check that runs", updated, .checking, nil),
         ("not fixed", entry, .done(.notFixed(count: 1), name: "example:1", imagesLeft: nil),
          .box(PaneUpdated(
             note: UpdateNote(title: nil, headline: "The flaw is not fixed yet.", sure: true),
@@ -1608,7 +1608,7 @@ private func dockerEntry(_ fields: [String: Any] = [:]) throws -> Thing {
          .line(PaneResultLine(kind: .fixed, headline: "Fixed. gone:1 has no known flaws now.", lines: []))),
         ("an entry that left the list", nil, gone, .done(.leftList, name: "gone:1", imagesLeft: nil),
          .line(PaneResultLine(kind: .leftList, headline: "gone:1 is no longer on the list.", lines: []))),
-        ("an entry that left while its check runs", nil, gone, .checking(name: "gone:1"), nil),
+        ("an entry that left while its check runs", nil, gone, .checking, nil),
         ("an entry that is still there", nil, listed, notFixed, nil),
         ("no check of an entry", nil, nil, nil, nil),
         // The result of the pane's own check (the bar's "Check again")
@@ -1744,7 +1744,7 @@ func aClickOnAnEntryOpensItOrClosesIt(name: String, open: String?, entry: String
 // with one ID keep the first state and do not stop the app.
 @Test func twoEntriesWithOneIDKeepOneCheckState() throws {
     let entry = try dockerEntry()
-    let state = CheckState.checking(name: "example:1")
+    let state = CheckState.checking
     let rows: [(String, [Thing], [Thing.ID: CheckState])] = [
         ("one entry with a check", [entry], [entry.id: state]),
         ("two entries with one ID", [entry, entry], [entry.id: state]),

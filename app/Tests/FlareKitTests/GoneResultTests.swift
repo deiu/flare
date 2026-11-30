@@ -142,8 +142,8 @@ private struct Row {
             shown: try shown(), output: try output(), want: .noProof("web", checkable: true, check: nil)),
         Row(
             name: "a check that runs from the gone view stays in the no proof view",
-            shown: try shown(), output: try output(), check: .checking(name: "web"),
-            want: .noProof("web", checkable: true, check: .checking(name: "web"))),
+            shown: try shown(), output: try output(), check: .checking,
+            want: .noProof("web", checkable: true, check: .checking)),
         Row(
             name: "a check that could not run stays in the no proof view with its state",
             shown: try shown(), output: try output(), check: .done(.couldNotCheck(.busy), name: "web", imagesLeft: nil),

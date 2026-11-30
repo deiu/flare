@@ -184,27 +184,22 @@ struct CountChip: Equatable {
     let urgent: Bool
 }
 
-/// countChips gives the chips of the counts: the number of flaws, then the
-/// flaws used in real attacks, likely to be used soon, critical and high,
-/// each only when it is above 0 (R696). The levels under high are not
-/// urgent, so a list without `lower` leaves them to the flaw rows. The flaw
-/// list of the pane asks for `lower`, as the old full flaw page did: its
-/// heading already has the number of flaws, so its chips leave the total
-/// out and add one chip for the medium, low and not rated flaws, so its
-/// chips still account for every flaw (mockup 3.4).
+/// countChips gives the chips of the counts of the flaw list of the pane:
+/// the flaws used in real attacks, likely to be used soon, critical and
+/// high, each only when it is above 0 (R696), then one chip for the medium,
+/// low and not rated flaws, as the old full flaw page did. The heading of
+/// the list already has the number of flaws, so the chips leave the total
+/// out, and they still account for every flaw (mockup 3.4).
 /// A thing from an older engine has no counts; it still has the number of
 /// critical flaws, so the chips say that much and nothing it does not know,
 /// and no "lower" chip.
-func countChips(_ thing: Thing, lower: Bool) -> [CountChip] {
+func countChips(_ thing: Thing) -> [CountChip] {
     // A thing kept from before the counts existed decodes with every count
     // at zero (the engine writes the counts with no omitempty), so all-zero
     // counts on flaws that exist mean "no counts", not "no flaws".
     let known = thing.counts.flatMap { $0.isEmpty && thing.flaws > 0 ? nil : $0 }
     let c = known ?? FlawCounts(critical: thing.critical)
     var chips: [CountChip] = []
-    if !lower {
-        chips.append(CountChip(words: flawCountWords(thing.flaws), urgent: false))
-    }
     let urgent: [(Int, String, Bool)] = [
         (c.exploited, "used in real attacks", true),
         (c.likely, "likely soon", false),
@@ -213,7 +208,7 @@ func countChips(_ thing: Thing, lower: Bool) -> [CountChip] {
     ]
     chips += urgent.filter { $0.0 > 0 }.map { CountChip(words: "\($0.0) \($0.1)", urgent: $0.2) }
     let rest = c.medium + c.low + c.unknown
-    if lower, known != nil, rest > 0 {
+    if known != nil, rest > 0 {
         chips.append(CountChip(words: "\(rest) lower", urgent: false))
     }
     return chips

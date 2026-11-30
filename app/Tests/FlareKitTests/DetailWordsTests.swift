@@ -102,45 +102,32 @@ func eachThingGetsItsOpenButton(
     }
 }
 
-// The chips of "What this fixes" count only what is urgent: the total, then
-// the flaws used in real attacks (warm red), likely soon, critical and high
-// (R696). The full flaw page shows its total in its header, so its chips
-// leave the total out and add the lower levels as one chip (mockup 3.4). A
-// thing from an older engine, or one kept with all-zero counts, knows only
-// its number of critical flaws, so the chips say that much and no "lower".
+// The chips of the flaw list of the pane count only what is urgent: the
+// flaws used in real attacks (warm red), likely soon, critical and high
+// (R696), then the lower levels as one chip. The heading of the list shows
+// the total, so the chips leave it out (mockup 3.4). A thing from an older
+// engine, or one kept with all-zero counts, knows only its number of
+// critical flaws, so the chips say that much and no "lower".
 // The words are the contract here: they are what the person reads.
 // The rows have an explicit type, as in PlacesTests, so the macro does not
 // have to infer it.
-private let chipRows: [(String, Int, Int, Bool, String, [CountChip])] = [
-    ("the five flaws of the mockup", 5, 1, false,
-     #", "counts": {"exploited": 1, "likely": 1, "critical": 1, "high": 2, "medium": 1, "low": 0, "unknown": 0}"#,
-     [CountChip(words: "5 flaws", urgent: false), CountChip(words: "1 used in real attacks", urgent: true),
-      CountChip(words: "1 likely soon", urgent: false), CountChip(words: "1 critical", urgent: false),
-      CountChip(words: "2 high", urgent: false)]),
-    ("the page of 60 flaws", 60, 8, true,
+private let chipRows: [(String, Int, Int, String, [CountChip])] = [
+    ("the page of 60 flaws", 60, 8,
      #", "counts": {"exploited": 1, "likely": 1, "critical": 8, "high": 24, "medium": 15, "low": 8, "unknown": 4}"#,
      [CountChip(words: "1 used in real attacks", urgent: true), CountChip(words: "1 likely soon", urgent: false),
       CountChip(words: "8 critical", urgent: false), CountChip(words: "24 high", urgent: false),
       CountChip(words: "27 lower", urgent: false)]),
-    ("one low flaw", 1, 0, false,
-     #", "counts": {"exploited": 0, "likely": 0, "critical": 0, "high": 0, "medium": 0, "low": 1, "unknown": 0}"#,
-     [CountChip(words: "1 flaw", urgent: false)]),
-    ("an older engine with only critical", 583, 64, false, "",
-     [CountChip(words: "583 flaws", urgent: false), CountChip(words: "64 critical", urgent: false)]),
-    ("the page of an older engine", 583, 64, true, "", [CountChip(words: "64 critical", urgent: false)]),
-    ("a kept old thing with all-zero counts", 583, 64, false,
+    ("the page of an older engine", 583, 64, "", [CountChip(words: "64 critical", urgent: false)]),
+    ("a kept old thing with all-zero counts", 583, 64,
      #", "counts": {"exploited": 0, "likely": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}"#,
-     [CountChip(words: "583 flaws", urgent: false), CountChip(words: "64 critical", urgent: false)]),
-    ("a thing whose counts are all 0", 3, 0, false,
-     #", "counts": {"exploited": 0, "likely": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}"#,
-     [CountChip(words: "3 flaws", urgent: false)]),
+     [CountChip(words: "64 critical", urgent: false)]),
 ]
 
 @Test(arguments: chipRows)
 func theChipsCountOnlyWhatIsUrgent(
-    name: String, flaws: Int, critical: Int, lower: Bool, extra: String, want: [CountChip]
+    name: String, flaws: Int, critical: Int, extra: String, want: [CountChip]
 ) throws {
-    #expect(countChips(try thing(flaws: flaws, critical: critical, extra: extra), lower: lower) == want, "\(name)")
+    #expect(countChips(try thing(flaws: flaws, critical: critical, extra: extra)) == want, "\(name)")
 }
 
 /// flaw makes a flaw with the fields that the fixed words read.

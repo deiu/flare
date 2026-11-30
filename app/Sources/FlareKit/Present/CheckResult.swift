@@ -236,22 +236,18 @@ public enum CheckWords {
 
 /// CheckAgainLook is how "Check again" shows while its check runs. `turns`
 /// says whether the ring of the action bar turns: nothing turns with Reduce
-/// motion on (R674). `words` is "Checking…" only with Reduce motion on, as
-/// the old arrow button said it in place of the ring; the action bar of the
-/// panel shows `checkingWords` beside the ring in both cases, so only the
-/// tests read `words` now.
+/// motion on (R674). The action bar of the panel shows `checkingWords`
+/// beside the ring in both cases.
 struct CheckAgainLook: Equatable {
     let turns: Bool
-    let words: String?
 
     /// The words of a check that runs. The action bar of the panel shows
     /// them beside the ring, so both places say the same.
     static let checkingWords = "Checking…"
 
     static func of(checking: Bool, reduceMotion: Bool) -> CheckAgainLook {
-        guard checking else { return CheckAgainLook(turns: false, words: nil) }
-        return reduceMotion
-            ? CheckAgainLook(turns: false, words: checkingWords) : CheckAgainLook(turns: true, words: nil)
+        guard checking else { return CheckAgainLook(turns: false) }
+        return CheckAgainLook(turns: !reduceMotion)
     }
 }
 

@@ -251,19 +251,17 @@ private func checkOutcomeFollowsTheOutputAfterTheCheck(row: Row) throws {
 }
 
 // Nothing turns with Reduce motion on (redesign global constraint): the
-// "Check again" arrow says "Checking…" in words in that case.
+// ring of "Check again" stands still in that case.
 @Suite struct CheckAgainLookTests {
     @Test(arguments: [
-        (true, false, true, nil as String?, "checking"),
-        (true, true, false, "Checking…", "checking with Reduce motion"),
-        (false, false, false, nil as String?, "idle"),
-        (false, true, false, nil as String?, "idle with Reduce motion"),
+        (true, false, true, "checking"),
+        (true, true, false, "checking with Reduce motion"),
+        (false, false, false, "idle"),
+        (false, true, false, "idle with Reduce motion"),
     ])
-    func checkAgainNeverTurnsWithReduceMotion(
-        checking: Bool, reduceMotion: Bool, turns: Bool, words: String?, row: String
-    ) {
+    func checkAgainNeverTurnsWithReduceMotion(checking: Bool, reduceMotion: Bool, turns: Bool, row: String) {
         let look = CheckAgainLook.of(checking: checking, reduceMotion: reduceMotion)
-        #expect(look == CheckAgainLook(turns: turns, words: words), Comment(rawValue: row))
+        #expect(look == CheckAgainLook(turns: turns), Comment(rawValue: row))
     }
 }
 

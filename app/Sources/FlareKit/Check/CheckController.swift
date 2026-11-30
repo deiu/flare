@@ -10,9 +10,8 @@ import Foundation
 
 /// CheckState is what the pane of one update says about its check.
 public enum CheckState: Equatable, Sendable {
-    /// The check runs; `name` is the name of the thing that it checks. The
-    /// old card said it in "Checking <name>…"; no view reads it now.
-    case checking(name: String)
+    /// The check runs.
+    case checking
     /// `imagesLeft` is the count of Docker entries that still need action,
     /// for a check of the Docker group; nil for any other.
     case done(CheckOutcome, name: String, imagesLeft: Int?)
@@ -145,7 +144,7 @@ public final class CheckController: ObservableObject {
         // The scheduler would queue a second run for a second press, so the
         // controller refuses it, whatever the button does.
         if case .checking = states[key] { return }
-        states[key] = .checking(name: target.name)
+        states[key] = .checking
         decided[key] = nil
         let closesAtPress = closes
         let heldChangesAtPress = heldChanges

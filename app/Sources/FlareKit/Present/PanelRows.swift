@@ -1018,7 +1018,7 @@ func panelActions(
         // The kept update always shows the ring: a check of the pane runs,
         // also when it is the check of another entry of the Docker group
         // than the one whose state the bar shows.
-        let shown = kept ? CheckState.checking(name: thing.name) : check
+        let shown = kept ? CheckState.checking : check
         if canCheck { left.append(checkButton(shown, reduceMotion: reduceMotion)) }
     }
     let main: PanelMainButton?

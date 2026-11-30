@@ -85,7 +85,7 @@ private func untilChecking(_ controller: CheckController, _ id: Thing.ID) async 
         checker: FakeChecker([.output(try output(things: [thingJSON(arc.id)]))], gate: gate))
     let run = Task { await controller.check(arc, shownAt: shownAt, tab: nil, group: nil, after: { nil }) }
     await untilChecking(controller, arc.id)
-    #expect(controller.state(for: arc.id) == .checking(name: "Arc"))
+    #expect(controller.state(for: arc.id) == .checking)
     gate.open()
     await run.value
     #expect(controller.state(for: arc.id) == .done(.notFixed(count: 2), name: "Arc", imagesLeft: nil))
@@ -126,7 +126,7 @@ private func untilChecking(_ controller: CheckController, _ id: Thing.ID) async 
     let run = Task { await controller.check(arc, shownAt: shownAt, tab: .urgent, group: nil, after: { nil }) }
     await untilChecking(controller, arc.id)
     controller.clear()
-    #expect(controller.state(for: arc.id) == .checking(name: "Arc"))
+    #expect(controller.state(for: arc.id) == .checking)
     gate.open()
     await run.value
     #expect(controller.state(for: arc.id) == .done(.fixed, name: "Arc", imagesLeft: nil))
@@ -203,7 +203,7 @@ private struct ShownRow: Sendable, CustomTestStringConvertible {
 // held, or while it runs. After "Next" the same state must not show
 // on the entry that the card shows next.
 @Test(arguments: [
-    ShownRow(name: "a running check shows", state: .checking(name: "A"), held: false, shows: true),
+    ShownRow(name: "a running check shows", state: .checking, held: false, shows: true),
     ShownRow(name: "a result of a held card shows", state: .done(.fixed, name: "A", imagesLeft: nil), held: true, shows: true),
     ShownRow(name: "a result of a card that is not held does not show", state: .done(.notFixed(count: 1), name: "A", imagesLeft: nil), held: false, shows: false),
     ShownRow(name: "no state shows nothing", state: nil, held: true, shows: false),
@@ -223,7 +223,7 @@ private struct ActionsRow: Sendable, CustomTestStringConvertible {
 // thing backs an Ignore or a check of them (R538).
 @Test(arguments: [
     ActionsRow(name: "no result offers both", state: nil, offers: true),
-    ActionsRow(name: "a running check offers both", state: .checking(name: "A"), offers: true),
+    ActionsRow(name: "a running check offers both", state: .checking, offers: true),
     ActionsRow(name: "a fixed card offers none", state: .done(.fixed, name: "A", imagesLeft: nil), offers: false),
     ActionsRow(name: "a left-list card offers none", state: .done(.leftList, name: "A", imagesLeft: nil), offers: false),
     ActionsRow(name: "a not fixed card offers both", state: .done(.notFixed(count: 1), name: "A", imagesLeft: nil), offers: true),

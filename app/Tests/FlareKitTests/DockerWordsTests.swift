@@ -113,7 +113,7 @@ private func shownGroup(_ sections: [String: Any]) throws -> ShownDockerGroup {
     let left = CheckState.done(.leftList, name: "gone:1", imagesLeft: nil)
     #expect(dockerLostResult(checked: gone, in: shown, state: fixed) == fixed)
     #expect(dockerLostResult(checked: gone, in: shown, state: left) == left)
-    #expect(dockerLostResult(checked: gone, in: shown, state: .checking(name: "gone:1")) == nil)
+    #expect(dockerLostResult(checked: gone, in: shown, state: .checking) == nil)
     #expect(dockerLostResult(checked: web, in: shown, state: fixed) == nil)
     #expect(dockerLostResult(checked: nil, in: shown, state: fixed) == nil)
 }
