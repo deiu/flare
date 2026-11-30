@@ -166,7 +166,7 @@ struct Pane: View {
     private func press(_ press: PanelBarPress, _ effect: () -> Void) {
         pressBar(
             press, pane: sight, model: model, checks: checks, ignore: ignore, presenter: presenter, now: now,
-            effect: effect, copy: Opener.copy)
+            effect: effect, copy: Opener.copy, notice: notice)
     }
 
     /// updatePane is the pane of one update, with what it may offer
@@ -256,7 +256,8 @@ struct Pane: View {
         let state = model.status ?? StatusViewState()
         StatusPane(
             rows: statusViewRows(
-                page: page, screen: screen, reason: reasonStore.flatMap(ScanReasonRecord.load(from:)), now: now),
+                page: page, screen: screen, reason: reasonStore.flatMap(ScanReasonRecord.load(from:)), now: now,
+                notice: notice),
             open: statusShownRows(state, page: page, scanFailed: screen.scanFailed),
             asked: state.asked,
             scroll: state.asked.map { statusAsk($0, page: page, scanFailed: screen.scanFailed).scroll } ?? nil,

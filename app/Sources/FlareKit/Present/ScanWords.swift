@@ -52,6 +52,15 @@ func firstScanTileTurns(_ screen: Screen, reduceMotion: Bool) -> Bool {
     screen.scanning && screen.footerError == nil && !reduceMotion
 }
 
+/// firstScanRuns says whether the first scan runs and has not failed: the
+/// screen has no result yet, and the first-scan block turns its ring
+/// (`firstScanTileTurns` with no Reduce motion). The dim rows of the list
+/// (`panelList`) and the quiet verdict of the status view (`healthReading`)
+/// both ask it, so the two never disagree about whether Flare is at work.
+func firstScanRuns(_ screen: Screen) -> Bool {
+    screen.state == .firstScan && firstScanTileTurns(screen, reduceMotion: false)
+}
+
 /// allClearWords gives the title and the line of the all clear block. Board
 /// D's words ("Nothing urgent today. Done, or moved to tomorrow.") are for a
 /// day whose This week and Later lists still have things; here every list is

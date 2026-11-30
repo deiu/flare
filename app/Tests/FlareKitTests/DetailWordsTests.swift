@@ -117,6 +117,14 @@ private let chipRows: [(String, Int, Int, String, [CountChip])] = [
      [CountChip(words: "1 used in real attacks", urgent: true), CountChip(words: "1 likely soon", urgent: false),
       CountChip(words: "8 critical", urgent: false), CountChip(words: "24 high", urgent: false),
       CountChip(words: "27 lower", urgent: false)]),
+    // Known counts with only lower flaws give the one "lower" chip.
+    ("one low flaw", 1, 0,
+     #", "counts": {"exploited": 0, "likely": 0, "critical": 0, "high": 0, "medium": 0, "low": 1, "unknown": 0}"#,
+     [CountChip(words: "1 lower", urgent: false)]),
+    // Known counts with nothing below high give no "lower" chip, not "0 lower".
+    ("no flaw below high", 3, 2,
+     #", "counts": {"exploited": 0, "likely": 0, "critical": 2, "high": 1, "medium": 0, "low": 0, "unknown": 0}"#,
+     [CountChip(words: "2 critical", urgent: false), CountChip(words: "1 high", urgent: false)]),
     ("the page of an older engine", 583, 64, "", [CountChip(words: "64 critical", urgent: false)]),
     ("a kept old thing with all-zero counts", 583, 64,
      #", "counts": {"exploited": 0, "likely": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}"#,

@@ -226,7 +226,7 @@ func healthPresenter(_ output: String) throws -> (Presenter, Date) {
         scan = try healthOutput(feed: "2026-11-04T01:00:00Z")
     case "aging":
         // Two days old at the time of the draw: not old by R263, so the
-        // light is yellow and the age line is not warm.
+        // light is yellow, and the age value is warm with it.
         scan = try healthOutput(feed: "2026-11-02T14:00:00Z")
     case "fixture", "failed":
         scan = try decodeScanOutput(Data(contentsOf: engineOutputFixture()))
@@ -262,6 +262,12 @@ func healthPresenter(_ output: String) throws -> (Presenter, Date) {
             .failed("feedsync: read manifest: open /Volumes/feed/manifest.json: no such file or directory"), now: now)
     }
     if output == "scanning" {
+        presenter.scanStarted()
+    }
+    // The first scan on a Mac where no scan has finished, while it runs:
+    // no output yet.
+    if output == "first scan" {
+        presenter.applySaved(.noSavedScan, now: now)
         presenter.scanStarted()
     }
     return (presenter, now)

@@ -91,7 +91,9 @@ func statusScanWordsAbove(line: StatusLine, scanning: Bool, reduceMotion: Bool) 
 /// `freshness` gives yellow past the same limit (`Screen.overdueAfter`);
 /// with no light, the warm lamp agrees with the words "Checked yesterday".
 /// A first scan that is not running has no output, so its verdict is
-/// "Flare needs attention" and the lamp is red, never green.
+/// "Flare needs attention" and the lamp is red, never green. While the
+/// first scan runs, the verdict has its quiet words and no light, so the
+/// tone is quiet (the status line shows "Scanning…" then anyway).
 func statusTone(_ verdict: HealthVerdict, late: Bool) -> StatusTone {
     if verdict.words == HealthVerdict.attention || verdict.light == .stale { return .attention }
     if verdict.light == .aging || late { return .aging }
@@ -137,6 +139,17 @@ struct StatusInputs {
             message: message, screen: screen, notice: notice,
             verdict: { statusVerdict(output: output, screen: screen, now: now) }, now: now)
     }
+
+    /// learnMoreClosesView says whether "Learn more" of the message of
+    /// `line` closes the status view (`status`) now, by `learnMoreCloses` on
+    /// the page of the shown output; false for a line with no "Learn more".
+    /// The tooltip of the button reads it.
+    func learnMoreClosesView(_ line: StatusLine, status: StatusViewState?) -> Bool {
+        guard case .message(let message) = line, case .learnMore(let part)? = statusAction(message) else {
+            return false
+        }
+        return learnMoreCloses(part, status: status, page: healthPage(output), scanFailed: screen.scanFailed)
+    }
 }
 
 /// MessageTone is the tone of the glyph of a message.
@@ -177,7 +190,8 @@ extension BottomMessage {
 /// StatusAction is the button under the sentence of a message.
 enum StatusAction: Equatable {
     /// "Learn more": opens the status view of the panel at the part (plan
-    /// Task 11, O3).
+    /// Task 11, O3), or closes it when that part shows already
+    /// (`learnMoreCloses`), as the prototype's "Learn more" toggles the view.
     case learnMore(HealthPart)
     /// "Allow" or "Turn on" (`NotificationsOff.button`).
     case notifications(NotificationsOff)
@@ -196,13 +210,15 @@ enum StatusAction: Equatable {
         }
     }
 
-    /// The tooltip of the button, which says where it goes: the tooltips of
-    /// the bottom line of the old popover, and for "Learn more" the tooltip
-    /// of a row of the status view that opens, because it opens the status
-    /// view.
-    var help: String {
+    /// The tooltip of the button, which says what a press does: the
+    /// tooltips of the bottom line of the old popover, and for "Learn more"
+    /// the tooltip of the status line (`StatusLineWords.help`), "Hide the
+    /// details" when the press closes the view (`closes`, from
+    /// `learnMoreCloses`, the rule that the press runs too) and "Show the
+    /// details" when it opens it. The other buttons do not read `closes`.
+    func help(closes: Bool) -> String {
         switch self {
-        case .learnMore: StatusLineWords.showDetails
+        case .learnMore: StatusLineWords.help(statusShows: closes)
         case .notifications(let off): off.help
         case .launchDocker: "Open Docker, then check the Docker images when it runs"
         case .openSettings:
@@ -213,9 +229,13 @@ enum StatusAction: Equatable {
 
 /// statusAction gives the button of `message`, or nil for none: no button
 /// while Docker starts or the Chrome check runs, because a press would ask
-/// what the wait answers (R761, R766). "Learn more" always shows: it opens
+/// what the wait answers (R761, R766). "Learn more" shows for an error, old
+/// data, and Docker off or the Chrome note with no button of their own
+/// (`learnMorePart`); it acts in every state of the panel, because it opens
 /// the status view of the panel, which needs no Settings window (plan Task
-/// 11; this changes R812 point 11).
+/// 11; this changes R812 point 11). A message with another button, or none,
+/// still opens the view: its sentence is the toggle of the status line
+/// (`StatusZone`).
 func statusAction(_ message: BottomMessage) -> StatusAction? {
     switch message {
     case .notificationsOff(let off): return .notifications(off)
@@ -226,6 +246,30 @@ func statusAction(_ message: BottomMessage) -> StatusAction? {
         guard let part = message.learnMorePart else { return nil }
         return .learnMore(part)
     }
+}
+
+/// learnMoreCloses is the rule of "Learn more" of a message at `part` (the
+/// prototype's "Learn more" is a toggle of the status view): it closes the
+/// view when the view shows (`status`) and the part of the message already
+/// shows there, and it opens the view at the part in every other case
+/// (`PanelModel.openStatus`, which also brings the part into sight when the
+/// view shows already). A part shows when its row is among the rows that
+/// show open (`statusShownRows`); a part with no row to open (the top, or a
+/// part that the page no longer has, `statusAsk`) shows only at the top of
+/// the view: when an ask waits, the place that it asks for decides, and else
+/// the place where the last ask put the view (`StatusViewState.place`). The
+/// rule knows where an ask last put the view, not where the person scrolled
+/// by hand: the pane does not report that scroll, and a press that misreads
+/// it costs one more press. The press (`pressLearnMore`) and the tooltip of
+/// the button (`StatusAction.help`) both read it, so the tooltip always says
+/// what the press does.
+func learnMoreCloses(_ part: HealthPart, status: StatusViewState?, page: HealthPage, scanFailed: Bool) -> Bool {
+    guard let status else { return false }
+    if let row = statusAsk(part, page: page, scanFailed: scanFailed).open {
+        return statusShownRows(status, page: page, scanFailed: scanFailed).contains(row)
+    }
+    guard let asked = status.asked else { return status.place == nil }
+    return statusAsk(asked, page: page, scanFailed: scanFailed).scroll == nil
 }
 
 /// StatusLineWords are the tooltips of the status line and of "Learn more":

@@ -395,3 +395,64 @@ private func ignoredItems(_ count: Int) -> [[String: Any]] {
         panel(presenter, now: now, update: "0.5.0").environment(\.panelReduceMotion, true),
         name: "status-scanning-reduce-motion-message-pill")
 }
+
+// The sentence of a message is the toggle of the status view (the
+// prototype's `.notice-text`), and the button of the message is a control of
+// its own under it: a real click on the sentence runs the click of the status
+// line (`press`) and not the button, and a click on the button runs the
+// button (`act`) and not the toggle. The zone holds "Notifications are off"
+// with "Turn on" in a window that is ordered in off the screen, so AppKit
+// delivers the mouse events of `NSWindow.sendEvent`.
+@MainActor
+@Test func aClickOnTheSentenceOfAMessageTogglesTheViewAndTheButtonActsAlone() async throws {
+    var presses = 0
+    var acted: [StatusAction] = []
+    let width = Theme.listWidth - 1
+    let hosting = NSHostingView(
+        rootView: StatusZone(
+            line: .message(.notificationsOff(.turnOn)), act: { acted.append($0) }, press: { presses += 1 },
+            pressed: false, reduceMotion: true, scanWordsAbove: false
+        )
+        .frame(width: width)
+        .fixedSize(horizontal: false, vertical: true))
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: width, height: 200), styleMask: [.borderless], backing: .buffered,
+        defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = hosting
+    window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
+    window.orderFrontRegardless()
+    defer {
+        window.orderOut(nil)
+        window.close()
+    }
+    for _ in 0..<20 {
+        hosting.layoutSubtreeIfNeeded()
+        window.setContentSize(hosting.fittingSize)
+        await Task.yield()
+    }
+    let height = hosting.bounds.height
+    func click(atTop top: CGFloat, x: CGFloat) async {
+        // Window points start at the bottom left; `top` counts from the top.
+        let point = NSPoint(x: x, y: height - top)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard
+                let event = NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            else { continue }
+            window.sendEvent(event)
+        }
+        for _ in 0..<5 { await Task.yield() }
+    }
+    // The first line of the sentence: 8 points of the zone and 8 of the box
+    // above it, past the glyph.
+    await click(atTop: 24, x: 80)
+    #expect(presses == 1, "the click on the sentence did not toggle the view")
+    #expect(acted.isEmpty, "the click on the sentence ran the button")
+    // The button: 24 points high, with 5 points of the box and 8 of the zone
+    // under it, at the left edge of the sentence.
+    await click(atTop: height - 8 - 5 - 12, x: 8 + 10 + 23 + 12)
+    #expect(acted == [.notifications(.turnOn)], "the click on the button did not run it")
+    #expect(presses == 1, "the click on the button toggled the view")
+}

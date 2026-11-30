@@ -222,3 +222,72 @@ func theNotificationsMessageShowsOnlyWithTheUpdates(row: String, mode: PanelMode
         #expect(line == .lamp(tone: .attention, words: "Flare needs attention. Checked 2 min ago"), "\(row)")
     }
 }
+
+// "Learn more" is a toggle of the status view, as in the prototype
+// (`learnMoreCloses`): it closes the view only while the view shows and the
+// part of the message shows there already; in every other case it opens the
+// view at the part, or brings the part into sight. A part with a row shows
+// when its row shows open, also the row of an ask that waits; a part with no
+// row (the top, or a part that the page no longer has) shows only at the top:
+// the place of an ask that waits decides, else the place where the last ask
+// put the view. The top with a failed scan is the row of that failure. The
+// page has a failed area and two not checked reasons.
+@MainActor
+@Test(arguments: [
+    ("the view is closed", StatusViewState?.none, HealthPart.notChecked(reason: "folder_not_found"), false, false),
+    ("the person opened the row of the part", StatusViewState(open: [.notChecked("folder_not_found")]),
+     .notChecked(reason: "folder_not_found"), false, true),
+    ("an ask for the part waits", StatusViewState(asked: .notChecked(reason: "folder_not_found")),
+     .notChecked(reason: "folder_not_found"), false, true),
+    ("only another row shows open", StatusViewState(open: [.problem("partFailed")]),
+     .notChecked(reason: "folder_not_found"), false, false),
+    ("the person closed the row of the part", StatusViewState(), .failedAreas, false, false),
+    ("the top with no ask, the view last went to the top", StatusViewState(place: nil), .top, false, true),
+    ("the top with no ask, the view last went to a row far down",
+     StatusViewState(place: .notChecked("not_in_mapping")), .top, false, false),
+    ("the top while the ask for the top waits", StatusViewState(asked: .top), .top, false, true),
+    ("the top while the ask for the top waits, the view last went to a row far down",
+     StatusViewState(asked: .top, place: .notChecked("not_in_mapping")), .top, false, true),
+    ("the top while an ask for a row far down waits", StatusViewState(asked: .notChecked(reason: "not_in_mapping")),
+     .top, false, false),
+    ("a part that the page no longer has, with no ask", StatusViewState(),
+     .notChecked(reason: "docker_not_running"), false, true),
+    ("the top of a failed scan, its row open", StatusViewState(open: [.problem("lastScanFailed")]), .top, true,
+     true),
+    ("the top of a failed scan, its row closed", StatusViewState(), .top, true, false),
+] as [(String, StatusViewState?, HealthPart, Bool, Bool)])
+func learnMoreClosesTheViewOnlyWhenItsPartShows(
+    row: String, status: StatusViewState?, part: HealthPart, scanFailed: Bool, closes: Bool
+) throws {
+    let page = healthPage(try healthProblemsOutput())
+    #expect(learnMoreCloses(part, status: status, page: page, scanFailed: scanFailed) == closes, "\(row)")
+}
+
+// The tooltip of "Learn more" says what the press does now: the rule above
+// gives it, as it gives the press, so the two never differ. A message with
+// no "Learn more" has none to ask.
+@MainActor
+@Test func theTooltipOfLearnMoreSaysWhatThePressDoes() throws {
+    let (presenter, shown) = try healthPresenter("problems")
+    let inputs = StatusInputs(
+        screen: presenter.screen, mode: .updates, notice: false, canLaunchDocker: false, canOpenChrome: false,
+        output: presenter.output, now: shown)
+    let line = inputs.line(notifications: nil, dockerStarting: false, chromeChecking: false)
+    guard case .message(let message) = line, let action = statusAction(message), case .learnMore = action else {
+        Issue.record("the message has no Learn more: \(line)")
+        return
+    }
+    let open = StatusViewState(asked: message.learnMorePart)
+    #expect(!inputs.learnMoreClosesView(line, status: nil))
+    #expect(action.help(closes: inputs.learnMoreClosesView(line, status: nil)) == StatusLineWords.showDetails)
+    #expect(inputs.learnMoreClosesView(line, status: open))
+    #expect(action.help(closes: inputs.learnMoreClosesView(line, status: open)) == StatusLineWords.hideDetails)
+    let quiet = StatusInputs(
+        screen: statusScreen(), mode: .updates, notice: false, canLaunchDocker: false, canOpenChrome: false,
+        output: presenter.output, now: shown)
+    let notifications = quiet.line(
+        notifications: MacNotificationsLine(switchOn: true, permission: .denied), dockerStarting: false,
+        chromeChecking: false)
+    #expect(notifications == .message(.notificationsOff(.turnOn)))
+    #expect(!quiet.learnMoreClosesView(notifications, status: open))
+}

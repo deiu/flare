@@ -187,20 +187,30 @@ func theClearLineShowsOnlyWhenAllIsWell(name: String, output: String, footerErro
     #expect(showsClearLine(page: page, footerError: footerError, now: now) == shows, "\(name)")
 }
 
-// Before an output, the tab says only what Flare knows (as the popover's
-// firstScanMessage, ruling R170): an engine that this app cannot read, no
-// scan that ever finished on this Mac, or no result yet.
+// Before an output, the status view says only what Flare knows (as the
+// popover's firstScanMessage, ruling R170): the notice of a bundle with no
+// engine, which names the only cause, before every other state; an engine
+// that this app cannot read, no scan that ever finished on this Mac, or no
+// result yet.
 @Test(arguments: [
-    ("the engine output needs an update", Screen.State.needsUpdate, false, HealthPage.updateWords),
-    ("the engine has no saved scan", .firstScan, true, HealthPage.noScanWords),
-    ("Flare does not know yet", .firstScan, false, HealthPage.noResultWords),
-] as [(String, Screen.State, Bool, String)])
-func withNoOutputTheTabSaysWhatFlareKnows(name: String, state: Screen.State, noSavedScan: Bool, words: String) {
+    ("the engine output needs an update", Screen.State.needsUpdate, false, nil, HealthPage.updateWords),
+    ("the engine has no saved scan", .firstScan, true, nil, HealthPage.noScanWords),
+    ("Flare does not know yet", .firstScan, false, nil, HealthPage.noResultWords),
+    ("a notice", .firstScan, true, noticeWords, noticeWords),
+    ("a notice and an engine that needs an update", .needsUpdate, false, noticeWords, noticeWords),
+] as [(String, Screen.State, Bool, String?, String)])
+func withNoOutputTheTabSaysWhatFlareKnows(
+    name: String, state: Screen.State, noSavedScan: Bool, notice: String?, words: String
+) {
     var screen = Screen.initial
     screen.state = state
     screen.noSavedScan = noSavedScan
-    #expect(noOutputWords(screen) == words, "\(name)")
+    #expect(noOutputWords(screen, notice: notice) == words, "\(name)")
 }
+
+/// noticeWords is the notice of a bundle with no engine, as the app gives it
+/// to the panel (`AppModel.notice`).
+let noticeWords = "The engine is missing from the app bundle"
 
 // Old data has a cause, and the tab names it (ruling R297). A scan that
 // finished in time read the feed's manifest, so the feed time in its output
@@ -798,9 +808,10 @@ private struct StatusViewCase: Sendable, CustomTestStringConvertible {
     let light: Freshness?
     let tone: StatusTone
     let lines: [String]
-    /// The labels of the facts, and whether the data value is warm.
+    /// The labels of the facts, and the tone of the data value: the tone of
+    /// the light (`statusDataTone`), nil for plain words.
     let facts: [String]
-    let warm: Bool
+    let dataTone: StatusTone?
     let heading: String
     let problems: [String]
     let notChecked: [String]
@@ -820,80 +831,137 @@ private let lastAndData = ["Last scan", "Vulnerability data"]
 private let statusViewCases: [StatusViewCase] = [
     StatusViewCase(
         output: "clean", words: working, light: .fresh, tone: .working, lines: [clear], facts: lastAndData,
-        warm: false, heading: "Notes", problems: [], notChecked: [], main: nil),
+        dataTone: nil, heading: "Notes", problems: [], notChecked: [], main: nil),
     StatusViewCase(
         output: "aging", words: working, light: .aging, tone: .aging, lines: [clear], facts: lastAndData,
-        warm: false, heading: "Notes", problems: [], notChecked: [], main: nil),
+        dataTone: .aging, heading: "Notes", problems: [], notChecked: [], main: nil),
     StatusViewCase(
         output: "fixture", words: attention, light: .stale, tone: .attention,
-        lines: ["1 problem. Flare can miss a recent flaw."], facts: lastAndData, warm: true, heading: "Problems",
-        problems: ["feedNotPublished"], notChecked: [], main: nil),
+        lines: ["1 problem. Flare can miss a recent flaw."], facts: lastAndData, dataTone: .attention,
+        heading: "Problems", problems: ["feedNotPublished"], notChecked: [], main: nil),
     StatusViewCase(
         output: "failed", words: attention, light: .stale, tone: .attention,
-        lines: ["2 problems. Flare can miss a recent flaw."], facts: lastAndData, warm: true, heading: "Problems",
-        problems: ["notScannedSince", "lastScanFailed"], notChecked: [], main: .scanNow),
+        lines: ["2 problems. Flare can miss a recent flaw."], facts: lastAndData, dataTone: .attention,
+        heading: "Problems", problems: ["notScannedSince", "lastScanFailed"], notChecked: [], main: .scanNow),
     StatusViewCase(
         output: "failed fresh", words: attention, light: .aging, tone: .attention,
-        lines: ["1 problem. Flare can miss a recent flaw."], facts: lastAndData, warm: false, heading: "Problems",
-        problems: ["lastScanFailed"], notChecked: [], main: .scanNow),
+        lines: ["1 problem. Flare can miss a recent flaw."], facts: lastAndData, dataTone: .aging,
+        heading: "Problems", problems: ["lastScanFailed"], notChecked: [], main: .scanNow),
     StatusViewCase(
         output: "problems", words: attention, light: .stale, tone: .attention,
-        lines: ["4 problems. Flare can miss a recent flaw."], facts: lastAndData, warm: true, heading: "Problems",
-        problems: ["feedNotPublished", "partsNotUpdated", "partFailed", "errors"],
+        lines: ["4 problems. Flare can miss a recent flaw."], facts: lastAndData, dataTone: .attention,
+        heading: "Problems", problems: ["feedNotPublished", "partsNotUpdated", "partFailed", "errors"],
         notChecked: ["not_in_mapping", "folder_not_found"], main: .scanNow),
     StatusViewCase(
         output: "long", words: working, light: .fresh, tone: .working, lines: ["1 note below."], facts: lastAndData,
-        warm: false, heading: "Notes", problems: ["errors"], notChecked: ["not_in_mapping"], main: nil),
+        dataTone: nil, heading: "Notes", problems: ["errors"], notChecked: ["not_in_mapping"], main: nil),
     StatusViewCase(
         output: "none", words: attention, light: nil, tone: .attention,
-        lines: ["Flare has no scan result to show yet."], facts: [], warm: false, heading: "Problems", problems: [],
+        lines: ["Flare has no scan result to show yet."], facts: [], dataTone: nil, heading: "Problems", problems: [],
         notChecked: [], main: .scanNow),
     StatusViewCase(
         output: "publisher", words: attention, light: .stale, tone: .attention,
-        lines: ["1 problem. Flare can miss a recent flaw."], facts: lastAndData, warm: true, heading: "Problems",
-        problems: ["feedNotPublished"], notChecked: [], main: nil),
+        lines: ["1 problem. Flare can miss a recent flaw."], facts: lastAndData, dataTone: .attention,
+        heading: "Problems", problems: ["feedNotPublished"], notChecked: [], main: nil),
     StatusViewCase(
         output: "publisher and parts", words: attention, light: .stale, tone: .attention,
-        lines: ["2 problems. Flare can miss a recent flaw."], facts: lastAndData, warm: true, heading: "Problems",
-        problems: ["feedNotPublished", "partsNotUpdated"], notChecked: [], main: .scanNow),
+        lines: ["2 problems. Flare can miss a recent flaw."], facts: lastAndData, dataTone: .attention,
+        heading: "Problems", problems: ["feedNotPublished", "partsNotUpdated"], notChecked: [], main: .scanNow),
     StatusViewCase(
         output: "no scan", words: attention, light: .stale, tone: .attention,
-        lines: ["2 problems. Flare can miss a recent flaw."], facts: lastAndData, warm: true, heading: "Problems",
-        problems: ["notScannedSince", "lastScanFailed"], notChecked: [], main: .scanNow),
+        lines: ["2 problems. Flare can miss a recent flaw."], facts: lastAndData, dataTone: .attention,
+        heading: "Problems", problems: ["notScannedSince", "lastScanFailed"], notChecked: [], main: .scanNow),
     StatusViewCase(
         output: "scanning", words: attention, light: .stale, tone: .attention,
-        lines: ["2 problems. Flare can miss a recent flaw."], facts: lastAndData, warm: true, heading: "Problems",
-        problems: ["notScannedSince", "lastScanFailed"], notChecked: [], main: .scanning(turns: false)),
+        lines: ["2 problems. Flare can miss a recent flaw."], facts: lastAndData, dataTone: .attention,
+        heading: "Problems", problems: ["notScannedSince", "lastScanFailed"], notChecked: [],
+        main: .scanning(turns: false)),
     StatusViewCase(
         output: "expired", words: attention, light: .stale, tone: .attention,
-        lines: ["1 problem. Flare can miss a recent flaw."], facts: lastAndData, warm: true, heading: "Problems",
-        problems: ["feedExpired"], notChecked: [], main: nil),
+        lines: ["1 problem. Flare can miss a recent flaw."], facts: lastAndData, dataTone: .attention,
+        heading: "Problems", problems: ["feedExpired"], notChecked: [], main: nil),
     StatusViewCase(
         output: "not read", words: attention, light: .stale, tone: .attention,
-        lines: ["1 problem. Flare can miss a recent flaw."], facts: lastAndData, warm: true, heading: "Problems",
-        problems: ["feedNotRead"], notChecked: [], main: .scanNow),
+        lines: ["1 problem. Flare can miss a recent flaw."], facts: lastAndData, dataTone: .attention,
+        heading: "Problems", problems: ["feedNotRead"], notChecked: [], main: .scanNow),
     // With no feed date the view draws no light: the tile is quiet, and no
     // line of the light shows.
     StatusViewCase(
         output: "no feed date", words: working, light: nil, tone: .quiet, lines: [clear], facts: lastAndData,
-        warm: false, heading: "Notes", problems: [], notChecked: [], main: nil),
+        dataTone: nil, heading: "Notes", problems: [], notChecked: [], main: nil),
     // A late scan with no light: the tile is warm, as the lamp, and a scan
     // can help, still with no line of the light.
     StatusViewCase(
         output: "no feed date, late", words: working, light: nil, tone: .aging, lines: [clear], facts: lastAndData,
-        warm: false, heading: "Notes", problems: [], notChecked: [], main: .scanNow),
+        dataTone: nil, heading: "Notes", problems: [], notChecked: [], main: .scanNow),
+    // Old data with no light: an engine that gave no feed date but a signed
+    // end that has passed. The value stays warm, because old data is never
+    // plain, though the view draws no light.
+    StatusViewCase(
+        output: "no feed date, expired", words: working, light: nil, tone: .quiet, lines: [], facts: lastAndData,
+        dataTone: .aging, heading: "Notes", problems: [], notChecked: [], main: nil),
+    // The first scan runs: the quiet words of the first-scan pane, no light,
+    // no count and no words with no output (R812, point 13), and "Scanning…"
+    // with no press in the bar.
+    StatusViewCase(
+        output: "first scan", words: "Flare is checking your Mac for the first time.", light: nil, tone: .quiet,
+        lines: [], facts: [], dataTone: nil, heading: "Problems", problems: [], notChecked: [],
+        main: .scanning(turns: false)),
+    // Red stays where the first scan does not run as it should: after a
+    // failed first scan, also while its retry runs, and while the engine
+    // needs an update and a scan runs.
+    StatusViewCase(
+        output: "first scan failed, retrying", words: attention, light: nil, tone: .attention,
+        lines: ["1 problem. Flare can miss a recent flaw.", "Flare has not finished a scan yet."], facts: [],
+        dataTone: nil, heading: "Problems", problems: ["lastScanFailed"], notChecked: [],
+        main: .scanning(turns: false)),
+    StatusViewCase(
+        output: "needs update, scanning", words: attention, light: nil, tone: .attention,
+        lines: [HealthPage.updateWords], facts: [], dataTone: nil, heading: "Problems", problems: [], notChecked: [],
+        main: .scanning(turns: false)),
+    // A notice (the engine is missing): "Flare needs attention" with the
+    // words of the notice in place of the words with no output, and no
+    // "Scan Now", also while a scan would run, because the notice wins over
+    // the quiet verdict of a first scan.
+    StatusViewCase(
+        output: "notice", words: attention, light: nil, tone: .attention, lines: [noticeWords], facts: [],
+        dataTone: nil, heading: "Problems", problems: [], notChecked: [], main: nil),
+    StatusViewCase(
+        output: "notice, scanning", words: attention, light: nil, tone: .attention, lines: [noticeWords], facts: [],
+        dataTone: nil, heading: "Problems", problems: [], notChecked: [], main: nil),
 ]
 
 /// statusViewPresenter gives the presenter of a row of the table: a state of
-/// `healthPresenter`, or a scan whose engine gave no feed date, 2 hours
-/// after it or 5 days after it (late).
+/// `healthPresenter`, the state "none" for a notice (with a scan that runs
+/// for "notice, scanning"), the first scan that failed with its retry that
+/// runs, an engine that needs an update while a scan runs, or a scan whose engine gave no feed date, 2 hours
+/// after it or 5 days after it (late), or 2 hours after it with a signed end
+/// that passed an hour before (expired).
 @MainActor
 private func statusViewPresenter(_ output: String) throws -> (Presenter, Date) {
+    if output.hasPrefix("notice") {
+        let (presenter, now) = try healthPresenter("none")
+        if output.hasSuffix("scanning") { presenter.scanStarted() }
+        return (presenter, now)
+    }
+    if output == "first scan failed, retrying" {
+        let (presenter, now) = try healthPresenter("first scan")
+        presenter.apply(.failed("The scan stopped."), now: now)
+        presenter.scanStarted()
+        return (presenter, now)
+    }
+    if output == "needs update, scanning" {
+        let (presenter, now) = try healthPresenter("none")
+        presenter.apply(.needsUpdate(schema: 9), now: now)
+        presenter.scanStarted()
+        return (presenter, now)
+    }
     guard output.hasPrefix("no feed date") else { return try healthPresenter(output) }
-    let scan = try decodeScanOutput(
-        JSONSerialization.data(withJSONObject: [
-            "schema": 4, "generated": "2026-11-04T12:00:00Z", "things": [], "texts": [String: String](),
-        ]))
+    var json: [String: Any] = [
+        "schema": 4, "generated": "2026-11-04T12:00:00Z", "things": [], "texts": [String: String](),
+    ]
+    if output.hasSuffix("expired") { json["feed_expires"] = "2026-11-04T13:00:00Z" }
+    let scan = try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
     let now = scan.generated.addingTimeInterval((output.hasSuffix("late") ? 120 : 2) * 3_600)
     let presenter = Presenter()
     presenter.apply(.output(scan), now: now)
@@ -901,29 +969,38 @@ private func statusViewPresenter(_ output: String) throws -> (Presenter, Date) {
 }
 
 // The status view shows the Health page (plan Tasks 11 and 12, M11, O3), in
-// each of the 14 states of `healthPresenter` and in two states with no
-// light: the verdict, the light of the data (none when Flare cannot back a
-// color), the lines under it (the count, the words with no output, or the
-// clear line), the tone of the lamp for the tile, the facts in the order
-// that the Health tab had (none before an output; the data value warm for
-// old data), the heading "Notes" under "Flare is working", the problem rows
-// and the not checked rows in the engine's order, and in the bar "Scan Now"
-// only when a scan can help, as the app draws the bar (`paneBar`). No row
-// is "Next scan" (M11). VoiceOver reads the head as one heading that starts
-// with the verdict and holds the words of the light, when there is one, and
-// the lines (R818, point 5).
+// each of the 15 states of `healthPresenter`, in three states with no light,
+// two in which the first scan does not run as it should, and with a notice: the verdict, the light of the data (none when Flare
+// cannot back a color), the lines under it (the count, the words with no
+// output or of the notice, or the clear line), the tone of the lamp for the
+// tile, the facts in the order that the Health tab had (none before an
+// output; the data value in the tone of the light), the heading "Notes"
+// under "Flare is working", the problem rows and the not checked rows in the
+// engine's order, and in the bar "Scan Now" only when a scan can help, as
+// the app draws the bar (`paneBar`). No row is "Next scan" (M11). VoiceOver
+// reads the head as one heading that starts with the verdict and holds the
+// words of the light, when there is one, and the lines (R818, point 5).
 @MainActor
 @Test(arguments: statusViewCases)
 private func theStatusViewShowsTheHealthPageOfEachState(_ row: StatusViewCase) throws {
     let (presenter, now) = try statusViewPresenter(row.output)
-    let rows = statusViewRows(page: healthPage(presenter.output), screen: presenter.screen, reason: nil, now: now)
+    let notice = row.output.hasPrefix("notice") ? noticeWords : nil
+    let rows = statusViewRows(
+        page: healthPage(presenter.output), screen: presenter.screen, reason: nil, now: now, notice: notice)
     #expect(rows.verdict.words == row.words)
     #expect(rows.verdict.light == row.light)
     #expect(rows.light == row.light.map(statusLight))
     #expect(rows.tone == row.tone)
     #expect(rows.lines == row.lines)
     #expect(rows.facts.map(\.label) == row.facts)
-    #expect(rows.facts.contains(where: \.warm) == row.warm)
+    let data = rows.facts.first { $0.label == "Vulnerability data" }
+    #expect(data?.tone == row.dataTone)
+    // The value of the data never has another tone than the light of the
+    // data above it: red with red, warm with yellow, plain with green.
+    if let data, let light = rows.light {
+        #expect(data.tone == (light.tone == .working ? nil : light.tone), "the data value and the light differ")
+    }
+    #expect(!rows.facts.contains { $0.label != "Vulnerability data" && $0.tone != nil })
     #expect(rows.problemsHeading == row.heading)
     #expect(rows.problems.map(\.row) == row.problems.map { HealthRow.problem($0) })
     #expect(rows.notChecked.map(\.row) == row.notChecked.map { HealthRow.notChecked($0) })
@@ -936,22 +1013,29 @@ private func theStatusViewShowsTheHealthPageOfEachState(_ row: StatusViewCase) t
         #expect(spoken.contains(line), "the line \(line)")
     }
     let bar = presenter.paneBar(
-        .status, held: nil, checks: nil, canIgnore: false, end: { _, _ in .copyPrompt }, reduceMotion: true, now: now)
+        .status, held: nil, checks: nil, canIgnore: false, end: { _, _ in .copyPrompt }, reduceMotion: true, now: now,
+        notice: notice != nil)
     #expect(bar.main == row.main)
     // The status line and the technical details read the same verdict
     // (`healthReading`), so the three places never differ; the lamp of the
-    // line has the tone of the tile.
+    // line has the tone of the tile. With a notice the line shows the red
+    // lamp before it asks for a verdict.
     let verdict = { statusVerdict(output: presenter.output, screen: presenter.screen, now: now) }
-    #expect(verdict() == rows.verdict)
+    if notice == nil {
+        #expect(verdict() == rows.verdict)
+    }
     if case .lamp(let tone, _) = statusLine(
-        message: nil, screen: presenter.screen, notice: false, verdict: verdict, now: now)
+        message: nil, screen: presenter.screen, notice: notice != nil, verdict: verdict, now: now)
     {
         #expect(tone == rows.tone)
     } else {
         #expect(presenter.screen.scanning, "only a running scan has no lamp")
     }
-    let details = technicalDetails(page: healthPage(presenter.output), screen: presenter.screen, now: now)
+    let details = technicalDetails(
+        page: healthPage(presenter.output), screen: presenter.screen, now: now, notice: notice)
     #expect(details.contains("Verdict: \(rows.verdict.words)"))
+    // The copied text names the notice, as the head of the view does.
+    #expect(details.contains(noticeWords) == (notice != nil))
 }
 
 // The rows of the status view carry what each row opens to: a problem its
@@ -981,7 +1065,7 @@ private func theStatusViewShowsTheHealthPageOfEachState(_ row: StatusViewCase) t
     let (fixture, fixtureNow) = try healthPresenter("fixture")
     let data = statusViewRows(page: healthPage(fixture.output), screen: fixture.screen, reason: nil, now: fixtureNow)
     #expect(data.facts[1] == StatusFact(label: "Vulnerability data", value: "16 days old",
-        note: "Feed: a folder on this Mac", warm: true))
+        note: "Feed: a folder on this Mac", tone: .attention))
 }
 
 // "Why the last scan ran" shows only when the app knows the reason of the

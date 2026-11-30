@@ -141,13 +141,18 @@ private struct StatusVerdict: View {
 /// It has no tooltip: the light under the verdict says the level in words.
 /// VoiceOver skips it as a decoration, because the label of the head reads
 /// the verdict that the tone comes from.
-private struct StatusTile: View {
+struct StatusTile: View {
     let tone: StatusTone
+
+    /// fillOpacity is how much of its color the tile is filled with, under
+    /// the glyph in that color. ThemeTests holds the glyph to 3 to 1 on this
+    /// fill, so the test and the view read the one value.
+    static let fillOpacity = 0.17
 
     var body: some View {
         let color = tone.tileColor
         RoundedRectangle(cornerRadius: 11, style: .continuous)
-            .fill(color.opacity(0.17))
+            .fill(color.opacity(Self.fillOpacity))
             .frame(width: 44, height: 44)
             .overlay {
                 Image(systemName: statusTileSymbol(tone))
@@ -160,7 +165,8 @@ private struct StatusTile: View {
 
 /// StatusFacts is the box of the facts (prototype `.kv`): one row for each
 /// fact, the label at the left with its note under it, the value at the
-/// right, warm for old data.
+/// right in the tone that its rule gives (`StatusFact.tone`: the data value
+/// in the tone of the light of the data).
 private struct StatusFacts: View {
     let facts: [StatusFact]
 
@@ -180,7 +186,7 @@ private struct StatusFacts: View {
                     }
                     Spacer(minLength: 12)
                     Text(fact.value)
-                        .foregroundStyle(fact.warm ? Theme.aging : Theme.t2)
+                        .foregroundStyle(fact.tone?.lampColor ?? Theme.t2)
                         .multilineTextAlignment(.trailing)
                         .fixedSize(horizontal: false, vertical: true)
                 }

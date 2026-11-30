@@ -296,10 +296,22 @@ import Foundation
 
     /// setStatusRows keeps `rows` as the rows of the status view that show
     /// open, and takes the asked part in, so a later toggle acts on what the
-    /// person sees (`statusShownRows`). A closed view stays closed.
+    /// person sees (`statusShownRows`). It keeps the place of the view,
+    /// because a row that opens or closes in place does not scroll the view.
+    /// A closed view stays closed.
     func setStatusRows(_ rows: Set<HealthRow>) {
+        guard let state = status else { return }
+        status = StatusViewState(open: rows, asked: nil, place: state.place)
+    }
+
+    /// takeStatusAsk is the take-in of an ask that the pane brought into
+    /// sight (`statusRevealed`): `rows` show open, and `place` (the row that
+    /// the view scrolled to, nil for the top) is where the view is now, so a
+    /// later "Learn more" of the top knows whether the top shows. A closed
+    /// view stays closed.
+    func takeStatusAsk(rows: Set<HealthRow>, place: HealthRow?) {
         guard status != nil else { return }
-        status = StatusViewState(open: rows, asked: nil)
+        status = StatusViewState(open: rows, asked: nil, place: place)
     }
 
     /// takeClick gives the click that waits and forgets it, so it resolves
@@ -871,8 +883,13 @@ import Foundation
 /// more", the status line or a click on "Flare cannot see" asked for, until
 /// the pane has brought it into sight. The asked part is resolved on the
 /// page of the moment (`statusAsk`, `statusShownRows`), because a click can
-/// come before the output that holds its row.
+/// come before the output that holds its row. `place` is where the last ask
+/// that the pane took in put the view: the row that it scrolled to, or nil
+/// for the top, where a view starts. "Learn more" of a part with no row
+/// reads it (`learnMoreCloses`), because that part shows only when the view
+/// is at its top; the scroll of the person's own hand does not move it.
 struct StatusViewState: Equatable {
     var open: Set<HealthRow> = []
     var asked: HealthPart?
+    var place: HealthRow?
 }

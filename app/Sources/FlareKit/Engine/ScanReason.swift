@@ -36,9 +36,9 @@ extension ScanReason {
 }
 
 /// ScanReasonRecord is the reasons of the last scan with an output, kept in
-/// the app's defaults with that scan's `generated` time (R592). The Health
-/// tab shows the reasons only for the scan that they were saved with, so a
-/// scan from a terminal or an agent shows none.
+/// the app's defaults with that scan's `generated` time (R592). The status
+/// view of the panel shows the reasons only for the scan that they were
+/// saved with, so a scan from a terminal or an agent shows none.
 public struct ScanReasonRecord: Codable, Sendable, Equatable {
     public let generated: Date
     public let reasons: [ScanReason]

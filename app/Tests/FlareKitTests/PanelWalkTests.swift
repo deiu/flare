@@ -154,15 +154,16 @@ final class PanelWalk {
 
     /// Makes the panel with `output` shown and settled, as at an open: the
     /// model chooses the first row of each tab. With `select` the person
-    /// clicks that row.
-    init(_ output: ScanOutput, select: Thing.ID? = nil, marks: WalkMarks = WalkMarks()) {
+    /// clicks that row. With no output the panel shows what it shows before
+    /// the first result.
+    init(_ output: ScanOutput?, select: Thing.ID? = nil, marks: WalkMarks = WalkMarks()) {
         checker = WalkChecker(presenter: presenter)
         checks = CheckController(checker: checker)
         self.marks = marks
         ignore = IgnoreController(
             runner: marks, store: DictStore(), calendar: Calendar(identifier: .gregorian), now: { walkStart },
             sleep: { try await ManualSleep().sleep($0) }, scanNow: {})
-        presenter.apply(.output(output), now: walkStart)
+        if let output { presenter.apply(.output(output), now: walkStart) }
         let presenter = presenter
         sink = ignore.$entries.sink { presenter.setPending($0) }
         settle()
@@ -515,8 +516,12 @@ final class PanelWalk {
     var sight: PanelSight { sight(focused: searchFocused) }
 
     private func sight(focused: Bool) -> PanelSight {
-        presenter.panelSight(model: model, held: checks.held, notice: false, searchFocused: focused)
+        presenter.panelSight(model: model, held: checks.held, notice: notice != nil, searchFocused: focused)
     }
+
+    /// The notice of a bundle with no engine, as the app gives it to the
+    /// panel, or nil; the sight, the bar and the copy of the details read it.
+    var notice: String?
 
     /// keys is the key state as the panel makes it: the root's, with the
     /// buttons of the bar that the pane draws (`paneBar`, the end button of
@@ -531,7 +536,7 @@ final class PanelWalk {
     private func bar(_ sight: PanelSight) -> PanelActions {
         presenter.paneBar(
             sight.pane.shown, held: sight.pane.held, checks: checks, canIgnore: true, end: { _, _ in .copyPrompt },
-            reduceMotion: true, now: walkStart)
+            reduceMotion: true, now: walkStart, notice: notice != nil)
     }
 
     /// key presses a key as the panel runs it, by the control that owns it
@@ -2986,7 +2991,7 @@ extension PanelWalk {
 
     /// learnMore is "Learn more" of a message at `part`.
     func learnMore(_ part: HealthPart) {
-        pressLearnMore(part, model: model)
+        pressLearnMore(part, model: model, presenter: presenter)
     }
 
     /// statusRow is a click on a row of the status view that opens.
@@ -3008,7 +3013,7 @@ extension PanelWalk {
         var copied: String?
         pressBar(
             .copyDetails, pane: sight.pane, model: model, checks: checks, ignore: ignore, presenter: presenter,
-            now: walkStart, effect: { self.endPresses += 1 }, copy: { copied = $0 })
+            now: walkStart, effect: { self.endPresses += 1 }, copy: { copied = $0 }, notice: notice)
         return copied
     }
 
@@ -3400,4 +3405,176 @@ func aClickThatResolvesClosesTheStatusView(target: String) async throws {
     #expect(walk.statusShows)
     walk.statusLine()
     #expect(walk.pane == "b")
+}
+
+// MARK: "Learn more" and "Scan Now" under the view
+
+extension PanelWalk {
+    /// zone is the status zone as the root gives it its inputs, with no
+    /// notifications line and no Docker.app, so Docker off has "Learn more":
+    /// the message of `bottomMessage`, else the lamp.
+    func zone() -> StatusLine {
+        StatusInputs(
+            screen: presenter.screen, mode: model.mode, notice: false, canLaunchDocker: false,
+            canOpenChrome: false, output: presenter.output, now: walkStart
+        ).line(notifications: nil, dockerStarting: false, chromeChecking: false)
+    }
+
+    /// learnMorePart is the part of "Learn more" of the message that the
+    /// zone shows now, or nil when the zone has no "Learn more".
+    var learnMorePart: HealthPart? {
+        guard case .message(let message) = zone(), case .learnMore(let part)? = statusAction(message) else {
+            return nil
+        }
+        return part
+    }
+
+    /// scanNowInView is "Scan Now" of the bar of the status view, as the
+    /// bar runs it (`pressBar`), with the start of the scan as its effect.
+    func scanNowInView() {
+        pressBar(
+            .scanNow, pane: sight.pane, model: model, checks: checks, ignore: ignore, presenter: presenter,
+            now: walkStart, effect: { self.presenter.scanStarted() })
+    }
+}
+
+/// walkHealthOutput is the list of most walks on a feed published at `feed`,
+/// with three apps that the mapping does not know, and Docker not running
+/// when `dockerOff`.
+private func walkHealthOutput(feed: String, dockerOff: Bool = false, minute: Int = 41) throws -> ScanOutput {
+    var notChecked: [[String: String]] = (1...3).map {
+        ["kind": "app", "name": "com.example.tool\($0)", "version": "1.0",
+         "location": "/Applications/Tool \($0).app", "reason": "not_in_mapping"]
+    }
+    if dockerOff {
+        notChecked.append(
+            ["kind": "docker", "name": "docker", "version": "", "location": "", "reason": Presenter.dockerNotRunning])
+    }
+    return try walkOutput(
+        walkList(), minute: minute,
+        extra: [
+            "feed_generated": feed, "not_checked": notChecked,
+            "texts": ["not_in_mapping": "Flare does not know which vulnerability reports apply to this item."],
+        ])
+}
+
+// "Learn more" of a part with no row (old data, at the top of the view)
+// after an ask that put the view at a row far down: Docker was not running,
+// its "Learn more" opens the view at the Docker row and the pane takes the
+// ask in, and a click on a row of the view opens it in place, which does not
+// move the view. Old data then outranks Docker, and its "Learn more" keeps
+// the view and asks for the top, because the top is not in sight; once the
+// pane has brought the top into sight, the next "Learn more" closes the view.
+@MainActor
+@Test func learnMoreOfTheTopAfterAnAskForARowFarDownBringsTheTopFirst() throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    let before = walk.choices
+    walk.presenter.apply(
+        .output(try walkHealthOutput(feed: "2026-11-28T08:00:00Z", dockerOff: true)), now: walkStart)
+    walk.settle()
+    let docker = try #require(walk.learnMorePart, "Docker off with no Docker.app has Learn more")
+    #expect(docker == .notChecked(reason: Presenter.dockerNotRunning))
+    walk.learnMore(docker)
+    #expect(walk.statusShows)
+    statusRevealed(model: walk.model, presenter: walk.presenter)
+    walk.statusRow(.notChecked("not_in_mapping"))
+    // The data becomes old, and its message outranks Docker.
+    walk.scan(try walkHealthOutput(feed: "2026-11-20T00:00:00Z", dockerOff: true, minute: 42))
+    walk.settle()
+    let old = try #require(walk.learnMorePart, "old data has Learn more")
+    #expect(old == .top)
+    walk.learnMore(old)
+    #expect(walk.statusShows)
+    #expect(walk.model.status?.asked == .top)
+    statusRevealed(model: walk.model, presenter: walk.presenter)
+    walk.learnMore(old)
+    #expect(!walk.statusShows)
+    #expect(walk.pane == "b")
+    #expect(walk.choices == before)
+}
+
+// "Learn more" opens the view at its part; the message goes while the view
+// shows (the data becomes fresh) and the view stays with the row that the
+// person opened; a new message with "Learn more" comes (Docker was not
+// running), and its "Learn more" opens its own row and keeps the rows that
+// the person opened. A second press of it, while its row shows, closes the
+// view, as the prototype's toggle; the selection never changes.
+@MainActor
+@Test func learnMoreOfANewMessageOpensItsPartAndKeepsTheOpenRows() throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    let before = walk.choices
+    walk.presenter.apply(.output(try walkHealthOutput(feed: "2026-11-20T00:00:00Z")), now: walkStart)
+    walk.settle()
+    let old = try #require(walk.learnMorePart, "old data has Learn more")
+    walk.learnMore(old)
+    #expect(walk.statusShows)
+    statusRevealed(model: walk.model, presenter: walk.presenter)
+    walk.statusRow(.notChecked("not_in_mapping"))
+    let opened = walk.shownRows
+    #expect(opened.contains(.notChecked("not_in_mapping")))
+    // The data becomes fresh: the message goes, the view and its rows stay.
+    walk.scan(try walkHealthOutput(feed: "2026-11-28T08:00:00Z", minute: 42))
+    walk.settle()
+    #expect(walk.learnMorePart == nil)
+    #expect(walk.statusShows)
+    #expect(walk.shownRows == opened)
+    // Docker was not running: its "Learn more" opens its row, and the rows
+    // that the person opened stay open.
+    walk.scan(try walkHealthOutput(feed: "2026-11-28T08:00:00Z", dockerOff: true, minute: 43))
+    walk.settle()
+    let docker = try #require(walk.learnMorePart, "Docker off with no Docker.app has Learn more")
+    #expect(docker == .notChecked(reason: Presenter.dockerNotRunning))
+    walk.learnMore(docker)
+    #expect(walk.statusShows)
+    #expect(walk.shownRows == opened.union([.notChecked(Presenter.dockerNotRunning)]))
+    statusRevealed(model: walk.model, presenter: walk.presenter)
+    walk.learnMore(docker)
+    #expect(!walk.statusShows)
+    #expect(walk.pane == "b")
+    #expect(walk.choices == before)
+}
+
+// "Scan Now" under the status view (R816): the scan runs while the view
+// shows and ends with a new, more urgent update at the top of the tab. The
+// settle of the new rows runs under the view, which stays; after the close,
+// a selection that the model chose has moved to the new first row, and a
+// row that the person chose stays.
+@MainActor
+@Test(arguments: [false, true])
+func scanNowUnderTheStatusViewKeepsOnlyThePersonsRow(personChose: Bool) throws {
+    let walk = try PanelWalk(walkList(), select: personChose ? "b" : nil)
+    #expect(walk.marked == (personChose ? "b" : "a"))
+    walk.presenter.apply(.failed("The scan stopped."), now: walkStart)
+    walk.statusLine()
+    #expect(PanelCommand.mainButton.isEnabled(walk.keys), "the bar offers Scan Now")
+    walk.scanNowInView()
+    #expect(walk.presenter.screen.scanning)
+    #expect(walk.statusShows)
+    walk.scan(try walkOutput(walkList(urgent: ["n", "a", "b", "c", "d"]), minute: 44))
+    walk.settle()
+    #expect(!walk.presenter.screen.scanning)
+    #expect(walk.statusShows)
+    #expect(walk.pane == "status")
+    walk.statusLine()
+    #expect(!walk.statusShows)
+    #expect(walk.marked == (personChose ? "b" : "n"))
+}
+
+// With a notice (the engine is missing) the status view opens over the pane
+// of the notice and closes back to it; its bar has no "Scan Now", so Return
+// is off, and "Copy the technical details" names the notice, the only text
+// that says why no scan can run.
+@MainActor
+@Test func theStatusViewOfANoticeNamesItAndCopiesIt() throws {
+    let walk = PanelWalk(ScanOutput?.none)
+    walk.notice = noticeWords
+    #expect(walk.pane == "notice")
+    walk.statusLine()
+    #expect(walk.pane == "status")
+    #expect(!PanelCommand.mainButton.isEnabled(walk.keys))
+    let text = try #require(walk.copyDetails())
+    #expect(text.contains(noticeWords))
+    #expect(text.contains("Verdict: \(HealthVerdict.attention)"))
+    walk.statusLine()
+    #expect(walk.pane == "notice")
 }

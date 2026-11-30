@@ -215,7 +215,7 @@ public struct PanelView: View {
                     act: statusAct,
                     // The line opens and closes the status view of the pane
                     // (plan Task 11), and looks pressed while it shows.
-                    press: { pressStatusLine(model: model) }, pressed: sight.statusShows)
+                    press: { pressStatusLine(model: model) }, status: model.status)
             )
             .frame(width: Theme.listWidth)
             Pane(
@@ -276,7 +276,8 @@ public struct PanelView: View {
     /// statusAct does what the button of a message of the status zone says:
     /// it asks for notifications, launches the Docker.app that the panel
     /// found when it showed (R761), opens Full Disk Access (R766), or opens
-    /// the status view at the part of the message (`pressLearnMore`). The app to open is that
+    /// the status view at the part of the message, or closes it when that
+    /// part shows (`pressLearnMore`). The app to open is that
     /// look-up of a fixed bundle ID, and the settings URL is a constant,
     /// never text of the feed or of a scan.
     private func statusAct(_ action: StatusAction) {
@@ -285,7 +286,7 @@ public struct PanelView: View {
         case .launchDocker:
             if let dockerApp { dockerLaunch?.launch(app: dockerApp) }
         case .openSettings: chromeAccess?.openSettings()
-        case .learnMore(let part): pressLearnMore(part, model: model)
+        case .learnMore(let part): pressLearnMore(part, model: model, presenter: presenter)
         }
     }
 

@@ -10,6 +10,10 @@ import SwiftUI
 // sentence, with its button under the sentence, because the messages of
 // today are longer than one line of the list (prototype `.q-foot.warn`,
 // `.notice`); the box looks pressed too while the view shows (`.notice.on`).
+// With a message the line is not drawn, so the sentence of the message is
+// the toggle of the status view (the prototype's `.notice-text`): a message
+// with no "Learn more" ("Notifications are off", "Launch Docker", the
+// Chrome note with "Open Settings", or a wait) still has a way to the view.
 // The note of an Ignore is not here: it shows above the action bar (O6).
 
 /// StatusZone draws one `StatusLine`.
@@ -19,13 +23,17 @@ struct StatusZone: View {
     /// person saw, so a state that changes between the draw and the click
     /// cannot change what the button does.
     let act: (StatusAction) -> Void
-    /// The click on the line: it opens or closes the status view
-    /// (`pressStatusLine`).
+    /// The click on the line, or on the sentence of a message: it opens or
+    /// closes the status view (`pressStatusLine`).
     let press: () -> Void
     /// The status view shows, so the line and the box of a message look
     /// pressed. It is a value, not a closure that reads the model, because
     /// SwiftUI skips the body of a view whose stored values did not change.
     let pressed: Bool
+    /// A press of "Learn more" of the message closes the status view
+    /// (`learnMoreCloses`), so its tooltip says "Hide the details". A value,
+    /// as `pressed` is.
+    var learnMoreCloses = false
     /// Reduce motion, as the slot read it: the ring of the scan words
     /// stands still then.
     let reduceMotion: Bool
@@ -54,7 +62,9 @@ struct StatusZone: View {
                     if scanWordsAbove {
                         scanWords
                     }
-                    MessageBox(message: message, action: statusAction(message), pressed: pressed, act: act)
+                    MessageBox(
+                        message: message, action: statusAction(message), pressed: pressed,
+                        learnMoreCloses: learnMoreCloses, press: press, act: act)
                         .padding(.horizontal, 8)
                         .padding(.top, scanWordsAbove ? 0 : 8)
                         .padding(.bottom, 8)
@@ -154,32 +164,55 @@ private struct HoverLine<Content: View>: View {
 /// the tone of the message, the sentence in full, and the button under it.
 /// The box grows with the sentence, so no word is ever cut. While the status
 /// view shows (`pressed`), the box has the accent tint (`.notice.on`).
+///
+/// The glyph and the sentence are one button, the click on the status line
+/// (`press`), as the prototype's `.notice-text`: it has the tooltip and the
+/// selected state of the line, and no hover look and no pointer of its own,
+/// as `.notice-text` has none. The button of the message is a control of
+/// its own under the sentence, at the left edge of the sentence, so a click
+/// on it never also toggles the view.
 private struct MessageBox: View {
     let message: BottomMessage
     let action: StatusAction?
     let pressed: Bool
+    let learnMoreCloses: Bool
+    let press: () -> Void
     let act: (StatusAction) -> Void
+
+    /// The width of the glyph and the gap after it, where the sentence and
+    /// the button of the message start.
+    private static let glyphWidth: CGFloat = 15
+    private static let glyphGap: CGFloat = 8
 
     var body: some View {
         let glyph = message.glyph
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: glyph.symbol)
-                .font(.system(size: 13))
-                .foregroundStyle(color(glyph.tone))
-                .frame(width: 15, height: 17)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(message.words)
-                    .font(Theme.font(.label))
-                    .foregroundStyle(Theme.t1)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .lineBox(.label)
-                if let action {
-                    TextButton(action: action) { act(action) }
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: press) {
+                HStack(alignment: .top, spacing: Self.glyphGap) {
+                    Image(systemName: glyph.symbol)
+                        .font(.system(size: 13))
+                        .foregroundStyle(color(glyph.tone))
+                        .frame(width: Self.glyphWidth, height: 17)
+                        .accessibilityHidden(true)
+                    Text(message.words)
+                        .font(Theme.font(.label))
+                        .foregroundStyle(Theme.t1)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .lineBox(.label)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.plain)
+            .help(StatusLineWords.help(statusShows: pressed))
+            .accessibilityAddTraits(pressed ? .isSelected : [])
+            if let action {
+                TextButton(action: action, help: action.help(closes: learnMoreCloses)) { act(action) }
+                    .padding(.leading, Self.glyphWidth + Self.glyphGap)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 8)
         .padding(.horizontal, 10)
         // The button of 24 points has room around its words, so the box ends
@@ -203,6 +236,8 @@ private struct MessageBox: View {
 /// the pointer.
 private struct TextButton: View {
     let action: StatusAction
+    /// The tooltip, which says what a press does now (`StatusAction.help`).
+    let help: String
     let press: () -> Void
     @State private var hovered = false
 
@@ -218,7 +253,7 @@ private struct TextButton: View {
         .buttonStyle(.plain)
         .fixedSize()
         .onHover { hovered = $0 }
-        .help(action.help)
+        .help(help)
     }
 }
 
@@ -237,8 +272,11 @@ struct StatusZoneSlot: View {
     let act: (StatusAction) -> Void
     /// The click on the line (`StatusZone.press`).
     let press: () -> Void
-    /// The status view shows (`StatusZone.pressed`).
-    let pressed: Bool
+    /// The status view while it shows, nil while it is closed: it gives the
+    /// pressed look (`StatusZone.pressed`) and what "Learn more" does
+    /// (`StatusInputs.learnMoreClosesView`). It is a value, as every input
+    /// of the slot is.
+    let status: StatusViewState?
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.panelReduceMotion) private var renderReduceMotion
 
@@ -253,7 +291,8 @@ struct StatusZoneSlot: View {
                     let line = inputs.line(
                         notifications: notifications, dockerStarting: starting, chromeChecking: checking)
                     StatusZone(
-                        line: line, act: act, press: press, pressed: pressed,
+                        line: line, act: act, press: press, pressed: status != nil,
+                        learnMoreCloses: inputs.learnMoreClosesView(line, status: status),
                         reduceMotion: reduceMotion,
                         scanWordsAbove: statusScanWordsAbove(
                             line: line, scanning: inputs.screen.scanning, reduceMotion: reduceMotion))

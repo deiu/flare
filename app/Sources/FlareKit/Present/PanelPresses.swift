@@ -414,7 +414,8 @@ struct PanelKeyEffects {
 /// shows (`sight`), while the key state of the root enables it: up and down
 /// (`pressStep`), 1 2 3 (`pressTab`), `/` and ⌘F open the search and give
 /// its field the focus, ⌘R scans, ⌘, opens Settings, ⌘Q quits, and Escape
-/// closes the search, then the Ignored list (`pressEscape`). The hidden
+/// closes the search, then the status view, then the Ignored list
+/// (`pressEscape`). The hidden
 /// buttons of the root and the walks of the tests both call it. The keys of
 /// the bar and of the note run their own presses (`pressBar`, `pressUndo`).
 @MainActor
@@ -492,7 +493,8 @@ enum PanelBarPress: Equatable {
 /// nothing. "Copy the technical details" and "Scan Now" of the status view
 /// run `pressCopyDetails`, which gives its text to `copy` (the clipboard in
 /// the app; a test passes its own) and then runs `effect` (the "Copied" of
-/// the button), and `pressScanNow`, whose effect is the scan. While the
+/// the button), and `pressScanNow`, whose effect is the scan. `notice` is
+/// the notice of a bundle with no engine, which the copied text names. While the
 /// status view shows, a press that comes with another pane (read before the
 /// view opened, in the same turn) does nothing, because the person does not
 /// see that bar. It does not decide what the bar offers: the bar draws only the
@@ -504,7 +506,7 @@ enum PanelBarPress: Equatable {
 func pressBar(
     _ press: PanelBarPress, pane: PaneSight, model: PanelModel, checks: CheckController?,
     ignore: IgnoreController?, presenter: Presenter, now: Date, effect: () -> Void = {},
-    copy: (String) -> Void = { _ in }
+    copy: (String) -> Void = { _ in }, notice: String? = nil
 ) -> Task<Void, Never>? {
     // A pane read before the status view opened (a press in the same turn as
     // the open) is a bar that the person no longer sees: only the bar of the
@@ -546,7 +548,7 @@ func pressBar(
     case (.next, .gone), (.next, .noDockerEntryLeft):
         model.moveOn(tab: pane.tab)
     case (.copyDetails, .status):
-        pressCopyDetails(presenter: presenter, now: now, copy: copy)
+        pressCopyDetails(presenter: presenter, now: now, notice: notice, copy: copy)
         effect()
     case (.scanNow, .status):
         pressScanNow(presenter: presenter, scan: effect)
@@ -871,13 +873,21 @@ func pressStatusLine(model: PanelModel) {
     }
 }
 
-/// pressLearnMore is "Learn more" of a message of the status zone: it opens
-/// the status view at the part of the message (`learnMorePart`), whose row
-/// opens and comes into sight (`statusAsk`), also when the view shows
-/// already.
+/// pressLearnMore is "Learn more" of a message of the status zone, a toggle
+/// by `learnMoreCloses`: it closes the status view when the part of the
+/// message (`learnMorePart`) shows there already, and else opens the view at
+/// that part, whose row opens and comes into sight (`statusAsk`), also when
+/// the view shows already. It reads the page of the moment, as the tooltip
+/// of the button does.
 @MainActor
-func pressLearnMore(_ part: HealthPart, model: PanelModel) {
-    model.openStatus(at: part)
+func pressLearnMore(_ part: HealthPart, model: PanelModel, presenter: Presenter) {
+    let closes = learnMoreCloses(
+        part, status: model.status, page: healthPage(presenter.output), scanFailed: presenter.screen.scanFailed)
+    if closes {
+        model.closeStatus()
+    } else {
+        model.openStatus(at: part)
+    }
 }
 
 /// pressStatusRow is a click on a row of the status view that opens: it
@@ -899,21 +909,27 @@ func pressStatusRow(_ row: HealthRow, model: PanelModel, presenter: Presenter) {
 /// statusRevealed is what the pane does once it brought the asked part of
 /// the status view into sight: the rows that show open stay open, and the
 /// asked part is taken in, so a later scan that changes the page moves
-/// nothing and the next ask scrolls again.
+/// nothing and the next ask scrolls again. The view is now where the ask
+/// scrolled it (`statusAsk`, on the same page as the scroll of the pane), also
+/// at the top, so `learnMoreCloses` knows whether the top shows.
 @MainActor
 func statusRevealed(model: PanelModel, presenter: Presenter) {
-    guard let state = model.status, state.asked != nil else { return }
-    model.setStatusRows(
-        statusShownRows(state, page: healthPage(presenter.output), scanFailed: presenter.screen.scanFailed))
+    guard let state = model.status, let asked = state.asked else { return }
+    let page = healthPage(presenter.output)
+    let scanFailed = presenter.screen.scanFailed
+    model.takeStatusAsk(
+        rows: statusShownRows(state, page: page, scanFailed: scanFailed),
+        place: statusAsk(asked, page: page, scanFailed: scanFailed).scroll)
 }
 
 /// pressCopyDetails is "Copy the technical details" of the status view: it
 /// makes the text at the press, with the lines of that moment
 /// (`technicalDetails`), and gives it to `copy`, the clipboard of this Mac in
-/// the app. The text goes nowhere else.
+/// the app. With a notice (the engine is missing) the text names it, as the
+/// view does. The text goes nowhere else.
 @MainActor
-func pressCopyDetails(presenter: Presenter, now: Date, copy: (String) -> Void) {
-    copy(technicalDetails(page: healthPage(presenter.output), screen: presenter.screen, now: now))
+func pressCopyDetails(presenter: Presenter, now: Date, notice: String?, copy: (String) -> Void) {
+    copy(technicalDetails(page: healthPage(presenter.output), screen: presenter.screen, now: now, notice: notice))
 }
 
 /// pressScanNow is "Scan Now" of the status view: it starts a scan through

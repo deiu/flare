@@ -180,8 +180,14 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
     // words on a hovered flaw row.
     try check("ok", P.ok, on: "Copy in the command box", [P.ink1, P.well, P.soft])
     try check("ok", P.ok, on: "hovered Copy in the command box", [P.ink1, P.well, P.softHi])
-    // The tags of a flaw in the updated box in doubt, which is calm.
+    // The tags of a flaw in the updated box in doubt, which is calm. The box
+    // of the facts of the status view is the same ground (`StatusFacts`:
+    // `calmTint` on the pane), so this row also holds the value of
+    // "Vulnerability data" with a red light of the data.
     try check("attack", P.attack, on: "the calm box", [P.ink1, P.calmTint])
+    // The value of "Vulnerability data" in the box of the facts with a
+    // yellow light of the data, and for old data with no light.
+    try check("aging", P.aging, on: "the box of the facts of the status view", [P.ink1, P.calmTint])
     try check("ok", P.ok, on: "the attack box", [P.ink1, P.attackTint])
     try check("ok", P.ok, on: "the calm box", [P.ink1, P.calmTint])
     try check("attack", P.attack, on: "hovered flaw row", [P.ink1, P.hover])
@@ -243,8 +249,9 @@ func theTileOfTheStatusViewHasTheColorOfTheLampAndCanBeSeen(scheme: ColorScheme)
             let lamp = try rgba(tone.lampColor, scheme)
             #expect(tile == lamp, "\(tone): the tile is not the color of the lamp")
         }
-        // The tile is the glyph's color at 17 % over the pane (`StatusTile`).
-        let ground = [Theme.ink1, tone.tileColor.opacity(0.17)]
+        // The tile is the glyph's color at its fill over the pane
+        // (`StatusTile.fillOpacity`).
+        let ground = [Theme.ink1, tone.tileColor.opacity(StatusTile.fillOpacity)]
         let ratio = contrast(try layered(ground + [tone.tileColor], scheme), try layered(ground, scheme))
         #expect(ratio >= 3, "\(tone): the glyph of the tile is \(String(format: "%.2f", ratio)) to 1")
     }

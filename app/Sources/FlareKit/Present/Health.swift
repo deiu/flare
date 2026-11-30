@@ -266,10 +266,15 @@ func feedLine(_ page: HealthPage) -> String? {
 }
 
 /// noOutputWords says, before an output, only what Flare knows, as the
-/// panel's firstScanMessage does (ruling R170): the engine writes a
-/// schema that this app cannot read, the engine said that no scan has
-/// finished on this Mac, or Flare does not know yet.
-func noOutputWords(_ screen: Screen) -> String {
+/// panel's firstScanMessage does (ruling R170): the notice of a bundle with
+/// no engine (`notice`, the only text that names why no scan can run, so it
+/// wins, as it wins in the pane), the engine writes a schema that this app
+/// cannot read, the engine said that no scan has finished on this Mac, or
+/// Flare does not know yet.
+func noOutputWords(_ screen: Screen, notice: String?) -> String {
+    if let notice {
+        return notice
+    }
     if screen.state == .needsUpdate {
         return HealthPage.updateWords
     }
@@ -467,7 +472,8 @@ func freshness(page: HealthPage, laterScanGaveNoOutput: Bool, now: Date) -> Fres
 struct HealthVerdict: Equatable {
     /// The light of R309, or nil when Flare cannot back a color.
     let light: Freshness?
-    /// "Flare is working" or "Flare needs attention".
+    /// "Flare is working" or "Flare needs attention", or, while the first
+    /// scan runs, the title of the first-scan pane (`healthReading`).
     let words: String
     /// The count of the problem rows: "<N> problems. Flare can miss a
     /// recent flaw." under "Flare needs attention", "<N> notes below." under
@@ -702,9 +708,11 @@ func notCheckedRows(
 /// holds the times as ISO dates, the feed source, each problem with its raw
 /// lines, and each not checked input with its reason code, kind and place.
 /// The text goes only to the clipboard of this Mac, by the person's click.
-func technicalDetails(page: HealthPage, screen: Screen, now: Date) -> String {
+/// With a notice (the engine is missing, `notice`), the line of the last
+/// scan names it, as the status view does.
+func technicalDetails(page: HealthPage, screen: Screen, now: Date, notice: String? = nil) -> String {
     let iso = ISO8601DateFormatter()
-    let reading = healthReading(page: page, screen: screen, now: now)
+    let reading = healthReading(page: page, screen: screen, now: now, notice: notice)
     let problems = reading.problems
     let verdict = reading.verdict
     var lines = ["Flare health, \(iso.string(from: now))", "Verdict: \(verdict.words)"]
@@ -715,7 +723,7 @@ func technicalDetails(page: HealthPage, screen: Screen, now: Date) -> String {
         lines.append("Last scan: \(iso.string(from: lastScan))")
         lines.append("Vulnerability data: \(dataAgeWords(page, now: now))")
     } else {
-        lines.append("Last scan: \(noOutputWords(screen))")
+        lines.append("Last scan: \(noOutputWords(screen, notice: notice))")
     }
     let times: [(String, Date?)] = [
         ("Feed published", page.feedGenerated), ("Feed expires", page.feedExpires),
@@ -785,6 +793,9 @@ struct HealthReading: Equatable {
     let page: HealthPage
     let problems: [HealthProblem]
     let verdict: HealthVerdict
+    /// The first scan runs, so the verdict is the quiet words of the first
+    /// scan, and the view adds no words with no output under them.
+    let firstScanRuns: Bool
 }
 
 /// healthReading makes the problem rows and the verdict of `page` on
@@ -793,12 +804,25 @@ struct HealthReading: Equatable {
 /// panel (`statusViewRows`) share, so the three never say different things.
 /// The page is the first step (`healthPage`); a caller with an output makes
 /// it first.
-func healthReading(page: HealthPage, screen: Screen, now: Date) -> HealthReading {
+///
+/// While there is no output and the first scan runs and has not failed
+/// (`firstScanRuns`, the rule of the dim rows of the list), the verdict is
+/// quiet: the words of the first-scan pane (`firstScanMessage`), no light
+/// and no count, because Flare is at work and nothing is wrong yet. Red is
+/// only for the moment before that scan starts, and after it failed (R812,
+/// point 13). A notice (the engine is missing) keeps "Flare needs
+/// attention": no scan can run then.
+func healthReading(page: HealthPage, screen: Screen, now: Date, notice: String? = nil) -> HealthReading {
     let problems = healthProblems(page: page, screen: screen, now: now)
+    if notice == nil, page.lastScan == nil, firstScanRuns(screen) {
+        let message = firstScanMessage(screen)
+        let verdict = HealthVerdict(light: nil, words: message.title, line: message.line)
+        return HealthReading(page: page, problems: problems, verdict: verdict, firstScanRuns: true)
+    }
     let verdict = healthVerdict(
         page: page, problems: problems, laterScanGaveNoOutput: screen.laterScanGaveNoOutput,
         scanFailed: screen.scanFailed, now: now)
-    return HealthReading(page: page, problems: problems, verdict: verdict)
+    return HealthReading(page: page, problems: problems, verdict: verdict, firstScanRuns: false)
 }
 
 // MARK: The status view of the panel
@@ -817,9 +841,22 @@ struct StatusFact: Equatable {
     /// The small line under the label: where the data comes from
     /// (`feedLine`), or nil.
     var note: String? = nil
-    /// The value is warm, because the data is old (`dataIsOld`), so it
-    /// agrees with the light (R263, R318).
-    var warm = false
+    /// The tone of the value, or nil for plain words: the value of
+    /// "Vulnerability data" takes the tone of the light of the data
+    /// (`statusDataTone`), so the fact and the light never differ.
+    var tone: StatusTone? = nil
+}
+
+/// statusDataTone gives the tone of the value of "Vulnerability data": the
+/// tone of the light of the data under the verdict (`light`), red with a red
+/// light and warm with a yellow one, and plain with a green light, so the
+/// fact never says the age in another tone than the light above it. With no
+/// light, the value is warm only for old data (`old`, `dataIsOld`): an
+/// engine that gave no feed date can still give a signed end that has
+/// passed, and old data is never plain (R263, R318).
+func statusDataTone(light: StatusLight?, old: Bool) -> StatusTone? {
+    guard let light else { return old ? .aging : nil }
+    return light.tone == .working ? nil : light.tone
 }
 
 /// StatusItem is one input that Flare did not check, as an open row of
@@ -954,14 +991,23 @@ func statusTileSymbol(_ tone: StatusTone) -> String {
 /// the light of the data, the problem rows with their notes and raw lines,
 /// and the not checked rows with their counts and inputs. Whether "Scan
 /// Now" shows is the bar's (`Presenter.paneBar`, `statusBar`). With no
-/// output there are no facts. There is no "Next scan" row: no data gives a
-/// next scan time (M11).
-func statusViewRows(page: HealthPage, screen: Screen, reason: ScanReasonRecord?, now: Date) -> StatusViewRows {
-    let reading = healthReading(page: page, screen: screen, now: now)
+/// output there are no facts, and the line under the verdict says why
+/// (`noOutputWords`): with a notice its own words, because the head is the
+/// only place of the view that can name the missing engine; while the first
+/// scan runs no line, because its quiet verdict says it. The value of
+/// "Vulnerability data" has the tone of the light (`statusDataTone`). There
+/// is no "Next scan" row: no data gives a next scan time (M11).
+func statusViewRows(
+    page: HealthPage, screen: Screen, reason: ScanReasonRecord?, now: Date, notice: String? = nil
+) -> StatusViewRows {
+    let reading = healthReading(page: page, screen: screen, now: now, notice: notice)
     let verdict = reading.verdict
+    let light = verdict.light.map(statusLight)
     var lines = verdict.line.map { [$0] } ?? []
     if page.lastScan == nil {
-        lines.append(noOutputWords(screen))
+        if !reading.firstScanRuns {
+            lines.append(noOutputWords(screen, notice: notice))
+        }
     } else if showsClearLine(page: page, footerError: screen.footerError, now: now) {
         lines.append(HealthPage.clearWords)
     }
@@ -971,7 +1017,7 @@ func statusViewRows(page: HealthPage, screen: Screen, reason: ScanReasonRecord?,
         facts.append(
             StatusFact(
                 label: "Vulnerability data", value: dataAgeValue(page, now: now), note: feedLine(page),
-                warm: dataIsOld(page, now: now)))
+                tone: statusDataTone(light: light, old: dataIsOld(page, now: now))))
         if let words = reasonWords(reason, lastScan: lastScan) {
             facts.append(StatusFact(label: "Why the last scan ran", value: words))
         }
@@ -988,7 +1034,7 @@ func statusViewRows(page: HealthPage, screen: Screen, reason: ScanReasonRecord?,
     }
     return StatusViewRows(
         verdict: verdict, lines: lines, tone: statusTone(verdict, late: screen.scanIsOverdue(now: now)),
-        light: verdict.light.map(statusLight), facts: facts, problemsHeading: verdict.heading, problems: problems,
+        light: light, facts: facts, problemsHeading: verdict.heading, problems: problems,
         notChecked: notChecked)
 }
 

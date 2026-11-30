@@ -253,8 +253,8 @@ enum PanelList: Equatable {
 /// list wins in every state, because the more menu opens it in every state
 /// (B16) and its back row is the way out. A notice comes next: no scan can
 /// run, so there is no list. The first scan has the dim rows only while it
-/// runs and has not failed, the condition of the turning ring of its tile
-/// (`firstScanTileTurns` with no Reduce motion): dim rows say that a list
+/// runs and has not failed (`firstScanRuns`, the condition of the turning
+/// ring of its tile with no Reduce motion): dim rows say that a list
 /// comes, which is not true after a failure or before the scan starts. In
 /// the all clear state a held result that draws its row (`rows`, the rows
 /// that the list draws, `panelGroups`) keeps the tabs, so the row of a fixed
@@ -264,7 +264,7 @@ func panelList(mode: PanelModel.Mode, screen: Screen, notice: Bool, rows: [Thing
     if mode == .ignored { return .ignored }
     if notice { return .none }
     switch screen.state {
-    case .firstScan: return firstScanTileTurns(screen, reduceMotion: false) ? .placeholder : .none
+    case .firstScan: return firstScanRuns(screen) ? .placeholder : .none
     case .needsUpdate: return .none
     case .allClear: return rows.isEmpty ? .allClear : .updates
     case .things: return .updates

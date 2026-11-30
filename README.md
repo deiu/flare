@@ -170,7 +170,7 @@ If macOS blocks the app, open it from System Settings, Privacy & Security.
    - **Sources:** the data sources, their licenses and the NVD notice.
    - **About:** the version, the update controls of a release build and the contact link.
 
-   The state of Flare itself is not in Settings. To see it, click the status line at the bottom of the list of the panel, or "Learn more" of a message there. The right part of the panel then shows the verdict ("Flare is working" or "Flare needs attention"), the last scan, the age of the vulnerability data, the feed (`Feed: ...`), the problems and what Flare did not check. Under it are "Copy the technical details", and "Scan Now" when a scan can help.
+   The state of Flare itself is not in Settings. To see it, click the status line at the bottom of the list of the panel. When a message shows in its place, click the sentence of the message, or its "Learn more". The right part of the panel then shows the verdict ("Flare is working" or "Flare needs attention"), the last scan, the age of the vulnerability data, the feed (`Feed: ...`), the problems and what Flare did not check. Under it are "Copy the technical details", and "Scan Now" when a scan can help.
 3. macOS asks about notifications on the Notifications page of the welcome window, when you press "Turn On Notifications". No launch asks. While notifications are off, the panel shows "Notifications are off" with a button that asks macOS, or that opens System Settings when you said no to macOS before. Flare records a notification as sent only while macOS allows its notifications.
 
 ## 3. Agent access (MCP)

@@ -13,16 +13,17 @@ import Testing
 
 /// statusView makes the panel of `presenter` with the status view open at
 /// its top, and with the rows `open` open; `store` holds the reasons of the
-/// last scan.
+/// last scan; `notice` is the notice of a bundle with no engine.
 @MainActor
 private func statusView(
-    _ presenter: Presenter, now: Date, open: Set<HealthRow> = [], store: (any ChoiceStore)? = nil
+    _ presenter: Presenter, now: Date, open: Set<HealthRow> = [], store: (any ChoiceStore)? = nil,
+    notice: String? = nil
 ) -> PanelView {
     let model = PanelModel()
     model.openStatus(at: .top)
     if !open.isEmpty { model.setStatusRows(open) }
     var view = PanelView(
-        presenter: presenter, model: model, now: now, scanNow: {}, settings: SettingsNavigation(),
+        presenter: presenter, model: model, now: now, scanNow: {}, notice: notice, settings: SettingsNavigation(),
         reasonStore: store)
     view.exists = { _ in true }
     return view
@@ -39,11 +40,22 @@ private func statusView(
     ("failed fresh", "scan-failed-fresh-data"), ("problems", "problems"), ("long", "long"), ("none", "no-scan"),
     ("publisher", "feed-not-published"), ("publisher and parts", "feed-and-parts"), ("no scan", "no-recent-scan"),
     ("scanning", "no-recent-scan-scanning"), ("expired", "feed-expired"), ("not read", "feed-not-read"),
+    ("first scan", "first-scan"),
 ] as [(String, String)])
 func theStatusViewRenders(output: String, name: String) async throws {
     let (presenter, now) = try healthPresenter(output)
     let open: Set<HealthRow> = output == "long" ? [.problem("errors"), .notChecked("not_in_mapping")] : []
     try await renderPanel(statusView(presenter, now: now, open: open), name: "status-view-\(name)")
+}
+
+// With a notice (the engine is missing), the head of the view names it
+// under "Flare needs attention", and the bar has no "Scan Now".
+@MainActor
+@Test func theStatusViewNamesTheNotice() async throws {
+    let (presenter, now) = try healthPresenter("none")
+    try await renderPanel(
+        statusView(presenter, now: now, notice: noticeWords),
+        name: "status-view-notice")
 }
 
 // A row of the status view opens in place: a problem to its raw lines, and a
@@ -109,7 +121,7 @@ func theStatusViewRenders(output: String, name: String) async throws {
     let shown = await HostedPanel(PanelView(presenter: presenter, model: model, now: now, scanNow: {}))
     await eventually("the top is taken in") { model.status?.asked == nil }
     let top = try await shown.pixels(.pane)
-    pressLearnMore(part, model: model)
+    pressLearnMore(part, model: model, presenter: presenter)
     await shown.turns()
     await eventually("the part is taken in") { model.status?.asked == nil }
     let changed = try await shown.pixels(.pane)
@@ -137,7 +149,7 @@ func theStatusViewRenders(output: String, name: String) async throws {
     model.openStatus(at: .top)
     model.setStatusRows([.problem("errors")])
     let shown = await HostedPanel(PanelView(presenter: presenter, model: model, now: now, scanNow: {}))
-    pressLearnMore(part, model: model)
+    pressLearnMore(part, model: model, presenter: presenter)
     await shown.turns()
     await eventually("the part is taken in") { model.status?.asked == nil }
     let atPart = try await shown.pixels(.pane)
