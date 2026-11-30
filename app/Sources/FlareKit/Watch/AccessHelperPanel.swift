@@ -8,7 +8,9 @@ import SwiftUI
 // drop) are in `AccessHelper.swift`, where the tests reach them with fakes.
 // The curved arrow between the icon and the line shows that the icon, not
 // the panel, is what to drag (R783). No test makes this panel, because a
-// test process must not put a window on the owner's screen.
+// test process must not put a window on the owner's screen; the render test
+// draws only its content view, in a window that never shows. The colors and
+// the type are those of the two-part panel (`PanelTheme`, plan Task 15).
 
 /// HelperWords are the words of the helper (R770).
 enum HelperWords {
@@ -136,20 +138,21 @@ final class HelperPanel: NSPanel, HelperPanelShowing {
 }
 
 /// HelperContent lays out the icon, the line and the close button on a
-/// rounded background.
+/// rounded background. It is internal and not private only so that
+/// `AccessHelperRenderTests` can draw it alone, with no panel on screen.
 @MainActor
-private final class HelperContent: NSView {
+final class HelperContent: NSView {
     init(
         icon: NSImage, bundle: URL, onClose: @escaping @MainActor () -> Void,
         onDragEnd: @escaping @MainActor (_ accepted: Bool) -> Void
     ) {
         super.init(frame: .zero)
-        // A solid window background, as the content of the System Settings
-        // window has, and no blur of what lies behind: the owner saw the
-        // grey blur look out of place under System Settings (owner,
-        // 2026-11-24; R774). The layer rounds the corners for real, and the
-        // thin border and the window shadow set the panel off from what is
-        // behind it.
+        // A solid ground, the ground of the panel's pane, and no blur of
+        // what lies behind: the owner saw the grey blur look out of place
+        // under System Settings (owner, 2026-11-24; R774). The layer rounds
+        // the corners for real, and the hairline that the prototype gives
+        // each floating surface (`--line-2`, as the note of an Ignore has)
+        // and the window shadow set the panel off from what is behind it.
         wantsLayer = true
         layer?.cornerRadius = helperCornerRadius
         layer?.masksToBounds = true
@@ -158,8 +161,12 @@ private final class HelperContent: NSView {
         let iconView = HelperIconView(icon: icon, bundle: bundle, onDragEnd: onDragEnd)
         let arrow = HelperArrowView()
         let label = NSTextField(wrappingLabelWithString: HelperWords.line)
-        label.font = .systemFont(ofSize: 13)
-        label.textColor = .labelColor
+        // The body type of the panel, `PanelTheme.font(.body)`, as an
+        // NSFont: the system font at the same size and the regular weight.
+        label.font = .systemFont(ofSize: PanelTextSize.body.points)
+        // A dynamic color: the field resolves it under its own appearance
+        // each time it draws, so it follows a change of "Appearance".
+        label.textColor = NSColor(PanelTheme.t1)
         label.preferredMaxLayoutWidth = 220
         let close = FirstClickButton(onPress: onClose)
         for view in [iconView, arrow, label, close] as [NSView] {
@@ -200,8 +207,8 @@ private final class HelperContent: NSView {
         // by itself, so the colors are read again under the view's own
         // appearance each time it changes.
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            layer?.borderColor = NSColor.separatorColor.cgColor
+            layer?.backgroundColor = NSColor(PanelTheme.ink1).cgColor
+            layer?.borderColor = NSColor(PanelTheme.line2).cgColor
         }
     }
 }
@@ -246,7 +253,7 @@ private final class HelperArrowView: NSView {
         setAccessibilityElement(false)
         let host = NSHostingView(
             rootView: HelperArrowShape()
-                .stroke(Theme.accent, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                .stroke(PanelTheme.accent, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                 .accessibilityHidden(true))
         host.translatesAutoresizingMaskIntoConstraints = false
         addSubview(host)
@@ -276,7 +283,8 @@ private final class FirstClickButton: NSButton {
         image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: HelperWords.close)
         imagePosition = .imageOnly
         isBordered = false
-        contentTintColor = .secondaryLabelColor
+        // The quiet tone of the panel's icon buttons (`ListHeader.swift`).
+        contentTintColor = NSColor(PanelTheme.t3)
         toolTip = HelperWords.close
         setAccessibilityLabel(HelperWords.close)
         target = self

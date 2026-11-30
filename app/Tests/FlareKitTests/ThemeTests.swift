@@ -17,7 +17,7 @@ import Testing
 
 /// rgba resolves `color` for `scheme` to sRGB red, green, blue and alpha,
 /// each clamped to 0...1. A mix can come out a hair outside the range.
-private func rgba(_ color: Color, _ scheme: ColorScheme) throws -> [Double] {
+func rgba(_ color: Color, _ scheme: ColorScheme) throws -> [Double] {
     var environment = EnvironmentValues()
     environment.colorScheme = scheme
     let resolved = color.resolve(in: environment)
