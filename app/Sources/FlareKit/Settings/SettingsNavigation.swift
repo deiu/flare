@@ -23,10 +23,14 @@ public final class SettingsNavigation: ObservableObject {
     /// Opens the window and brings it to the front (R765). It lives here
     /// because every place that opens Settings and the window's own content
     /// already hold this navigation.
-    public let front = SettingsFront()
+    public let front: SettingsFront
 
-    /// Makes a navigation that starts on `tab`.
-    public init(tab: SettingsTab = .general) {
+    /// Makes a navigation that starts on `tab`. The app gives no front, so
+    /// the real one acts; a test that hosts the Settings content in a window
+    /// gives a front with a fake system and a disabled log, so that the
+    /// anchor's join writes no line to the owner's log.
+    public init(tab: SettingsTab = .general, front: SettingsFront = SettingsFront()) {
         self.tab = tab
+        self.front = front
     }
 }

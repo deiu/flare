@@ -79,10 +79,9 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
 // the welcome window is a "chip or step number" on the pane (and a "hovered
 // small button in the pane"), a Copy in a code block of Settings is a "Copy
 // in the command box"; a plain button in the footer of the welcome window is
-// the "action bar". The group fill of Settings is a macOS color; the drawn
-// controls of Settings have checks of their own on the prototype's group
-// (`calmTint` on `ink1`), which the fill of macOS matches within a step in
-// the pictures.
+// the "action bar". Settings draws the prototype's groups (`calmTint` on
+// `ink1`) and its tab strip (on `ink0`), so every color of words that a
+// group or the strip holds has a row or a check of its own below.
 // `t4` is not here: it is for marks and lines
 // only. Lines and fills are not held to a ratio.
 @MainActor
@@ -148,6 +147,22 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
         // under the pointer.
         ("neutral button in the welcome footer", [P.actionBarFill, P.soft], [P.t2]),
         ("hovered neutral button in the welcome footer", [P.actionBarFill, P.softHi], [P.t1]),
+        // A group of Settings (`SettingsGroup`): the name of a setting, a
+        // sentence, a second line, a footer's words above it and the mail
+        // address of About; a folder row of Code Folders, selected and under
+        // the pointer; a neutral button in a row ("Open Login Items", "Check
+        // for updates", the plus and the minus) and under the pointer; the
+        // mail address under the pointer; a command block with its words and
+        // its lead; its Copy is the "Copy in the command box" above, one
+        // `calmTint` lighter. The name of a group and the footer are on the
+        // page, the "pane" row.
+        ("Settings group", [P.ink1, P.calmTint], all),
+        ("selected folder row in a Settings group", [P.ink1, P.calmTint, P.accentTint], [P.t2]),
+        ("hovered folder row in a Settings group", [P.ink1, P.calmTint, P.hover], [P.t2]),
+        ("neutral button in a Settings group", [P.ink1, P.calmTint, P.soft], [P.t2]),
+        ("hovered neutral button in a Settings group", [P.ink1, P.calmTint, P.softHi], [P.t1]),
+        ("hovered mail address in a Settings group", [P.ink1, P.calmTint, P.accentTint], [P.accent]),
+        ("command block in a Settings group", [P.ink1, P.calmTint, P.well], [P.t1, P.t3]),
     ]
     let names: [(Color, String)] = [(P.t1, "t1"), (P.t2, "t2"), (P.t3, "t3"), (P.accent, "accent")]
     let tones: [(String, Color, Color)] = [
@@ -220,6 +235,17 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
     try check("the digits of the time field", TimeField.digits, on: softControl, group + [P.soft])
     try check("the menu button", menuWords.lit, on: "hovered menu button in a Settings group", group + [P.softHi])
     try check("the selected segment", SegmentWords.color(selected: true), on: "its raised fill", [P.ink3])
+    // The warning glyph of a problem row in a Settings group, a mark that
+    // keeps 4.5 to 1 here, as the words of the same tone.
+    try check("aging", P.aging, on: "Settings group", group)
+    // Each tab of the Settings strip in each of its states, with the colors
+    // read from its look (`SettingsTabLook`): its glyph and its name on its
+    // fill over the strip (`ink0`).
+    for (selected, hovered) in [(true, false), (true, true), (false, true), (false, false)] {
+        let look = SettingsTabLook.of(selected: selected, hovered: hovered)
+        let state = selected ? "selected" : hovered ? "under the pointer" : "at rest"
+        try check("a tab of the Settings strip", look.words.color, on: "its fill \(state)", [P.ink0, look.fill.color])
+    }
     // "Fixed" at the end of a held row, on the list and as the selected row.
     try check("ok", P.ok, on: "selected row", [P.ink0, P.accentTint])
     try check("onAccent", P.onAccent, on: "accent", [P.accent])
@@ -256,6 +282,15 @@ func theMarksOfTheDrawnSwitchCanBeSeen(scheme: ColorScheme) throws {
             try check("the edge of a switch that is \(state), on \(groundName)", ground + [edge.color], on: ground)
         }
         try check("the focus ring on \(groundName)", ground + [FocusRingColor.color], on: ground)
+    }
+    // The focus ring of a tab of the Settings strip lies on the edge of the
+    // pill, inside it (`SettingsTabRing`): its outer side meets the strip,
+    // and its inner side the fill of the pill, of a selected tab or of a tab
+    // under the pointer.
+    for (name, ground) in [
+        ("the strip", [P.ink0]), ("a selected tab", [P.ink0, P.accentTint]), ("a tab under the pointer", [P.ink0, P.hover]),
+    ] {
+        try check("the focus ring of a Settings tab on \(name)", ground + [FocusRingColor.color], on: ground)
     }
     #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
 }

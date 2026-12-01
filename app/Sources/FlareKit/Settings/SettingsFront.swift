@@ -249,7 +249,14 @@ public final class SettingsFront {
                 brings += 1
                 // Once per open, before the first bring only, so that a
                 // later bring never fights a drag of the person.
-                if brings == 1 { self.placeUnderIcon(window) }
+                // The window of the anchor gets its title and its title bar
+                // again, in case SwiftUI set its own when it showed the
+                // window again; a window found another way is not known to
+                // be the Settings content, so only its place is set.
+                if brings == 1 {
+                    if window === self.anchored { dressSettingsWindow(window) }
+                    self.placeUnderIcon(window)
+                }
                 self.log.notice(
                     "bring \(brings, privacy: .public) of window \(window.windowNumber, privacy: .public)")
                 self.lastBringAt = self.system.clock()
@@ -346,7 +353,8 @@ public final class SettingsFront {
     }
 
     /// joined records the window that the anchor joined, or logs that the
-    /// anchor left its window (nil). A window that joins is put under the
+    /// anchor left its window (nil). A window that joins gets its title and
+    /// its title bar (`dressSettingsWindow`), and is put under the
     /// menu bar icon, also with no open (R795): that covers the first show,
     /// also from the "Settings…" item of the app menu, which never calls
     /// `open`. SwiftUI keeps the window after a close, so a later show from
@@ -364,6 +372,7 @@ public final class SettingsFront {
         }
         log.notice("anchor joined window \(window.windowNumber, privacy: .public)")
         anchored = window
+        dressSettingsWindow(window)
         placeUnderIcon(window)
         if inEffect {
             watch(window)
@@ -762,6 +771,36 @@ public struct AppKitSettingsSystem: SettingsFrontSystem {
             self.activate = activate
         }
     }
+}
+
+/// settingsWindowTitle is the title of the Settings window: the words of
+/// the prototype's title bar, and the words that macOS gives the Settings
+/// window of an app with this name.
+public let settingsWindowTitle = "Flare Settings"
+
+/// dressSettingsWindow gives the Settings window its title and a title bar
+/// on the ground of the tab strip (`ink0`), with no line under it, so the
+/// title bar and the strip read as one band with one hairline, the one under
+/// the strip. This differs from the prototype, whose `.titlebar` has a
+/// hairline of its own between it and `.win-tabs` (R832). The title is set
+/// here, so it does not depend on what the scene gives a window with no tab
+/// view.
+///
+/// It uses public AppKit calls only, as the window of "Keep open in a
+/// window" does (`PanelWindowController`): a transparent title bar shows the
+/// window's ground, and that ground is a dynamic color (a `Theme` pair),
+/// which AppKit resolves under the window's appearance each time it draws.
+/// The window takes the appearance of the app (`NSApp.appearance`, the
+/// setting "Appearance"), so the band follows a change while it shows. The
+/// content covers the rest of the ground, so only the title bar shows it.
+/// None of this changes what `SettingsFront` reads of a window (visible, the
+/// level, a panel, a sheet), so the window is found as before (R765).
+@MainActor
+func dressSettingsWindow(_ window: NSWindow) {
+    window.title = settingsWindowTitle
+    window.titlebarAppearsTransparent = true
+    window.backgroundColor = NSColor(Theme.ink0)
+    window.titlebarSeparatorStyle = .none
 }
 
 /// SettingsFrontAnchor is an empty view in the Settings content that tells

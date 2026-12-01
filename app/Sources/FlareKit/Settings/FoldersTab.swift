@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The Code Folders tab of the Settings window (app stages 3 and 4 plan,
-// Task 16; rulings R191, R195 and R199), a grouped form since the redesign
+// Task 16; rulings R191, R195 and R199), a form of groups
 // (R699): the folders whose lock files Flare reads, as a list with a plus
 // (the macOS open panel) and a minus (the selected folder) under it, the
 // standard empty view with no folder, and the next group with the switch
@@ -26,7 +26,7 @@ struct FoldersTab: View {
         // list that can be taller than the pane, so its problem could be
         // below the edge of the window (R660).
         SettingsForm(scrollTo: problemShown) {
-            Section {
+            SettingsGroup {
                 if Self.content(of: model) == .empty {
                     emptyView
                 } else {
@@ -42,7 +42,7 @@ struct FoldersTab: View {
                 // switch (R660).
                 if let problem = model.problem, !model.problemAtSwitch {
                     ProblemLine(problem: problem)
-                        .id("problem-list")
+                        .settingsScrollTarget("problem-list")
                 }
             } footer: {
                 // The first group has no name, so it starts at the same
@@ -50,11 +50,11 @@ struct FoldersTab: View {
                 // says what the folders are for.
                 FormFooter("Flare reads the lock files in these folders to check your dependencies.")
             }
-            Section {
+            SettingsGroup {
                 WorktreesRow(model: model)
                 if let problem = model.problem, model.problemAtSwitch {
                     ProblemLine(problem: problem)
-                        .id("problem-switch")
+                        .settingsScrollTarget("problem-switch")
                 }
             }
         }
@@ -203,7 +203,7 @@ struct FolderRow: View {
         }
         .buttonStyle(.plain)
         .help(folder)
-        // A grouped form on macOS draws no row background of its own, so the
+        // A group draws no selection of its own, so the
         // selection is a rounded fill of the accent tint (the panel's fill
         // of a pressed or selected part), a little wider than the row's
         // words, as System Settings draws a selected row.

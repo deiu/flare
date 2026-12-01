@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The General tab of the Settings window (app stages 3 and 4 plan, Task 14;
-// rulings R193 and R194), a grouped form since R699: the first group has
+// rulings R193 and R194), a form of groups (R699): the first group has
 // Flare's own switch "Notifications" with the macOS state and the button of
 // the popover line under it (Task 10, rulings R198 and R669) and the time of
 // the daily summary; the group "Scanning" has the switch "Scan when
@@ -15,8 +15,8 @@ public let settingsWidth: CGFloat = 480
 /// takes, in points (R738). Each tab is as tall as its content up to this
 /// cap (SettingsTabFrame), so the window fits each tab as a native settings
 /// window does, and a taller content scrolls inside the cap. Sources
-/// reaches it; with the toolbar the window still fits the 800 point high
-/// screen of a 13 inch Mac.
+/// reaches it; with the title bar and the tab strip the window still fits
+/// the 800 point high screen of a 13 inch Mac.
 public let settingsMaxHeight: CGFloat = 580
 
 /// GeneralTab is the first tab of the Settings window.
@@ -64,7 +64,7 @@ struct GeneralTab: View {
             // The first group has no name: its first row is the switch
             // "Notifications", which names it, and the first group of every
             // tab starts at the same place (R731).
-            Section {
+            SettingsGroup {
                 // The switch comes first, because the summary below it
                 // depends on it (R669).
                 if let teller {
@@ -73,7 +73,7 @@ struct GeneralTab: View {
                     SummaryRow(time: pickerTime, switchOn: true)
                 }
             }
-            Section {
+            SettingsGroup {
                 ScanOnChangeRow(store: store, changed: scanOnChange)
                 LoginRows(login: login)
             } header: {
@@ -82,7 +82,7 @@ struct GeneralTab: View {
             // Appearance came after the mockup of the form (R706), so its
             // place is the builder's: a group of its own at the end, where
             // the groups above keep the order of the mockup.
-            Section {
+            SettingsGroup {
                 AppearanceRow(store: store, changed: appearanceChanged)
             }
         }
@@ -268,9 +268,10 @@ struct LoginRows: View {
 
     var body: some View {
         // The switch sits in a labeled row, and not in a Toggle with the
-        // words as its label: a Toggle with one line of words asks a grouped
-        // form for 4 points more on its first layout pass than after it, so
-        // a new tab would first ask for more height than it keeps (R662).
+        // words as its label, so the row has one height on every layout
+        // pass: a Toggle with one line of words can ask for 4 points more on
+        // its first pass than after it, and a new tab would then first ask
+        // for more height than it keeps (R662).
         LabeledContent {
             Toggle("Start Flare at login", isOn: isOn)
                 .labelsHidden()

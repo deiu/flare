@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 // The About tab of the Settings window (owner request of 2026-11-11), a
-// grouped form (R699): the app name and its version, the group "Updates" of
+// form of groups (R699): the app name and its version, the group "Updates" of
 // a release build (R678), and how to reach the author. It runs no engine
 // command, so it shows in every build. It says nothing about a license,
 // because the owner has not chosen one yet.
@@ -16,7 +16,7 @@ struct UpdatesGroup: View {
     @ObservedObject var model: UpdateModel
 
     var body: some View {
-        Section {
+        SettingsGroup {
             HStack {
                 Button(UpdateWords.checkNow) { model.checkNow() }
                     .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
@@ -70,7 +70,7 @@ struct AboutTab: View {
         // life of the app (`isOn` comes from the bundle). A change of the
         // update state only dims the button or moves the switch (R738).
         SettingsForm {
-            Section {
+            SettingsGroup {
                 HStack(alignment: .center, spacing: 12) {
                     if let icon {
                         Image(nsImage: icon)
@@ -93,7 +93,7 @@ struct AboutTab: View {
             if let update, update.isOn {
                 UpdatesGroup(model: update)
             }
-            Section {
+            SettingsGroup {
                 LabeledContent("Made by Andrei Sambra") {
                     // A mailto link opens the person's mail app; the app
                     // itself sends nothing. The help shows the address

@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 // The Agent Access tab of the Settings window (app stages 3 and 4 plan,
-// Task 17; ruling R191; engine design 12.2 to 12.6), a grouped form since
-// the redesign (R699, R700): one switch that turns access on after a dialog
+// Task 17; ruling R191; engine design 12.2 to 12.6), a form of groups
+// (R699, R700): one switch that turns access on after a dialog
 // with the warning and off without one, with its state under it; then the
 // group "Connect an agent" with a menu of the agents, and only the setup of the chosen
 // agent, with one Copy. The model decides what each action runs; this view
@@ -15,7 +15,7 @@ struct AgentTab: View {
 
     var body: some View {
         SettingsForm {
-            Section {
+            SettingsGroup {
                 Toggle(isOn: isOn) {
                     Text("Let agents read what Flare found")
                     FormSubtitle(agentStateLine(isOn: model.on, since: model.since))
@@ -29,14 +29,14 @@ struct AgentTab: View {
                 .disabled(model.busy)
             }
             if let problem = model.problem {
-                Section {
+                SettingsGroup {
                     AgentProblemLine(problem: problem)
                 }
             }
-            Section {
+            SettingsGroup {
                 // A menu and not the segments of the mockup: four equal
                 // segments wide enough for "Codex / ChatGPT" need about 510
-                // points, and a row of the form has about 420, so the
+                // points, and a row of a group has about 410, so the
                 // segments ran past the right edge of the window (builder,
                 // at the port of 2026-11-18). The button has the look of the
                 // soft buttons of the panel; the menu that opens is the

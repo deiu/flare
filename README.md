@@ -163,7 +163,7 @@ If macOS blocks the app, open it from System Settings, Privacy & Security.
 ### First steps in the app
 
 1. At the first launch, the welcome window opens while the first scan runs. Its pages say what Flare checks, let you choose the folders that hold your code, ask about notifications and offer to start Flare at login. The last page also has the agent access switch, which asks you before access goes on. You can skip each page, and "Back" goes to the page before. After it, Flare is in the menu bar. When the first launch is from the disk image, the welcome shows its Login page once more at the first launch from Applications, where start at login works.
-2. Open the Settings window with the more menu (the "…" button) of the panel ("Settings…", or ⌘,). It has five tabs, each a grouped form:
+2. Open the Settings window with the more menu (the "…" button) of the panel ("Settings…", or ⌘,). It has five tabs in a strip at its top; each tab shows its settings in groups:
    - **General:** the switch "Notifications" with the state of macOS notifications, the time of the daily summary, the switch "Scan when something changes" (on: Flare scans when the feed has new data, or when an app, a repo or Docker changes, and once a day; off: once a day and when you press Scan now), start at login, and "Appearance" ("System", "Light" or "Dark").
    - **Code Folders:** the folders that Flare scans for lock files and Dockerfiles, and the switch "Scan Git worktrees".
    - **Agent Access:** turn it on to let your local agent read the results, then pick your agent in "Connect an agent" to see its setup.

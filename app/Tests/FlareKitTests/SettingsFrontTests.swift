@@ -565,6 +565,29 @@ private func placedWindow() -> ShownWindow {
     #expect(window.frame.maxY == point.y)
 }
 
+// The window that the anchor joined gets the title "Flare Settings" and the
+// title bar on the ground of the tab strip at the join, and again at each
+// open, before the first bring, so a title that SwiftUI sets when it shows
+// the window again does not stay. The title must not depend on what the
+// scene gives.
+@MainActor
+@Test func anOpenGivesTheWindowOfTheAnchorItsTitleAndItsTitleBar() async {
+    let window = placedWindow()
+    let system = FakeSettingsSystem()
+    system.shown = [window]
+    let front = SettingsFront(system: system, log: Logger(OSLog.disabled))
+    front.joined(window)
+    #expect(window.title == "Flare Settings")
+    window.title = "Settings"
+    window.titlebarAppearsTransparent = false
+    await front.open {
+        window.shows = true
+    }.value
+    #expect(window.title == "Flare Settings")
+    #expect(window.titlebarAppearsTransparent)
+    #expect(window.titlebarSeparatorStyle == .none)
+}
+
 @MainActor
 @Test func aSecondOpenPutsAMovedWindowBackUnderTheIcon() async {
     let window = placedWindow()

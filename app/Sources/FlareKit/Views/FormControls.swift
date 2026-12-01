@@ -102,9 +102,9 @@ struct SwitchLook: Equatable {
 
 /// FlareSwitchStyle draws every Toggle of Settings and the welcome window
 /// as the drawn switch, with the label at the left and the switch at the
-/// right. The label and the switch sit in a LabeledContent, so a grouped
-/// form lays the row out as it lays out a native switch, and a label that
-/// the caller hides (`labelsHidden()`) leaves the switch alone.
+/// right. The label and the switch sit in a LabeledContent, so a group of
+/// Settings lays the row out as every labeled row (`SettingsRowStyle`), and
+/// a label that the caller hides (`labelsHidden()`) leaves the switch alone.
 ///
 /// VoiceOver reads the row as one native switch with the label and its
 /// state (`accessibilityRepresentation`), so the drawn parts are never read
@@ -190,8 +190,8 @@ private struct SwitchButtonStyle: ButtonStyle {
 
 /// FocusRing is the ring of a drawn control that has the keyboard focus: 2
 /// points of `color`, 2 points outside the control, so it never covers the
-/// control's own colors.
-private struct FocusRing<S: InsettableShape>: View {
+/// control's own colors. The tabs of the Settings strip draw it too.
+struct FocusRing<S: InsettableShape>: View {
     let shape: S
 
     var body: some View {

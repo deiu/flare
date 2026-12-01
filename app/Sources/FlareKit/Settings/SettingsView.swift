@@ -1,7 +1,8 @@
 import SwiftUI
 
 // The Settings window (app stages 3 and 4 plan, Task 14; ruling R193): a
-// SwiftUI Settings scene with one tab per part. The open panel of the code
+// SwiftUI Settings scene with one tab per part, chosen in the drawn tab
+// strip at the top (`SettingsTabStrip`). The open panel of the code
 // folders needs a real window, and the panel closes when another window
 // takes the focus. Task 14 builds General, Task 16 "Code folders" and Task
 // 17 "Agent access". Ruling R420 adds "Sources", and the owner's request of
@@ -59,47 +60,64 @@ public struct SettingsView: View {
     }
 
     public var body: some View {
-        TabView(selection: $navigation.tab) {
-            GeneralTab(
-                store: store, teller: teller, login: login, notificationsButton: notificationsButton,
-                timeChanged: timeChanged, scanOnChange: scanOnChange, appearanceChanged: appearanceChanged
-            )
-            .tabItem { Label("General", systemImage: "gearshape") }
-            .tag(SettingsTab.general)
-            if let folders {
-                FoldersTab(model: folders)
-                    .tabItem { Label("Code Folders", systemImage: "folder") }
-                    .tag(SettingsTab.folders)
-            }
-            if let agent {
-                AgentTab(model: agent)
-                    .tabItem { Label("Agent Access", systemImage: "sparkles") }
-                    .tag(SettingsTab.agent)
-            }
-            // The sources and their licenses show in every build, also one
-            // without the engine: the list is part of the app (R420).
-            SourcesTab()
-                .tabItem { Label("Sources", systemImage: "books.vertical") }
-                .tag(SettingsTab.sources)
-            // About runs no engine command (the version comes from the
-            // bundle), so it shows in every build.
-            AboutTab(update: update)
-                .tabItem { Label("About", systemImage: "info.circle") }
-                .tag(SettingsTab.about)
+        let items = settingsTabItems(selected: navigation.tab, folders: folders != nil, agent: agent != nil)
+        // The drawn strip of the prototype, and the tab that it selects under
+        // it, with the height of `settingsHeights`. The items always hold
+        // one selected tab, because General always shows, so the default
+        // only unwraps the optional and picks no tab of its own.
+        SettingsWindowStack {
+            SettingsTabStrip(items: items) { navigation.tab = $0 }
+            shownTab(items.first(where: \.selected)?.tab ?? .general)
         }
         .frame(width: settingsWidth)
         .background(Theme.ink1)
         // The anchor sits on the root, not in a tab, so a tab change does
-        // not move it, and it records the window for each open (R765).
+        // not move it, and it records the window for each open (R765). The
+        // front also gives that window its title and the ground of its title
+        // bar (`dressSettingsWindow`).
         .background(SettingsFrontAnchor(front: navigation.front))
+        // The scene's own title says the same words, so SwiftUI never sets
+        // another title over the one that the front gives the window.
+        .navigationTitle(settingsWindowTitle)
         // No color scheme is forced here: the window takes the appearance
         // that the setting "Appearance" gives the whole app (R706), and the
         // colors of Theme follow it.
-        // The switches, the segments, the time field and the menu of
-        // "Connect an agent" are drawn with Theme (`Views/FormControls.swift`).
-        // The tint is for what macOS still draws, such as the tab bar and
-        // the menus, so it takes the one accent of the app and not the
-        // system blue (R690; plan of the two-part panel, Task 13).
+        // The strip, the groups, the switches, the segments, the time field
+        // and the menu button of "Connect an agent" are drawn with Theme.
+        // The tint is for what macOS still draws, such as the menus, so it
+        // takes the one accent of the app and not the system blue (R690;
+        // plan of the two-part panel, Task 13).
         .tint(Theme.accent)
+    }
+
+    /// shownTab is the content of `tab`, the tab that `settingsTabItems`
+    /// selects. That rule alone picks General when a tab has no model, so
+    /// Code Folders and Agent Access come here only with their models. The
+    /// view builder still needs each model unwrapped; with no model the
+    /// branch would draw nothing, and it cannot run.
+    @ViewBuilder private func shownTab(_ tab: SettingsTab) -> some View {
+        switch tab {
+        case .general:
+            general
+        case .folders:
+            if let folders { FoldersTab(model: folders) }
+        case .agent:
+            if let agent { AgentTab(model: agent) }
+        case .sources:
+            // The sources and their licenses show in every build, also one
+            // without the engine: the list is part of the app (R420).
+            SourcesTab()
+        case .about:
+            // About runs no engine command (the version comes from the
+            // bundle), so it shows in every build.
+            AboutTab(update: update)
+        }
+    }
+
+    private var general: some View {
+        GeneralTab(
+            store: store, teller: teller, login: login, notificationsButton: notificationsButton,
+            timeChanged: timeChanged, scanOnChange: scanOnChange, appearanceChanged: appearanceChanged
+        )
     }
 }

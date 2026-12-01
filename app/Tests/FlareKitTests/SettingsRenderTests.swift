@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SwiftUI
 import Testing
+import os
 
 @testable import FlareKit
 
@@ -9,7 +10,7 @@ import Testing
 // to 18). As in RenderTests.swift, they write PNG files for a person to read
 // next to the Settings window of the prototype
 // (`docs/design/ui/mockups-2026-11-28/index.html`), and assert only sizes. The time field holds a native
-// picker and the tabs a native form, and ImageRenderer draws a native
+// picker and each tab a native scroll view, and ImageRenderer draws a native
 // control as a placeholder, so these tests draw through an NSHostingView
 // that sits in no window: AppKit draws it, and no window opens on the screen.
 
@@ -34,7 +35,7 @@ private func renderSettings(_ view: some View, name: String, scheme: ColorScheme
     return hosting.bounds.size
 }
 
-// The General tab is a grouped form (R699) with the switch "Notifications"
+// The General tab is a form of groups (R699) with the switch "Notifications"
 // and the macOS state under it (R669), the stored summary time, the switch
 // "Scan when something changes", start at login and the setting
 // "Appearance". The macOS line is quiet when macOS allows Flare's
@@ -134,12 +135,12 @@ private func generalPane(
     #expect(try await height(.denied, false) < allowed - 10)
 }
 
-// Each tab is a grouped form (R699), so a window that gives the General tab
-// less than its height cuts nothing: the form scrolls. The tab is drawn in
+// Each tab is a form of groups in a scroll (R699), so a window that gives
+// the General tab less than its height cuts nothing: the form scrolls. The tab is drawn in
 // both appearances, with the macOS row.
 @MainActor
 @Test(arguments: [ColorScheme.dark, .light])
-func theGeneralTabIsAGroupedForm(scheme: ColorScheme) async throws {
+func theGeneralTabScrollsInAShorterWindow(scheme: ColorScheme) async throws {
     let suffix = scheme == .light ? "light" : "dark"
     let size = try await renderGeneralTab(
         permission: .denied, notifications: true, scheme: scheme, name: "settings-general-form-\(suffix)").size
@@ -273,7 +274,7 @@ func theFoldersTabRenders(stored: [String], refused: Bool, worktrees: Bool, swit
     let after = try await offset()
     #expect(abs(before.now) < 1, "the form did not start at its top: \(before.now)")
     // The problem is the last row, so in view means scrolled to the end, less
-    // the bottom margin of the form (20 points), which may stay below the
+    // the bottom padding of the form (22 points), which may stay below the
     // edge.
     #expect(after.end > 100, "the tab did not reach its cap: \(after.end)")
     #expect(after.now >= after.end - 25, "the form did not scroll to the problem: \(after.now) of \(after.end)")
@@ -394,7 +395,7 @@ func theAgentTabShowsOneAgent(on: Bool, refused: Bool, choice: AgentChoice, name
 // add the row "Open Login Items" for an approval that macOS waits for.
 // Each tab is as tall as its content (R738), so it grows then, and on macOS
 // 15 the window follows it (R676). A window that does not follow must still
-// cut nothing: each tab is one grouped form (R699), which scrolls in what
+// cut nothing: each tab is one form of groups (R699), which scrolls in what
 // the window gives, down to the bottom of the window. Each row shows the tab
 // in a window of its height while the read of the fake engine waits
 // (General: with the login off), then lets the read end, makes the change,
@@ -452,9 +453,14 @@ func aSettingsTabScrollsWhenItGrowsInAWindowThatDoesNotGrow(tab: String, refused
     read.open()
     if tab == "general" {
         // The person asked for start at login in System Settings, and macOS
-        // waits for the approval; the tab reads it again.
+        // waits for the approval; the tab reads it again. The switch of a
+        // drawn group keeps its view, so its knob would move to the new
+        // state in 0.12 s, which no turn of this test lets pass; the change
+        // runs with no animation, so the picture shows the end state.
         control.state = .needsApproval
-        login.refresh()
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { login.refresh() }
     } else if tab == "agent" {
         await eventually("the tab reads the setups") { agent.setup != nil }
         if refused {
@@ -623,6 +629,27 @@ private func hiddenWindow(_ view: NSView) -> NSWindow {
     window.isReleasedWhenClosed = false
     window.contentView = view
     return window
+}
+
+/// firstPassHeight gives the height that a new hosting view of `view` asks
+/// for on its first layout pass, before any of its views appears, so a row
+/// or a layout that answers one height first and another after it settles
+/// (R662, and its later forms R699 and R742) gives a height that differs
+/// from what the window takes after it settles. The host is a subview of
+/// the content of a window that is never shown: the window gives it the
+/// backing scale of its screen (2 on a Retina screen), so its lines of text
+/// fall on the same points as in the window, and the host gets no frame and no layout
+/// pass from the window before `fittingSize` is read. A host that is the
+/// content view of the window would take the window's size, lay out and
+/// settle first, and a host in no window can differ from the window by one
+/// point.
+@MainActor
+private func firstPassHeight(_ view: some View) -> CGFloat {
+    let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+    let window = hiddenWindow(NSView())
+    window.contentView?.addSubview(host)
+    defer { window.contentView = nil }
+    return host.fittingSize.height
 }
 
 /// bitmap draws `view` at its size, writes it to `name`.png and gives the
@@ -816,7 +843,7 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
     var heights: [String: CGFloat] = [:]
     for ((name, tab), seen) in zip(tabs, shown) {
         heights[name] = seen.height
-        let first = NSHostingController(rootView: tab.environment(\.colorScheme, .dark)).view.fittingSize.height
+        let first = firstPassHeight(tab)
         #expect(abs(seen.height - first) < 1, "\(name): the window has \(seen.height) points, the first pass asks for \(first)")
         #expect(seen.height <= settingsMaxHeight + 0.5, "\(name): the window has \(seen.height) points")
         if let scroll = seen.scroll {
@@ -850,9 +877,9 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
 // The first group of every tab starts at the same place (R731), also in a
 // window that is taller than the tab: a window that does not follow the tab
 // (on macOS 15 it follows, R676; macOS 26 and later were not probed) must
-// not center a short tab in it. Each tab is a grouped form (R699) whose
-// first group has no header, so the group starts below the margin of the
-// form, 20 points from the top. Each tab draws in a hosting view of the
+// not center a short tab in it. Each tab is a form of groups (R699) whose
+// first group has no header, so the group starts below the padding of the
+// form, 18 points from the top. Each tab draws in a hosting view of the
 // cap's height that does not size its window, and the first thing that
 // each draws, the box of its first group, is at the same place.
 @MainActor
@@ -928,7 +955,276 @@ func theSettingsWindowTakesTheHeightOfEachTab(restored: CGFloat) async throws {
     control.state = .needsApproval
     login.refresh()
     let grown = await height()
-    let wanted = NSHostingController(rootView: tab.environment(\.colorScheme, .dark)).view.fittingSize.height
+    let wanted = firstPassHeight(tab)
     #expect(grown > before + 20, "the window went from \(before) to \(grown) points")
     #expect(abs(grown - min(wanted, settingsMaxHeight)) < 1, "the window has \(grown) points, the tab asks for \(wanted)")
+}
+
+// MARK: The whole window: the strip, the tab, the height and the title bar
+
+/// SettingsWindowCase is the whole content of the Settings window with every
+/// tab and its models read, as the app makes it. Its front has a disabled
+/// log, so the anchor's join in a test window writes no line to the system
+/// log, and no place, so it moves no window.
+@MainActor
+private struct SettingsWindowCase {
+    let navigation: SettingsNavigation
+    let store = DictStore()
+    let teller: Teller
+    let control = FakeLoginControl(.off)
+    let login: LoginModel
+    let folders: FoldersModel
+    let agent: AgentModel
+
+    init(tab: SettingsTab) async {
+        navigation = SettingsNavigation(tab: tab, front: SettingsFront(log: Logger(OSLog.disabled)))
+        SummaryTime(hour: 18, minute: 30).save(to: store)
+        teller = Teller(notifier: FakeNotifier(.allowed), store: store, clock: TestClock())
+        await teller.refreshPermission()
+        login = LoginModel(control: control, app: URL(filePath: "/tmp/build/Flare.app"), applicationFolders: [])
+        let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/Documents/Projects"])
+        runner.setup = .success(exampleAgentSetup)
+        let engine = URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine")
+        folders = FoldersModel(runner: runner, picker: FakeFolderPicker([]), engine: engine, scanNow: {})
+        await folders.load()
+        agent = AgentModel(runner: runner, confirmer: FakeConfirmer(true), engine: engine)
+        await agent.load()
+    }
+
+    /// The content of the window, as the Settings scene shows it.
+    var view: SettingsView {
+        SettingsView(
+            navigation: navigation, store: store, teller: teller, login: login, folders: folders, agent: agent,
+            notificationsButton: { _ in }, timeChanged: {})
+    }
+
+    /// The tab alone, as SettingsView shows it under the strip.
+    func tab(_ tab: SettingsTab) -> AnyView {
+        switch tab {
+        case .general:
+            AnyView(GeneralTab(store: store, teller: teller, login: login, notificationsButton: { _ in }, timeChanged: {}))
+        case .folders: AnyView(FoldersTab(model: folders))
+        case .agent: AnyView(AgentTab(model: agent))
+        case .sources: AnyView(SourcesTab())
+        case .about: AnyView(AboutTab(update: nil))
+        }
+    }
+
+    /// The strip alone with every tab.
+    var strip: some View {
+        SettingsTabStrip(items: settingsTabItems(selected: navigation.tab, folders: true, agent: true)) { _ in }
+    }
+}
+
+/// The name of a tab in the names of the pictures.
+private func pictureName(_ tab: SettingsTab) -> String {
+    switch tab {
+    case .general: "general"
+    case .folders: "folders"
+    case .agent: "agent"
+    case .sources: "sources"
+    case .about: "about"
+    }
+}
+
+// The whole content of the window, as the prototype's Settings window draws
+// it under its title bar: the strip on the ground of the list column, with
+// the selected tab, and the tab's groups under it, for each of the five
+// tabs in both appearances. The content is as tall as the strip and the tab
+// (`settingsHeights`: the tab's content up to the cap), and the strip has
+// the ground `ink0` at its top, where the title bar meets it.
+@MainActor
+@Test(arguments: [SettingsTab.general, .folders, .agent, .sources, .about])
+func theWindowDrawsEachTabUnderTheStrip(tab: SettingsTab) async throws {
+    for scheme in [ColorScheme.dark, .light] {
+        let shown = await SettingsWindowCase(tab: tab)
+        let name = "settings-window-\(pictureName(tab))\(scheme == .light ? "-light" : "")"
+        let (size, image) = try await renderMeasuredImage(shown.view, name: name, scheme: scheme)
+        #expect(size.width == settingsWidth, "\(name)")
+        let strip = firstPassHeight(shown.strip)
+        let content = firstPassHeight(shown.tab(tab))
+        let want = settingsHeights(strip: strip, tab: content, offered: nil).window
+        #expect(abs(size.height - want) < 1, "\(name): the content is \(size.height) points, the rule says \(want)")
+        // The top left pixel is the ground of the strip, `ink0`, and not the
+        // ground of the tab, `ink1`, each as the same draw draws the token
+        // alone, so the check does not depend on the color space of the draw.
+        let top = try #require(NSBitmapImageRep(cgImage: image).colorAt(x: 2, y: 2))
+        let ink0 = try await drawnGround(Theme.ink0, scheme: scheme)
+        let ink1 = try await drawnGround(Theme.ink1, scheme: scheme)
+        #expect(sameBytes(top, ink0), "\(name): the strip is \(top), ink0 is \(ink0)")
+        #expect(!sameBytes(top, ink1), "\(name): the strip has the ground of the tab")
+    }
+}
+
+/// drawnGround draws a view filled with `color` in `scheme` in a window that
+/// is never shown, as `renderMeasuredImage` draws, and gives the color of its
+/// middle pixel as the draw wrote it.
+@MainActor
+private func drawnGround(_ color: Color, scheme: ColorScheme) async throws -> NSColor {
+    let hosting = NSHostingView(rootView: color.frame(width: 20, height: 20).environment(\.colorScheme, scheme))
+    hosting.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+    let window = hiddenWindow(hosting)
+    defer { window.contentView = nil }
+    for _ in 0..<5 {
+        hosting.layoutSubtreeIfNeeded()
+        hosting.frame.size = hosting.fittingSize
+        await Task.yield()
+    }
+    let rep = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+    hosting.cacheDisplay(in: hosting.bounds, to: rep)
+    let image = try #require(rep.cgImage)
+    return try #require(NSBitmapImageRep(cgImage: image).colorAt(x: 20, y: 20))
+}
+
+/// sameBytes says whether two colors of one draw differ by at most one step
+/// of 255 in each channel, as they are, with no conversion.
+private func sameBytes(_ a: NSColor, _ b: NSColor) -> Bool {
+    abs(a.redComponent - b.redComponent) <= 1.5 / 255 && abs(a.greenComponent - b.greenComponent) <= 1.5 / 255
+        && abs(a.blueComponent - b.blueComponent) <= 1.5 / 255
+}
+
+// The five tabs fit the width of the window in one row, with no name cut:
+// the strip at its own width, each name at its full width, is no wider than
+// the window. It is laid out in a window that is never shown, at the
+// window's scale.
+@MainActor
+@Test func theFiveTabsFitTheWidthOfTheWindow() async throws {
+    let shown = await SettingsWindowCase(tab: .general)
+    let host = NSHostingView(rootView: shown.strip.fixedSize().environment(\.colorScheme, .dark))
+    let window = hiddenWindow(host)
+    defer { window.contentView = nil }
+    let width = host.fittingSize.width
+    #expect(settingsTabItems(selected: .general, folders: true, agent: true).count == 5)
+    #expect(width <= settingsWidth, "the strip needs \(width) points, the window has \(settingsWidth)")
+}
+
+// The focus ring of a tab stays inside the pill of that tab, so it never
+// covers the tab beside it, which is 2 points away. A tab takes the
+// keyboard focus only with keyboard navigation on, which a test cannot turn
+// on in a window that never shows, so the test draws the ring of a tab
+// (`SettingsTabRing`, which the tab draws with the focus) over a pill of the
+// selected tab's look, in both appearances, and compares the drawing with
+// the same pill with no ring: no pixel outside the pill changes, and the
+// ring is drawn.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theFocusRingOfATabStaysInsideTheTab(scheme: ColorScheme) async throws {
+    let pill = CGRect(x: 10, y: 10, width: 90, height: 26)
+    func draw(ring: Bool) async throws -> NSBitmapImageRep {
+        let tab = RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.accentTint)
+            .frame(width: pill.width, height: pill.height)
+            .overlay { if ring { SettingsTabRing() } }
+            .padding(pill.minX)
+            .background(Theme.ink0)
+        let host = NSHostingView(rootView: tab.environment(\.colorScheme, scheme))
+        host.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+        let window = hiddenWindow(host)
+        defer { window.contentView = nil }
+        host.frame.size = NSSize(width: pill.width + 2 * pill.minX, height: pill.height + 2 * pill.minY)
+        for _ in 0..<5 {
+            host.layoutSubtreeIfNeeded()
+            await Task.yield()
+        }
+        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        return rep
+    }
+    let plain = try await draw(ring: false)
+    let ringed = try await draw(ring: true)
+    let a = try #require(plain.bitmapData)
+    let b = try #require(ringed.bitmapData)
+    let scale = CGFloat(plain.pixelsWide) / (pill.width + 2 * pill.minX)
+    let pixel = plain.bitsPerPixel / 8
+    var outside = 0
+    var inside = 0
+    for row in 0..<plain.pixelsHigh {
+        for column in 0..<plain.pixelsWide {
+            let at = row * plain.bytesPerRow + column * pixel
+            let changed = (0..<pixel).contains { abs(Int(a[at + $0]) - Int(b[at + $0])) > 4 }
+            guard changed else { continue }
+            let point = CGPoint(x: (CGFloat(column) + 0.5) / scale, y: (CGFloat(row) + 0.5) / scale)
+            if pill.contains(point) { inside += 1 } else { outside += 1 }
+        }
+    }
+    #expect(outside == 0, "the ring changes \(outside) pixels outside the tab")
+    #expect(inside > 0, "the ring is not drawn")
+}
+
+// The window takes the height of the strip and of each tab under it
+// (`settingsHeights`) as the person moves through the tabs and as a tab
+// grows. The content shows in a window that sizes as the SwiftUI Settings
+// window does (its content's minimum and maximum, R676) and is never shown;
+// a tab change is a change of the navigation, as a click on the strip makes
+// it. The General tab grows at the end: macOS starts to wait for the
+// approval of the login item, and the row "Open Login Items" shows.
+@MainActor
+@Test func theWindowTakesTheStripAndEachTabWhenTheTabChangesOrGrows() async throws {
+    let shown = await SettingsWindowCase(tab: .general)
+    let controller = NSHostingController(rootView: shown.view.environment(\.colorScheme, .dark))
+    controller.sizingOptions = [.minSize, .maxSize]
+    let window = NSWindow(
+        contentRect: NSRect(x: 100, y: 200, width: settingsWidth, height: 100),
+        styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentViewController = controller
+    defer { window.contentViewController = nil }
+    func settle() async {
+        for _ in 0..<20 {
+            window.layoutIfNeeded()
+            await Task.yield()
+        }
+    }
+    await settle()
+    let strip = firstPassHeight(shown.strip)
+    var heights: [CGFloat] = []
+    for tab in [SettingsTab.general, .folders, .agent, .sources, .about, .general] {
+        shown.navigation.tab = tab
+        await settle()
+        let height = window.contentLayoutRect.height
+        let want = settingsHeights(strip: strip, tab: firstPassHeight(shown.tab(tab)), offered: nil).window
+        #expect(abs(height - want) < 1, "\(tab): the window has \(height) points, the rule says \(want)")
+        heights.append(height)
+    }
+    // The tabs differ, so each change of a tab changed the window.
+    #expect(Set(heights).count >= 4, "\(heights)")
+    let before = window.contentLayoutRect.height
+    shown.control.state = .needsApproval
+    shown.login.refresh()
+    await settle()
+    #expect(window.contentLayoutRect.height > before + 20, "the window did not follow the tab that grew")
+}
+
+// The window has the title "Flare Settings" (the prototype's words) and a
+// title bar on the ground of the strip, with no line under it: the front
+// gives the window that the anchor joins its title and its title bar
+// (`dressSettingsWindow`). The ground resolves to `ink0` in each appearance,
+// so it follows a change of "Appearance" while the window shows.
+@MainActor
+@Test func theWindowHasItsTitleAndTheGroundOfTheStrip() async throws {
+    let shown = await SettingsWindowCase(tab: .general)
+    let controller = NSHostingController(rootView: shown.view)
+    let window = NSWindow(
+        contentRect: NSRect(x: 100, y: 200, width: settingsWidth, height: 300),
+        styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.title = "Settings"
+    window.contentViewController = controller
+    defer { window.contentViewController = nil }
+    for _ in 0..<20 {
+        window.layoutIfNeeded()
+        await Task.yield()
+    }
+    #expect(window.title == "Flare Settings")
+    #expect(window.titlebarAppearsTransparent)
+    #expect(window.titlebarSeparatorStyle == .none)
+    for (name, scheme) in [(NSAppearance.Name.aqua, ColorScheme.light), (.darkAqua, .dark)] {
+        var ground: NSColor?
+        NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+            ground = window.backgroundColor.usingColorSpace(.sRGB)
+        }
+        let got = try #require(ground)
+        let want = try rgba(Theme.ink0, scheme)
+        let have = [got.redComponent, got.greenComponent, got.blueComponent].map(Double.init)
+        #expect(zip(have, want).allSatisfy { abs($0 - $1) < 0.01 }, "\(name.rawValue): \(have)")
+    }
 }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The Sources tab of the Settings window (ruling R420), a grouped form as
+// The Sources tab of the Settings window (ruling R420), a form of groups as
 // every tab (R699): the sources of the vulnerability data in short form,
 // with what Flare takes, the license and the credit of each, the NVD notice
 // word for word and the line that points to the full notice in the feed.
@@ -13,7 +13,7 @@ struct SourcesTab: View {
         // The list is taller than a 13 inch screen, so the form scrolls in
         // the cap of the Settings window (R738).
         SettingsForm {
-            Section {
+            SettingsGroup {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Data sources")
                         .font(Theme.font(.body, .medium))
@@ -34,7 +34,7 @@ struct SourcesTab: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Section {
+            SettingsGroup {
                 ForEach(DataSources.all, id: \.name) { source in
                     SourceRow(source: source)
                 }

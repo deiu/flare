@@ -1,10 +1,12 @@
 import SwiftUI
 
-// The height of a tab of the Settings window (R738, which changes R731).
-// Each tab is as tall as its content, up to settingsMaxHeight, so the window
-// fits each tab as a native settings window does. A tab whose content is
-// taller scrolls inside the cap. Every tab is a grouped form (R699) in this
-// frame: SettingsForm, at the end of this file.
+// The height of a tab of the Settings window (R738, which changes R731) and
+// of the window's content. Each tab is as tall as its content, up to
+// settingsMaxHeight, so the window fits each tab as a native settings window
+// does. A tab whose content is taller scrolls inside the cap. The window's
+// content is the tab strip and the tab under it (`settingsHeights`, the one
+// rule, and `SettingsWindowStack`). Every tab is a form of drawn groups in
+// this frame: SettingsForm and SettingsGroup, at the end of this file.
 
 /// SettingsTabFrame is the frame of every tab of the Settings window: the
 /// width of the window, the outer padding above and below the rows, and a
@@ -15,8 +17,8 @@ import SwiftUI
 /// leave under the cap.
 struct SettingsTabFrame<Content: View>: View {
     /// The padding above and below the rows. SettingsForm gives 0, because
-    /// a grouped form has its own margin above its first group and below
-    /// its last.
+    /// the form has its own padding above its first group and below its
+    /// last.
     var padding: CGFloat = 8
     @ViewBuilder let content: () -> Content
 
@@ -74,10 +76,9 @@ struct SettingsTabStack: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? settingsWidth
         let full = heights(width: width, room: maxHeight, subviews: subviews).reduce(0, +)
-        guard let offered = proposal.height, offered > 0, offered.isFinite else {
-            return CGSize(width: width, height: full)
-        }
-        return CGSize(width: width, height: offered)
+        // The rule of the window with no strip: a tab drawn alone answers as
+        // the window's content answers.
+        return CGSize(width: width, height: settingsHeights(strip: 0, tab: full, offered: proposal.height).window)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -110,18 +111,91 @@ struct SettingsTabStack: Layout {
     }
 }
 
-/// SettingsForm is a tab of the Settings window as a standard grouped form
-/// (R699), in the frame of every tab (R738). The form is the one row of the
-/// frame that scrolls, so the tab is as tall as the form's content up to
-/// settingsMaxHeight, and a longer form scrolls inside the cap. A grouped
-/// form scrolls by itself on macOS, and asked for its ideal height (a width
-/// and no height) it answers the height of its rows, which the frame takes.
-/// The frame has no padding of its own: the form has its own margin above
-/// the first group, so the first group starts at the same place in every
-/// tab (R731).
+/// SettingsHeights is the height of the content of the Settings window and
+/// the height that the tab under the strip gets.
+struct SettingsHeights: Equatable {
+    let window: CGFloat
+    let tab: CGFloat
+}
+
+/// settingsHeights is the one rule of the height of the Settings window's
+/// content: the strip, with the tab under it.
+///
+/// With no offer of a height (an offer of 0, of infinity or none), the
+/// content is the height of the strip plus the height of the tab's content,
+/// at most the strip plus settingsMaxHeight, up to a whole point, and the
+/// tab gets its content's height up to the cap. The window of the Settings
+/// scene asks its content for its minimum (an offer of 0) and its maximum
+/// (an offer of infinity) and takes a height between them (R676), so both
+/// answers are this height, and the window takes it at each tab and each
+/// change of a tab. A tab
+/// drawn alone answers by this rule with no strip (SettingsTabStack), so it
+/// keeps the rule of R738.
+///
+/// Any other offer is the height that the window really has. The content
+/// takes it, the strip stays at the top, and the tab gets what is left under
+/// the strip, so a window that does not follow the tab cuts no row: the tab
+/// scrolls in what it gets (R296), from its top (R731).
+func settingsHeights(strip: CGFloat, tab: CGFloat, offered: CGFloat?) -> SettingsHeights {
+    let shown = min(tab, settingsMaxHeight)
+    guard let offered, offered > 0, offered.isFinite else {
+        // Up to a whole point: the window takes whole points, and a window
+        // that kept the part of a point under the content would scroll the
+        // tab by that part.
+        return SettingsHeights(window: (strip + shown).rounded(.up), tab: shown)
+    }
+    return SettingsHeights(window: offered, tab: max(offered - strip, 0))
+}
+
+/// SettingsWindowStack is the content of the Settings window: the tab strip
+/// (the first subview) at the top at its own height, and the tab (the second)
+/// under it, with the heights of `settingsHeights`. It is a layout and not a
+/// VStack, because a VStack gives two rows that both take an offer a share
+/// that depends on its own order of asking, and the strip must never give
+/// up a point.
+struct SettingsWindowStack: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? settingsWidth
+        let (strip, tab) = ideal(width: width, subviews: subviews)
+        return CGSize(width: width, height: settingsHeights(strip: strip, tab: tab, offered: proposal.height).window)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        assert(subviews.count == 2, "the Settings window holds the strip and one tab")
+        let (strip, tab) = ideal(width: bounds.width, subviews: subviews)
+        let heights = settingsHeights(strip: strip, tab: tab, offered: bounds.height)
+        subviews.first?.place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: strip))
+        subviews.last?.place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY + strip), anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: heights.tab))
+    }
+
+    /// ideal gives the height that the strip and the tab ask for at `width`
+    /// with no offer of a height: the strip's own height, and the tab's
+    /// content up to the cap.
+    private func ideal(width: CGFloat, subviews: Subviews) -> (strip: CGFloat, tab: CGFloat) {
+        let offer = ProposedViewSize(width: width, height: nil)
+        let strip = subviews.count > 1 ? subviews[0].sizeThatFits(offer).height : 0
+        let tab = subviews.last?.sizeThatFits(offer).height ?? 0
+        return (strip, tab)
+    }
+}
+
+/// SettingsForm is a tab of the Settings window: the drawn groups of the
+/// prototype's `.form` (SettingsGroup) in a scroll, in the frame of every
+/// tab (R738). The scroll is the one row of the frame that scrolls, so the
+/// tab is as tall as its groups up to settingsMaxHeight, and a longer tab
+/// scrolls inside the cap. A ScrollView asked for its ideal height (a width
+/// and no height) answers the height of its content, which the frame takes.
+/// The page has the prototype's padding, 18 points above the first group,
+/// 20 at the sides and 22 under the last, and 14 points between the groups,
+/// so the first group starts at the same place in every tab (R731).
 struct SettingsForm<Content: View>: View {
     /// The ID of a row that the form brings into view when it shows and
-    /// when the ID changes, or nil.
+    /// when the ID changes, or nil. The row names it with
+    /// `settingsScrollTarget`, not with `id`.
     var scrollTo: AnyHashable?
     let content: () -> Content
 
@@ -132,45 +206,159 @@ struct SettingsForm<Content: View>: View {
 
     var body: some View {
         SettingsTabFrame(padding: 0) {
-            // The reader adds no layout of its own, so the form keeps its
-            // ideal height (R662). It wraps the form, and the mark of the
+            // The reader adds no layout of its own, so the scroll keeps its
+            // ideal height (R662). It wraps the scroll, and the mark of the
             // scroll row is on the reader, because the stack reads the mark
-            // of its direct subview only. With no anchor the form moves only
-            // as far as it must, so a row already in sight stays put.
+            // of its direct subview only. With no anchor the scroll moves
+            // only as far as it must, so a row already in sight stays put.
             ScrollViewReader { proxy in
-                Form {
-                    content()
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        content()
+                    }
+                    .padding(.top, 18)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 22)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .formStyle(.grouped)
-                // The form's own font is the font of a row's label: 13
-                // points, medium (the prototype's `.frow .lab b`, weight
-                // 560; plan M23). The string label of a LabeledContent
-                // takes it with no change of the control.
-                // Every other text of a form (a sentence, a path, a help
-                // line) sets its own font, and so does a glyph, which would
-                // else take the medium weight and look heavier than the
-                // same glyph in the panel.
-                .font(Theme.font(.body, .medium))
-                // The form draws on the ground of the window (the
-                // prototype's `.win`, `ink1`), as the panel's pane does, and
-                // not on the system's window color. The groups keep the
-                // native fill of the grouped form: the grouped form
-                // ignored `listRowBackground` in the render tests (a try on
-                // the form, a section and a row drew the same pixels, plan
-                // Task 13), and the native fill is within a few steps of
-                // the prototype's `calm-tint` on this ground.
-                .scrollContentBackground(.hidden)
-                // Every switch of every tab is the drawn switch of the
-                // prototype (`FlareSwitchStyle`), not the macOS switch.
-                .toggleStyle(.flareSwitch)
                 .onChange(of: scrollTo, initial: true) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }
             }
             .settingsScroll()
         }
+        // The font of the page is the font of a row's label: 13 points,
+        // medium (the prototype's `.frow .lab b`, weight 560; plan M23). The
+        // name of a setting in a LabeledContent or a Toggle takes it. Every
+        // other text (a sentence, a path, a help line) sets its own font,
+        // and so does a glyph, which would else take the medium weight and
+        // look heavier than the same glyph in the panel.
+        .font(Theme.font(.body, .medium))
+        // Every row with a label and a control is laid out as the
+        // prototype's `.frow` (SettingsRowStyle).
+        .labeledContentStyle(SettingsRowStyle())
+        // Every switch of every tab is the drawn switch of the prototype
+        // (`FlareSwitchStyle`), not the macOS switch.
+        .toggleStyle(.flareSwitch)
+        // The page draws on the ground of the window (the prototype's
+        // `.win`, `ink1`), as the panel's pane does.
         .background(Theme.ink1)
         .foregroundStyle(Theme.t1)
+    }
+}
+
+/// SettingsGroup is one group of a Settings tab, the prototype's `.group`:
+/// a box with the fill `calmTint`, a `line` hairline inside its edge and a
+/// radius of 10. Each row has 11 by 14 points around it, as `.frow`, and a
+/// `line` hairline lies between two rows, across the whole box. The group
+/// draws the hairlines itself from the rows that its content gives, so a row
+/// that shows only in some states (a problem, a line of macOS) gets its
+/// hairline with it, and a row that gives no view gets none. The name of the
+/// group (`FormHeader`) is above the box and its footer (`FormFooter`) under
+/// it, 6 points apart, at the left edge of the box.
+///
+/// It takes the arguments of a SwiftUI Section (the rows, a header and a
+/// footer), so a tab reads as a form of sections.
+struct SettingsGroup<Rows: View, Header: View, Footer: View>: View {
+    let rows: Rows
+    let header: Header
+    let footer: Footer
+
+    init(
+        @ViewBuilder content: () -> Rows, @ViewBuilder header: () -> Header, @ViewBuilder footer: () -> Footer
+    ) {
+        rows = content()
+        self.header = header()
+        self.footer = footer()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            header
+            VStack(alignment: .leading, spacing: 0) {
+                Group(subviews: rows) { subviews in
+                    ForEach(subviews) { row in
+                        if row.id != subviews.first?.id {
+                            Rectangle().fill(Theme.line).frame(height: 1)
+                        }
+                        let padded = row
+                            .padding(.vertical, 11)
+                            .padding(.horizontal, 14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        // The scroll of the form finds an ID only when it is
+                        // set here: an `id` inside a row that this group
+                        // takes apart is not seen by a ScrollViewReader.
+                        if let id = row.containerValues.settingsScrollID {
+                            padded.id(id)
+                        } else {
+                            padded
+                        }
+                    }
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.calmTint))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line))
+            footer
+        }
+    }
+}
+
+extension ContainerValues {
+    /// The ID of a row of a SettingsGroup that its form can scroll to
+    /// (`SettingsForm.scrollTo`), or nil.
+    @Entry var settingsScrollID: AnyHashable? = nil
+}
+
+extension View {
+    /// settingsScrollTarget names a row of a SettingsGroup with `id`, so its
+    /// form can bring the row into view (`SettingsForm.scrollTo`).
+    func settingsScrollTarget(_ id: some Hashable) -> some View {
+        containerValue(\.settingsScrollID, AnyHashable(id))
+    }
+}
+
+extension SettingsGroup where Header == EmptyView, Footer == EmptyView {
+    /// Makes a group with no name and no footer.
+    init(@ViewBuilder content: () -> Rows) {
+        self.init(content: content, header: { EmptyView() }, footer: { EmptyView() })
+    }
+}
+
+extension SettingsGroup where Footer == EmptyView {
+    /// Makes a group with a name and no footer.
+    init(@ViewBuilder content: () -> Rows, @ViewBuilder header: () -> Header) {
+        self.init(content: content, header: header, footer: { EmptyView() })
+    }
+}
+
+extension SettingsGroup where Header == EmptyView {
+    /// Makes a group with a footer and no name.
+    init(@ViewBuilder content: () -> Rows, @ViewBuilder footer: () -> Footer) {
+        self.init(content: content, header: { EmptyView() }, footer: footer)
+    }
+}
+
+/// SettingsRowStyle lays out a row with a label and a control as the
+/// prototype's `.frow`: the label at the left, its lines stacked 2 points
+/// apart and as wide as the row allows, and the control at the right, 12
+/// points from it, both centered on one line. A LabeledContent outside a
+/// Form does not push its control to the right by itself, so every tab sets
+/// this style (SettingsForm); the welcome window keeps its own rows.
+///
+/// The control side takes the automatic style again: a switch with
+/// `labelsHidden()` sits in a LabeledContent of its own (FlareSwitchStyle),
+/// and the automatic style hides that label, so the name of a row never
+/// shows twice.
+struct SettingsRowStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                configuration.label
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            configuration.content
+                .labeledContentStyle(.automatic)
+        }
     }
 }
 
@@ -193,7 +381,7 @@ struct FormHeader: View {
 
 /// FormFooter is the line under a group of a Settings form: a fact that the
 /// rows do not say. It starts at the left edge of the group, as the mockup
-/// draws it, and not at the right, where macOS puts a footer.
+/// draws it.
 struct FormFooter: View {
     let words: String
 
