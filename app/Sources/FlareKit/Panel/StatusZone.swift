@@ -50,9 +50,10 @@ struct StatusZone: View {
     /// action bar, so the two hairlines at the bottom of the panel line up.
     static let lineHeight: CGFloat = ActionBar.height
     /// The height of the scan words above the box of a message: the 40 of
-    /// the prototype's `.q-foot`, because that line is not the zone's only
+    /// the prototype's `.q-foot`, which the no-code row has too
+    /// (`noCodeRowOwnHeight`), because that line is not the zone's only
     /// line and lines up with nothing.
-    static let wordsAboveHeight: CGFloat = 40
+    static let wordsAboveHeight: CGFloat = noCodeRowOwnHeight
 
     var body: some View {
         if let line {
@@ -275,14 +276,23 @@ private struct TextButton: View {
     }
 }
 
-/// StatusZoneSlot draws the status zone from the state that it observes:
+/// StatusZoneSlot makes the status zone from the state that it observes:
 /// the permission of the teller, the wait of a Docker launch and the check
 /// after "Open Settings". Each is optional and a property wrapper cannot
 /// be, so each is read only when it is given. Each level hands the next one
 /// the value that it read, never a closure that reads it: SwiftUI skips the
 /// body of a view whose stored values did not change, and a closure that
 /// reads looks the same each time.
-struct StatusZoneSlot: View {
+///
+/// The slot gives `content` the line that it decided and the zone that
+/// draws it, and `content` places the zone. The list column wraps the zone
+/// and reads the same line for the height of its no-code row
+/// (`noCodeRowHeight`), so the row never follows a line that the zone does
+/// not draw, and the rule of the line runs once. The list column is inside
+/// the levels of the slot, so the three controllers must stay given or not
+/// given for the life of the content: one that came or went later would make
+/// the list column again, and its scroll place and its search with it.
+struct StatusZoneSlot<Content: View>: View {
     let teller: Teller?
     let dockerLaunch: DockerLaunch?
     let chromeAccess: ChromeAccessCheck?
@@ -295,6 +305,8 @@ struct StatusZoneSlot: View {
     /// (`StatusInputs.learnMoreClosesView`). It is a value, as every input
     /// of the slot is.
     let status: StatusViewState?
+    /// What the slot draws, given the line (nil for none) and the zone.
+    @ViewBuilder let content: (StatusLine?, StatusZone) -> Content
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.panelReduceMotion) private var renderReduceMotion
 
@@ -309,12 +321,14 @@ struct StatusZoneSlot: View {
                     let line = inputs.line(
                         notifications: notifications, dockerStarting: starting, chromeChecking: checking,
                         reduceMotion: reduceMotion)
-                    StatusZone(
-                        line: line, act: act, press: press, pressed: status != nil,
-                        learnMoreCloses: inputs.learnMoreClosesView(line, status: status),
-                        reduceMotion: reduceMotion,
-                        scanWordsAbove: statusScanWordsAbove(
-                            line: line, scanning: inputs.screen.scanning, reduceMotion: reduceMotion))
+                    content(
+                        line,
+                        StatusZone(
+                            line: line, act: act, press: press, pressed: status != nil,
+                            learnMoreCloses: inputs.learnMoreClosesView(line, status: status),
+                            reduceMotion: reduceMotion,
+                            scanWordsAbove: statusScanWordsAbove(
+                                line: line, scanning: inputs.screen.scanning, reduceMotion: reduceMotion)))
                 }
             }
         }

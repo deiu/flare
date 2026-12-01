@@ -97,6 +97,23 @@ func statusScanWordsAbove(line: StatusLine?, scanning: Bool, reduceMotion: Bool)
     return scanning && reduceMotion
 }
 
+/// The least height of the row "Flare checks no code yet." while a line or
+/// a box of the status zone shows under it: the 40 points of a row of the
+/// prototype's `.q-foot`.
+let noCodeRowOwnHeight: CGFloat = 40
+
+/// noCodeRowHeight gives the least height of the row "Flare checks no
+/// code yet." from what the status zone shows under it. With no line the
+/// row is the last block of the list column, so it is as high as the action
+/// bar of the pane (`ActionBar.height`), and its hairline and the hairline
+/// of the bar are one line across the panel, as a zone of one line is
+/// (R833). Under a line or a box the zone is the last block and holds that
+/// line itself, so the row keeps its own height. It is a least height,
+/// because the sentence of the row can take a second line.
+func noCodeRowHeight(zone line: StatusLine?) -> CGFloat {
+    line == nil ? ActionBar.height : noCodeRowOwnHeight
+}
+
 /// statusTone gives the color of the lamp from the verdict as the Health
 /// tab draws it (doubt-means-not-sure): red for "Flare needs attention" or
 /// a red light; warm for a yellow light; green for a green light; and no

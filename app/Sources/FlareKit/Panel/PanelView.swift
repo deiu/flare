@@ -197,56 +197,63 @@ public struct PanelView: View {
                     settings: { openSettingsInFront() }, quit: quit))
         }
         return HStack(spacing: 0) {
-            ListColumn(
-                presenter: presenter, model: model, sight: sight, held: held,
-                checks: checks, ignore: ignore, noCodeFolders: noCodeFolders, addFolders: showFolders,
-                update: update,
-                installUpdate: installUpdate, scanNow: scanNow,
-                menu: PanelMenuActions(
-                    settings: { openSettingsInFront() }, ignored: model.showIgnored,
-                    status: { pressStatusItem(model: model) },
-                    surface: panelSurfaceItem(on: surface, canMove: moveSurface != nil),
-                    move: { target in
-                        // The move takes this hosting view out of its window,
-                        // and "Back to the menu bar" closes that window. The
-                        // action of a menu item runs while AppKit still ends
-                        // the tracking of the menu, which gives the key state
-                        // back to the window that opened the menu and ends
-                        // the hover of the "…" button. So the move runs one
-                        // turn of the main actor later, after the tracking
-                        // ended. It is here, where the item gets its action,
-                        // because the menu is this view's: every surface and
-                        // every caller of `moveSurface` gets the same order.
-                        Task { @MainActor in moveSurface?(target) }
-                    }, quit: quit),
-                now: now,
-                query: Binding(
-                    get: { model.search?.query ?? "" }, set: { typeSearch($0, model: model, presenter: presenter) }),
-                searchFocused: $searchFocused,
-                toggleSearch: { pressSearchButton(sight: sight, model: model) },
-                key: perform,
-                submit: {
-                    // The field sends a request only while it has the focus
-                    // and the search shows; a new request drops the old one.
-                    // The sight is made now, not taken from the last draw: a
-                    // letter typed just before Return has changed the
-                    // preview already, and the request must name it.
-                    submitTokens += 1
-                    let pressed = presenter.panelSight(
-                        model: model, held: checks?.held, notice: notice != nil, searchFocused: searchFocused)
-                    submit = panelSubmitRequest(sight: pressed, token: submitTokens)
-                },
-                footer: StatusZoneSlot(
-                    teller: teller, dockerLaunch: dockerLaunch, chromeAccess: chromeAccess,
-                    inputs: StatusInputs(
-                        screen: screen, mode: model.mode, notice: notice != nil,
-                        canLaunchDocker: dockerLaunch != nil && dockerApp != nil, canOpenChrome: chromeAccess != nil,
-                        output: presenter.output, now: now),
-                    act: statusAct,
-                    // The line opens and closes the status view of the pane
-                    // (plan Task 11), and looks pressed while it shows.
-                    press: { pressStatusLine(model: model) }, status: model.status)
-            )
+            // The slot decides the line of the status zone once and gives
+            // it with the zone to the list column, so the no-code row takes
+            // its height from the line that the zone draws under it.
+            StatusZoneSlot(
+                teller: teller, dockerLaunch: dockerLaunch, chromeAccess: chromeAccess,
+                inputs: StatusInputs(
+                    screen: screen, mode: model.mode, notice: notice != nil,
+                    canLaunchDocker: dockerLaunch != nil && dockerApp != nil, canOpenChrome: chromeAccess != nil,
+                    output: presenter.output, now: now),
+                act: statusAct,
+                // The line opens and closes the status view of the pane
+                // (plan Task 11), and looks pressed while it shows.
+                press: { pressStatusLine(model: model) }, status: model.status
+            ) { line, zone in
+                ListColumn(
+                    presenter: presenter, model: model, sight: sight, held: held,
+                    checks: checks, ignore: ignore, noCodeFolders: noCodeFolders,
+                    noCodeRowHeight: noCodeRowHeight(zone: line), addFolders: showFolders,
+                    update: update,
+                    installUpdate: installUpdate, scanNow: scanNow,
+                    menu: PanelMenuActions(
+                        settings: { openSettingsInFront() }, ignored: model.showIgnored,
+                        status: { pressStatusItem(model: model) },
+                        surface: panelSurfaceItem(on: surface, canMove: moveSurface != nil),
+                        move: { target in
+                            // The move takes this hosting view out of its window,
+                            // and "Back to the menu bar" closes that window. The
+                            // action of a menu item runs while AppKit still ends
+                            // the tracking of the menu, which gives the key state
+                            // back to the window that opened the menu and ends
+                            // the hover of the "…" button. So the move runs one
+                            // turn of the main actor later, after the tracking
+                            // ended. It is here, where the item gets its action,
+                            // because the menu is this view's: every surface and
+                            // every caller of `moveSurface` gets the same order.
+                            Task { @MainActor in moveSurface?(target) }
+                        }, quit: quit),
+                    now: now,
+                    query: Binding(
+                        get: { model.search?.query ?? "" },
+                        set: { typeSearch($0, model: model, presenter: presenter) }),
+                    searchFocused: $searchFocused,
+                    toggleSearch: { pressSearchButton(sight: sight, model: model) },
+                    key: perform,
+                    submit: {
+                        // The field sends a request only while it has the focus
+                        // and the search shows; a new request drops the old one.
+                        // The sight is made now, not taken from the last draw: a
+                        // letter typed just before Return has changed the
+                        // preview already, and the request must name it.
+                        submitTokens += 1
+                        let pressed = presenter.panelSight(
+                            model: model, held: checks?.held, notice: notice != nil, searchFocused: searchFocused)
+                        submit = panelSubmitRequest(sight: pressed, token: submitTokens)
+                    },
+                    footer: zone)
+            }
             .frame(width: surface.listWidth)
             Pane(
                 presenter: presenter, model: model, sight: sight.pane,

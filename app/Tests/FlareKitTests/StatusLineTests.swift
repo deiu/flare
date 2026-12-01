@@ -120,6 +120,21 @@ func theScanWordsShowAboveAMessageOnlyWithReduceMotion(
     #expect(statusScanWordsAbove(line: line, scanning: scanning, reduceMotion: reduceMotion) == want, "\(row)")
 }
 
+// The no-code row is as high as the action bar only while the zone shows
+// nothing, because then the row is the last block of the list column and its
+// hairline must be the line of the bar. Under any line or box it keeps its
+// own height, and the zone holds the line of the bar.
+@Test(arguments: [
+    ("no line: the row is as high as the bar", nil, ActionBar.height),
+    ("a lamp: the row keeps its height", StatusLine.lamp(tone: .aging, words: HealthVerdict.attention),
+     noCodeRowOwnHeight),
+    ("the scan words: the row keeps its height", StatusLine.scanning, noCodeRowOwnHeight),
+    ("a message: the row keeps its height", docker, noCodeRowOwnHeight),
+] as [(String, StatusLine?, CGFloat)])
+func theNoCodeRowMeetsTheBarOnlyWhenTheZoneShowsNothing(row: String, line: StatusLine?, want: CGFloat) {
+    #expect(noCodeRowHeight(zone: line) == want, "\(row)")
+}
+
 // The verdict reads every input that Flare did not check, so the line asks
 // for it only when the lamp decides: never under a message, with a notice
 // or an engine that needs an update, or for the scan words of the first

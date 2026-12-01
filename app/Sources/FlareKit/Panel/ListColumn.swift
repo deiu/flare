@@ -6,17 +6,19 @@ import SwiftUI
 // and the groups of the shown tab, or the results of the search by tab; the
 // Ignored list with its back row; the dim rows of the first scan; the all
 // clear list with "Fixed lately"; or nothing. The status zone
-// (`StatusZoneSlot`) ends the column in every state, and draws nothing while
-// Flare works fine. The numbers are those of style.css: a header of 50
-// points, a search field of 30, tabs of 28 points in a soft track, group
-// headings of 28 points, rows of 36 points. The rows scroll inside the fixed
+// (`StatusZone`, which the `StatusZoneSlot` around the column gives) ends
+// the column in every state, and draws nothing while Flare works fine. The
+// numbers are those of style.css: a header of 50 points, a search field of
+// 30, tabs of 28 points in a soft track, group headings of 28 points, rows
+// of 36 points. The rows scroll inside the fixed
 // height of the panel and fade at an edge past which they continue
 // (`scrollEdgeFade`), whose margins of 12 and 18 points stand in for the
 // prototype's padding of 6 and 10; the no-code row stays under them, above
 // the status zone (B12).
 
 /// ListColumn is the left part of the panel. `Footer` is the status zone,
-/// which the root makes, because it reads the controllers of the root.
+/// which the slot around the column makes (`StatusZoneSlot`), because it
+/// reads the controllers of the root.
 struct ListColumn<Footer: View>: View {
     @ObservedObject var presenter: Presenter
     @ObservedObject var model: PanelModel
@@ -32,6 +34,10 @@ struct ListColumn<Footer: View>: View {
     /// True when the list ends with the row "Flare checks no code yet."
     /// (`showsNoCodeRow`, which the app reads).
     let noCodeFolders: Bool
+    /// The least height of the no-code row (`noCodeRowHeight`), from the
+    /// line that the status zone under it shows. The slot that draws the
+    /// zone gives it, so the row and the zone read the same line.
+    let noCodeRowHeight: CGFloat
     /// Opens the Folders tab of Settings, for "Add folders…".
     let addFolders: () -> Void
     /// The version of a ready update of Flare, or nil.
@@ -83,12 +89,12 @@ struct ListColumn<Footer: View>: View {
                     Spacer(minLength: 0)
                 }
                 if noCodeFolders {
-                    PanelNoCodeRow(add: addFolders)
+                    PanelNoCodeRow(add: addFolders, height: noCodeRowHeight)
                 }
             case .allClear:
                 allClear
                 if noCodeFolders {
-                    PanelNoCodeRow(add: addFolders)
+                    PanelNoCodeRow(add: addFolders, height: noCodeRowHeight)
                 }
             case .placeholder:
                 PlaceholderRows()
@@ -612,6 +618,8 @@ private struct PanelIgnoredLink: View {
 private struct PanelNoCodeRow: View {
     /// Opens the Folders tab of the Settings window.
     let add: () -> Void
+    /// The least height of the row (`noCodeRowHeight`).
+    let height: CGFloat
 
     var body: some View {
         HStack(spacing: 8) {
@@ -634,7 +642,7 @@ private struct PanelNoCodeRow: View {
         .padding(.leading, 16)
         .padding(.trailing, 12)
         .padding(.vertical, 8)
-        .frame(minHeight: 40)
+        .frame(minHeight: height)
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.line).frame(height: 1)
         }

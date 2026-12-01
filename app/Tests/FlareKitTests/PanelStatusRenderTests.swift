@@ -150,6 +150,56 @@ func theHairlineOfTheZoneMeetsTheHairlineOfTheBar(scheme: ColorScheme) async thr
     #expect(bar == height - ActionBar.height)
 }
 
+// The no-code row and the action bar share one line too. With no status
+// line the row is the last block of the list column and its hairline is the
+// line of the bar; under the warm lamp the zone holds that line, and the row
+// above it keeps its own height, as it does over the box of a message. All
+// clear has no action bar in the pane, so there the line is where the bar of
+// every other pane starts. The pictures of the warm lamp are
+// `panel-<list>-no-code-late`.
+@MainActor
+@Test(arguments: [("list", true), ("all-clear", false)])
+func theNoCodeRowMeetsTheLineOfTheBar(list: String, updates: Bool) async throws {
+    let output = try updates ? statusOutput() : statusOutput([])
+    let (fine, fineNow) = shown(output)
+    let (late, lateNow) = shown(output, after: 25 * 3600)
+    #expect(fine.screen.state == (updates ? .things : .allClear))
+    let teller = await tellerWith(.denied)
+    for scheme in [ColorScheme.dark, .light] {
+        let hosted = await HostedPanel(panel(fine, now: fineNow, noCodeFolders: true), scheme: scheme)
+        let picture = try await hosted.image()
+        let height = hosted.size.height
+        let line = height - ActionBar.height
+        let row = try #require(hairlineY(picture, x: 4, from: height - 120, to: height), "no hairline over the row")
+        #expect(row == line, "\(scheme): the row starts \(line - row) over the line of the bar")
+        if updates {
+            #expect(hairlineY(picture, x: Theme.listWidth + 4, from: height - 120, to: height) == line)
+        }
+
+        let lateHosted = await HostedPanel(panel(late, now: lateNow, noCodeFolders: true), scheme: scheme)
+        let latePicture = try await lateHosted.image()
+        let lateRow = try #require(
+            hairlineY(latePicture, x: 4, from: height - 140, to: height), "no hairline over the row")
+        let zone = try #require(
+            hairlineY(latePicture, x: 4, from: lateRow + 2, to: height), "no hairline over the zone")
+        #expect(zone == line, "\(scheme): the zone starts \(line - zone) over the line of the bar")
+        #expect(zone - lateRow == noCodeRowOwnHeight, "\(scheme): the row is \(zone - lateRow) high")
+
+        // The message comes from the teller, which only the slot observes,
+        // so the row must read the line of the slot to see the box under it.
+        let boxHosted = await HostedPanel(
+            panel(fine, now: fineNow, teller: teller, noCodeFolders: true), scheme: scheme)
+        let boxPicture = try await boxHosted.image()
+        let boxRow = try #require(
+            hairlineY(boxPicture, x: 4, from: height - 200, to: height), "no hairline over the row")
+        let box = try #require(
+            hairlineY(boxPicture, x: 4, from: boxRow + 2, to: height), "no hairline over the box")
+        #expect(box < line, "\(scheme): the box of the message is not higher than the bar")
+        #expect(box - boxRow == noCodeRowOwnHeight, "\(scheme): the row over the box is \(box - boxRow) high")
+    }
+    try await renderPanel(panel(late, now: lateNow, noCodeFolders: true), name: "\(list)-no-code-late")
+}
+
 // MARK: The messages
 
 // The box of a message grows with its sentence, with its button under it:
