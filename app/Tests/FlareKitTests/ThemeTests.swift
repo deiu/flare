@@ -79,8 +79,11 @@ private func contrast(_ a: [Double], _ b: [Double]) -> Double {
 // the welcome window is a "chip or step number" on the pane (and a "hovered
 // small button in the pane"), a Copy in a code block of Settings is a "Copy
 // in the command box"; a plain button in the footer of the welcome window is
-// the "action bar". The group fill of Settings is a macOS color and has no
-// row. `t4` is not here: it is for marks and lines
+// the "action bar". The group fill of Settings is a macOS color; the drawn
+// controls of Settings have checks of their own on the prototype's group
+// (`calmTint` on `ink1`), which the fill of macOS matches within a step in
+// the pictures.
+// `t4` is not here: it is for marks and lines
 // only. Lines and fills are not held to a ratio.
 @MainActor
 @Test(arguments: [ColorScheme.light, .dark])
@@ -201,10 +204,59 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
     try check("critical", P.critical, on: "a folder box", [P.ink1, P.calmTint])
     try check("accentHi", P.accentHi, on: "a folder box", [P.ink1, P.calmTint])
     try check("attack", P.attack, on: "the number of a remove step", [P.ink1, P.calmTint, P.attackTint])
+    // The drawn controls of a Settings group (`Views/FormControls.swift`),
+    // on the prototype's group (`calmTint` on `ink1`). Each color is read
+    // from the code that draws it, and is checked here whatever token it
+    // is, so a later change of one to a color that fails is caught: the
+    // words of a segment that is not selected, of the menu button of
+    // "Connect an agent" and the digits of the time field on `soft`; the
+    // menu button under the pointer on `softHi`; the selected segment on its
+    // raised fill (`RaisedSegment`, the opaque `ink3`).
+    let group = [P.ink1, P.calmTint]
+    let menuWords = FlareButtonStyle.Look.neutral.words
+    let softControl = "soft control in a Settings group"
+    try check("a segment that is not selected", SegmentWords.color(selected: false), on: softControl, group + [P.soft])
+    try check("the menu button", menuWords.rest, on: softControl, group + [P.soft])
+    try check("the digits of the time field", TimeField.digits, on: softControl, group + [P.soft])
+    try check("the menu button", menuWords.lit, on: "hovered menu button in a Settings group", group + [P.softHi])
+    try check("the selected segment", SegmentWords.color(selected: true), on: "its raised fill", [P.ink3])
     // "Fixed" at the end of a held row, on the list and as the selected row.
     try check("ok", P.ok, on: "selected row", [P.ink0, P.accentTint])
     try check("onAccent", P.onAccent, on: "accent", [P.accent])
     try check("onAccent", P.onAccent, on: "hovered accent", [P.accentHi])
+    #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
+}
+
+// The drawn switch (`SwitchLook`) is the only sign of its state, so its marks
+// keep 3 to 1, the ratio of a mark (WCAG 1.4.11), in both schemes: the knob
+// on its track, and the outer edge of the switch (its ring, or else its
+// track) on the ground around it. The grounds: a Settings group (the
+// prototype's `calmTint` on `ink1`) and a box of the welcome window
+// (`well`). The focus ring, in the accent, keeps 3 to 1 on the same grounds.
+// A disabled switch is not held to a ratio, as WCAG does not hold it.
+@MainActor
+@Test(arguments: [ColorScheme.light, .dark])
+func theMarksOfTheDrawnSwitchCanBeSeen(scheme: ColorScheme) throws {
+    let P = Theme.self
+    let grounds: [(String, [Color])] = [("Settings group", [P.ink1, P.calmTint]), ("welcome box", [P.ink1, P.well])]
+    var failures: [String] = []
+    func check(_ name: String, _ top: [Color], on bottom: [Color]) throws {
+        let ratio = contrast(try layered(top, scheme), try layered(bottom, scheme))
+        if ratio < 3 {
+            failures.append("\(name): \(String(format: "%.2f", ratio)) < 3")
+        }
+    }
+    for (groundName, ground) in grounds {
+        for isOn in [true, false] {
+            let look = SwitchLook.of(isOn: isOn, isEnabled: true)
+            let state = isOn ? "on" : "off"
+            let track = ground + [look.track.color]
+            try check("the knob of a switch that is \(state), on \(groundName)", track + [look.knob.color], on: track)
+            let edge = look.ring ?? look.track
+            try check("the edge of a switch that is \(state), on \(groundName)", ground + [edge.color], on: ground)
+        }
+        try check("the focus ring on \(groundName)", ground + [FocusRingColor.color], on: ground)
+    }
     #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
 }
 

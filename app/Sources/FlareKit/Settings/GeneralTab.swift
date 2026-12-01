@@ -151,20 +151,20 @@ struct SummaryRow: View {
     var macOSAllows = true
 
     var body: some View {
-        // The native picker follows the Mac's choice of a 12 or 24 hour
-        // clock, and takes typed digits and the arrow keys, so any minute is
-        // quick to set (ruling R194). It shows and sets the time in GMT, as
-        // the picker date is made (see SummaryTime.pickerDate), so no time
-        // zone or daylight saving change can move the hour that the person
-        // sees.
-        DatePicker(selection: time, displayedComponents: .hourAndMinute) {
+        // The drawn field holds the macOS picker, which follows the Mac's
+        // choice of a 12 or 24 hour clock and takes typed digits and the
+        // arrow keys, so any minute is quick to set (ruling R194). It shows
+        // and sets the time in GMT, as the picker date is made (see
+        // SummaryTime.pickerDate), so no time zone or daylight saving change
+        // can move the hour that the person sees.
+        LabeledContent {
+            TimeField(selection: time, calendar: SummaryTime.pickerCalendar, label: "Daily summary at")
+        } label: {
             Text("Daily summary at")
                 .foregroundStyle(switchOn ? Theme.t1 : Theme.t3)
+                .nameReadByTheControl()
             FormSubtitle(line)
         }
-        .datePickerStyle(.stepperField)
-        .environment(\.timeZone, SummaryTime.pickerCalendar.timeZone)
-        .environment(\.calendar, SummaryTime.pickerCalendar)
         .disabled(!switchOn)
     }
 
@@ -276,6 +276,7 @@ struct LoginRows: View {
                 .labelsHidden()
         } label: {
             Text("Start Flare at login")
+                .nameReadByTheControl()
             if let message = login.message {
                 FormSubtitle(message)
             }
@@ -350,12 +351,13 @@ struct AppearanceRow: View {
     }
 
     var body: some View {
-        Picker("Appearance", selection: binding) {
-            ForEach(AppearanceChoice.allCases, id: \.self) { choice in
-                Text(choice.title).tag(choice)
-            }
+        LabeledContent {
+            SegmentedChoice(
+                label: "Appearance", choices: AppearanceChoice.allCases, words: \.title, selection: binding)
+        } label: {
+            Text("Appearance")
+                .nameReadByTheControl()
         }
-        .pickerStyle(.segmented)
     }
 
     /// binding saves a new choice and applies it; a set to the same choice

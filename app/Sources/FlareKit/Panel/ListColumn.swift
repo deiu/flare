@@ -432,9 +432,7 @@ private struct PanelTabBar: View {
             .frame(height: 28)
             .background {
                 if isShown {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Theme.ink3)
-                        .shadow(color: Theme.segShadow, radius: 1, y: 1)
+                    RaisedSegment(radius: 7)
                 }
             }
             .contentShape(Rectangle())

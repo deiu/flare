@@ -93,11 +93,13 @@ public struct SettingsView: View {
         // not move it, and it records the window for each open (R765).
         .background(SettingsFrontAnchor(front: navigation.front))
         // No color scheme is forced here: the window takes the appearance
-        // that the setting "Appearance" gives the whole app (R706), and its
-        // native controls and the colors of Theme follow it.
-        // The native controls (switches, the picker) take the one accent
-        // of the app and not the system blue (R690; plan of the two-part
-        // panel, Task 13).
+        // that the setting "Appearance" gives the whole app (R706), and the
+        // colors of Theme follow it.
+        // The switches, the segments, the time field and the menu of
+        // "Connect an agent" are drawn with Theme (`Views/FormControls.swift`).
+        // The tint is for what macOS still draws, such as the tab bar and
+        // the menus, so it takes the one accent of the app and not the
+        // system blue (R690; plan of the two-part panel, Task 13).
         .tint(Theme.accent)
     }
 }

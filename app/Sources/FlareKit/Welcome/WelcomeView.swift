@@ -305,7 +305,7 @@ private struct WelcomeIntroPage: View {
 }
 
 /// WelcomeCodePage is page 2 (spec 6.2): the folders that may hold code,
-/// each with a checkbox, and the folder picker.
+/// each with a switch, and the folder picker.
 private struct WelcomeCodePage: View {
     @ObservedObject var model: WelcomeModel
 
@@ -347,7 +347,7 @@ private struct WelcomeCodePage: View {
     }
 }
 
-/// WelcomeCodeRow is one folder of the code page: a checkbox, the path with
+/// WelcomeCodeRow is one folder of the code page: a switch, the path with
 /// `~` for the home folder and the count of its Git repos. A folder under
 /// Documents, Desktop or Downloads says that macOS will ask (spec 6.2).
 private struct WelcomeCodeRow: View {
@@ -355,8 +355,9 @@ private struct WelcomeCodeRow: View {
     let toggle: () -> Void
 
     var body: some View {
-        // The whole row is the label of the checkbox, so a click on the
-        // path or the count selects it too.
+        // The whole row is the label of the switch, and a click on the
+        // path or the count selects the row too, so the row is one large
+        // target in a list of folders.
         Toggle(isOn: Binding(get: { row.selected }, set: { _ in toggle() })) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
@@ -384,9 +385,10 @@ private struct WelcomeCodeRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: toggle)
         }
-        .toggleStyle(.checkbox)
-        .tint(Theme.accent)
+        .toggleStyle(.flareSwitch)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
     }
@@ -429,14 +431,14 @@ private struct WelcomeLoginPage: View {
                 LabeledContent {
                     Toggle("Start Flare at login", isOn: $model.startAtLogin)
                         .labelsHidden()
-                        .toggleStyle(.switch)
-                        .tint(Theme.accent)
+                        .toggleStyle(.flareSwitch)
                         .disabled(!model.loginAvailable)
                 } label: {
                     Text("Start Flare at login")
                         .font(Theme.font(.body, .medium))
                         .foregroundStyle(Theme.t1)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .nameReadByTheControl()
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -544,14 +546,14 @@ private struct WelcomeAgentSwitch: View {
             LabeledContent {
                 Toggle("Let agents read what Flare found", isOn: isOn)
                     .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(Theme.accent)
+                    .toggleStyle(.flareSwitch)
                     .disabled(agent.busy)
             } label: {
                 Text("Let agents read what Flare found")
                     .font(Theme.font(.body, .medium))
                     .foregroundStyle(Theme.t1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .nameReadByTheControl()
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)

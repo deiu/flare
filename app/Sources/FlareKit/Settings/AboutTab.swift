@@ -27,9 +27,12 @@ struct UpdatesGroup: View {
             // A labeled row and not a bare Toggle, as the login switch of
             // the General tab, so the row has one height on every layout pass
             // (R662).
-            LabeledContent(UpdateWords.automatic) {
+            LabeledContent {
                 Toggle(UpdateWords.automatic, isOn: $model.automaticallyChecks)
                     .labelsHidden()
+            } label: {
+                Text(UpdateWords.automatic)
+                    .nameReadByTheControl()
             }
         } header: {
             FormHeader("Updates")

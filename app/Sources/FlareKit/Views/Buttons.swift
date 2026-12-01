@@ -122,8 +122,9 @@ struct ButtonWords {
 // would hit. One rule decides the fill (ButtonFill.of) and one modifier draws
 // it (HoverFill), for the buttons of FlareButtonStyle and for the buttons
 // that draw their own label in the plain style of SwiftUI: the folder row of
-// the Code Folders tab, the mail address of the About tab and
-// `ShowMoreButton` of a code block. The buttons of `Panel/` keep their own
+// the Code Folders tab, the mail address of the About tab,
+// `ShowMoreButton` of a code block and the menu button of "Connect an agent"
+// (`menuButtonLook`). The buttons of `Panel/` keep their own
 // hover state. The fill is a background, so it never changes the size of a
 // button, and it never shows on a disabled button.
 

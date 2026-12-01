@@ -5,7 +5,7 @@ import SwiftUI
 // Task 17; ruling R191; engine design 12.2 to 12.6), a grouped form since
 // the redesign (R699, R700): one switch that turns access on after a dialog
 // with the warning and off without one, with its state under it; then the
-// group "Connect an agent" with a picker, and only the setup of the chosen
+// group "Connect an agent" with a menu of the agents, and only the setup of the chosen
 // agent, with one Copy. The model decides what each action runs; this view
 // only shows it.
 
@@ -34,19 +34,39 @@ struct AgentTab: View {
                 }
             }
             Section {
-                // A pop-up menu and not the segments of the mockup: four
-                // equal segments wide enough for "Codex / ChatGPT" need about
-                // 510 points, and a row of the form has about 420, so the
+                // A menu and not the segments of the mockup: four equal
+                // segments wide enough for "Codex / ChatGPT" need about 510
+                // points, and a row of the form has about 420, so the
                 // segments ran past the right edge of the window (builder,
-                // at the port of 2026-11-18).
-                Picker("Agent", selection: $model.choice) {
-                    ForEach(AgentChoice.allCases, id: \.self) { choice in
-                        Text(choice.title).tag(choice)
+                // at the port of 2026-11-18). The button has the look of the
+                // soft buttons of the panel; the menu that opens is the
+                // macOS menu, whose inline picker marks the chosen agent.
+                LabeledContent {
+                    Menu {
+                        Picker("Agent", selection: $model.choice) {
+                            ForEach(AgentChoice.allCases, id: \.self) { choice in
+                                Text(choice.title).tag(choice)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                    } label: {
+                        MenuButtonLabel(words: model.choice.title)
                     }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .menuButtonLook()
+                    // VoiceOver reads the group header's words for the menu,
+                    // and the chosen agent as its value, as it read the
+                    // pop-up button.
+                    .accessibilityLabel("Connect an agent")
+                    .accessibilityValue(model.choice.title)
+                } label: {
+                    Text("Agent")
+                        .nameReadByTheControl()
                 }
-                .pickerStyle(.menu)
-                // VoiceOver reads the group header's words for the picker.
-                .accessibilityLabel("Connect an agent")
                 SetupRows(model: model)
             } header: {
                 FormHeader("Connect an agent")
@@ -140,7 +160,7 @@ private struct AgentProblemLine: View {
     }
 }
 
-/// SetupRows are the rows under the picker: for Claude Desktop its words and
+/// SetupRows are the rows under the menu of the agents: for Claude Desktop its words and
 /// its button, for another agent the line that says where the text goes and
 /// the text with one Copy. The setup shows in both states of the switch,
 /// because the person can set up the agent before access goes on; the MCP

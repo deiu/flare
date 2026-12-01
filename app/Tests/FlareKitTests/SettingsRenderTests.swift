@@ -8,10 +8,10 @@ import Testing
 // The render tests of the Settings window (app stages 3 and 4 plan, Tasks 14
 // to 18). As in RenderTests.swift, they write PNG files for a person to read
 // next to the Settings window of the prototype
-// (`docs/design/ui/mockups-2026-11-28/index.html`), and assert only sizes. The window's controls are native
-// (the time picker), and ImageRenderer draws a native control as a
-// placeholder, so these tests draw through an NSHostingView that sits in no
-// window: AppKit draws it, and no window opens on the screen.
+// (`docs/design/ui/mockups-2026-11-28/index.html`), and assert only sizes. The time field holds a native
+// picker and the tabs a native form, and ImageRenderer draws a native
+// control as a placeholder, so these tests draw through an NSHostingView
+// that sits in no window: AppKit draws it, and no window opens on the screen.
 
 private let settingsRenders = renderFolder()
 
@@ -93,7 +93,7 @@ private func renderGeneralTab(
 }
 
 /// generalPane makes the General tab with the given states, with the
-/// accent that the Settings window gives its switches (R690).
+/// accent that the Settings window gives what macOS still draws (R690).
 @MainActor
 private func generalPane(
     permission: NotifyPermission, notifications: Bool, login: LoginState = .off, failedOutside: Bool = false,
@@ -361,6 +361,29 @@ func theAgentTabShowsOneAgent(on: Bool, refused: Bool, choice: AgentChoice, name
     hosting.layoutSubtreeIfNeeded()
     let right = drawnRight(try bitmap(of: hosting, name: "\(name)-margin"), of: hosting)
     #expect(right <= settingsWidth - 10, "\(name): the groups are drawn up to \(right) points")
+}
+
+// While the dialog of "Turn on" shows, the agent switch is disabled
+// (`AgentModel.busy`), so the tab draws a disabled switch that is off, in
+// both appearances, for a person to read next to the enabled one. The dim
+// itself is measured in `aDisabledSwitchIsDimmedOnce`.
+@MainActor
+@Test func theAgentTabDrawsItsSwitchDisabledWhileTheDialogShows() async throws {
+    let dialog = Gate()
+    defer { dialog.open() }
+    let runner = FakeSettingsRunner(stored: [])
+    runner.setup = .success(exampleAgentSetup)
+    let model = AgentModel(
+        runner: runner, confirmer: FakeConfirmer(false, gate: dialog),
+        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"))
+    await model.load()
+    Task { await model.turnOn() }
+    await eventually("the dialog shows") { model.busy }
+    let tab = AgentTab(model: model).tint(Theme.accent)
+    let size = try renderSettings(tab, name: "settings-agent-busy")
+    _ = try renderSettings(tab, name: "settings-agent-busy-light", scheme: .light)
+    #expect(size.width == settingsWidth)
+    #expect(model.busy && !model.on)
 }
 
 // The Agent access tab was once cut off at the bottom until a second tab

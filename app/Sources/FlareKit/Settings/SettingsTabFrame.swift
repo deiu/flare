@@ -144,8 +144,8 @@ struct SettingsForm<Content: View>: View {
                 .formStyle(.grouped)
                 // The form's own font is the font of a row's label: 13
                 // points, medium (the prototype's `.frow .lab b`, weight
-                // 560; plan M23). The string labels of a Picker and of a
-                // LabeledContent take it with no change of the control.
+                // 560; plan M23). The string label of a LabeledContent
+                // takes it with no change of the control.
                 // Every other text of a form (a sentence, a path, a help
                 // line) sets its own font, and so does a glyph, which would
                 // else take the medium weight and look heavier than the
@@ -160,6 +160,9 @@ struct SettingsForm<Content: View>: View {
                 // Task 13), and the native fill is within a few steps of
                 // the prototype's `calm-tint` on this ground.
                 .scrollContentBackground(.hidden)
+                // Every switch of every tab is the drawn switch of the
+                // prototype (`FlareSwitchStyle`), not the macOS switch.
+                .toggleStyle(.flareSwitch)
                 .onChange(of: scrollTo, initial: true) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }

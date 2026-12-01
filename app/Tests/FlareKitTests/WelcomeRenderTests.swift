@@ -7,18 +7,19 @@ import Testing
 
 // The render tests of the welcome window (welcome design, sections 5 and 6).
 // As the other render tests, they write PNG files for a person to read and
-// assert only sizes. The pages hold native controls (the checkboxes, the
-// login switch) and a scroll view, which ImageRenderer draws as placeholders
-// or not at all, so these tests draw through a hosting view in a window
-// that never shows, as `renderInWindow` of RenderTests.swift does.
+// assert only sizes. The pages hold a scroll view, which ImageRenderer
+// draws as a placeholder or not at all, so these tests draw
+// through a hosting view in a window that never shows, as `renderInWindow`
+// of RenderTests.swift does. The switches are drawn with Theme, so they look
+// the same in that window, which is never key, as in a key window.
 
 private let welcomeRenders = renderFolder()
 
 /// renderWelcome draws `view` in a window of its own size, writes it to
 /// `name`.png and gives the size of the view in points. The hosting view
-/// gets the appearance of `scheme`, so the native controls follow it and not
-/// this Mac (R706). The loop gives the scroll view and the checkboxes turns
-/// to lay themselves out before the picture is taken.
+/// gets the appearance of `scheme`, so the views follow it and not this Mac
+/// (R706). The loop gives the scroll view and the rows turns to lay
+/// themselves out before the picture is taken.
 @MainActor
 private func renderWelcome(_ view: some View, name: String, scheme: ColorScheme) async throws -> CGSize {
     let hosting = NSHostingView(rootView: view.environment(\.colorScheme, scheme))
