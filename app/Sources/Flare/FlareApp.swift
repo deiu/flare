@@ -3,10 +3,25 @@ import FlareKit
 import SwiftUI
 import os
 
+/// FlareStart is the entry point of the process. The text of every window
+/// draws with no font smoothing, as the prototype does
+/// (`drawTextWithoutSmoothing`). macOS reads that value only once, when the
+/// process makes its first font, window or application object, so the call
+/// is the first statement of the process, before SwiftUI makes `FlareApp`,
+/// so nothing of the app can make a font before it: an `init` of `FlareApp`
+/// would run after the values of its property wrappers (the delegate adaptor
+/// and the state object of the model) are made.
+@main
+enum FlareStart {
+    static func main() {
+        drawTextWithoutSmoothing()
+        FlareApp.main()
+    }
+}
+
 /// FlareApp is the menu bar app (app stages design, section 4, stage 1): the
 /// spark icon of the owner's design of 2026-11-08 and the two-part panel of
 /// the plan of 2026-11-28.
-@main
 struct FlareApp: App {
     // The delegate makes the notifier before the app finishes launching, so
     // a click on a notification that launches Flare finds its delegate.

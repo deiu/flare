@@ -218,6 +218,23 @@ enum PanelTextSize {
     }
 }
 
+/// drawTextWithoutSmoothing makes every text of this process draw with no
+/// font smoothing, as the prototype draws it (`-webkit-font-smoothing:
+/// antialiased` on `body` in `style.css`). The font smoothing of macOS
+/// makes the stems of the letters thicker: the stem of the "F" of "Flare"
+/// at 15 points semibold, at scale 2, is 4.60 pixels wide with it and 4.25
+/// with none (`stemWidth` of `ThemeTests`), so the weights of `Theme.font`
+/// look heavier than the prototype's. The user default `AppleFontSmoothing`
+/// with the value 0 turns it off for SwiftUI text too, but the process reads
+/// it only once, when it makes its first font, window or application object;
+/// a later value changes nothing. So the app calls this as its first step
+/// and the test bundle calls it when it loads. It only registers the value,
+/// so it writes nothing to the disk and changes no other app, and a value
+/// that the person set for Flare or for every app still wins.
+public func drawTextWithoutSmoothing() {
+    UserDefaults.standard.register(defaults: ["AppleFontSmoothing": 0])
+}
+
 extension View {
     /// lineBox gives text the line height of the prototype: each line is
     /// `height` points high, as CSS draws it, with the extra space split

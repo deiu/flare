@@ -39,9 +39,14 @@ let package = Package(
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
             ]
         ),
+        // The constructor of the test bundle: it turns off font smoothing
+        // before any test runs, as the app does at its start, because macOS
+        // reads that value only once in a process. It is C because Swift has
+        // no constructor.
+        .target(name: "FlareTestStart", path: "Tests/FlareTestStart"),
         .testTarget(
             name: "FlareKitTests",
-            dependencies: ["FlareKit"],
+            dependencies: ["FlareKit", "FlareTestStart"],
             // .copy keeps the Fixtures folder as it is, so a test finds a
             // fixture by its folder and name.
             resources: [.copy("Fixtures")]

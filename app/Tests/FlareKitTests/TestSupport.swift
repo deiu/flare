@@ -370,6 +370,17 @@ func dockerFixtureOutput(dockerOff: Bool = false, ignored: Bool = false) throws 
     return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
 }
 
+/// flareTestStart turns off font smoothing for the whole test process, as
+/// the app does at its start, so every render shows the weight of text that
+/// the person sees. The constructor of the C target `FlareTestStart` calls it
+/// when the test bundle loads, before the first test can make a font, because
+/// macOS reads the value only once. The C name is the one way a C file can
+/// call a Swift function.
+@_cdecl("flare_test_start")
+func flareTestStart() {
+    drawTextWithoutSmoothing()
+}
+
 /// renderFolder gives the folder for the PNG files of the render tests:
 /// one for each checkout of the package, named by a hash of the package
 /// folder's path, so that parallel worktrees never overwrite each other's
