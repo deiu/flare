@@ -113,3 +113,34 @@ private func searchPanel(_ presenter: Presenter, model: PanelModel, now: Date) -
     try await renderPanel(
         searchPanel(presenter, model: model, now: now).environment(\.panelSearchFocused, true), name: "search-empty")
 }
+
+// "Esc to close" shows at the right side of the field while it shows, and
+// takes its own width: the typed words get the room that is left, so a
+// query far longer than the field never draws over the hint. The right end
+// of the field, as wide as the hint, has the words of the hint in it, and
+// draws the same with a short query and with a long one.
+@MainActor
+@Test func theHintOfTheSearchFieldStaysBesideALongQuery() async throws {
+    let (presenter, now) = try searchRender()
+    let hint = NSHostingView(rootView: Text(PanelSearchWords.escapeHint).font(Theme.font(.caption)).fixedSize())
+    let width = hint.fittingSize.width.rounded(.up)
+    // The field is 30 points high under the header of 50, 12 points in
+    // from each side of the list, and its words end 9 points inside it.
+    let right = Theme.listWidth - 1 - 12 - 9
+    let place = CGRect(x: right - width, y: 50 + 4, width: width, height: 22)
+    /// end gives the picture of the right end of the field with `query`
+    /// typed.
+    func end(_ query: String) async throws -> NSBitmapImageRep {
+        let model = PanelModel()
+        settlePanel(model, presenter: presenter)
+        model.openSearch()
+        typeSearch(query, model: model, presenter: presenter)
+        let hosted = await HostedPanel(
+            searchPanel(presenter, model: model, now: now).environment(\.panelSearchFocused, true))
+        return try await hosted.image(of: place)
+    }
+    let short = try await end("web")
+    let long = try await end("example of a query that is far longer than the search field of the list")
+    #expect(bandSpread(short, CGRect(origin: .zero, size: place.size)) > 0.2, "the hint does not show")
+    #expect(short.tiffRepresentation == long.tiffRepresentation, "a long query draws over the hint")
+}

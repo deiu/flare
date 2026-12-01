@@ -8,13 +8,14 @@ import SwiftUI
 // the prototype does ("Search (/)", "Scan now (⌘R)", "⌘," and "⌘Q"). It is 50
 // points high, with the prototype's padding of 16 points at the left and 10
 // at the right. The time of the last scan is not here any more: it moved to
-// the status line at the bottom of the list (O4). What the header offers is
-// `panelHeaderOffer`; the pill shows in every state, as the update line of
-// the old main view did (R791).
+// the status line at the bottom of the list (O4), which draws nothing while
+// Flare works fine, and the status view has it always. What the header
+// offers is `panelHeaderOffer`; the pill shows in every state, as the update
+// line of the old main view did (R791).
 
 /// ListHeader is the top of the list column.
 struct ListHeader: View {
-    /// The mark is lit while the Urgent tab has updates.
+    /// The spark of the mark is lit while the Urgent tab has updates.
     let lit: Bool
     let offer: PanelHeaderOffer
     /// A scan runs: the ring takes the place of the arrow, and the button
@@ -59,11 +60,18 @@ struct ListHeader: View {
 }
 
 /// PanelMenuActions are the items of the more menu that act outside the
-/// header: Settings, the Ignored list, the move of the content to the other
-/// surface and Quit.
+/// header: Settings, the Ignored list, the status view, the move of the
+/// content to the other surface and Quit.
 struct PanelMenuActions {
     let settings: () -> Void
     let ignored: () -> Void
+    /// "Flare status": opens the status view at its top
+    /// (`pressStatusItem`).
+    let status: () -> Void
+    /// The SF Symbol of "Flare status". PanelSurfaceTests checks that this
+    /// macOS draws it, because a name with a typo gives an empty slot in the
+    /// menu.
+    static let statusSymbol = "waveform.path.ecg"
     /// The item that moves the content to the other surface
     /// (`panelSurfaceItem`), nil when the app gave no way to move it.
     var surface: PanelSurfaceItem? = nil
@@ -200,12 +208,13 @@ extension EnvironmentValues {
 }
 
 /// MoreMenu is the last button of the header (B16): "Settings…", "Ignored
-/// updates" (off while nothing is ignored), "Keep open in a window" on the
-/// panel or "Back to the menu bar" on the window (`panelSurfaceItem`, O8),
-/// "Update to Flare <version>…" while an update is ready (the item of the
-/// old gear menu), and "Quit Flare" after a line. "Settings…" and "Quit
-/// Flare" show the signs of their keys (`PanelCommand`,
-/// B16), as the items of the old gear did.
+/// updates" (off while nothing is ignored), "Flare status" (the way to the
+/// status view while the status zone draws no line, because Flare works
+/// fine), "Keep open in a window" on the panel or "Back to the menu bar" on
+/// the window (`panelSurfaceItem`, O8), "Update to Flare <version>…" while
+/// an update is ready (the item of the old gear menu), and "Quit Flare"
+/// after a line. "Settings…" and "Quit Flare" show the signs of their keys
+/// (`PanelCommand`, B16), as the items of the old gear did.
 ///
 /// The menu takes the button look of SwiftUI and not the pop-up button of
 /// AppKit, as the old gear did: SwiftUI draws the glyph, so the render tests
@@ -227,6 +236,7 @@ private struct MoreMenu: View {
                 .keyboardShortcut(PanelCommand.settings.key, modifiers: PanelCommand.settings.modifiers)
             Button(action: actions.ignored) { Label("Ignored updates", systemImage: "eye.slash") }
                 .disabled(!ignoredOn)
+            Button(action: actions.status) { Label("Flare status", systemImage: PanelMenuActions.statusSymbol) }
             if let item = actions.surface {
                 Button { actions.move(item.moves) } label: { Label(item.words, systemImage: item.symbol) }
             }

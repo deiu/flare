@@ -60,6 +60,13 @@ func theMoreMenuMovesTheContentToTheOtherSurface(
     }
 }
 
+// "Flare status" of the more menu has a glyph that this macOS draws, as the
+// item that moves the content has, so the item never shows an empty slot.
+@MainActor
+@Test func theGlyphOfFlareStatusIsDrawn() {
+    #expect(NSImage(systemSymbolName: PanelMenuActions.statusSymbol, accessibilityDescription: nil) != nil)
+}
+
 /// SurfacePopover is a panel control with no behavior: the choice of
 /// `settingsPopover` reads only its identity.
 @MainActor

@@ -1018,17 +1018,22 @@ private func theStatusViewShowsTheHealthPageOfEachState(_ row: StatusViewCase) t
     #expect(bar.main == row.main)
     // The status line and the technical details read the same verdict
     // (`healthReading`), so the three places never differ; the lamp of the
-    // line has the tone of the tile. With a notice the line shows the red
-    // lamp before it asks for a verdict.
+    // line has the tone of the tile, and the line draws nothing only for the
+    // green tone. With a notice the line shows the red lamp before it asks
+    // for a verdict.
     let verdict = { statusVerdict(output: presenter.output, screen: presenter.screen, now: now) }
     if notice == nil {
         #expect(verdict() == rows.verdict)
     }
-    if case .lamp(let tone, _) = statusLine(
-        message: nil, screen: presenter.screen, notice: notice != nil, verdict: verdict, now: now)
+    switch statusLine(
+        message: nil, screen: presenter.screen, notice: notice != nil, reduceMotion: false, verdict: verdict,
+        now: now)
     {
+    case .lamp(let tone, _)?:
         #expect(tone == rows.tone)
-    } else {
+    case nil:
+        #expect(rows.tone == .working, "only the green tone has no line")
+    case .scanning?, .message?:
         #expect(presenter.screen.scanning, "only a running scan has no lamp")
     }
     let details = technicalDetails(

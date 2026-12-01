@@ -874,6 +874,17 @@ func pressStatusLine(model: PanelModel) {
     }
 }
 
+/// pressStatusItem is "Flare status" of the more menu of the header: it
+/// opens the status view at its top, also when the view shows already at
+/// another part. It is not a toggle, as the status line is, because the item
+/// says where it goes, and while Flare works fine the status zone draws no
+/// line to click. As the line, it changes no selection, no tab and no held
+/// result (R813).
+@MainActor
+func pressStatusItem(model: PanelModel) {
+    model.openStatus(at: .top)
+}
+
 /// pressLearnMore is "Learn more" of a message of the status zone, a toggle
 /// by `learnMoreCloses`: it closes the status view when the part of the
 /// message (`learnMorePart`) shows there already, and else opens the view at

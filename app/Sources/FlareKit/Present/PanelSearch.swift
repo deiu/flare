@@ -106,6 +106,10 @@ enum PanelSearchWords {
     static let placeholder = "Search every update"
     /// The title of a search that found nothing.
     static let noMatch = "No update has this name"
+    /// The hint at the right side of the field: Escape closes the search,
+    /// which also empties it (`pressEscape`, `PanelModel.closeSearch`), so
+    /// "close" is the true word, not "clear".
+    static let escapeHint = "Esc to close"
 
     /// The line under the title of a search that found nothing. The
     /// prototype says "all N updates"; for one update that is not English,

@@ -2,23 +2,28 @@ import SwiftUI
 
 // The status zone at the bottom of the list column (prototype `.q-foot`;
 // plan of the two-part panel, Task 7; M17, R801). `statusLine` decides what
-// it shows; this file only draws it. A line of 40 points holds the lamp and
-// its words, or the scan words while a scan runs; a click on it opens the
-// status view of the pane, and a second click closes it (plan Task 11, the
-// prototype's `status`), and the line looks pressed while the view shows
-// (`.state[aria-pressed]`). A message has a box that grows with the
-// sentence, with its button under the sentence, because the messages of
-// today are longer than one line of the list (prototype `.q-foot.warn`,
-// `.notice`); the box looks pressed too while the view shows (`.notice.on`).
+// it shows; this file only draws it. While Flare works fine it draws
+// nothing: no line, no height and no hairline. A line as high as the action
+// bar of the pane (`ActionBar.height`, where the prototype's `.q-foot` has
+// 40) holds the lamp and its words, or the scan words, so the hairline of
+// the zone and the hairline of the bar are one line across the panel; a
+// click on it opens the status view of the pane, and a second click closes
+// it (plan Task 11, the prototype's `status`), and the line looks pressed
+// while the view shows (`.state[aria-pressed]`). With no line, "Flare
+// status" of the more menu of the header is the way to the view. A message
+// has a box that grows with the sentence, with its button under the
+// sentence, because the messages of today are longer than one line of the
+// list (prototype `.q-foot.warn`, `.notice`); the box looks pressed too
+// while the view shows (`.notice.on`).
 // With a message the line is not drawn, so the sentence of the message is
 // the toggle of the status view (the prototype's `.notice-text`): a message
 // with no "Learn more" ("Notifications are off", "Launch Docker", the
 // Chrome note with "Open Settings", or a wait) still has a way to the view.
 // The note of an Ignore is not here: it shows above the action bar (O6).
 
-/// StatusZone draws one `StatusLine`.
+/// StatusZone draws one `StatusLine`, or nothing for none.
 struct StatusZone: View {
-    let line: StatusLine
+    let line: StatusLine?
     /// Does what the button of a message says. It gets the action that the
     /// person saw, so a state that changes between the draw and the click
     /// cannot change what the button does.
@@ -41,14 +46,25 @@ struct StatusZone: View {
     /// (`statusScanWordsAbove`).
     let scanWordsAbove: Bool
 
-    /// The height of the line of the lamp or the scan (prototype `.q-foot`).
-    static let lineHeight: CGFloat = 40
+    /// The height of the line of the lamp or the scan: the height of the
+    /// action bar, so the two hairlines at the bottom of the panel line up.
+    static let lineHeight: CGFloat = ActionBar.height
+    /// The height of the scan words above the box of a message: the 40 of
+    /// the prototype's `.q-foot`, because that line is not the zone's only
+    /// line and lines up with nothing.
+    static let wordsAboveHeight: CGFloat = 40
 
     var body: some View {
+        if let line {
+            zone(line)
+        }
+    }
+
+    private func zone(_ line: StatusLine) -> some View {
         Group {
             switch line {
             case .scanning:
-                scanWords
+                scanWords(height: Self.lineHeight)
             case .lamp(let tone, let words):
                 lineButton {
                     Circle()
@@ -60,7 +76,7 @@ struct StatusZone: View {
             case .message(let message):
                 VStack(spacing: 0) {
                     if scanWordsAbove {
-                        scanWords
+                        scanWords(height: Self.wordsAboveHeight)
                     }
                     MessageBox(
                         message: message, action: statusAction(message), pressed: pressed,
@@ -80,25 +96,27 @@ struct StatusZone: View {
 
     /// scanWords is the line of a running scan: the ring of the header, which
     /// stands still with Reduce motion, and "Scanning…".
-    private var scanWords: some View {
-        lineButton {
+    private func scanWords(height: CGFloat) -> some View {
+        lineButton(height: height) {
             ScanRing(size: 13, lineWidth: 1.8, turning: !reduceMotion)
             Text(statusScanningWords)
         }
     }
 
-    /// lineButton is the line of 40 points: a button of 28 points whose
+    /// lineButton is a line of `height`: a button of 28 points whose
     /// hover fill starts 6 points before the lamp, as the prototype's
     /// `.state`, so the lamp sits 14 points from the edge. It is a toggle:
     /// its tooltip says what a click does now, and VoiceOver reads it as
     /// selected while the status view shows.
-    private func lineButton(@ViewBuilder content: () -> some View) -> some View {
+    private func lineButton(
+        height: CGFloat = Self.lineHeight, @ViewBuilder content: () -> some View
+    ) -> some View {
         Button(action: press) {
             HoverLine(content: content(), pressed: pressed)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 8)
-        .frame(height: Self.lineHeight)
+        .frame(height: height)
         .help(StatusLineWords.help(statusShows: pressed))
         .accessibilityAddTraits(pressed ? .isSelected : [])
     }
@@ -289,7 +307,8 @@ struct StatusZoneSlot: View {
             PanelValueReader(object: dockerLaunch, fallback: false, read: \.starting) { starting in
                 PanelValueReader(object: chromeAccess, fallback: false, read: \.checking) { checking in
                     let line = inputs.line(
-                        notifications: notifications, dockerStarting: starting, chromeChecking: checking)
+                        notifications: notifications, dockerStarting: starting, chromeChecking: checking,
+                        reduceMotion: reduceMotion)
                     StatusZone(
                         line: line, act: act, press: press, pressed: status != nil,
                         learnMoreCloses: inputs.learnMoreClosesView(line, status: status),

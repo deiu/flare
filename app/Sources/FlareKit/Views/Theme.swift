@@ -47,8 +47,9 @@ enum Theme {
     static let onAccent = pair(dark: 0x15122A, light: 0xFFFFFF)
     static let accentTint = tint(dark: (0xC4B5FD, 0.15), light: (0x5B3FC4, 0.12))
     static let accentLine = tint(dark: (0xC4B5FD, 0.32), light: (0x5B3FC4, 0.30))
-    // Flare light, only as a signal: the ember of the lit mark and its glow,
-    // red for an attack, apricot for a critical flaw.
+    // Flare light: the ember of the lit mark, a signal, and the warm glow of
+    // the corner of the list, which shows always; red for an attack, apricot
+    // for a critical flaw.
     static let ember = pair(dark: 0xFF8A32, light: 0xE2640C)
     static let emberGlow = tint(dark: (0xFF8A32, 0.16), light: (0xE2640C, 0.13))
     static let attack = pair(dark: 0xF7867A, light: 0xA82818)

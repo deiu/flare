@@ -6,8 +6,9 @@ import Testing
 // The status zone at the bottom of the list column of the two-part panel
 // (plan of the two-part panel, Task 7; M17, B8, B18, R801): a message of
 // `bottomMessage` wins; else the red lamp of a notice or an engine that
-// needs an update, the scan words of a running scan, or the lamp with the
-// verdict of the status view and the time of the last scan.
+// needs an update, the scan words of the first scan or of a scan with Reduce
+// motion, or the lamp with the verdict of the status view and the time of
+// the last scan, and no line at all while Flare works fine.
 
 private let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
 private let working = HealthVerdict(light: .fresh, words: HealthVerdict.working, line: nil)
@@ -33,50 +34,68 @@ private func statusScreen(
     return screen
 }
 
-// Each row: the message of the bottom line, the screen, the notice, the
-// verdict of the status view, and the line that the zone shows.
+// Each row: the message of the bottom line, the screen, the notice, Reduce
+// motion, the verdict of the status view, and the line that the zone shows
+// (nil for no line).
 @Test(arguments: [
     ("a message wins over a running scan", BottomMessage.data(words: "Old data", part: .top),
-     statusScreen(scanning: true), false, working, StatusLine.message(.data(words: "Old data", part: .top))),
-    ("a running scan with no message gives the scan words", nil, statusScreen(scanning: true), false, working,
+     statusScreen(scanning: true), false, false, working,
+     StatusLine?.some(.message(.data(words: "Old data", part: .top)))),
+    ("a message shows while Flare works fine", .data(words: "Old data", part: .top), statusScreen(), false,
+     false, working, .message(.data(words: "Old data", part: .top))),
+    ("the first scan gives the scan words", nil, statusScreen(state: .firstScan, ago: nil, scanning: true), false,
+     false, noLight, .scanning),
+    ("a scan with Reduce motion gives the scan words", nil, statusScreen(scanning: true), false, true, working,
      .scanning),
-    ("a notice gives the red lamp and the attention words alone", nil, statusScreen(state: .firstScan, ago: nil),
-     true, working, .lamp(tone: .attention, words: HealthVerdict.attention)),
-    ("a notice wins over a running scan", nil, statusScreen(state: .firstScan, ago: nil, scanning: true), true,
-     working, .lamp(tone: .attention, words: HealthVerdict.attention)),
-    ("an engine that needs an update gives the red lamp", nil, statusScreen(state: .needsUpdate), false, working,
-     .lamp(tone: .attention, words: HealthVerdict.attention)),
-    ("an engine that needs an update wins over a running scan", nil,
-     statusScreen(state: .needsUpdate, scanning: true), false, working,
-     .lamp(tone: .attention, words: HealthVerdict.attention)),
-    ("a working verdict gives the green lamp and the time", nil, statusScreen(), false, working,
-     .lamp(tone: .working, words: "Flare is working. Checked 2 min ago")),
-    ("a late scan gives the warm lamp", nil, statusScreen(ago: 25 * 3600), false, working,
-     .lamp(tone: .aging, words: "Flare is working. Checked yesterday")),
-    ("a scan of 23 hours is not late", nil, statusScreen(ago: 23 * 3600), false, working,
-     .lamp(tone: .working, words: "Flare is working. Checked 23 hours ago")),
-    ("an attention verdict is red, never working", nil, statusScreen(), false, attention,
+    ("a scan with Reduce motion gives the scan words over a warm lamp", nil,
+     statusScreen(ago: 25 * 3600, scanning: true), false, true, working, .scanning),
+    ("a scan after a last scan while Flare works fine gives no line", nil, statusScreen(scanning: true), false,
+     false, working, nil),
+    ("a scan after a last scan keeps the warm lamp", nil, statusScreen(ago: 25 * 3600, scanning: true), false,
+     false, working, .lamp(tone: .aging, words: "Flare is working. Checked yesterday")),
+    ("a scan after a last scan keeps the red lamp", nil, statusScreen(scanning: true), false, false, attention,
      .lamp(tone: .attention, words: "Flare needs attention. Checked 2 min ago")),
-    ("an attention verdict stays red when the scan is late too", nil, statusScreen(ago: 25 * 3600), false,
-     attention, .lamp(tone: .attention, words: "Flare needs attention. Checked yesterday")),
-    ("no last scan gives the verdict words alone", nil, statusScreen(state: .firstScan, ago: nil), false,
-     attention, .lamp(tone: .attention, words: HealthVerdict.attention)),
-    ("no light gives the quiet lamp", nil, statusScreen(), false, noLight,
+    ("a scan after a last scan keeps the quiet lamp", nil, statusScreen(scanning: true), false, false, noLight,
      .lamp(tone: .quiet, words: "Flare is working. Checked 2 min ago")),
-    ("a yellow light gives the warm lamp", nil, statusScreen(), false, yellow,
-     .lamp(tone: .aging, words: "Flare is working. Checked 2 min ago")),
-    ("a red light gives the red lamp", nil, statusScreen(), false, redLight,
-     .lamp(tone: .attention, words: "Flare is working. Checked 2 min ago")),
-    ("a late scan with no light gives the warm lamp", nil, statusScreen(ago: 25 * 3600), false, noLight,
+    ("a notice gives the red lamp and the attention words alone", nil, statusScreen(state: .firstScan, ago: nil),
+     true, false, working, .lamp(tone: .attention, words: HealthVerdict.attention)),
+    ("a notice wins over a running scan", nil, statusScreen(state: .firstScan, ago: nil, scanning: true), true,
+     true, working, .lamp(tone: .attention, words: HealthVerdict.attention)),
+    ("an engine that needs an update gives the red lamp", nil, statusScreen(state: .needsUpdate), false, false,
+     working, .lamp(tone: .attention, words: HealthVerdict.attention)),
+    ("an engine that needs an update wins over a running scan", nil,
+     statusScreen(state: .needsUpdate, scanning: true), false, true, working,
+     .lamp(tone: .attention, words: HealthVerdict.attention)),
+    ("a working verdict gives no line", nil, statusScreen(), false, false, working, nil),
+    ("a late scan gives the warm lamp", nil, statusScreen(ago: 25 * 3600), false, false, working,
      .lamp(tone: .aging, words: "Flare is working. Checked yesterday")),
-    ("attention with a green light is red", nil, statusScreen(), false, attentionGreen,
+    ("a scan of 23 hours is not late, so no line", nil, statusScreen(ago: 23 * 3600), false, false, working, nil),
+    ("an attention verdict is red, never working", nil, statusScreen(), false, false, attention,
      .lamp(tone: .attention, words: "Flare needs attention. Checked 2 min ago")),
-] as [(String, BottomMessage?, Screen, Bool, HealthVerdict, StatusLine)])
+    ("an attention verdict stays red when the scan is late too", nil, statusScreen(ago: 25 * 3600), false, false,
+     attention, .lamp(tone: .attention, words: "Flare needs attention. Checked yesterday")),
+    ("no last scan gives the verdict words alone", nil, statusScreen(state: .firstScan, ago: nil), false, false,
+     attention, .lamp(tone: .attention, words: HealthVerdict.attention)),
+    ("no light gives the quiet lamp", nil, statusScreen(), false, false, noLight,
+     .lamp(tone: .quiet, words: "Flare is working. Checked 2 min ago")),
+    ("a yellow light gives the warm lamp", nil, statusScreen(), false, false, yellow,
+     .lamp(tone: .aging, words: "Flare is working. Checked 2 min ago")),
+    ("a red light gives the red lamp", nil, statusScreen(), false, false, redLight,
+     .lamp(tone: .attention, words: "Flare is working. Checked 2 min ago")),
+    ("a late scan with no light gives the warm lamp", nil, statusScreen(ago: 25 * 3600), false, false, noLight,
+     .lamp(tone: .aging, words: "Flare is working. Checked yesterday")),
+    ("attention with a green light is red", nil, statusScreen(), false, false, attentionGreen,
+     .lamp(tone: .attention, words: "Flare needs attention. Checked 2 min ago")),
+    ("Reduce motion with no scan changes nothing", nil, statusScreen(), false, true, working, nil),
+] as [(String, BottomMessage?, Screen, Bool, Bool, HealthVerdict, StatusLine?)])
 func eachStateGivesItsStatusLine(
-    row: String, message: BottomMessage?, screen: Screen, notice: Bool, verdict: HealthVerdict, want: StatusLine
+    row: String, message: BottomMessage?, screen: Screen, notice: Bool, reduceMotion: Bool, verdict: HealthVerdict,
+    want: StatusLine?
 ) {
     #expect(
-        statusLine(message: message, screen: screen, notice: notice, verdict: { verdict }, now: now) == want,
+        statusLine(
+            message: message, screen: screen, notice: notice, reduceMotion: reduceMotion, verdict: { verdict },
+            now: now) == want,
         "\(row)")
 }
 
@@ -93,29 +112,38 @@ private let docker = StatusLine.message(.dockerOff(.launch))
     ("the scan words line has no second line", StatusLine.scanning, true, true, false),
     ("a lamp has no second line", StatusLine.lamp(tone: .attention, words: HealthVerdict.attention), true, true,
      false),
-] as [(String, StatusLine, Bool, Bool, Bool)])
+    ("no line has no second line", nil, true, true, false),
+] as [(String, StatusLine?, Bool, Bool, Bool)])
 func theScanWordsShowAboveAMessageOnlyWithReduceMotion(
-    row: String, line: StatusLine, scanning: Bool, reduceMotion: Bool, want: Bool
+    row: String, line: StatusLine?, scanning: Bool, reduceMotion: Bool, want: Bool
 ) {
     #expect(statusScanWordsAbove(line: line, scanning: scanning, reduceMotion: reduceMotion) == want, "\(row)")
 }
 
 // The verdict reads every input that Flare did not check, so the line asks
-// for it only for the lamp: never under a message or while a scan runs.
-@Test func theLineAsksForTheVerdictOnlyForTheLamp() {
+// for it only when the lamp decides: never under a message, with a notice
+// or an engine that needs an update, or for the scan words of the first
+// scan or of a scan with Reduce motion. A scan after a last scan with motion
+// asks, because the lamp decides then whether a line shows.
+@Test func theLineAsksForTheVerdictOnlyWhenTheLampDecides() {
     var asked = 0
     let verdict = { () -> HealthVerdict in
         asked += 1
         return working
     }
-    _ = statusLine(
-        message: .data(words: "Old data", part: .top), screen: statusScreen(), notice: false, verdict: verdict,
-        now: now)
-    _ = statusLine(message: nil, screen: statusScreen(scanning: true), notice: false, verdict: verdict, now: now)
-    _ = statusLine(message: nil, screen: statusScreen(state: .needsUpdate), notice: false, verdict: verdict, now: now)
+    func line(_ message: BottomMessage?, _ screen: Screen, reduceMotion: Bool = false) {
+        _ = statusLine(
+            message: message, screen: screen, notice: false, reduceMotion: reduceMotion, verdict: verdict, now: now)
+    }
+    line(.data(words: "Old data", part: .top), statusScreen())
+    line(nil, statusScreen(state: .firstScan, ago: nil, scanning: true))
+    line(nil, statusScreen(scanning: true), reduceMotion: true)
+    line(nil, statusScreen(state: .needsUpdate))
     #expect(asked == 0)
-    _ = statusLine(message: nil, screen: statusScreen(), notice: false, verdict: verdict, now: now)
+    line(nil, statusScreen())
     #expect(asked == 1)
+    line(nil, statusScreen(scanning: true))
+    #expect(asked == 2)
 }
 
 // A first scan that is not running has no output, so the verdict of the
@@ -125,8 +153,9 @@ func theScanWordsShowAboveAMessageOnlyWithReduceMotion(
 @Test func aFirstScanWithNoOutputIsNotWorking() {
     let screen = statusScreen(state: .firstScan, ago: nil)
     let verdict = statusVerdict(output: nil, screen: screen, now: now)
-    #expect(statusLine(message: nil, screen: screen, notice: false, verdict: { verdict }, now: now)
-        == .lamp(tone: .attention, words: HealthVerdict.attention))
+    #expect(
+        statusLine(message: nil, screen: screen, notice: false, reduceMotion: false, verdict: { verdict }, now: now)
+            == .lamp(tone: .attention, words: HealthVerdict.attention))
 }
 
 /// verdictOutput gives an output of a scan two minutes before `now`, with
@@ -215,7 +244,7 @@ func theNotificationsMessageShowsOnlyWithTheUpdates(row: String, mode: PanelMode
         now: now)
     let line = inputs.line(
         notifications: MacNotificationsLine(switchOn: true, permission: .denied), dockerStarting: false,
-        chromeChecking: false)
+        chromeChecking: false, reduceMotion: false)
     if message {
         #expect(line == .message(.notificationsOff(.turnOn)), "\(row)")
     } else {
@@ -272,9 +301,9 @@ func learnMoreClosesTheViewOnlyWhenItsPartShows(
     let inputs = StatusInputs(
         screen: presenter.screen, mode: .updates, notice: false, canLaunchDocker: false, canOpenChrome: false,
         output: presenter.output, now: shown)
-    let line = inputs.line(notifications: nil, dockerStarting: false, chromeChecking: false)
+    let line = inputs.line(notifications: nil, dockerStarting: false, chromeChecking: false, reduceMotion: false)
     guard case .message(let message) = line, let action = statusAction(message), case .learnMore = action else {
-        Issue.record("the message has no Learn more: \(line)")
+        Issue.record("the message has no Learn more: \(String(describing: line))")
         return
     }
     let open = StatusViewState(asked: message.learnMorePart)
@@ -287,7 +316,7 @@ func learnMoreClosesTheViewOnlyWhenItsPartShows(
         output: presenter.output, now: shown)
     let notifications = quiet.line(
         notifications: MacNotificationsLine(switchOn: true, permission: .denied), dockerStarting: false,
-        chromeChecking: false)
+        chromeChecking: false, reduceMotion: false)
     #expect(notifications == .message(.notificationsOff(.turnOn)))
     #expect(!quiet.learnMoreClosesView(notifications, status: open))
 }

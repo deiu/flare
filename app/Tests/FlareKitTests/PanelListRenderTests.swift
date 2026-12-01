@@ -489,3 +489,239 @@ private func scrolledFromTop(_ scroll: NSScrollView) -> CGFloat {
     // measured in `thePaneOfAnAdvisoryAppRenders`.
     #expect(presenter.shownTab == .low)
 }
+
+// MARK: The fade at the edges, and the glow
+
+/// fortyLowRows is a list of forty Low rows of one group: each row is 36
+/// points high, under a heading of 28, so the center of row `n` (from 1) is
+/// 46 + 36 (n - 1) points down the content, which ends with the last row.
+/// The margins of the fades lie outside the content.
+private func fortyLowRows() throws -> ScanOutput {
+    try listOutput(
+        (1...40).map { n in
+            listThing("app|\(n)", name: "Example Tool \(n)", when: "later", reason: ("security_fix", "Security fix"))
+        })
+}
+
+/// rowCenter is the center of row `n` of `fortyLowRows`, in points down the
+/// content of the list.
+private func rowCenter(_ n: Int) -> CGFloat { 46 + 36 * CGFloat(n - 1) }
+
+/// scrollFrame gives the frame of `scroll` in the points of the picture of
+/// `hosted`, from its top left corner.
+@MainActor
+private func scrollFrame(_ scroll: NSScrollView, in hosted: HostedPanel) -> CGRect {
+    let frame = hosted.hosting.convert(scroll.bounds, from: scroll)
+    guard !hosted.hosting.isFlipped else { return frame }
+    return CGRect(x: frame.minX, y: hosted.size.height - frame.maxY, width: frame.width, height: frame.height)
+}
+
+/// shownAt gives where the point `y` points down the content of the list
+/// of `scroll` shows now, in points down its view. The top margin of the
+/// fade lies above the content, so at rest the content starts that far
+/// down the view.
+@MainActor
+private func shownAt(_ y: CGFloat, in scroll: NSScrollView) -> CGFloat {
+    y - scrolledFromTop(scroll)
+}
+
+/// scrollList scrolls `scroll` so that the point `y` points down its
+/// content shows at `at` points down its view, as a person's scroll does.
+@MainActor
+private func scrollList(_ scroll: NSScrollView, showing y: CGFloat, at: CGFloat) throws {
+    let document = try #require(scroll.documentView)
+    try #require(document.isFlipped, "the list is not drawn from its top")
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: y - at))
+    scroll.reflectScrolledClipView(scroll.contentView)
+}
+
+// A list that continues past an edge fades out toward that edge
+// (`scrollFade`). The effort words at the right end of each row are
+// measured, away from the glow of the corner: a band of 1.5 points at an
+// edge that cuts a row through its middle is close to the ground, while the
+// same band through a row in the middle of the view is not. The margins of
+// `scrollEdgeFade` keep the first row at rest and the last row at the end of
+// the scroll clear of the fades, so the bands there hold no row and no
+// picture can show either row faded; `aFadeGrowsWithTheContentPastItsEdge`
+// measures a fade that is only partly in.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theListFadesAtAnEdgeThatCutsARow(scheme: ColorScheme) async throws {
+    let (presenter, now) = shown(try fortyLowRows())
+    let hosted = await HostedPanel(panel(presenter, now: now), scheme: scheme)
+    let scroll = try #require(listScrollView(in: hosted.hosting))
+    let frame = scrollFrame(scroll, in: hosted)
+    let height = frame.height
+    /// band gives the spread of the effort words in a band of 1.5 points
+    /// whose middle is `y` points down the view of the list.
+    func band(_ y: CGFloat) async throws -> Double {
+        bandSpread(try await hosted.image(), CGRect(x: 200, y: frame.minY + y - 0.75, width: 96, height: 1.5))
+    }
+
+    // At rest the words of a row show, so a band close to the ground below
+    // says that a fade took them.
+    #expect(try await band(shownAt(rowCenter(5), in: scroll)) > 0.2, "the words of a row do not show")
+
+    // Row 20 cut through its middle by the bottom edge.
+    try scrollList(scroll, showing: rowCenter(20), at: height - 0.75)
+    #expect(try await band(height - 0.75) < 0.08, "the bottom edge does not fade")
+    #expect(try await band(shownAt(rowCenter(14), in: scroll)) > 0.2, "a row in the middle is washed out")
+
+    // Row 8 cut through its middle by the top edge. The picture shows both
+    // fades, because the list continues past both edges.
+    try scrollList(scroll, showing: rowCenter(8), at: 0.75)
+    #expect(try await band(0.75) < 0.08, "the top edge does not fade")
+    #expect(try await band(shownAt(rowCenter(14), in: scroll)) > 0.2, "a row in the middle is washed out")
+    try await hosted.image().representation(using: .png, properties: [:])?.write(
+        to: renderFolder().appending(path: "panel-list-long-scrolled\(scheme == .light ? "-light" : "").png"))
+
+    // At the end of the scroll: the content ends with row 40, and the bottom
+    // margin of the fade is under it.
+    try scrollList(scroll, showing: rowCenter(40) + 18, at: height - ScrollFade.bottomHeight)
+    let end = try #require(scroll.documentView).bounds.height + ScrollFade.bottomHeight - height
+    #expect(scrolledFromTop(scroll) == end, "the list is not at the end of its scroll")
+    try await hosted.image().representation(using: .png, properties: [:])?.write(
+        to: renderFolder().appending(path: "panel-list-long-end\(scheme == .light ? "-light" : "").png"))
+}
+
+// A fade grows with the content that lies past its edge, so it comes in
+// over the first points of a scroll (`scrollFade`), and the drawing applies
+// the strength of the rule: with half of a fade height past an edge, the
+// content in the band of that edge keeps the share of its strength that the
+// mask of `scrollEdgeFade` gives at that height, between no fade and the
+// full fade. At the top the words of the first heading are measured, at
+// rest and in the band; at the bottom the fill of the selected last row,
+// which spans the whole band, against the same fill in the middle of the
+// view. The words of the heading lie at the rim of the warm light of the
+// corner, which is a little stronger in the band than at rest, so the share
+// at the top reads about 3 % low; the tolerance holds that.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func aFadeGrowsWithTheContentPastItsEdge(scheme: ColorScheme) async throws {
+    let (presenter, now) = shown(try fortyLowRows())
+    let model = PanelModel()
+    model.select("app|40", in: .low)
+    let hosted = await HostedPanel(panel(presenter, model: model, now: now), scheme: scheme)
+    let scroll = try #require(listScrollView(in: hosted.hosting))
+    let frame = scrollFrame(scroll, in: hosted)
+    let height = frame.height
+    let document = try #require(scroll.documentView)
+    /// fade is the fade that the rule gives at the scroll of now.
+    func fade() -> ScrollFade {
+        scrollFade(offset: scrolledFromTop(scroll), contentHeight: document.bounds.height, viewHeight: height)
+    }
+    // The words of the first heading lie 14 points down the content: their
+    // spread at rest, and with 6 of the 12 points of the top fade past the
+    // edge (the content scrolled 6 points), 6 points down the view, in the
+    // middle of the band. The mask there keeps 1 - fade.top / 2.
+    let headingWords: CGFloat = 14
+    let atRest = -ScrollFade.topHeight
+    func heading(_ y: CGFloat) async throws -> Double {
+        bandSpread(try await hosted.image(), CGRect(x: 16, y: frame.minY + y - 0.75, width: 120, height: 1.5))
+    }
+    try scrollList(scroll, showing: headingWords, at: headingWords - atRest)
+    let rest = try await heading(headingWords - atRest)
+    #expect(rest > 0.2, "the words of the heading do not show")
+    let topY = ScrollFade.topHeight / 2
+    try scrollList(scroll, showing: headingWords, at: topY)
+    let top = fade().top
+    #expect(top > 0 && top < 1, "the scroll does not put the top fade halfway in: \(top)")
+    let topWant = 1 - top * (1 - topY / ScrollFade.topHeight)
+    let topGot = try await heading(topY) / rest
+    #expect(abs(topGot - topWant) < 0.07, "the top band keeps \(topGot) of the words, not \(topWant)")
+
+    // The fill of the selected row 40, whose end lies 9 points past the
+    // bottom edge, so half of the bottom fade is in; the point 9 points
+    // into the band (its middle pixel row) against the fill of the same row
+    // in the middle of the view. The mask there keeps
+    // 1 - fade.bottom * 9.25 / 18.
+    var ink0 = try rgba(Theme.ink0, scheme)
+    ink0.removeLast()
+    func fill(_ y: CGFloat) async throws -> Double {
+        colorStep(pointColor(try await hosted.image(), x: 200, y: frame.minY + y), ink0)
+    }
+    try scrollList(scroll, showing: rowCenter(40), at: height / 2)
+    let whole = try await fill(height / 2 + 12)
+    #expect(whole > 0.04, "the fill of the selected row does not show")
+    let past = ScrollFade.bottomHeight / 2
+    try scrollList(scroll, showing: rowCenter(40) + 18, at: height + past)
+    let bottom = fade().bottom
+    #expect(bottom > 0 && bottom < 1, "the scroll does not put the bottom fade halfway in: \(bottom)")
+    let into: CGFloat = 9
+    let bottomWant = 1 - bottom * (into + 0.25) / ScrollFade.bottomHeight
+    let bottomGot = try await fill(height - ScrollFade.bottomHeight + into) / whole
+    #expect(abs(bottomGot - bottomWant) < 0.07, "the bottom band keeps \(bottomGot) of the fill, not \(bottomWant)")
+}
+
+// A row that a key or a notification selects comes to rest clear of the
+// fade: the margins of `scrollEdgeFade` stop the scroll with no anchor when
+// the row's bottom is the height of the bottom fade over the bottom edge.
+@MainActor
+@Test func aSelectedRowComesToRestClearOfTheFade() async throws {
+    let (presenter, now) = shown(try fortyLowRows())
+    let model = PanelModel()
+    model.select("app|20", in: .low)
+    let hosted = await HostedPanel(panel(presenter, model: model, now: now))
+    let scroll = try #require(listScrollView(in: hosted.hosting))
+    let height = scroll.contentView.bounds.height
+    let rowBottom = shownAt(rowCenter(20) + 18, in: scroll)
+    #expect(abs(rowBottom - (height - ScrollFade.bottomHeight)) < 1, "row 20 ends \(height - rowBottom) over the edge")
+}
+
+// A list that Flare works fine with has no status zone: the rows scroll to
+// the bottom of the column, and no hairline crosses its bottom band.
+@MainActor
+@Test func aHealthyListHasNoFoot() async throws {
+    let output = try sliceOutput(extra: 14)
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    let hosted = await HostedPanel(panel(presenter, now: now))
+    let scroll = try #require(listScrollView(in: hosted.hosting))
+    #expect(scrollFrame(scroll, in: hosted).maxY == hosted.size.height, "the rows stop over a foot")
+    let picture = try await hosted.image()
+    let size = hosted.size
+    #expect(hairlineY(picture, x: 4, from: size.height - 80, to: size.height) == nil, "a hairline crosses the foot")
+}
+
+// The warm light in the corner shows in every state of the list column, in
+// both schemes (R833): with no Urgent update and in all clear.
+// The ground near the mark differs from the ground of the far side of the
+// header by a clear step, and the far side is the plain `ink0`. At points
+// of plain ground in its reach the light is `emberGlow` at the strength of
+// `EmberGlow.strength(at:)` over `ink0`, so the contrast table of
+// ThemeTests, which reads that strength, measures the light as it is drawn.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theGlowShowsWithNoUrgentUpdate(scheme: ColorScheme) async throws {
+    let low = shown(try fortyLowRows())
+    let clear = shown(try listOutput([]))
+    #expect(clear.0.screen.state == .allClear)
+    var ink0 = try rgba(Theme.ink0, scheme)
+    ink0.removeLast()
+    let glow = try rgba(Theme.emberGlow, scheme)
+    /// lit gives the color of the plain ground under the light at `point`.
+    func lit(_ point: CGPoint) -> [Double] {
+        let alpha = glow[3] * Double(EmberGlow.strength(at: point))
+        return (0..<3).map { glow[$0] * alpha + ink0[$0] * (1 - alpha) }
+    }
+    // Points of plain ground in both states: left of the mark, and at the
+    // bottom of the header, halfway to the end of the light; in all clear
+    // the column under the header is empty, so the light shows there too.
+    let header = [CGPoint(x: 6, y: 24), CGPoint(x: 100, y: 45)]
+    let below = [CGPoint(x: 40, y: 70), CGPoint(x: 26, y: 100)]
+    for ((presenter, now), points) in [(low, header), (clear, header + below)] {
+        #expect(!panelTabLit(.urgent, tabs: presenter.screen.tabs))
+        let picture = try await HostedPanel(panel(presenter, now: now), scheme: scheme).image()
+        let near = pointColor(picture, x: 6, y: 24)
+        let far = pointColor(picture, x: 299, y: 24)
+        #expect(colorStep(near, far) > 0.06, "no glow near the mark in \(presenter.screen.state)")
+        #expect(colorStep(far, ink0) < 0.02, "the far side of the header is not the ground")
+        for point in points {
+            let drawn = pointColor(picture, x: point.x, y: point.y)
+            #expect(
+                colorStep(drawn, lit(point)) < 0.006,
+                "the light at \(point) is \(drawn), not \(lit(point)), in \(presenter.screen.state)")
+        }
+    }
+}

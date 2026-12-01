@@ -2989,6 +2989,11 @@ extension PanelWalk {
         pressStatusLine(model: model)
     }
 
+    /// statusItem is "Flare status" of the more menu of the header.
+    func statusItem() {
+        pressStatusItem(model: model)
+    }
+
     /// learnMore is "Learn more" of a message at `part`.
     func learnMore(_ part: HealthPart) {
         pressLearnMore(part, model: model, presenter: presenter)
@@ -3035,13 +3040,13 @@ extension PanelWalk {
 }
 
 // Each way to open the status view (plan Task 11): the click on the status
-// line, "Learn more" of a message at its part (whose row opens), and a click
-// on "Flare cannot see" (`openHealth`), which also drops a click and a tab
-// request that wait and shows the updates in the list. None of them changes
-// the selection of a tab or the tab, and the list marks no row while it
-// shows.
+// line, "Flare status" of the more menu, "Learn more" of a message at its
+// part (whose row opens), and a click on "Flare cannot see" (`openHealth`),
+// which also drops a click and a tab request that wait and shows the updates
+// in the list. None of them changes the selection of a tab or the tab, and
+// the list marks no row while it shows.
 @MainActor
-@Test(arguments: ["the status line", "Learn more", "Flare cannot see"])
+@Test(arguments: ["the status line", "Flare status", "Learn more", "Flare cannot see"])
 func eachWayOpensTheStatusView(way: String) throws {
     let walk = try PanelWalk(walkList(), select: "c")
     walk.presenter.apply(.output(try healthProblemsOutput()), now: walkStart)
@@ -3051,6 +3056,9 @@ func eachWayOpensTheStatusView(way: String) throws {
     switch way {
     case "the status line":
         walk.statusLine()
+        #expect(walk.shownRows.isEmpty)
+    case "Flare status":
+        walk.statusItem()
         #expect(walk.shownRows.isEmpty)
     case "Learn more":
         walk.learnMore(.notChecked(reason: "folder_not_found"))
@@ -3069,6 +3077,28 @@ func eachWayOpensTheStatusView(way: String) throws {
     walk.settle()
     #expect(walk.statusShows)
     #expect(walk.choices == before)
+}
+
+// "Flare status" of the more menu opens the status view at its top, also
+// while the view shows a part that "Learn more" asked for, and a second
+// press leaves the view open: the item says where it goes, so it is no
+// toggle, as the status line is. It closes the search, as every open of the
+// view does.
+@MainActor
+@Test func flareStatusOpensTheViewAtItsTopAndNeverClosesIt() throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    walk.presenter.apply(.output(try healthProblemsOutput()), now: walkStart)
+    walk.settle()
+    walk.searchButton()
+    #expect(walk.model.search != nil)
+    walk.statusItem()
+    #expect(walk.statusShows && walk.model.search == nil)
+    #expect(walk.model.status?.asked == .top)
+    walk.learnMore(.notChecked(reason: "folder_not_found"))
+    walk.statusItem()
+    #expect(walk.model.status?.asked == .top)
+    walk.statusItem()
+    #expect(walk.statusShows)
 }
 
 // Each way to close the status view, and what the pane shows then: Escape
@@ -3412,12 +3442,12 @@ func aClickThatResolvesClosesTheStatusView(target: String) async throws {
 extension PanelWalk {
     /// zone is the status zone as the root gives it its inputs, with no
     /// notifications line and no Docker.app, so Docker off has "Learn more":
-    /// the message of `bottomMessage`, else the lamp.
-    func zone() -> StatusLine {
+    /// the message of `bottomMessage`, else the lamp, or nil for no line.
+    func zone() -> StatusLine? {
         StatusInputs(
             screen: presenter.screen, mode: model.mode, notice: false, canLaunchDocker: false,
             canOpenChrome: false, output: presenter.output, now: walkStart
-        ).line(notifications: nil, dockerStarting: false, chromeChecking: false)
+        ).line(notifications: nil, dockerStarting: false, chromeChecking: false, reduceMotion: false)
     }
 
     /// learnMorePart is the part of "Learn more" of the message that the

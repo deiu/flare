@@ -10,6 +10,11 @@ import SwiftUI
 /// IgnoredBackRow is "‹ Ignored N" over the Ignored list (prototype
 /// `.q-back`); a click shows the updates again.
 struct IgnoredBackRow: View {
+    /// The color of N: `t2`, not `t3`, because the row lies in the reach of
+    /// the warm light of the corner (`EmberGlow`), under which `t3` on the
+    /// hover fill is about 4.3 to 1 in the light scheme (`ThemeTests`).
+    static let countColor = Theme.t2
+
     let count: Int
     let back: () -> Void
     @State private var hovered = false
@@ -28,7 +33,7 @@ struct IgnoredBackRow: View {
                 Text("\(count)")
                     .font(Theme.font(.body, .medium))
                     .monospacedDigit()
-                    .foregroundStyle(Theme.t3)
+                    .foregroundStyle(Self.countColor)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(Theme.t1)
@@ -61,11 +66,10 @@ struct IgnoredList: View {
                     IgnoredRowLine(row: row, showAgain: showAgain)
                 }
             }
-            .padding(.top, 6)
             .padding(.horizontal, 8)
-            .padding(.bottom, 10)
         }
         .scrollIndicators(.automatic)
+        .scrollEdgeFade()
         .frame(maxHeight: .infinity)
     }
 }

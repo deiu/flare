@@ -204,6 +204,7 @@ public struct PanelView: View {
                 installUpdate: installUpdate, scanNow: scanNow,
                 menu: PanelMenuActions(
                     settings: { openSettingsInFront() }, ignored: model.showIgnored,
+                    status: { pressStatusItem(model: model) },
                     surface: panelSurfaceItem(on: surface, canMove: moveSurface != nil),
                     move: { target in
                         // The move takes this hosting view out of its window,
@@ -269,7 +270,7 @@ public struct PanelView: View {
         // The window has the hairline of the prototype's title row under
         // its title bar, across both columns. It is an overlay, so it moves
         // no column; the top point of each column that it covers holds no
-        // word and no control, only the ground and the glow of a lit mark.
+        // word and no control, only the ground and the glow of the corner.
         .overlay(alignment: .top) {
             if surface.drawsTopHairline {
                 Rectangle().fill(Theme.line).frame(height: 1).allowsHitTesting(false)

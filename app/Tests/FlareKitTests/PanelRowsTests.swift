@@ -437,8 +437,8 @@ func theHeaderOffersOnlyWhatCanWork(
 }
 
 // Only the Urgent tab is lit, and only while it has updates: its dot in the
-// tab bar and the light of the header are one signal, so neither shows for
-// an empty Urgent tab or for the updates of another tab.
+// tab bar and the ember spark of the mark in the header are one signal, so
+// neither shows for an empty Urgent tab or for the updates of another tab.
 @Test(arguments: [
     ("the Urgent tab with updates is lit", UrgencyTab.urgent, [UrgencyTab.urgent: ["a"]], true),
     ("an empty Urgent tab is not lit", .urgent, [.urgent: [], .high: ["h"]], false),

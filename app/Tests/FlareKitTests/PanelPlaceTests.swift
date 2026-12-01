@@ -5,7 +5,8 @@ import Testing
 
 // The place of the panel under the icon (ruling R794, spec "Open"), and its
 // size (M20, R803). The first numbers are those of a 14 inch screen with a
-// menu bar of 34 points.
+// notch and a menu bar of 34 points. The panel hangs 6 points under the lower
+// of the bottom of the icon and the bottom of the menu bar.
 
 private let mainScreen = PanelScreen(
     frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
@@ -34,6 +35,22 @@ private let shortIcon = CGRect(x: 600, y: 530, width: 29, height: 29)
 private let lowIcon = CGRect(x: 500, y: 330, width: 29, height: 29)
 private let narrowIcon = CGRect(x: 300, y: 870, width: 29, height: 29)
 private let middleIcon = CGRect(x: 869, y: 951.5, width: 29, height: 29)
+/// notchIcon is the icon rectangle that a screen with a notch gives: it ends
+/// at y 954, 6 points above the bottom of the menu bar at y 948, as measured
+/// on such a screen.
+private let notchIcon = CGRect(x: 869, y: 954, width: 29, height: 22)
+/// flatScreen has a menu bar of 24 points and no notch: the icon ends at the
+/// bottom of the menu bar.
+private let flatScreen = PanelScreen(
+    frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+    visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 876))
+private let flatIcon = CGRect(x: 700, y: 876, width: 29, height: 24)
+/// hiddenBarScreen has a menu bar that hides itself: the visible frame goes
+/// to the top of the screen, and the shown menu bar lies over it.
+private let hiddenBarScreen = PanelScreen(
+    frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+    visibleFrame: CGRect(x: 0, y: 0, width: 1512, height: 982))
+private let hiddenBarIcon = CGRect(x: 869, y: 954, width: 29, height: 22)
 
 private struct PlaceRow: Sendable, CustomTestStringConvertible {
     let name: String
@@ -48,18 +65,21 @@ private struct PlaceRow: Sendable, CustomTestStringConvertible {
 }
 
 private let placeRows: [PlaceRow] = [
-    PlaceRow(name: "an icon in the middle centers the panel under it", icon: CGRect(x: 869, y: 951.5, width: 29, height: 29), screens: [mainScreen], expected: CGPoint(x: 773.5, y: 807.5)),
-    PlaceRow(name: "an icon near the right edge keeps the panel inside", icon: CGRect(x: 1490, y: 951.5, width: 20, height: 29), screens: [mainScreen], expected: CGPoint(x: 1288, y: 807.5)),
-    PlaceRow(name: "an icon near the left edge keeps the panel inside", icon: CGRect(x: 10, y: 951.5, width: 20, height: 29), screens: [mainScreen], expected: CGPoint(x: 4, y: 807.5)),
-    PlaceRow(name: "an icon on a second screen places the panel on that screen", icon: CGRect(x: 3000, y: 1051.5, width: 29, height: 29), screens: [mainScreen, secondScreen], expected: CGPoint(x: 2904.5, y: 907.5)),
+    PlaceRow(name: "an icon in the middle centers the panel under it", icon: CGRect(x: 869, y: 951.5, width: 29, height: 29), screens: [mainScreen], expected: CGPoint(x: 773.5, y: 802)),
+    PlaceRow(name: "an icon near the right edge keeps the panel inside", icon: CGRect(x: 1490, y: 951.5, width: 20, height: 29), screens: [mainScreen], expected: CGPoint(x: 1288, y: 802)),
+    PlaceRow(name: "an icon near the left edge keeps the panel inside", icon: CGRect(x: 10, y: 951.5, width: 20, height: 29), screens: [mainScreen], expected: CGPoint(x: 4, y: 802)),
+    PlaceRow(name: "an icon on a second screen places the panel on that screen", icon: CGRect(x: 3000, y: 1051.5, width: 29, height: 29), screens: [mainScreen, secondScreen], expected: CGPoint(x: 2904.5, y: 904)),
     PlaceRow(name: "an icon on no screen gives no place", icon: CGRect(x: -5000, y: 951.5, width: 29, height: 29), screens: [mainScreen], expected: nil),
-    PlaceRow(name: "the full panel under an icon in the middle", icon: middleIcon, screens: [mainScreen], expected: CGPoint(x: 493.5, y: 367.5), size: CGSize(width: 780, height: 580)),
-    PlaceRow(name: "the full panel near the right edge stays inside", icon: CGRect(x: 1490, y: 951.5, width: 20, height: 29), screens: [mainScreen], expected: CGPoint(x: 728, y: 367.5), size: CGSize(width: 780, height: 580)),
-    PlaceRow(name: "the full panel near the left edge stays inside", icon: CGRect(x: 10, y: 951.5, width: 20, height: 29), screens: [mainScreen], expected: CGPoint(x: 4, y: 367.5), size: CGSize(width: 780, height: 580)),
-    PlaceRow(name: "the full panel on a second screen stays on that screen", icon: CGRect(x: 3400, y: 1051.5, width: 29, height: 29), screens: [mainScreen, secondScreen], expected: CGPoint(x: 2648, y: 467.5), size: CGSize(width: 780, height: 580)),
-    PlaceRow(name: "a room of 500 puts the bottom 4 points over the Dock", icon: shortIcon, screens: [shortScreen], expected: CGPoint(x: 224.5, y: 34), size: CGSize(width: 780, height: 492)),
-    PlaceRow(name: "a room of 300 puts the bottom below the screen frame (B7)", icon: lowIcon, screens: [lowScreen], expected: CGPoint(x: 124.5, y: -94), size: CGSize(width: 780, height: 420)),
-    PlaceRow(name: "a panel as wide as a narrow screen allows sits 4 points in", icon: narrowIcon, screens: [narrowScreen], expected: CGPoint(x: 4, y: 286), size: CGSize(width: 692, height: 580)),
+    PlaceRow(name: "the full panel under an icon in the middle", icon: middleIcon, screens: [mainScreen], expected: CGPoint(x: 493.5, y: 362), size: CGSize(width: 780, height: 580)),
+    PlaceRow(name: "an icon that ends inside the menu bar of a notch hangs the panel 6 points under the bar", icon: notchIcon, screens: [mainScreen], expected: CGPoint(x: 493.5, y: 362), size: CGSize(width: 780, height: 580)),
+    PlaceRow(name: "an icon that ends at the bottom of the menu bar hangs the panel 6 points under it", icon: flatIcon, screens: [flatScreen], expected: CGPoint(x: 324.5, y: 290), size: CGSize(width: 780, height: 580)),
+    PlaceRow(name: "a menu bar that hides itself hangs the panel 6 points under the icon", icon: hiddenBarIcon, screens: [hiddenBarScreen], expected: CGPoint(x: 493.5, y: 368), size: CGSize(width: 780, height: 580)),
+    PlaceRow(name: "the full panel near the right edge stays inside", icon: CGRect(x: 1490, y: 951.5, width: 20, height: 29), screens: [mainScreen], expected: CGPoint(x: 728, y: 362), size: CGSize(width: 780, height: 580)),
+    PlaceRow(name: "the full panel near the left edge stays inside", icon: CGRect(x: 10, y: 951.5, width: 20, height: 29), screens: [mainScreen], expected: CGPoint(x: 4, y: 362), size: CGSize(width: 780, height: 580)),
+    PlaceRow(name: "the full panel on a second screen stays on that screen", icon: CGRect(x: 3400, y: 1051.5, width: 29, height: 29), screens: [mainScreen, secondScreen], expected: CGPoint(x: 2648, y: 464), size: CGSize(width: 780, height: 580)),
+    PlaceRow(name: "a room of 500 puts the bottom 4 points over the Dock", icon: shortIcon, screens: [shortScreen], expected: CGPoint(x: 224.5, y: 34), size: CGSize(width: 780, height: 490)),
+    PlaceRow(name: "a room of 300 puts the bottom below the screen frame (B7)", icon: lowIcon, screens: [lowScreen], expected: CGPoint(x: 124.5, y: -96), size: CGSize(width: 780, height: 420)),
+    PlaceRow(name: "a panel as wide as a narrow screen allows sits 4 points in", icon: narrowIcon, screens: [narrowScreen], expected: CGPoint(x: 4, y: 280), size: CGSize(width: 692, height: 580)),
 ]
 
 @Test(arguments: placeRows)
@@ -78,14 +98,15 @@ private struct SizeRow: Sendable, CustomTestStringConvertible {
 }
 
 // The size of the panel on the screen of the icon (M20, B7, R803): 780 by
-// 580, lower when the room under the icon is short, never under 420, and
-// narrower on a narrow screen.
+// 580, lower when the room under the line that the panel hangs from is
+// short, never under 420, and narrower on a narrow screen.
 private let sizeRows: [SizeRow] = [
     SizeRow(name: "a 14 inch screen gives the full panel", icon: middleIcon, screens: [mainScreen], expected: CGSize(width: 780, height: 580)),
-    SizeRow(name: "a room of 500 under the icon gives 492 high", icon: shortIcon, screens: [shortScreen], expected: CGSize(width: 780, height: 492)),
+    SizeRow(name: "a room of 500 under the icon gives 490 high", icon: shortIcon, screens: [shortScreen], expected: CGSize(width: 780, height: 490)),
+    SizeRow(name: "an icon that ends inside the menu bar counts the room from the bottom of the bar", icon: CGRect(x: 600, y: 540, width: 29, height: 22), screens: [shortScreen], expected: CGSize(width: 780, height: 490)),
     SizeRow(name: "a room of 300 under the icon gives the least height (B7)", icon: lowIcon, screens: [lowScreen], expected: CGSize(width: 780, height: 420)),
     SizeRow(name: "a visible width of 700 gives 692 wide", icon: narrowIcon, screens: [narrowScreen], expected: CGSize(width: 692, height: 580)),
-    SizeRow(name: "the screen of the icon decides, not the first screen", icon: shortIcon, screens: [narrowScreen.moved(by: -2000), shortScreen], expected: CGSize(width: 780, height: 492)),
+    SizeRow(name: "the screen of the icon decides, not the first screen", icon: shortIcon, screens: [narrowScreen.moved(by: -2000), shortScreen], expected: CGSize(width: 780, height: 490)),
     SizeRow(name: "an icon on no screen gives no size", icon: CGRect(x: -5000, y: 951.5, width: 29, height: 29), screens: [mainScreen], expected: nil),
 ]
 

@@ -193,6 +193,8 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
         // the reason box of every tone.
         try check("t3", P.t3, on: "the \(name) box", [P.ink1, tint])
     }
+    // "Esc to close" in the search field, on its `soft` fill over the list.
+    try check("the hint", SearchField.hintColor, on: "the search field", [P.ink0, P.soft])
     // "Copied" in the command box, and "Updated to <version>" in the updated
     // box, red when every flaw is sure and calm when one is not. The attack
     // words on a hovered flaw row.
@@ -250,6 +252,113 @@ func thePanelPaletteMeetsTheContrastOfWords(scheme: ColorScheme) throws {
     try check("ok", P.ok, on: "selected row", [P.ink0, P.accentTint])
     try check("onAccent", P.onAccent, on: "accent", [P.accent])
     try check("onAccent", P.onAccent, on: "hovered accent", [P.accentHi])
+    #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
+}
+
+/// wordsWidth gives the width, in points, of `words` in the system font at
+/// `size` and `weight`, as a view draws them.
+private func wordsWidth(_ words: String, _ size: PanelTextSize, _ weight: NSFont.Weight) -> CGFloat {
+    NSAttributedString(string: words, attributes: [.font: NSFont.systemFont(ofSize: size.points, weight: weight)])
+        .size().width
+}
+
+// The warm light of the corner (`EmberGlow`) lies over the top of the list
+// column in every state (R833), over the words and over their
+// ground, so each kind of word that can lie in its reach keeps 4.5 to 1, and
+// each mark 3 to 1, with the light over both, in both schemes. Each kind is
+// measured at the point of its box that is nearest to the center of the
+// light, from the layout numbers of the column (points from its top left
+// corner), or at a point nearer to the center, which only makes the light
+// stronger: the header is 50 points high; the track of the tabs (32 points)
+// or the search field (30 points) starts under it, and the tabs and the
+// field span the center of the light across; a list starts under the track,
+// or under the header in all clear, and its words scroll up to the top fade
+// (`ScrollFade.topHeight`), over which they fade out. The light at each
+// point is `EmberGlow.strength(at:)`, which `theGlowShowsWithNoUrgentUpdate`
+// holds to the drawn light.
+@MainActor
+@Test(arguments: [ColorScheme.light, .dark])
+func theWordsUnderTheLightOfTheCornerKeepTheirContrast(scheme: ColorScheme) throws {
+    let P = Theme.self
+    let center = EmberGlow.center
+    // The wordmark, 8 points after the mark of 20 points, which starts 16
+    // points in.
+    let wordmark = CGPoint(x: 16 + 20 + 8, y: center.y)
+    // The words of the "Update" pill are farthest left when the search, the
+    // scan and the more buttons (28 points each, 8 apart, 10 points in from
+    // the line of 1 point at the right edge) show after it: they end 9
+    // points in from the right end of the pill.
+    let pillEnd = P.listWidth - 1 - 10 - 3 * (28 + 8) - 9
+    let pill = CGPoint(x: pillEnd - wordsWidth(UpdateWords.update, .caption, .semibold), y: center.y)
+    // The tabs start 2 points into their track; the search field and the
+    // back row of the Ignored list start right under the header.
+    let tabs = CGPoint(x: center.x, y: 50 + 2)
+    let underHeader = CGPoint(x: center.x, y: 50)
+    // "Esc to close" ends 9 points in from the right end of the field, which
+    // is 12 points in from the line at the right edge of the column.
+    let hintEnd = P.listWidth - 1 - 12 - 9
+    let hint = CGPoint(x: hintEnd - wordsWidth(PanelSearchWords.escapeHint, .caption, .regular), y: 50)
+    // The progress line, 10 points under the track of the tabs.
+    let progress = CGPoint(x: center.x, y: 50 + 32 + 10)
+    // The top of a list of updates under its fade, and the name of a row
+    // there, after the tile of 24 points of a row 16 points in.
+    let listTop = CGPoint(x: center.x, y: 50 + 32 + ScrollFade.topHeight)
+    let rowName = CGPoint(x: 16 + 24 + 10, y: listTop.y)
+    // The top of the all clear list under its fade.
+    let allClearTop = CGPoint(x: center.x, y: 50 + ScrollFade.topHeight)
+    // Each kind: its point, the layers of its ground, the colors of its
+    // words or its mark, and the least ratio.
+    let kinds: [(String, CGPoint, [Color], [Color], Double)] = [
+        ("the wordmark", wordmark, [P.ink0], [P.t1], 4.5),
+        ("the words of the Update pill", pill, [P.ink0], [P.accent], 4.5),
+        ("the words of the hovered Update pill", pill, [P.ink0, P.accentTint], [P.accent], 4.5),
+        (
+            "the name and the count of a tab that is not selected", tabs, [P.ink0, P.soft],
+            [SegmentWords.color(selected: false), PanelTabBar.countColor], 4.5
+        ),
+        (
+            "the name and the count of the selected tab", tabs, [P.ink0, P.soft, P.ink3],
+            [SegmentWords.color(selected: true), PanelTabBar.countColor], 4.5
+        ),
+        ("the placeholder and the typed words of the search field", underHeader, [P.ink0, P.soft],
+         [SearchField.placeholderColor, P.t1], 4.5),
+        ("the hint of the search field", hint, [P.ink0, P.soft], [SearchField.hintColor], 4.5),
+        ("the words of the progress line", progress, [P.ink0], [P.t3], 4.5),
+        // The heading of a group in each tone, and its count, at the top of
+        // the list; the heading of the first group is there at rest too.
+        ("the heading of a group", listTop, [P.ink0], [P.t3, P.attack, P.critical], 4.5),
+        // A held fixed row has a quiet name (`t3`) under the pointer.
+        ("the quiet name of a row under the pointer", rowName, [P.ink0, P.hover], [P.t3], 4.5),
+        // "Fixed lately", its rows, and "Ignored N" with its hover.
+        ("the words of the all clear list", allClearTop, [P.ink0], [P.t3], 4.5),
+        ("a hovered link of the all clear list", allClearTop, [P.ink0, P.hover], [P.t1], 4.5),
+        ("the back row of the Ignored list", underHeader, [P.ink0], [P.t1, IgnoredBackRow.countColor], 4.5),
+        (
+            "the hovered back row of the Ignored list", underHeader, [P.ink0, P.hover],
+            [P.t1, IgnoredBackRow.countColor], 4.5
+        ),
+        // The marks, at the center of the light, the strongest point: the
+        // glyphs of the header buttons, at rest, under the pointer and
+        // pressed; the glyph of the search field; the dot of the Urgent tab
+        // on the track and on the raised tab.
+        ("the glyph of a header button", center, [P.ink0], [P.t3], 3),
+        ("the glyph of a hovered header button", center, [P.ink0, P.hover], [P.t1], 3),
+        ("the glyph of the pressed search button", center, [P.ink0, P.soft], [P.t1], 3),
+        ("the glyph of the search field", center, [P.ink0, P.soft], [P.t3], 3),
+        ("the dot of the Urgent tab", center, [P.ink0, P.soft], [P.attack], 3),
+        ("the dot of the selected Urgent tab", center, [P.ink0, P.soft, P.ink3], [P.attack], 3),
+    ]
+    var failures: [String] = []
+    for (name, point, ground, colors, least) in kinds {
+        let light = P.emberGlow.opacity(EmberGlow.strength(at: point))
+        for color in colors {
+            let ratio = contrast(
+                try layered(ground + [color, light], scheme), try layered(ground + [light], scheme))
+            if ratio < least {
+                failures.append("\(name) at \(point): \(String(format: "%.2f", ratio)) < \(least)")
+            }
+        }
+    }
     #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
 }
 

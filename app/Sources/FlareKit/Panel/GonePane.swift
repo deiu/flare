@@ -30,10 +30,13 @@ struct GonePane: View {
                     CheckBanner(result: result)
                 }
             }
-            .padding(.top, 22)
+            // The prototype's padding of 22 and 24, less the margins of
+            // the fades (`scrollEdgeFade`), which hold the rest of it.
+            .padding(.top, 22 - ScrollFade.topHeight)
             .padding(.horizontal, 24)
-            .padding(.bottom, 24)
+            .padding(.bottom, 24 - ScrollFade.bottomHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .scrollEdgeFade()
     }
 }

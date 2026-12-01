@@ -6,11 +6,14 @@ import SwiftUI
 // and the groups of the shown tab, or the results of the search by tab; the
 // Ignored list with its back row; the dim rows of the first scan; the all
 // clear list with "Fixed lately"; or nothing. The status zone
-// (`StatusZoneSlot`) ends the column in every state. The numbers are those
-// of style.css: a header of 50 points, a search field of 30, tabs of 28
-// points in a soft track, group headings of 28 points, rows of 36 points.
-// The rows scroll inside the fixed height of the panel; the no-code row
-// stays under them, above the status zone (B12).
+// (`StatusZoneSlot`) ends the column in every state, and draws nothing while
+// Flare works fine. The numbers are those of style.css: a header of 50
+// points, a search field of 30, tabs of 28 points in a soft track, group
+// headings of 28 points, rows of 36 points. The rows scroll inside the fixed
+// height of the panel and fade at an edge past which they continue
+// (`scrollEdgeFade`), whose margins of 12 and 18 points stand in for the
+// prototype's padding of 6 and 10; the no-code row stays under them, above
+// the status zone (B12).
 
 /// ListColumn is the left part of the panel. `Footer` is the status zone,
 /// which the root makes, because it reads the controllers of the root.
@@ -109,9 +112,12 @@ struct ListColumn<Footer: View>: View {
         .padding(.trailing, 1)
         // The glow lies over the tabs and the top rows, as the prototype's
         // `::before` paints over the parts of the column that are not
-        // positioned; it takes no click.
+        // positioned; it takes no click. It shows in every state of the
+        // column, because it is part of the look of the panel (R833); only
+        // the dot of the Urgent tab and the spark of the mark say that
+        // Urgent has updates.
         .overlay(alignment: .topLeading) {
-            if lit { EmberGlow() }
+            EmberGlow()
         }
         .clipped()
         .background(Theme.ink0)
@@ -123,7 +129,8 @@ struct ListColumn<Footer: View>: View {
     /// The groups of the shown tab with their rows, the calm block of an
     /// empty tab, and "Ignored N" at the end. The list scrolls the selected
     /// row into view when the selection changes, so a key or a notification
-    /// click never selects a row that the person cannot see.
+    /// click never selects a row that the person cannot see; the margins of
+    /// `scrollEdgeFade` stop that scroll with the row clear of the fades.
     private var updates: some View {
         let selected = selection
         return ScrollViewReader { proxy in
@@ -151,11 +158,10 @@ struct ListColumn<Footer: View>: View {
                         PanelIgnoredLink(count: count, open: model.showIgnored)
                     }
                 }
-                .padding(.top, 6)
                 .padding(.horizontal, 8)
-                .padding(.bottom, 10)
             }
             .scrollIndicators(.automatic)
+            .scrollEdgeFade()
             // The selected row comes into view at each new selection, at the
             // first draw, and when the list comes back from the Ignored list
             // or from the results of the search, which make this view again.
@@ -202,11 +208,10 @@ struct ListColumn<Footer: View>: View {
                         }
                     }
                 }
-                .padding(.top, 6)
                 .padding(.horizontal, 8)
-                .padding(.bottom, 10)
             }
             .scrollIndicators(.automatic)
+            .scrollEdgeFade()
             // At the first draw and at each new preview, not at a move of the
             // content to another window, as the list of a tab.
             .onFirstAppear {
@@ -259,10 +264,9 @@ struct ListColumn<Footer: View>: View {
                     PanelIgnoredLink(count: count, open: model.showIgnored)
                 }
             }
-            .padding(.top, 6)
             .padding(.horizontal, 8)
-            .padding(.bottom, 10)
         }
+        .scrollEdgeFade()
         .frame(maxHeight: .infinity)
     }
 
@@ -283,7 +287,8 @@ struct ListColumn<Footer: View>: View {
         }
     }
 
-    /// The header is lit while the Urgent tab has updates (`panelTabLit`).
+    /// The spark of the mark is lit while the Urgent tab has updates
+    /// (`panelTabLit`).
     private var lit: Bool {
         panelTabLit(.urgent, tabs: presenter.screen.tabs)
     }
@@ -363,19 +368,44 @@ private struct PlaceholderRows: View {
     }
 }
 
-/// EmberGlow is the warm light behind the lit mark: the prototype's radial
-/// gradient of 230 by 120 points around (26, 24), fading out at 72 %.
-private struct EmberGlow: View {
+/// EmberGlow is the warm light in the corner behind the mark: the
+/// prototype's radial gradient of 230 by 120 points around (26, 24), fading
+/// out at 72 %. The prototype draws it only on a lit column
+/// (`.queue.lit::before`); the panel draws it always. The light lies over
+/// the words of the top of the column too, so ThemeTests measures their
+/// contrast under it with `strength(at:)`, which reads the same numbers as
+/// the drawing.
+struct EmberGlow: View {
+    /// The center of the light, in points from the top left corner of the
+    /// list column.
+    static let center = CGPoint(x: 26, y: 24)
+    /// The radii of the ellipse of the prototype's gradient.
+    static let radii = CGSize(width: 230, height: 120)
+    /// The share of the radii at which the light is gone.
+    static let reach: CGFloat = 0.72
+
     /// The glow is clipped to the list column, whose width is the surface's.
     @Environment(\.panelSurface) private var surface
 
+    /// strength gives the share of `Theme.emberGlow` that the light lays
+    /// over `point` of the list column: 1 at the center, down in a straight
+    /// line to 0 at `reach` of the ellipse, and 0 past it, as the gradient
+    /// draws it.
+    static func strength(at point: CGPoint) -> CGFloat {
+        let dx = (point.x - center.x) / (radii.width * reach)
+        let dy = (point.y - center.y) / (radii.height * reach)
+        return max(0, 1 - (dx * dx + dy * dy).squareRoot())
+    }
+
     var body: some View {
+        // The gradient fills a frame of twice the radii, so its edge is at
+        // a radius fraction of 0.5, and the light is gone at `reach` of that.
         EllipticalGradient(
             colors: [Theme.emberGlow, Theme.emberGlow.opacity(0)], center: .center,
-            startRadiusFraction: 0, endRadiusFraction: 0.5 * 0.72
+            startRadiusFraction: 0, endRadiusFraction: 0.5 * Self.reach
         )
-        .frame(width: 460, height: 240)
-        .offset(x: 26 - 230, y: 24 - 120)
+        .frame(width: 2 * Self.radii.width, height: 2 * Self.radii.height)
+        .offset(x: Self.center.x - Self.radii.width, y: Self.center.y - Self.radii.height)
         .frame(width: surface.listWidth, height: 150, alignment: .topLeading)
         .clipped()
         .allowsHitTesting(false)
@@ -386,8 +416,15 @@ private struct EmberGlow: View {
 /// `ink3` with a small shadow, and the Urgent tab has a red dot while it has
 /// updates. The prototype draws an empty tab and the counts in `t4`, which
 /// is too faint for words on the light ground; `t4` is for marks and lines
-/// only, so the words are `t3` (review of Task 1).
-private struct PanelTabBar: View {
+/// only (review of Task 1). The tabs lie in the reach of the warm light of
+/// the corner (`EmberGlow`), under which `t3` falls below 4.5 to 1, so the
+/// names take the colors of the segments of Settings (`SegmentWords`) and
+/// the counts are `t2` (`countColor`, ThemeTests).
+struct PanelTabBar: View {
+    /// The color of the count of each tab, the selected one too: `t3` on
+    /// the raised tab is under 4.5 to 1 in the dark scheme under the light.
+    static let countColor = Theme.t2
+
     @ObservedObject var presenter: Presenter
     let model: PanelModel
     /// The tab that shows raised: the tab of the rows (`panelTab`), or nil
@@ -421,11 +458,11 @@ private struct PanelTabBar: View {
                 }
                 Text(tab.title)
                     .font(Theme.font(.small, .medium))
-                    .foregroundStyle(isShown ? Theme.t1 : Theme.t3)
+                    .foregroundStyle(SegmentWords.color(selected: isShown))
                 Text("\(count)")
                     .font(Theme.font(.small, .medium))
                     .monospacedDigit()
-                    .foregroundStyle(Theme.t3)
+                    .foregroundStyle(Self.countColor)
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity)

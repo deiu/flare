@@ -2,8 +2,8 @@ import SwiftUI
 
 // The search field under the header of the list (prototype `.q-search`; plan
 // of the two-part panel, Task 8, B9, B10): 30 points high, a soft fill with a
-// corner of 8, the glyph and the placeholder in `t3`, the words in `t1`, and a
-// ring of `accentLine` while it has the focus. It takes the focus when it
+// corner of 8, the glyph in `t3`, the placeholder in `t2`, the words in `t1`,
+// and a ring of `accentLine` while it has the focus. It takes the focus when it
 // shows, as the prototype's search does, so the person types at once. While
 // it has the focus, 1 2 3, `/`, ⌘I, ⌘K and ⌘Z are off, so the field takes
 // them (B9, `PanelCommand.isEnabled`); up, down, Return and Escape still act.
@@ -13,7 +13,9 @@ import SwiftUI
 // that one of the two takes does not reach the other. Return is the field's
 // own while it has the focus: the hidden Return button is off then, and the
 // submit of the field presses the main button of the bar (`submit`), so one
-// press of Return runs once.
+// press of Return runs once. "Esc to close" sits at the right side of the
+// field while it shows, so the person knows how to leave the search; it
+// takes its own width, and the typed words get the room that is left.
 
 /// SearchField is the field of the search.
 struct SearchField: View {
@@ -26,6 +28,17 @@ struct SearchField: View {
     /// Stands in for the focus in a render, which has no focus.
     @Environment(\.panelSearchFocused) private var renderFocused
 
+    /// The color of the placeholder: `t2`, not the prototype's `t3`, because
+    /// the start of the field lies in the reach of the warm light of the
+    /// corner (`EmberGlow`), under which `t3` on the `soft` fill is about 4.0
+    /// to 1 in the light scheme (`ThemeTests`).
+    static let placeholderColor = Theme.t2
+
+    /// The color of "Esc to close": `t3`, which keeps 4.5 to 1 on the `soft`
+    /// fill of the field in both schemes; the hint sits at the right end of
+    /// the field, past the reach of the light (`ThemeTests`).
+    static let hintColor = Theme.t3
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         HStack(spacing: 7) {
@@ -35,7 +48,7 @@ struct SearchField: View {
                 .accessibilityHidden(true)
             TextField(
                 "", text: $query,
-                prompt: Text(PanelSearchWords.placeholder).foregroundStyle(Theme.t3)
+                prompt: Text(PanelSearchWords.placeholder).foregroundStyle(Self.placeholderColor)
             )
             .textFieldStyle(.plain)
             .font(Theme.font(.body))
@@ -52,6 +65,16 @@ struct SearchField: View {
             }
             .onExitCommand { key(.escape) }
             .onSubmit(submit)
+            // VoiceOver reads the hint with the field, not as a second
+            // element.
+            .accessibilityHint(PanelSearchWords.escapeHint)
+            Text(PanelSearchWords.escapeHint)
+                .font(Theme.font(.caption))
+                .foregroundStyle(Self.hintColor)
+                .lineLimit(1)
+                .fixedSize()
+                .layoutPriority(1)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal, 9)
         .frame(height: 30)

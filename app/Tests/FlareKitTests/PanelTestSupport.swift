@@ -436,3 +436,52 @@ enum RealShape: String, CaseIterable, Sendable {
         }
     }
 }
+
+// MARK: Pixels of a picture
+
+/// pointColor gives the red, green and blue of the pixel at the point (`x`,
+/// `y`) of a picture drawn at scale 2, from its top left corner, each from 0
+/// to 1.
+func pointColor(_ rep: NSBitmapImageRep, x: CGFloat, y: CGFloat) -> [Double] {
+    var pixel = [Int](repeating: 0, count: 4)
+    rep.getPixel(&pixel, atX: Int(x * 2), y: Int(y * 2))
+    return pixel.prefix(3).map { Double($0) / 255 }
+}
+
+/// colorStep gives the largest difference of one channel between two
+/// colors of `pointColor`.
+func colorStep(_ a: [Double], _ b: [Double]) -> Double {
+    zip(a, b).map { abs($0 - $1) }.max() ?? 0
+}
+
+/// bandSpread gives the spread of lightness over the pixels of `rect` of a
+/// picture drawn at scale 2, in points from its top left corner: near 0 for
+/// a band of plain ground, and large where words or marks show in it at full
+/// strength.
+func bandSpread(_ rep: NSBitmapImageRep, _ rect: CGRect) -> Double {
+    var low = 1.0
+    var high = 0.0
+    for py in Int(rect.minY * 2)..<Int(rect.maxY * 2) {
+        for px in Int(rect.minX * 2)..<Int(rect.maxX * 2) {
+            let color = pointColor(rep, x: CGFloat(px) / 2, y: CGFloat(py) / 2)
+            let lightness = color.reduce(0, +) / 3
+            low = min(low, lightness)
+            high = max(high, lightness)
+        }
+    }
+    return max(high - low, 0)
+}
+
+/// hairlineY gives the y, in points, of the first pixel row under `start`
+/// whose color at `x` differs from the color at `start`: the top of a
+/// hairline that crosses a plain ground. It gives nil when the column does
+/// not change down to `end`.
+func hairlineY(_ rep: NSBitmapImageRep, x: CGFloat, from start: CGFloat, to end: CGFloat) -> CGFloat? {
+    let ground = pointColor(rep, x: x, y: start)
+    var py = Int(start * 2)
+    while py < Int(end * 2) {
+        if colorStep(pointColor(rep, x: x, y: CGFloat(py) / 2), ground) > 0.5 / 255 { return CGFloat(py) / 2 }
+        py += 1
+    }
+    return nil
+}

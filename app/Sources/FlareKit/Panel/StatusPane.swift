@@ -41,14 +41,17 @@ struct StatusPane: View {
                     section(rows.problemsHeading, rows.problems)
                     section(StatusViewWords.notChecked, rows.notChecked)
                 }
-                .padding(.top, 22)
+                // The prototype's padding of 22 and 24, less the margins of
+                // the fades (`scrollEdgeFade`), which hold the rest of it.
+                .padding(.top, 22 - ScrollFade.topHeight)
                 .padding(.horizontal, 24)
-                .padding(.bottom, 24)
+                .padding(.bottom, 24 - ScrollFade.bottomHeight)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // The top is the whole content with its margin, so a scroll
                 // to the top shows the margin above the verdict too.
                 .id(Self.top)
             }
+            .scrollEdgeFade()
             // A part that "Learn more" or a click on "Flare cannot see"
             // asked for comes into sight when the view shows, and again at
             // each new ask while it shows. The rows are laid out only after

@@ -208,10 +208,12 @@ enum FocusRingColor {
 
 // MARK: The segments
 
-/// SegmentWords gives the color of the words of a segment. The selected one
-/// is `t1` on its raised fill. The others are `t2`, not the prototype's `t3`:
-/// `t3` on the segment ground (`soft` on the group) is 4.4 to 1 in the dark
-/// scheme, under the 4.5 to 1 of words.
+/// SegmentWords gives the color of the words of a segment, in Settings and
+/// in the tab bar of the panel (`PanelTabBar`). The selected one is `t1` on
+/// its raised fill. The others are `t2`, not the prototype's `t3`: `t3` on
+/// the segment ground (`soft` on the group) is 4.4 to 1 in the dark scheme,
+/// and on the track of the tabs under the warm light of the corner it is
+/// about 4.1 to 1 in the light scheme, under the 4.5 to 1 of words.
 enum SegmentWords {
     static func color(selected: Bool) -> Color {
         selected ? Theme.t1 : Theme.t2

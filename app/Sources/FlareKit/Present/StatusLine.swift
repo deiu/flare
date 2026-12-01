@@ -7,14 +7,19 @@ import Foundation
 // message that is not the note of an Ignore shows in a box that grows with
 // the sentence, with its button under it; the note itself shows above the
 // action bar (O6). With no message the zone is one line: the scan words while
-// a scan runs, else a lamp with the verdict of the status view and the time
-// of the last scan. The rules hold no view code, so a table test reads them.
+// the first scan runs or a scan runs with Reduce motion on, else a lamp with
+// the verdict of the status view and the time of the last scan. While Flare
+// works fine (the green lamp) the zone shows nothing at all, because a line
+// that says so tells the person nothing to do (R833); the more
+// menu of the header has "Flare status" for the way to the status view. The
+// rules hold no view code, so a table test reads them.
 
 /// StatusLine is what the status zone shows.
 enum StatusLine: Equatable {
     /// A message of `bottomMessage`, in the box that grows.
     case message(BottomMessage)
-    /// A scan runs and no message shows: today's scan words.
+    /// A scan runs that nothing else shows and no message shows: today's
+    /// scan words.
     case scanning
     /// The lamp and its words: the verdict, and the time of the last scan
     /// when there is one.
@@ -40,7 +45,8 @@ enum StatusTone: Equatable {
 /// of the status view while it scans.
 let statusScanningWords = "Scanning…"
 
-/// statusLine gives what the status zone shows, in this order:
+/// statusLine gives what the status zone shows, or nil for no line, in
+/// this order:
 ///
 /// - `message`, the message of `bottomMessage` (R801).
 /// - With a notice (the engine is missing) or an engine that needs an
@@ -48,24 +54,32 @@ let statusScanningWords = "Scanning…"
 ///   can help, and `bottomMessage` gives nil with a notice. These come before
 ///   a running scan, because a scan cannot change them, and the header ring
 ///   already shows the scan.
-/// - A running scan gives the scan words (`statusScanningWords`).
+/// - A running scan gives the scan words (`statusScanningWords`) only while
+///   the screen has no last scan (the first scan, whose verdict says nothing
+///   yet) or while Reduce motion is on, because the ring of the header then
+///   stands still (R784). Every other scan shows what the zone shows with no
+///   scan, so a scan every few minutes makes no line come and go, and a warm
+///   or red lamp stays while it runs.
 /// - Else the lamp with the verdict words of the status view, then
 ///   ". Checked <checkedAgo>" when the screen has a last scan (B18), in the
-///   tone of `statusTone`.
+///   tone of `statusTone`; nil for the green tone (`StatusTone.working`),
+///   because the zone shows nothing while Flare works fine.
 ///
-/// `verdict` is asked only for the lamp, because the verdict reads every
-/// input of the output that Flare did not check, and a message or a
-/// running scan does not need it.
+/// `verdict` is asked only when the lamp decides, because the verdict reads
+/// every input of the output that Flare did not check, and a message, a
+/// notice or the scan words do not need it.
 func statusLine(
-    message: BottomMessage?, screen: Screen, notice: Bool, verdict: () -> HealthVerdict, now: Date
-) -> StatusLine {
+    message: BottomMessage?, screen: Screen, notice: Bool, reduceMotion: Bool, verdict: () -> HealthVerdict,
+    now: Date
+) -> StatusLine? {
     if let message { return .message(message) }
     if notice || screen.state == .needsUpdate {
         return .lamp(tone: .attention, words: HealthVerdict.attention)
     }
-    if screen.scanning { return .scanning }
+    if screen.scanning && (screen.lastScan == nil || reduceMotion) { return .scanning }
     let verdict = verdict()
     let tone = statusTone(verdict, late: screen.scanIsOverdue(now: now))
+    if tone == .working { return nil }
     guard let last = screen.lastScan else { return .lamp(tone: tone, words: verdict.words) }
     return .lamp(tone: tone, words: "\(verdict.words). Checked \(checkedAgo(last, now: now))")
 }
@@ -78,7 +92,7 @@ func statusLine(
 /// the state: while the engine needs an update, a message such as
 /// "Notifications are off" can still show, and a scan under it gets its
 /// words too.
-func statusScanWordsAbove(line: StatusLine, scanning: Bool, reduceMotion: Bool) -> Bool {
+func statusScanWordsAbove(line: StatusLine?, scanning: Bool, reduceMotion: Bool) -> Bool {
     guard case .message = line else { return false }
     return scanning && reduceMotion
 }
@@ -93,7 +107,8 @@ func statusScanWordsAbove(line: StatusLine, scanning: Bool, reduceMotion: Bool) 
 /// A first scan that is not running has no output, so its verdict is
 /// "Flare needs attention" and the lamp is red, never green. While the
 /// first scan runs, the verdict has its quiet words and no light, so the
-/// tone is quiet (the status line shows "Scanning…" then anyway).
+/// tone is quiet (the status line shows "Scanning…" then anyway). The green
+/// tone is the one tone that the zone does not draw (`statusLine`).
 func statusTone(_ verdict: HealthVerdict, late: Bool) -> StatusTone {
     if verdict.words == HealthVerdict.attention || verdict.light == .stale { return .attention }
     if verdict.light == .aging || late { return .aging }
@@ -126,17 +141,19 @@ struct StatusInputs {
     let output: ScanOutput?
     let now: Date
 
-    /// line gives the status line for the values that the slot read: the
-    /// message of `bottomMessage` (the note of an Ignore is not one: it shows
-    /// above the action bar, O6), then `statusLine`, which asks for the
-    /// verdict only for the lamp.
-    func line(notifications: MacNotificationsLine?, dockerStarting: Bool, chromeChecking: Bool) -> StatusLine {
+    /// line gives the status line for the values that the slot read, or nil
+    /// for no line: the message of `bottomMessage` (the note of an Ignore is
+    /// not one: it shows above the action bar, O6), then `statusLine`, which
+    /// asks for the verdict only when the lamp decides.
+    func line(
+        notifications: MacNotificationsLine?, dockerStarting: Bool, chromeChecking: Bool, reduceMotion: Bool
+    ) -> StatusLine? {
         let message = bottomMessage(
             screen: screen, mainView: mode == .updates, notifications: notifications, notice: notice,
             docker: DockerStart.of(canLaunch: canLaunchDocker, starting: dockerStarting),
             chrome: ChromeAccess.of(canOpen: canOpenChrome, checking: chromeChecking))
         return statusLine(
-            message: message, screen: screen, notice: notice,
+            message: message, screen: screen, notice: notice, reduceMotion: reduceMotion,
             verdict: { statusVerdict(output: output, screen: screen, now: now) }, now: now)
     }
 
@@ -144,7 +161,7 @@ struct StatusInputs {
     /// `line` closes the status view (`status`) now, by `learnMoreCloses` on
     /// the page of the shown output; false for a line with no "Learn more".
     /// The tooltip of the button reads it.
-    func learnMoreClosesView(_ line: StatusLine, status: StatusViewState?) -> Bool {
+    func learnMoreClosesView(_ line: StatusLine?, status: StatusViewState?) -> Bool {
         guard case .message(let message) = line, case .learnMore(let part)? = statusAction(message) else {
             return false
         }

@@ -89,9 +89,11 @@ private func panel(
 
 // MARK: The status line
 
-// The lamp with the verdict and the time of the last scan (B18): green two
-// minutes after a scan, warm a day after it (the safety scan was missed),
-// the scan words with the ring of the header while a scan runs, and the
+// The lamp with the verdict and the time of the last scan (B18): no line at
+// all two minutes after a scan, while Flare works fine; the warm lamp a day
+// after it (the safety scan was missed); no line during a later scan with
+// motion, where the ring of the header says it; the scan words with the
+// still ring of the header during a scan with Reduce motion (R784); and the
 // quiet dot when the status view draws no light.
 @MainActor
 @Test func theStatusLineRenders() async throws {
@@ -106,6 +108,8 @@ private func panel(
     let (scanning, scanNow) = shown(output)
     scanning.scanStarted()
     try await renderPanel(panel(scanning, now: scanNow), name: "status-scanning")
+    try await renderPanel(
+        panel(scanning, now: scanNow).environment(\.panelReduceMotion, true), name: "status-scanning-still")
 
     // With no age of the data the status view draws no light, so the lamp is
     // the quiet dot.
@@ -115,14 +119,35 @@ private func panel(
 
 // The time of the last scan at three ages, which the old header showed
 // beside the gear (`header-45-min`, `header-3-hours`, `header-23-hours`):
-// the longest words still fit the line of the list.
+// the longest words still fit the line of the list. The data has no age, so
+// the lamp is the quiet dot and the line shows; with the green lamp the zone
+// draws nothing.
 @MainActor
 @Test(arguments: [
     (45 * 60.0, "45-min"), (3 * 3600.0, "3-hours"), (23 * 3600.0, "23-hours"),
 ] as [(TimeInterval, String)])
 func theTimeOfTheLastScanRenders(age: TimeInterval, name: String) async throws {
-    let (presenter, now) = shown(try statusOutput(), after: age)
+    let (presenter, now) = shown(try statusOutput(dataDaysOld: nil), after: age)
     try await renderPanel(panel(presenter, now: now), name: "status-checked-\(name)")
+}
+
+// A line of the status zone is as high as the action bar of the pane, so
+// the hairline over the warm lamp and the hairline over the bar are one line
+// across the panel. Each is found in the picture as the first change of
+// color down a column of plain ground: at the left edge of the list, and at
+// the left edge of the pane.
+@MainActor
+@Test(arguments: [ColorScheme.dark, .light])
+func theHairlineOfTheZoneMeetsTheHairlineOfTheBar(scheme: ColorScheme) async throws {
+    let (late, lateNow) = shown(try statusOutput(), after: 25 * 3600)
+    let hosted = await HostedPanel(panel(late, now: lateNow), scheme: scheme)
+    let picture = try await hosted.image()
+    let height = hosted.size.height
+    let zone = try #require(hairlineY(picture, x: 4, from: height - 120, to: height), "no hairline over the zone")
+    let bar = try #require(
+        hairlineY(picture, x: Theme.listWidth + 4, from: height - 120, to: height), "no hairline over the bar")
+    #expect(zone == bar)
+    #expect(bar == height - ActionBar.height)
 }
 
 // MARK: The messages

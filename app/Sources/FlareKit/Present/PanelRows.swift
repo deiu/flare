@@ -285,8 +285,10 @@ struct PanelHeaderOffer: Equatable {
 /// panelTabLit says whether `tab` is lit: only the Urgent tab, and only
 /// while it has updates (`tabs`, the rows of each tab). The Urgent tab of the
 /// tab bar then has its red dot, and the header, which asks for the Urgent
-/// tab, is lit (the prototype's `.queue.lit`: the glow and the ember spark).
-/// Both are only a signal; the count of the tab says the same in words.
+/// tab, has the ember spark in its mark. The prototype's `.queue.lit` also
+/// draws the warm glow of the corner; the panel draws that glow in every
+/// state (R833), so it is no signal. The dot and the spark are
+/// only a signal; the count of the tab says the same in words.
 func panelTabLit(_ tab: UrgencyTab, tabs: [UrgencyTab: [Thing.ID]]) -> Bool {
     tab == .urgent && tabs[tab]?.isEmpty == false
 }
