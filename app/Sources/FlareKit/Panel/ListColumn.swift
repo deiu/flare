@@ -156,15 +156,20 @@ struct ListColumn<Footer: View>: View {
                 .padding(.bottom, 10)
             }
             .scrollIndicators(.automatic)
-            // Also at the first draw, and when the list comes back from the
-            // Ignored list, which makes this view again.
-            .onChange(of: selected, initial: true) { old, id in
+            // The selected row comes into view at each new selection, at the
+            // first draw, and when the list comes back from the Ignored list
+            // or from the results of the search, which make this view again.
+            // Not at another appear: SwiftUI runs `onAppear` and
+            // `onChange(initial: true)` again when the content moves between
+            // the panel and the window of "Keep open in a window" (R828,
+            // point 9), and the list keeps the place where the person
+            // scrolled it, as the other scroll places do.
+            .onFirstAppear {
+                if let selected { proxy.scrollTo(selected) }
+            }
+            .onChange(of: selected) { _, id in
                 guard let id else { return }
-                if old == id {
-                    proxy.scrollTo(id)
-                } else {
-                    withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
-                }
+                withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
             }
         }
         .frame(maxHeight: .infinity)
@@ -202,7 +207,12 @@ struct ListColumn<Footer: View>: View {
                 .padding(.bottom, 10)
             }
             .scrollIndicators(.automatic)
-            .onChange(of: selected, initial: true) { _, id in
+            // At the first draw and at each new preview, not at a move of the
+            // content to another window, as the list of a tab.
+            .onFirstAppear {
+                if let selected { proxy.scrollTo(selected) }
+            }
+            .onChange(of: selected) { _, id in
                 if let id { proxy.scrollTo(id) }
             }
         }

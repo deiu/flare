@@ -8,7 +8,10 @@ import SwiftUI
 // stops being key or closes, because the panel closes when it loses the key
 // state. On the window, it leaves only when the window closes, because the
 // window stays open beside another app and must keep the result
-// (`panelDuties`). The panel keeps its views between opens (R794), so
+// (`panelDuties`). When the content moves out of a window, to the other
+// surface or to no window, the person may not see it until the next surface
+// becomes key, so the notifier is told, and nothing else runs: the state
+// moves with the view. The panel keeps its views between opens (R794), so
 // onDisappear does not say that the panel closed (FlareApp, the notification
 // permission read). The notifications of its window do.
 
@@ -18,6 +21,8 @@ enum PanelWindowEvent: Sendable {
     case becameKey
     case resignedKey
     case willClose
+    /// The content left the window: it moved to another window or to none.
+    case viewLeft
 }
 
 /// PanelDuties says which duties of the content run for one event: `enter`
@@ -38,21 +43,28 @@ struct PanelDuties: Equatable, Sendable {
 /// made to stay open beside another app, so a resign must not clear the
 /// check results, close the search or close the status view. A window that
 /// is not key may be covered, so the notifier is told that the person may
-/// not see it, and a summary shows its banner (`NotificationLook.of`).
+/// not see it, and a summary shows its banner (`NotificationLook.of`). A
+/// view that leaves its window runs only the away on both surfaces: the
+/// content keeps its state when it moves, so nothing is cleared, but no
+/// surface shows it as key until the next one becomes key and runs the
+/// enter. Without the away, the notifier would take the content as seen
+/// while no surface shows it, for example after "Back to the menu bar"
+/// when the panel finds no place.
 func panelDuties(for event: PanelWindowEvent, on surface: PanelSurface) -> PanelDuties {
     switch (event, surface) {
     case (.becameKey, _): return PanelDuties(enter: true)
     case (.resignedKey, .menuBar), (.willClose, _): return PanelDuties(away: true, leave: true)
-    case (.resignedKey, .window): return PanelDuties(away: true)
+    case (.resignedKey, .window), (.viewLeft, _): return PanelDuties(away: true)
     }
 }
 
 extension View {
     /// onPanelLeave calls `leave` when the surface that holds this view
     /// leaves (`panelDuties`: the panel resigns key or closes, the window
-    /// closes), `away` with each leave and each time the window resigns key,
-    /// and `onEnter`, when given, when the view first appears and each time
-    /// its surface becomes key again.
+    /// closes), `away` with each leave, each time the window resigns key and
+    /// each time the view leaves its window (a move to the other surface or
+    /// to no window), and `onEnter`, when given, when the view first appears
+    /// and each time its surface becomes key again.
     public func onPanelLeave(
         _ leave: @escaping @MainActor () -> Void, away: @escaping @MainActor () -> Void = {},
         onEnter: (@MainActor () -> Void)? = nil
@@ -103,15 +115,22 @@ private final class PanelLeaveObserver: NSObject {
     /// attach moves the observation to `window`, the window that holds the
     /// view now, or to none. The view moves between the panel and the
     /// window with its state (`PanelSurface`), so the old window must stop
-    /// acting on the view at once; the move itself runs no duty, because
-    /// the new window runs the enter when it becomes key.
+    /// acting on the view at once. The move runs the duties of `viewLeft`
+    /// for the old window (only the away); the new window runs the enter
+    /// when it becomes key. A first attach has no old window and runs
+    /// nothing, and neither does a window that is freed, whose weak
+    /// reference is nil already.
     func attach(_ window: NSWindow?) {
         guard window !== self.window else { return }
+        let old = self.window
         // The observer watches one window at most, so a remove of all its
         // observers is the remove of the old window's, also when that
         // window is freed and the weak reference is nil.
         NotificationCenter.default.removeObserver(self)
         self.window = window
+        if let old {
+            run(.viewLeft, on: old)
+        }
         guard let window else { return }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(becameKey), name: NSWindow.didBecomeKeyNotification, object: window)
@@ -120,18 +139,19 @@ private final class PanelLeaveObserver: NSObject {
         center.addObserver(self, selector: #selector(willClose), name: NSWindow.willCloseNotification, object: window)
     }
 
-    @objc private func becameKey(_ notification: Notification) { run(.becameKey, notification) }
-    @objc private func resignedKey(_ notification: Notification) { run(.resignedKey, notification) }
-    @objc private func willClose(_ notification: Notification) { run(.willClose, notification) }
+    @objc private func becameKey(_ notification: Notification) { run(.becameKey, on: notification.object) }
+    @objc private func resignedKey(_ notification: Notification) { run(.resignedKey, on: notification.object) }
+    @objc private func willClose(_ notification: Notification) { run(.willClose, on: notification.object) }
 
-    /// run does the duties of `event`. The kind of the window decides the
-    /// surface here, not the environment value of the content: the event is
-    /// a fact of that one window at that moment, while the environment value
-    /// reaches the view only at its next update, which may come after the
-    /// first event of a window that the view just moved to. The panel is an
-    /// `NSPanel` and the window of "Keep open in a window" is not.
-    private func run(_ event: PanelWindowEvent, _ notification: Notification) {
-        let surface: PanelSurface = notification.object is NSPanel ? .menuBar : .window
+    /// run does the duties of `event` of `window`. The kind of the window
+    /// decides the surface here, not the environment value of the content:
+    /// the event is a fact of that one window at that moment, while the
+    /// environment value reaches the view only at its next update, which may
+    /// come after the first event of a window that the view just moved to.
+    /// The panel is an `NSPanel` and the window of "Keep open in a window"
+    /// is not.
+    private func run(_ event: PanelWindowEvent, on window: Any?) {
+        let surface: PanelSurface = window is NSPanel ? .menuBar : .window
         let duties = panelDuties(for: event, on: surface)
         if duties.leave { leave() }
         if duties.away { away() }

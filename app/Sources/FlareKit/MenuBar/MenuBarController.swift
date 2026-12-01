@@ -202,11 +202,14 @@ public final class MenuBarController: NSObject, PopoverControl {
 
     /// lendContent gives the one hosting view of the content to the window
     /// of "Keep open in a window" (R827, point 2), with the window surface
-    /// in its environment, and closes the panel. When no hosting view exists
-    /// yet (the window shows before the panel ever showed), it makes one;
-    /// then the first appear of the content is the open of the window, which
-    /// is a real open too (R703). The caller puts the view into its window
-    /// before the window becomes key, so the enter of that show runs.
+    /// in its environment, and closes the panel. In the app the window opens
+    /// only from the more menu of the panel, so a hosting view exists then;
+    /// the branch that makes one when none exists yet is a defense, and its
+    /// first appear of the content is the open of the window, which is a
+    /// real open too (R703). The caller puts the view into its window
+    /// before the window becomes key, so the enter of that show runs. The
+    /// move out of the panel tells the notifier that the content is away
+    /// (`panelDuties`, `viewLeft`), until the window becomes key.
     ///
     /// The order matters. The view leaves the panel first, so the observer
     /// of `onPanelLeave` stops observing the panel, and the close of the
@@ -331,21 +334,38 @@ public final class MenuBarController: NSObject, PopoverControl {
         return panelOrigin(icon: lastIcon, panelSize: size, screens: screens)
     }
 
+    /// hasPanelPlace says whether the panel could open under the icon now:
+    /// the item has its panel, and the icon has a rectangle on a screen
+    /// that gives the panel a size and a place. It is false for a hidden
+    /// item, for the hidden menu bar of a full screen Space or of
+    /// "Automatically hide and show the menu bar", and before `install()`.
+    /// "Back to the menu bar" asks it before it keeps the state of the
+    /// content for a panel that cannot show (`PanelWindowController`).
+    public var hasPanelPlace: Bool { placeNow() != nil }
+
+    /// placeNow is the one check of whether the panel has a place now, with
+    /// the panel, the icon rectangle, the size and the origin of that place.
+    /// `present` and `hasPanelPlace` both use it, so the two cannot differ.
+    /// The size and the place come from the screen of the icon, and both
+    /// are nil when no screen holds it.
+    private func placeNow() -> (panel: MenuPanel, icon: CGRect, size: CGSize, origin: CGPoint)? {
+        guard let panel, let (icon, screens) = iconAndScreens(),
+            let size = panelSize(icon: icon, screens: screens),
+            let origin = panelOrigin(icon: icon, panelSize: size, screens: screens)
+        else {
+            return nil
+        }
+        return (panel, icon, size, origin)
+    }
+
     /// present places the panel under the icon and shows it. It gives false
     /// and shows nothing when the icon has no rectangle on a screen: the
     /// item is hidden, or the menu bar of a full screen Space is hidden.
     /// Flare never shows the panel at a guessed place (spec, "Open").
     private func present() -> Bool {
-        guard let panel, let (icon, screens) = iconAndScreens() else {
-            return false
-        }
-        // The size and the place come from the screen of the icon, and both
-        // are nil when no screen holds it. This check comes before the first
-        // hosting view is made, so a show with no place does not run the
-        // panel's first appear.
-        guard let size = panelSize(icon: icon, screens: screens),
-            let origin = panelOrigin(icon: icon, panelSize: size, screens: screens)
-        else {
+        // This check comes before the first hosting view is made, so a show
+        // with no place does not run the panel's first appear.
+        guard let (panel, icon, size, origin) = placeNow() else {
             return false
         }
         let host = self.host ?? makeHost()

@@ -80,7 +80,9 @@ func thePopoverLetsGoWhenItsPanelLeaves(name: Notification.Name) async throws {
 // (`panelDuties`). The panel leaves when it resigns key, because it closes
 // then; the window of "Keep open in a window" stays open beside another app,
 // so a resign only tells the notifier, and the check results, the search and
-// the status view stay.
+// the status view stay. A view that leaves its window only tells the
+// notifier on both: its state moves with it, and no surface shows it as key
+// until the next one becomes key.
 @Test(arguments: [
     ("the panel becomes key", PanelWindowEvent.becameKey, PanelSurface.menuBar, PanelDuties(enter: true)),
     ("the panel resigns key", .resignedKey, .menuBar, PanelDuties(away: true, leave: true)),
@@ -88,6 +90,8 @@ func thePopoverLetsGoWhenItsPanelLeaves(name: Notification.Name) async throws {
     ("the window becomes key", .becameKey, .window, PanelDuties(enter: true)),
     ("the window resigns key", .resignedKey, .window, PanelDuties(away: true)),
     ("the window closes", .willClose, .window, PanelDuties(away: true, leave: true)),
+    ("the view leaves the panel", .viewLeft, .menuBar, PanelDuties(away: true)),
+    ("the view leaves the window", .viewLeft, .window, PanelDuties(away: true)),
 ])
 func eachEventOfTheWindowRunsTheDutiesOfItsSurface(
     name: String, event: PanelWindowEvent, surface: PanelSurface, want: PanelDuties
@@ -132,11 +136,13 @@ private func counted(_ calls: Calls) -> some View {
 }
 
 // The content moves between the panel and the window with its state (stage
-// 3). After the move only the new window acts on it: the old panel's events
-// do nothing, and the move itself runs no duty. A view that is in no window
-// observes nothing.
+// 3). The move tells the notifier once that the content is away, and runs
+// no leave and no enter: the new window runs the enter when it becomes key.
+// After the move only the new window acts on it: the old panel's events do
+// nothing. A view that leaves for no window is away too, and then observes
+// nothing.
 @MainActor
-@Test func aViewThatMovesToAnotherWindowObservesOnlyTheNewOne() async throws {
+@Test func aViewThatMovesToAnotherWindowIsAwayOnceAndObservesOnlyTheNewOne() async throws {
     let calls = Calls()
     let (panel, hosting) = hostedPanel(counted(calls), kind: NSPanel.self, height: 900)
     await turns(hosting)
@@ -147,18 +153,22 @@ private func counted(_ calls: Calls) -> some View {
     panel.contentView = NSView()
     window.contentView = hosting
     await turns(hosting)
-    #expect(calls.leave == before.0 && calls.away == before.1 && calls.enter == before.2, "the move ran a duty")
+    #expect(calls.away == before.1 + 1, "the move did not tell the notifier once")
+    #expect(calls.leave == before.0 && calls.enter == before.2, "the move ran a leave or an enter")
     for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
         NotificationCenter.default.post(name: name, object: panel)
     }
-    #expect(calls.leave == before.0 && calls.away == before.1 && calls.enter == before.2, "the old panel still acts")
+    #expect(
+        calls.leave == before.0 && calls.away == before.1 + 1 && calls.enter == before.2, "the old panel still acts")
     // The new window is a titled window: a resign does not leave.
     NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
     #expect(calls.leave == before.0)
-    #expect(calls.away == before.1 + 1)
-    // Out of every window, the view observes nothing.
+    #expect(calls.away == before.1 + 2)
+    // Out of every window, the view is away once more and observes nothing.
     window.contentView = NSView()
     await turns(hosting)
+    #expect(calls.away == before.1 + 3, "the move to no window did not tell the notifier")
     NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
     #expect(calls.leave == before.0)
+    #expect(calls.away == before.1 + 3)
 }

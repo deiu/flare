@@ -33,7 +33,8 @@ public struct PanelView: View {
     let update: String?
     let installUpdate: () -> Void
     /// Called with true when the panel opens or the window becomes key, and
-    /// false when the panel leaves or the window resigns key or closes, so
+    /// false when the panel leaves, the window resigns key or closes, or the
+    /// content moves out of its window (to the other surface or to none), so
     /// the notifier can leave out the banner of a summary while the person
     /// sees the list (R703, `panelDuties`).
     let panelOpen: (Bool) -> Void
@@ -42,6 +43,13 @@ public struct PanelView: View {
     /// Where the app keeps the reasons of the last scan (R592), for the fact
     /// "Why the last scan ran" of the status view; nil shows none.
     let reasonStore: (any ChoiceStore)?
+    /// Moves the content to the other surface: "Keep open in a window" and
+    /// "Back to the menu bar" of the more menu (`panelSurfaceItem`, O8). One
+    /// action for both ways, so the item shows on both surfaces or on none;
+    /// nil, as in the render tests and the walks, shows no item. The view
+    /// calls it one turn after the action of the item, when the menu has
+    /// ended its tracking.
+    let moveSurface: ((PanelSurface) -> Void)?
     /// Opens the window of the app's Settings scene (R193).
     @Environment(\.openSettings) private var openSettings
     /// SwiftUI's dismiss, which an open of Settings passes to
@@ -86,7 +94,8 @@ public struct PanelView: View {
         chromeAccess: ChromeAccessCheck? = nil,
         update: String? = nil, installUpdate: @escaping () -> Void = {},
         panelOpen: @escaping (Bool) -> Void = { _ in }, noCodeFolders: Bool = false,
-        popover: (any PopoverControl)? = nil, reasonStore: (any ChoiceStore)? = nil
+        popover: (any PopoverControl)? = nil, reasonStore: (any ChoiceStore)? = nil,
+        moveSurface: ((PanelSurface) -> Void)? = nil
     ) {
         self.presenter = presenter
         self.model = model
@@ -109,6 +118,7 @@ public struct PanelView: View {
         self.noCodeFolders = noCodeFolders
         self.popover = popover
         self.reasonStore = reasonStore
+        self.moveSurface = moveSurface
     }
 
     public var body: some View {
@@ -118,8 +128,9 @@ public struct PanelView: View {
         // (R674); onDisappear would not say it, because the panel keeps its
         // views between opens (R794). The leave also closes the search
         // (`leavePanel`). The window of "Keep open in a window" leaves only
-        // when it closes; when it only resigns key, the notifier is told and
-        // the state stays (`panelDuties`).
+        // when it closes; when it only resigns key, or the content moves out
+        // of its window, the notifier is told and the state stays
+        // (`panelDuties`).
         Group {
             if let checks {
                 PanelCheckObserver(checks: checks) { content }
@@ -192,7 +203,21 @@ public struct PanelView: View {
                 update: update,
                 installUpdate: installUpdate, scanNow: scanNow,
                 menu: PanelMenuActions(
-                    settings: { openSettingsInFront() }, ignored: model.showIgnored, quit: quit),
+                    settings: { openSettingsInFront() }, ignored: model.showIgnored,
+                    surface: panelSurfaceItem(on: surface, canMove: moveSurface != nil),
+                    move: { target in
+                        // The move takes this hosting view out of its window,
+                        // and "Back to the menu bar" closes that window. The
+                        // action of a menu item runs while AppKit still ends
+                        // the tracking of the menu, which gives the key state
+                        // back to the window that opened the menu and ends
+                        // the hover of the "…" button. So the move runs one
+                        // turn of the main actor later, after the tracking
+                        // ended. It is here, where the item gets its action,
+                        // because the menu is this view's: every surface and
+                        // every caller of `moveSurface` gets the same order.
+                        Task { @MainActor in moveSurface?(target) }
+                    }, quit: quit),
                 now: now,
                 query: Binding(
                     get: { model.search?.query ?? "" }, set: { typeSearch($0, model: model, presenter: presenter) }),

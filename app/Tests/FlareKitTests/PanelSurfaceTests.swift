@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 
 @testable import FlareKit
@@ -33,6 +33,31 @@ func onlyThePanelClosesForSettings(name: String, surface: PanelSurface, hasContr
     let got = settingsPopover(hasControl ? control : nil, on: surface)
     let want: SurfacePopover? = givesIt ? control : nil
     #expect((got as AnyObject?) === want, "\(name)")
+}
+
+// The more menu moves the content to the other surface only when the app
+// gave the way to move it, so a render or a walk with no action has no item.
+// Each surface offers the way to the other one, with the words of the
+// prototype, and each glyph is an SF Symbol that this macOS draws (a name
+// with a typo gives no image and an empty slot in the menu).
+@MainActor
+@Test(arguments: [
+    ("the panel keeps the content open in a window", PanelSurface.menuBar, true,
+     PanelSurfaceItem(words: "Keep open in a window", symbol: "pin", moves: .window) as PanelSurfaceItem?),
+    ("the window goes back to the menu bar", .window, true,
+     PanelSurfaceItem(words: "Back to the menu bar", symbol: "menubar.arrow.up.rectangle", moves: .menuBar)),
+    ("no action gives no item on the panel", .menuBar, false, nil),
+    ("no action gives no item on the window", .window, false, nil),
+])
+func theMoreMenuMovesTheContentToTheOtherSurface(
+    name: String, surface: PanelSurface, canMove: Bool, want: PanelSurfaceItem?
+) {
+    let item = panelSurfaceItem(on: surface, canMove: canMove)
+    #expect(item == want, "\(name)")
+    if let item {
+        #expect(item.moves != surface, "\(name)")
+        #expect(NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil) != nil, "\(name)")
+    }
 }
 
 /// SurfacePopover is a panel control with no behavior: the choice of

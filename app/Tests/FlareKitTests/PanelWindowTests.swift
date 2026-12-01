@@ -190,20 +190,37 @@ private final class Leaves {
     var count = 0
 }
 
+/// Opens counts the opens of the panel that "Back to the menu bar" asks for.
+@MainActor
+private final class Opens {
+    var count = 0
+}
+
 /// WindowCase holds a window controller whose content counts its leaves.
+/// `hasPlace` is the answer of the menu bar to "could the panel open now":
+/// the controller of a test has no status item, so the real answer is
+/// always no. Each open of the panel is counted, then runs the real show,
+/// so a test still sees what that show finds.
 @MainActor
 private struct WindowCase {
     let menuBar = MenuBarController()
     let system = QuietFrontSystem()
     let leaves = Leaves()
+    let opens = Opens()
     let controller: PanelWindowController
 
-    init(autosaveName: String? = nil) {
+    init(autosaveName: String? = nil, hasPlace: Bool = true) {
         let leaves = self.leaves
+        let opens = self.opens
+        let menuBar = self.menuBar
         menuBar.setContent(Text("Content").onPanelLeave { leaves.count += 1 })
         controller = PanelWindowController(
             menuBar: menuBar, front: SettingsFront(system: system, log: Logger(OSLog.disabled)),
-            autosaveName: autosaveName)
+            autosaveName: autosaveName, panelHasPlace: { hasPlace },
+            openPanel: {
+                opens.count += 1
+                _ = menuBar.show()
+            })
     }
 }
 
@@ -249,6 +266,63 @@ private struct WindowCase {
     #expect(held.controller.isShown)
     #expect(host.window === window)
     #expect(held.system.regular == [true, false, true])
+}
+
+// "Back to the menu bar" with a place for the panel takes the content back
+// into the panel before it closes the window, so the close runs no leave
+// (the search, the status view, a held check result and the scroll places
+// stay), the menu bar knows at once that the content is back, and the open
+// of the panel one pause later finds the content there and does not bring
+// the window again (R828, point 4). The Dock icon goes with the hold. The
+// controller has no status item, so the open shows no panel: the test
+// proves the order, not the panel on screen.
+@MainActor
+@Test func backToTheMenuBarRunsNoLeaveAndTheOpenFindsTheContentBack() async throws {
+    let held = WindowCase()
+    let brings = Brings()
+    held.menuBar.bringWindow = { brings.count += 1 }
+    held.controller.show()
+    await turns(NSView())
+    let window = try #require(held.system.brought.first)
+    let host = try #require(window.contentView)
+    await turns(host)
+
+    let opened = try #require(held.controller.backToMenuBar())
+    #expect(!held.menuBar.isLent)
+    #expect(!held.controller.isShown)
+    #expect(host.window == nil, "the content stayed in the closed window")
+    #expect(held.leaves.count == 0)
+    await opened.value
+    await turns(host)
+    #expect(held.opens.count == 1)
+    #expect(held.leaves.count == 0)
+    #expect(brings.count == 0, "the open of the panel found the content still in the window")
+    #expect(!held.menuBar.isLent)
+    #expect(held.system.regular == [true, false])
+}
+
+// "Back to the menu bar" while the panel has no place (a hidden menu bar) is
+// the red button: the state that the item keeps would sit in a hidden
+// panel, so the leave runs once, the hold ends, the content goes back one
+// turn later, and no open of the panel is asked.
+@MainActor
+@Test func backToTheMenuBarWithNoPlaceForThePanelClosesAsTheRedButton() async throws {
+    let held = WindowCase(hasPlace: false)
+    held.controller.show()
+    await turns(NSView())
+    let window = try #require(held.system.brought.first)
+    let host = try #require(window.contentView)
+    await turns(host)
+
+    #expect(held.controller.backToMenuBar() == nil, "it asked for an open of the panel")
+    #expect(held.leaves.count == 1)
+    #expect(!held.controller.isShown)
+    await turns(host)
+    #expect(!held.menuBar.isLent)
+    #expect(host.window == nil, "the content stayed in the closed window")
+    #expect(held.leaves.count == 1)
+    #expect(held.opens.count == 0)
+    #expect(held.system.regular == [true, false])
 }
 
 // The window's title bar has the ground of the list column (`ink0`) and keeps

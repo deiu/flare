@@ -77,3 +77,33 @@ func settingsPopover(_ popover: (any PopoverControl)?, on surface: PanelSurface)
     case .window: return nil
     }
 }
+
+/// PanelSurfaceItem is the item of the more menu that moves the content to
+/// the other surface: its words, its glyph and the surface that it moves the
+/// content to.
+struct PanelSurfaceItem: Equatable {
+    let words: String
+    /// The SF Symbol of the item.
+    let symbol: String
+    /// The surface that a press moves the content to.
+    let moves: PanelSurface
+}
+
+/// panelSurfaceItem gives the item of the more menu that moves the content
+/// to the other surface, or nil when the app gave no way to move it
+/// (`canMove`), as in the render tests and the walks. The words and the
+/// glyphs are those of the prototype's more menu: "Keep open in a window"
+/// with a pin on the panel, and "Back to the menu bar" on the window. The
+/// prototype's glyph of the way back is a picture in a picture; the item
+/// takes the menu bar with its arrow up, which says where the content goes.
+/// The item has no key, as in the prototype. The more menu shows in every
+/// state of the panel, also with a notice, so the rule does not read the
+/// state.
+func panelSurfaceItem(on surface: PanelSurface, canMove: Bool) -> PanelSurfaceItem? {
+    guard canMove else { return nil }
+    switch surface {
+    case .menuBar: return PanelSurfaceItem(words: "Keep open in a window", symbol: "pin", moves: .window)
+    case .window:
+        return PanelSurfaceItem(words: "Back to the menu bar", symbol: "menubar.arrow.up.rectangle", moves: .menuBar)
+    }
+}

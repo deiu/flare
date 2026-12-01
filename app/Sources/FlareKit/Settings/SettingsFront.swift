@@ -516,11 +516,12 @@ public final class SettingsFront {
     }
 
     /// endPanelWindow ends the hold of the window of "Keep open in a window".
-    /// Its close calls it. A second call does nothing. Flare becomes an
+    /// Its close and `endPanelWindow(thenOpen:)` call it. A second call does
+    /// nothing. Flare becomes an
     /// accessory app again only when no other window of Flare shows; while
     /// an open of Settings is in effect, the close of Settings decides, as
     /// for the welcome (`endWelcome`).
-    public func endPanelWindow() {
+    private func endPanelWindow() {
         guard let panelWindowObserver else { return }
         NotificationCenter.default.removeObserver(panelWindowObserver)
         self.panelWindowObserver = nil
@@ -532,6 +533,30 @@ public final class SettingsFront {
             return
         }
         endIfAlone(closing: window)
+    }
+
+    /// endPanelWindow(thenOpen:) is the end of "Back to the menu bar": it
+    /// ends the hold now, and calls `open` (the open of the panel) one pause
+    /// later, as `endWelcome(thenOpen:)` does for "Open Flare". The policy
+    /// must change before the panel opens, because the panel closes when
+    /// Flare stops being the active app, and a deactivation that the change
+    /// to accessory causes can come after the open in the same turn. The
+    /// caller closes the window right after this call; the window is left
+    /// out of the windows that keep the Dock icon, because it is the one that
+    /// closes. With a Settings window open, Flare stays a regular app and the
+    /// open still runs. It gives back the task of the open, so that a test
+    /// can wait for it.
+    @discardableResult
+    public func endPanelWindow(thenOpen open: @escaping @MainActor () -> Void) -> Task<Void, Never> {
+        endPanelWindow()
+        return Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.system.pause()
+            // Whether Flare was still the active app before the open, a hint
+            // for the owner's live check of "Back to the menu bar".
+            self.log.notice("panel opens after the window: active \(self.system.isActive(), privacy: .public)")
+            open()
+        }
     }
 
     /// find gives the Settings window when it shows. First the window of the

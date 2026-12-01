@@ -339,3 +339,117 @@ private struct SquareIcons: IconSource {
         try await icons.pixels(.paneTop) != glyphs.pixels(.paneTop),
         "the header of the pane did not draw the icon of the source")
 }
+
+// SwiftUI runs `onChange(initial: true)` again when the hosting view moves to
+// another window (R828, point 9), and the content moves between the panel and
+// the window of "Keep open in a window". A list that the person scrolled away
+// from its selection must stay where the person left it, as the other scroll
+// places do; only a new selection scrolls the list. The list of a tab and the
+// results of the search each scroll to their selection.
+@MainActor
+@Test(arguments: ["the list of a tab", "the results of the search"])
+func aMoveToAnotherWindowKeepsTheScrollOfTheList(list: String) async throws {
+    let things = (1...40).map { n in
+        listThing(
+            "app|\(n)", name: "Example Tool \(n)", when: "later", reason: ("security_fix", "Security fix"))
+    }
+    let (presenter, now) = shown(try listOutput(things))
+    let model = PanelModel()
+    if list == "the results of the search" {
+        model.openSearch()
+        model.setQuery("Example Tool", pick: "app|1")
+    }
+    let hosted = await HostedPanel(panel(presenter, model: model, now: now))
+    let atSelection = try await rows(of: hosted)
+    let scroll = try #require(listScrollView(in: hosted.hosting))
+    let clip = scroll.contentView
+    let document = try #require(scroll.documentView)
+    let bottom = document.isFlipped ? document.bounds.height - clip.bounds.height : 0
+    clip.scroll(to: NSPoint(x: 0, y: bottom))
+    scroll.reflectScrolledClipView(clip)
+    let atBottom = try await rows(of: hosted)
+    #expect(atBottom != atSelection, "the list did not scroll away from its selection")
+
+    let other = NSWindow(
+        contentRect: NSRect(origin: .zero, size: hosted.size), styleMask: [.borderless], backing: .buffered,
+        defer: false)
+    hosted.window.contentView = NSView()
+    other.contentView = hosted.hosting
+    await hosted.turns()
+    #expect(try await rows(of: hosted) == atBottom, "the move scrolled the list back to its selection")
+}
+
+/// rows gives the pixels of the list column under the search field and the
+/// tabs, where the rows scroll. The search field is left out: it takes the
+/// focus again when the content moves to another window (its `onAppear`),
+/// which draws its ring and selects its words, and that is no scroll.
+@MainActor
+private func rows(of hosted: HostedPanel) async throws -> Data {
+    let top: CGFloat = 130
+    let rect = CGRect(x: 0, y: top, width: Theme.listWidth, height: hosted.size.height - top)
+    return try #require(try await hosted.image(of: rect).tiffRepresentation)
+}
+
+/// listScrollView gives the scroll view of the rows of the list column: the
+/// tallest scroll view inside the list column.
+@MainActor
+private func listScrollView(in root: NSView) -> NSScrollView? {
+    var found: [NSScrollView] = []
+    var queue = [root]
+    while let view = queue.popLast() {
+        if let scroll = view as? NSScrollView { found.append(scroll) }
+        queue.append(contentsOf: view.subviews)
+    }
+    return found.filter { root.convert($0.bounds, from: $0).maxX <= Theme.listWidth + 1 }
+        .max { $0.bounds.height < $1.bounds.height }
+}
+
+// The list scrolls to its selection when the person cannot see it: at the
+// first draw, at the first draw of the results of the search, and when the
+// list of a tab comes back from the Ignored list, which makes it again. A
+// move to another window is no such draw (`aMoveToAnotherWindowKeepsTheScrollOfTheList`).
+@MainActor
+@Test(arguments: ["the first draw of a tab", "the first draw of the results of the search", "the way back from the Ignored list"])
+func theListScrollsToASelectionThatItDoesNotShow(when: String) async throws {
+    let things = (1...40).map { n in
+        listThing(
+            "app|\(n)", name: "Example Tool \(n)", when: "later", reason: ("security_fix", "Security fix"))
+    }
+    let (presenter, now) = shown(try listOutput(things))
+    let model = PanelModel()
+    model.select("app|40", in: .low)
+    if when == "the first draw of the results of the search" {
+        model.openSearch()
+        model.setQuery("Example Tool", pick: "app|40")
+    }
+    let hosted = await HostedPanel(panel(presenter, model: model, now: now))
+    if when == "the way back from the Ignored list" {
+        let scroll = try #require(listScrollView(in: hosted.hosting))
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: topOffset(of: scroll)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        #expect(scrolledFromTop(scroll) == 0, "the list did not scroll to its top")
+        model.showIgnored()
+        await hosted.turns()
+        model.showUpdates()
+        await hosted.turns()
+    }
+    let scroll = try #require(listScrollView(in: hosted.hosting))
+    #expect(scrolledFromTop(scroll) > 0, "the list shows its top, not its selection")
+}
+
+/// topOffset gives the origin of the clip view that shows the top of the
+/// document of `scroll`.
+@MainActor
+private func topOffset(of scroll: NSScrollView) -> CGFloat {
+    guard let document = scroll.documentView, !document.isFlipped else { return 0 }
+    return document.bounds.height - scroll.contentView.bounds.height
+}
+
+/// scrolledFromTop gives how far the list of `scroll` is scrolled down from
+/// its top, in points.
+@MainActor
+private func scrolledFromTop(_ scroll: NSScrollView) -> CGFloat {
+    let clip = scroll.contentView.bounds
+    guard let document = scroll.documentView else { return 0 }
+    return document.isFlipped ? clip.minY : document.bounds.height - clip.maxY
+}

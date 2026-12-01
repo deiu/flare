@@ -59,10 +59,16 @@ struct ListHeader: View {
 }
 
 /// PanelMenuActions are the items of the more menu that act outside the
-/// header: Settings, the Ignored list and Quit.
+/// header: Settings, the Ignored list, the move of the content to the other
+/// surface and Quit.
 struct PanelMenuActions {
     let settings: () -> Void
     let ignored: () -> Void
+    /// The item that moves the content to the other surface
+    /// (`panelSurfaceItem`), nil when the app gave no way to move it.
+    var surface: PanelSurfaceItem? = nil
+    /// Moves the content to the surface of the item.
+    var move: (PanelSurface) -> Void = { _ in }
     let quit: () -> Void
 }
 
@@ -194,10 +200,11 @@ extension EnvironmentValues {
 }
 
 /// MoreMenu is the last button of the header (B16): "Settings…", "Ignored
-/// updates" (off while nothing is ignored), "Update to Flare <version>…"
-/// while an update is ready (the item of the old gear menu), and "Quit
-/// Flare" after a line. "Keep open in a window" comes with stage 3 (O8).
-/// "Settings…" and "Quit Flare" show the signs of their keys (`PanelCommand`,
+/// updates" (off while nothing is ignored), "Keep open in a window" on the
+/// panel or "Back to the menu bar" on the window (`panelSurfaceItem`, O8),
+/// "Update to Flare <version>…" while an update is ready (the item of the
+/// old gear menu), and "Quit Flare" after a line. "Settings…" and "Quit
+/// Flare" show the signs of their keys (`PanelCommand`,
 /// B16), as the items of the old gear did.
 ///
 /// The menu takes the button look of SwiftUI and not the pop-up button of
@@ -220,6 +227,9 @@ private struct MoreMenu: View {
                 .keyboardShortcut(PanelCommand.settings.key, modifiers: PanelCommand.settings.modifiers)
             Button(action: actions.ignored) { Label("Ignored updates", systemImage: "eye.slash") }
                 .disabled(!ignoredOn)
+            if let item = actions.surface {
+                Button { actions.move(item.moves) } label: { Label(item.words, systemImage: item.symbol) }
+            }
             if let update {
                 Button(action: installUpdate) {
                     Label("Update to Flare \(update)…", systemImage: "arrow.up.circle")

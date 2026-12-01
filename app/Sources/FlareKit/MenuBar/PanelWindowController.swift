@@ -14,8 +14,10 @@ import SwiftUI
 // shows the window; the owner checks it live.
 
 /// PanelWindowController owns the window of "Keep open in a window" for the
-/// life of the app. The app makes one and calls `show()`; the close of the
-/// window gives the content back to the menu bar.
+/// life of the app. The app makes one and calls `show()` for "Keep open in a
+/// window" and `backToMenuBar()` for "Back to the menu bar"; the close of
+/// the window by its red button also gives the content back to the menu bar,
+/// with no panel open.
 @MainActor
 public final class PanelWindowController {
     /// The frame autosave name of the app's window, so its place holds over
@@ -25,6 +27,12 @@ public final class PanelWindowController {
     private let menuBar: MenuBarController
     private let front: SettingsFront
     private let autosaveName: String?
+    /// Says whether the panel could open under the icon now
+    /// (`MenuBarController.hasPanelPlace`); `backToMenuBar()` asks it.
+    private let panelHasPlace: @MainActor () -> Bool
+    /// Opens the panel under the icon (`MenuBarController.show()`), the end
+    /// of "Back to the menu bar".
+    private let openPanel: @MainActor () -> Void
     /// The one window, made at the first show. It is kept after a close and
     /// shown again, so the place where the person left it stays.
     private var window: PanelWindow?
@@ -42,10 +50,19 @@ public final class PanelWindowController {
     /// Makes the controller. It makes no window until the first show. The
     /// app gives `frameName` as `autosaveName`; a test gives nil, or a name
     /// of its own, so that it writes no frame into the defaults of the app.
-    public init(menuBar: MenuBarController, front: SettingsFront, autosaveName: String? = PanelWindowController.frameName) {
+    /// The app gives no `panelHasPlace` and no `openPanel`, so the real
+    /// answer and the real open of `menuBar` apply. A test gives its own:
+    /// a `MenuBarController` with no status item never has a place, and a
+    /// test counts the opens.
+    public init(
+        menuBar: MenuBarController, front: SettingsFront, autosaveName: String? = PanelWindowController.frameName,
+        panelHasPlace: (@MainActor () -> Bool)? = nil, openPanel: (@MainActor () -> Void)? = nil
+    ) {
         self.menuBar = menuBar
         self.front = front
         self.autosaveName = autosaveName
+        self.panelHasPlace = panelHasPlace ?? { [menuBar] in menuBar.hasPanelPlace }
+        self.openPanel = openPanel ?? { [menuBar] in _ = menuBar.show() }
     }
 
     /// show moves the content into the window and shows it, or brings the
@@ -73,8 +90,10 @@ public final class PanelWindowController {
     }
 
     /// close closes the window, as its red button does. The content goes
-    /// back to the menu bar after the leave ran. A close while the window
-    /// does not show does nothing. The hosting view stays in a closed window
+    /// back to the menu bar after the leave ran. `backToMenuBar()` calls it
+    /// when the panel has no place; the tests call it for the red button.
+    /// A close while the window does not show does nothing. The hosting
+    /// view stays in a closed window
     /// until the way back one turn later, so a second willClose in that turn
     /// would run the leave a second time. AppKit posts none for a second
     /// close of a closed window on macOS 27.2, but no document promises it,
@@ -82,6 +101,48 @@ public final class PanelWindowController {
     public func close() {
         guard isShown else { return }
         window?.close()
+    }
+
+    /// backToMenuBar is "Back to the menu bar": the content goes back to the
+    /// panel, the window closes, and the panel opens under the icon with the
+    /// state that the window showed (R827, point 9). The order matters.
+    /// First the hosting view leaves the window and goes back into the panel
+    /// on the menu bar surface, so the observer of `onPanelLeave` no longer
+    /// watches the window, and the close runs no leave: the search, the
+    /// status view, a held check result and every scroll place stay. The
+    /// state of the menu bar item knows at once that the content is back, so
+    /// the open of the panel finds it (the red button's way back comes one
+    /// turn after the close, `windowWillClose`, and an open before it would
+    /// only bring the window again). Then the front ends its hold and opens
+    /// the panel one pause later (`SettingsFront.endPanelWindow(thenOpen:)`),
+    /// and the window closes. The move of the view out of the window tells
+    /// the notifier that the content is away until the panel becomes key
+    /// (`panelDuties`, `viewLeft`).
+    ///
+    /// When the panel has no place now (a hidden menu bar: a full screen
+    /// Space, or "Automatically hide and show the menu bar"), the open would
+    /// show nothing, and the kept state would sit in a hidden panel: a held
+    /// check result, an open search or the status view could stay for hours,
+    /// which no close of the panel allows. So then the item is the red
+    /// button (`close()`): the leave runs, the hold ends, the content goes
+    /// back one turn later, and no open is asked; the next click on the
+    /// icon opens the panel.
+    ///
+    /// It does nothing while the window does not hold the content. It gives
+    /// back the task of the open, so that a test can wait for it, and nil
+    /// when it asked for no open.
+    @discardableResult
+    public func backToMenuBar() -> Task<Void, Never>? {
+        guard isShown, menuBar.isLent, let window else { return nil }
+        guard panelHasPlace() else {
+            close()
+            return nil
+        }
+        window.contentView = NSView()
+        menuBar.takeBackContent()
+        let opened = front.endPanelWindow(thenOpen: openPanel)
+        window.close()
+        return opened
     }
 
     /// makeWindow makes the one window: titled, closable and minimizable,
@@ -163,7 +224,11 @@ public final class PanelWindowController {
     /// leave does not run; `theCloseOfTheWindowRunsTheLeaveOnceAndGivesTheContentBack`
     /// fails then. So the content goes back one turn of the main actor
     /// later, and only when no show came in between: such a show keeps the
-    /// content in the window and holds it again.
+    /// content in the window and holds it again. After "Back to the menu
+    /// bar" with a place for the panel, the content is back before the
+    /// close; the way back then finds an empty window and nothing lent
+    /// (`takeBackContent` does nothing while the content is not lent), so it
+    /// changes nothing.
     private func windowWillClose() {
         isShown = false
         let closedAt = shows

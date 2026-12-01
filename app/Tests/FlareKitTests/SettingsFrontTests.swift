@@ -120,6 +120,9 @@ struct FrontCase: Sendable, CustomTestStringConvertible {
         /// controller hands it to the front; with `wait`, the step waits for
         /// the brings.
         case holdWindow(wait: Bool = true)
+        /// "Back to the menu bar" ends the hold of the window (3) before
+        /// the controller closes it, and waits for the open of the panel.
+        case backToMenuBar
     }
 
     let name: String
@@ -128,6 +131,8 @@ struct FrontCase: Sendable, CustomTestStringConvertible {
     var activeAfterBrings = 1
     let brought: [Int]
     let regular: [Bool]
+    /// The opens of the panel that the last step asks for.
+    var opens = 0
 
     var testDescription: String { name }
 }
@@ -336,6 +341,18 @@ private let frontCases: [FrontCase] = [
     FrontCase(
         name: "a closed window no longer keeps the Dock icon after Settings closes",
         steps: [.holdWindow(), .close(3), .open(shows: [0], joins: true), .close(0)], brought: [], regular: [false]),
+    // "Back to the menu bar" ends the hold before the window closes and
+    // opens the panel one pause later, so the policy does not change after
+    // the panel opens (the panel closes when Flare stops being active).
+    FrontCase(
+        name: "Back to the menu bar takes the Dock icon away, then opens the panel",
+        steps: [.holdWindow(), .backToMenuBar], brought: [], regular: [false], opens: 1),
+    FrontCase(
+        name: "Back to the menu bar while Settings is open keeps the Dock icon and opens the panel",
+        steps: [.holdWindow(), .open(shows: [0], joins: true), .backToMenuBar], brought: [], regular: [], opens: 1),
+    FrontCase(
+        name: "a window that went back before its brings is not brought",
+        steps: [.holdWindow(wait: false), .backToMenuBar], brought: [], regular: [false], opens: 1),
 ]
 
 @MainActor
@@ -354,6 +371,9 @@ func theSettingsWindowComesToTheFrontAndTheDockIconGoesAfter(_ row: FrontCase) a
     // A disabled log keeps the test's lines out of the system log.
     let front = SettingsFront(system: system, log: Logger(OSLog.disabled))
     var pending: [Task<Void, Never>] = []
+    // Each open of the panel: the pauses since the call, and the activation
+    // changes of the last step at the call's return and at the open.
+    var opens: [(pauses: Int, atCall: [Bool], atOpen: [Bool])] = []
     for (index, step) in row.steps.enumerated() {
         if index == row.steps.count - 1 {
             system.brought = []
@@ -412,11 +432,29 @@ func theSettingsWindowComesToTheFrontAndTheDockIconGoesAfter(_ row: FrontCase) a
             } else {
                 pending.append(task)
             }
+        case .backToMenuBar:
+            let looks = system.looks
+            var atCall: [Bool] = []
+            let task = front.endPanelWindow(thenOpen: {
+                opens.append((system.looks - looks, atCall, system.regular))
+            })
+            atCall = system.regular
+            NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: windows[3])
+            windows[3].shows = false
+            await task.value
         }
     }
     for task in pending { await task.value }
     #expect(system.brought.map { brought in windows.firstIndex { $0 === brought } } == row.brought.map { Optional($0) })
     #expect(system.regular == row.regular)
+    // The hold ends at the call, and the panel opens one pause later, after
+    // every change of the policy.
+    #expect(opens.count == row.opens)
+    for open in opens {
+        #expect(open.pauses == 1)
+        #expect(open.atCall == row.regular)
+        #expect(open.atOpen == row.regular)
+    }
     // The focus lines end with the open's task, so no observer stays.
     #expect(!system.focusObserved)
 }

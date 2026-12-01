@@ -109,7 +109,15 @@ struct PopoverContent: View {
                         // The reasons of the last scan, which the scheduler
                         // keeps in the app's defaults (R592), for the status
                         // view.
-                        reasonStore: DefaultsChoiceStore())
+                        reasonStore: DefaultsChoiceStore(),
+                        // "Keep open in a window" and "Back to the menu
+                        // bar" of the more menu (O8).
+                        moveSurface: { surface in
+                            switch surface {
+                            case .window: model.panelWindow.show()
+                            case .menuBar: model.panelWindow.backToMenuBar()
+                            }
+                        })
                 }
             }
             // The icons of the rows come from this Mac only
@@ -360,8 +368,8 @@ final class AppModel: ObservableObject {
     /// The window of "Keep open in a window" (O8, R827), for the life of the
     /// app. The model owns it and not the delegate, because it needs the
     /// front of `settings` for its Dock icon, and the panel's content reaches
-    /// it through the model. Nothing in the app opens the window yet; the
-    /// menu items of plan Task 18 will.
+    /// it through the model: "Keep open in a window" and "Back to the menu
+    /// bar" of the more menu (`PopoverContent`).
     let panelWindow: PanelWindowController
     /// Start at login, through SMAppService.mainApp (ruling R197). It is off
     /// until the person turns it on in the General tab.
