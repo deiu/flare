@@ -21,6 +21,9 @@ briefs, reviews, decides and commits. One-line fixes may stay inline.
   `general-purpose` agent, briefed with the diff, the root `AGENTS.md`, the
   `AGENTS.md` of each folder that the diff touches and `docs/conventions/`,
   and nothing of your own conclusions.
+- Never continue a subagent with a message. Each coding round, each fix
+  round, each review and each re-check of a fix is a fresh agent with a
+  brief that stands alone (owner, 2026-12-01).
 - Run independent tasks in parallel only when they touch different packages.
 - Claude's own memory keeps only facts about this Mac. A correction that
   should outlast the task goes through "Remember" in `AGENTS.md`, because no
