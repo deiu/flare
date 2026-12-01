@@ -1628,7 +1628,7 @@ The Docker group (R811):
 
 Header and status line (R812):
 
-32. **The more menu.** The more menu shows "Settings…" (⌘,), "Ignored updates" (gray when nothing is ignored), "Update to Flare <version>…" only while an update is ready, and "Quit Flare" (⌘Q), with their key signs.
+32. **The more menu.** The more menu shows "Settings…" (⌘,), "Ignored updates" (gray when nothing is ignored), "Keep open in a window" (section 4bu), "Update to Flare <version>…" only while an update is ready, and "Quit Flare" (⌘Q), with the key signs of "Settings…" and "Quit Flare".
 33. **The lamp.** Compare the color and the words of the status line with the status view (click the status line, step 72) at the same time: green, warm or red, the same verdict, the tile in the same color, and "Checked <time>".
 34. **Reduce motion.** With Reduce motion on, start a scan while a message shows (for example "Notifications are off"): "Scanning…" shows above the message box.
 35. **Before the first scan.** At the first launch after a fresh install, look at the panel before the first scan starts: the lamp is red with "Flare needs attention" for a moment at most (R812, point 13).
@@ -1763,6 +1763,7 @@ The more menu of the panel can move Flare into a normal window that stays open b
 15. **A long command.** Select an update with a long command (a tool or a plan step). In the window a line of the command box holds more letters than in the panel. "Show the full command" shows only for a command of more than 4 lines, and a command with no such button shows whole.
 16. **The scroll places.** Select the Docker group, open an entry far down and scroll. Go into the window and back to the menu bar: the pane keeps its scroll place each time. Do the same with a long list of updates that you scrolled away from the selected row: the list keeps its place too.
 17. **The daily summary.** Only when a daily summary comes while the window is open and another app is active: the summary shows its banner. While the window is the active window, it shows none, as with an open panel.
+18. **Back and forth.** With a repo selected in the window, go to the terminal and back to the window several times (a click, and Command-Tab). The window shows at once each time, with no pause and no flicker: each return runs what an open of the panel runs (the look-ups of Claude Desktop and Docker.app, and a settle of the list).
 
 ## 5. Decisions that wait for the owner
 
