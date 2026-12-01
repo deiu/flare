@@ -76,7 +76,8 @@ struct ReasonSign: Equatable {
 /// the exception: its title is the name alone, because the owner wants the
 /// lists to name the repos, and the action words ("Update the dependencies
 /// of web") said the same for every repo (ruling R172). The engine keeps
-/// those words for the agent and the notifications.
+/// those words for the agent and the notifications. The title of the pane
+/// has its own rule (`paneTitle`), because its subtitle names the thing.
 func rowTitle(_ thing: Thing) -> (lead: String?, title: String) {
     if thing.kind == "repo" && !thing.name.isEmpty {
         return (nil, thing.name)
@@ -104,11 +105,13 @@ private func containsWord(_ text: String, _ word: String) -> Bool {
     return false
 }
 
-/// detailSubtitle gives the line under the title of the pane (the name is
-/// that of the old detail view), or nil for none: the name and the place of the thing. A repo gives its path
-/// only: its title is already its name (rowTitle), and the view must not say
-/// the name twice (ruling R172). A repo with no path gives nil, because an
-/// empty line would only add height.
+/// detailSubtitle gives the line under the title of the pane when that title
+/// is the title of the action (`paneTitle`; the name is that of the old
+/// detail view), or nil for none: the name and the place of the thing, so
+/// the header names the thing that the action is about. A repo gives its
+/// path only: its title is already its name (rowTitle), and the view must
+/// not say the name twice (ruling R172). A repo with no path gives nil,
+/// because an empty line would only add height.
 func detailSubtitle(_ thing: Thing) -> String? {
     if thing.kind == "repo" {
         return thing.location.isEmpty ? nil : thing.location

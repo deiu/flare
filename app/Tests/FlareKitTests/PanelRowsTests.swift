@@ -555,7 +555,8 @@ func theReasonBoxSaysItsSentenceDetailAndWhatWasNotChecked(
 /// FixWant is what a row of the fix test expects: the main title, the
 /// count of steps, the commands with their copy text, whether the commands
 /// come first, the titles of the other fixes with their command counts, and
-/// the line of commands.
+/// the line of commands as the pane first shows it, with the rows of "Other
+/// fixes" that are open at first.
 private struct FixWant: Sendable {
     var title: String? = nil
     var steps = 0
@@ -645,6 +646,35 @@ private let fixRows: [FixRow] = [
     FixRow("an action with nothing to show", [
         "action": ["type": "update_app", "title": "Update Example to 2.0"],
     ], FixWant(empty: true)),
+    // The shapes of real data (RealShape): an advisory to read is titled by
+    // the name, so its sentence heads its fix; a runtime is titled by its
+    // action, so its fix has no title; a fix with no step and no command is
+    // empty, so the pane draws no heading for it.
+    FixRow("an app with an advisory to read gives the sentence to its fix", RealShape.advisoryApp.fields, FixWant(
+        title: "Flare cannot tell which versions of Example Browser have this flaw: check the advisory", steps: 1)),
+    FixRow("the Homebrew group with an advisory to read and two other fixes", RealShape.advisoryHomebrew.fields,
+        FixWant(
+            title: "No fixed version of example-lib is known: check the advisory", steps: 2,
+            others: ["Upgrade Homebrew packages", "Update example-a to 3.5.10"], otherCommands: [1, 1],
+            neverRuns: true)),
+    FixRow("a runtime whose title lacks its name has no fix title", RealShape.runtimeLead.fields, FixWant(
+        steps: 3, commands: ["softwareupdate --list"], copies: ["softwareupdate --list"], folders: [""],
+        neverRuns: true)),
+    FixRow("a runtime with no command and no step has an empty fix", RealShape.runtimeNoSteps.fields,
+        FixWant(empty: true)),
+    FixRow("an advisory to read whose name is its title has no fix title", [
+        "name": "Read the advisory",
+        "action": ["type": "check_advisory", "title": "Read the advisory", "steps": ["Read it."]],
+    ], FixWant(steps: 1)),
+    FixRow("an advisory to read of a thing with no name keeps the title in the header", [
+        "name": "",
+        "action": ["type": "check_advisory", "title": "Read the advisory", "steps": ["Read it."]],
+    ], FixWant(steps: 1)),
+    FixRow("a Docker entry with an advisory to read keeps no fix title", [
+        "kind": "docker_entry", "name": "worker:1", "place": "code",
+        "action": ["type": "check_advisory", "title": "No fixed version of example-lib is known: check the advisory",
+                   "steps": ["Read it."]],
+    ], FixWant(steps: 1)),
 ]
 
 @Test(arguments: fixRows)
@@ -660,7 +690,7 @@ private func thePaneShowsEveryFixWithItsCommands(row: FixRow) throws {
     #expect(fix.main.commandsFirst == want.commandsFirst, "\(name)")
     #expect(fix.others.map(\.title) == want.others.map { Optional($0) }, "\(name)")
     #expect(fix.others.map(\.commands.count) == want.otherCommands, "\(name)")
-    #expect(fix.neverRuns == want.neverRuns, "\(name)")
+    #expect(fix.neverRuns(open: OtherFixFolds().open(fix)) == want.neverRuns, "\(name)")
     #expect(fix.isEmpty == want.empty, "\(name)")
 }
 
@@ -744,13 +774,14 @@ func aCommandOfThePaneIsLongPastFourLines(name: String, command: String, want: B
 // on its surface (`commandLineChars`): the widest pane less the padding of
 // the pane, the indent of the place, the well and "$ ", over the advance of
 // the mono font, rounded down. The counts of the menu bar panel must stay
-// 52, 52, 45 and 47. The counts of the window are checked against the drawn
+// 52, 52, 49, 45 and 47. The counts of the window are checked against the drawn
 // text (`aLineOfTheCountFitsTheDrawnBoxAndOneMoreWraps`).
 @Test(arguments: [
     ("How to fix", CommandBoxPlace.pane, 52),
     ("a Docker entry", .dockerEntry, 52),
     ("a plan step", .planStep, 45),
     ("a snippet", .planSnippet, 47),
+    ("an open row of Other fixes", .otherFix, 49),
 ])
 func eachCommandBoxOfThePanelKeepsItsLineCount(name: String, place: CommandBoxPlace, want: Int) {
     #expect(commandLineChars(place, on: .menuBar) == want, "\(name)")
@@ -1488,7 +1519,7 @@ private func dockerEntry(_ fields: [String: Any] = [:]) throws -> Thing {
 
 // The header of the Docker group's pane is its name and the summary line of
 // the entries that show, because the engine titles the group with one entry;
-// every other update keeps `rowTitle` and `detailSubtitle` (M10).
+// every other update has the title of `paneTitle` (thePaneTitleIsShort).
 @MainActor
 @Test func theDockerGroupPaneIsTitledByItsNameAndItsSummary() throws {
     let (thing, group) = try dockerFixture()
@@ -1509,6 +1540,152 @@ private func dockerEntry(_ fields: [String: Any] = [:]) throws -> Thing {
     #expect(group.entries.count == 6)
     for (name, thing, group, want) in rows {
         #expect(paneHeaderWords(thing, group: group) == want, "\(name)")
+    }
+}
+
+// The title of the pane is short, and the header never says the name twice:
+// an advisory to read is titled by the name with the place alone under it
+// (none with no place), every other update by its action with the name and
+// the place under it, a repo by its name, and a Docker entry, outside the
+// rule, has the name in front when its title does not hold it (the pane of
+// a held main entry, `rowTitle`). The fix of the pane gives the main block a title
+// exactly when the header does not show the title of the action, because
+// both read `paneTitle`.
+@Test func thePaneTitleIsShortAndNeverSaysTheNameTwice() throws {
+    let rows: [(String, [String: Any], PaneHeaderWords)] = [
+        ("an app with an advisory to read", RealShape.advisoryApp.fields,
+         PaneHeaderWords(title: "Example Browser", subtitle: "/Applications/Example Browser.app")),
+        ("the Homebrew group with no place", RealShape.advisoryHomebrew.fields,
+         PaneHeaderWords(title: "Homebrew", subtitle: nil)),
+        ("a runtime whose title lacks its name", RealShape.runtimeLead.fields,
+         PaneHeaderWords(
+            title: "Update the Command Line Tools",
+            subtitle: "python 3.9 · /Library/Developer/CommandLineTools/usr/bin/python3")),
+        ("a Go toolchain", RealShape.runtimeLongCommand.fields,
+         PaneHeaderWords(
+            title: "Remove the old Go toolchain 1.26.10", subtitle: "Go toolchain 1.26 · \(RealShape.toolchainFolder)")),
+        ("a runtime with no steps", RealShape.runtimeNoSteps.fields,
+         PaneHeaderWords(title: "Update stdlib to 1.27.4", subtitle: "go 1.27 · /opt/homebrew/Cellar/go/1.27.2/bin/go")),
+        ("an app whose title holds its name", [String: Any](),
+         PaneHeaderWords(title: "Update Example to 2.0", subtitle: "Example · /Applications/Example.app")),
+        ("a repo is its name", [
+            "kind": "repo", "name": "web", "place": "code", "location": "/Users/example/dev/web",
+            "action": ["type": "check_advisory", "title": "No fixed version of example-lib is known: check the advisory"],
+        ], PaneHeaderWords(title: "web", subtitle: "/Users/example/dev/web")),
+        ("a Docker entry keeps its name in front", [
+            "kind": "docker_entry", "name": "worker:1", "place": "code", "location": "/Users/example/dev/app",
+            "action": ["type": "rebuild_image", "title": "Pull the image again"],
+        ], PaneHeaderWords(title: "worker:1 Pull the image again", subtitle: "worker:1 · /Users/example/dev/app")),
+    ]
+    for (name, fields, want) in rows {
+        let thing = try paneThing(fields)
+        let words = paneHeaderWords(thing, group: nil)
+        #expect(words == want, "\(name)")
+        #expect(
+            (paneFix(thing).main.title == nil) == words.title.hasSuffix(thing.action.title),
+            "\(name): the fix and the header disagree on the title of the action")
+    }
+}
+
+/// OtherFixesWant is what a row of the other fixes test expects: the rows
+/// open at first, whether "Flare never runs a command." shows then, the rows
+/// open after a click on each row of `clicks` in turn, and the line then;
+/// and, when a later scan gives the fields `next`, the rows open on its fix
+/// with the same folds.
+private struct OtherFixesWant {
+    var first: Set<Int> = []
+    var firstRuns = false
+    var clicks: [Int] = []
+    var after: Set<Int> = []
+    var afterRuns = false
+    var next: [String: Any]? = nil
+    var nextOpen: Set<Int> = []
+}
+
+/// homebrewWith gives shape B of real data (`RealShape.advisoryHomebrew`)
+/// with `others` after its main action, as a later scan can give it.
+private func homebrewWith(_ others: [[String: Any]]) -> [String: Any] {
+    var fields = RealShape.advisoryHomebrew.fields
+    fields["actions"] = [fields["action"] as Any] + others.map { $0 as Any }
+    return fields
+}
+
+// The rows of "Other fixes" (the pane shows at most one command box of a fix
+// before a press): none is open at first, except the first other fix with a
+// command when the main fix has none; a click opens a row and a second click
+// closes it; a row with nothing under its title never opens; the line
+// "Flare never runs a command." shows only while a command box shows. A
+// choice counts only for the other fixes that it was made for: when a scan
+// changes them, also to as many other fixes, the rows open at first of the
+// new list show, so an old index never opens a row of another list.
+@Test func theOtherFixesAreRowsThatOpenInPlace() throws {
+    let rows: [(String, [String: Any], OtherFixesWant)] = [
+        ("the main fix has a command: no row is open", [
+            "action": ["type": "brew_upgrade", "title": "Upgrade Homebrew packages", "command": "brew upgrade node"],
+            "actions": [
+                ["type": "brew_upgrade", "title": "Upgrade Homebrew packages", "command": "brew upgrade node"],
+                ["type": "brew_upgrade", "title": "Upgrade node to 20.12.2", "command": "brew upgrade node"],
+            ],
+        ], OtherFixesWant(firstRuns: true, clicks: [0], after: [0], afterRuns: true)),
+        ("an advisory to read opens the first other fix with a command", RealShape.advisoryHomebrew.fields,
+         OtherFixesWant(first: [0], firstRuns: true, clicks: [1], after: [0, 1], afterRuns: true)),
+        ("a click on the open row closes it, and the line goes with its command", RealShape.advisoryHomebrew.fields,
+         OtherFixesWant(first: [0], firstRuns: true, clicks: [0], after: [], afterRuns: false)),
+        ("the first other fix with steps only is passed over", [
+            "action": ["type": "check_advisory", "title": "Read the advisory", "steps": ["Read it."]],
+            "actions": [
+                ["type": "check_advisory", "title": "Read the advisory", "steps": ["Read it."]],
+                ["type": "update_app", "title": "Update Example to 3.0", "steps": ["Install 3.0."]],
+                ["type": "brew_upgrade", "title": "Upgrade Example", "command": "brew upgrade example"],
+            ],
+        ], OtherFixesWant(first: [1], firstRuns: true, clicks: [0], after: [0, 1], afterRuns: true)),
+        ("other fixes with steps only open none, and their line never shows", [
+            "action": ["type": "update_app", "title": "Update Example to 2.0", "steps": ["Install 2.0."]],
+            "actions": [
+                ["type": "update_app", "title": "Update Example to 2.0", "steps": ["Install 2.0."]],
+                ["type": "update_app", "title": "Update Example to 3.0", "steps": ["Install 3.0."]],
+            ],
+        ], OtherFixesWant(clicks: [0], after: [0])),
+        ("a row with nothing under its title never opens", [
+            "action": ["type": "update_app", "title": "Update Example to 2.0", "steps": ["Install 2.0."]],
+            "actions": [
+                ["type": "update_app", "title": "Update Example to 2.0", "steps": ["Install 2.0."]],
+                ["type": "update_app", "title": "Update Example to 3.0"],
+            ],
+        ], OtherFixesWant(clicks: [0], after: [])),
+        ("a scan that changes the other fixes to as many gives the rows open at first of the new list",
+         RealShape.advisoryHomebrew.fields,
+         OtherFixesWant(
+            first: [0], firstRuns: true, clicks: [1], after: [0, 1], afterRuns: true,
+            next: homebrewWith([
+                ["type": "update_app", "title": "Update example-c to 1.2", "steps": ["Install example-c 1.2."]],
+                ["type": "brew_upgrade", "title": "Update example-d to 4.0", "command": "brew upgrade example-d"],
+            ]), nextOpen: [1])),
+        ("a scan that changes the count of the other fixes gives the rows open at first of the new list",
+         RealShape.advisoryHomebrew.fields,
+         OtherFixesWant(
+            first: [0], firstRuns: true, clicks: [1], after: [0, 1], afterRuns: true,
+            next: homebrewWith([
+                ["type": "update_app", "title": "Update example-c to 1.2", "steps": ["Install example-c 1.2."]],
+                ["type": "brew_upgrade", "title": "Update example-d to 4.0", "command": "brew upgrade example-d"],
+                ["type": "brew_upgrade", "title": "Update example-e to 2.1", "command": "brew upgrade example-e"],
+            ]), nextOpen: [1])),
+        ("a scan that keeps the other fixes keeps the choice", RealShape.advisoryHomebrew.fields,
+         OtherFixesWant(
+            first: [0], firstRuns: true, clicks: [0], after: [], afterRuns: false,
+            next: RealShape.advisoryHomebrew.fields, nextOpen: [])),
+    ]
+    for (name, fields, want) in rows {
+        let fix = paneFix(try paneThing(fields))
+        var folds = OtherFixFolds()
+        #expect(folds.open(fix) == want.first, "\(name)")
+        #expect(fix.neverRuns(open: folds.open(fix)) == want.firstRuns, "\(name)")
+        for index in want.clicks { folds.toggle(index, in: fix) }
+        #expect(folds.open(fix) == want.after, "\(name)")
+        #expect(fix.neverRuns(open: folds.open(fix)) == want.afterRuns, "\(name)")
+        if let next = want.next {
+            #expect(folds.open(paneFix(try paneThing(next))) == want.nextOpen, "\(name): after the scan")
+        }
     }
 }
 

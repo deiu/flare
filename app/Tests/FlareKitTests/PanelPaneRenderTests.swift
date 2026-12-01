@@ -305,7 +305,8 @@ private func updatedThing(doubt: Bool) -> [String: Any] {
 
 // Other fixes (Part B row 36, inventory `card-fixes-*`): the Homebrew group,
 // whose other fix is one formula, and a runtime with an update in another
-// major version, whose fixes are steps.
+// major version, whose fixes are steps. Each other fix is a closed row,
+// because the main fix has a command or no other fix has one.
 @MainActor
 @Test func thePaneShowsTheOtherFixes() async throws {
     let homebrew: [String: Any] = paneThing([
@@ -930,4 +931,110 @@ private func partlyFields() -> [String: Any] {
     await press.value
     #expect(ignore.entries.isEmpty)
     #expect(rig.model.selected[.urgent] == "app|notes")
+}
+
+// MARK: The shapes of real data
+
+// The panes of the shapes that real data gives (RealShape, in
+// PanelTestSupport.swift), which the prototype's data did not have: a long
+// advisory title, the Homebrew group with other fixes, runtimes whose title
+// does not hold the name, a command of 230 characters, and a fix with
+// nothing in it. Each picture is to compare with shots/dark-tool.png: one
+// short title, at most two lines of small text under it (three for the deep
+// path of D), one reason box, one fix. The tables of `PanelRowsTests` hold the words and the choices of
+// these panes; each test here measures one part of the drawn pane that only
+// a layout shows, against the same part drawn as the rule would not have it.
+
+/// renderRealShape draws the pane of `shape` over the Urgent app of these
+/// renders, as panel-real-<name>, and gives the thing that the pane shows.
+@MainActor
+@discardableResult
+private func renderRealShape(_ shape: RealShape, name: String) async throws -> Thing {
+    try await renderPane(paneThing(shape.fields), name: "real-\(name)")
+    return try realThing(shape.fields)
+}
+
+/// realThing gives the thing of `fields` over the Urgent app of these
+/// renders, as the pane reads it.
+private func realThing(_ fields: [String: Any]) throws -> Thing {
+    try #require(try paneOutput([paneThing(fields)]).things.first)
+}
+
+/// drawnHeight lays out `view` at the width of the content of the pane on
+/// the menu bar panel, and gives the height that it draws.
+@MainActor
+private func drawnHeight(_ view: some View) -> CGFloat {
+    let width = Theme.panelWidth - Theme.listWidth - 2 * CommandBoxMeasure.paneInset
+    let hosting = NSHostingView(
+        rootView: view
+            .frame(width: width)
+            .fixedSize(horizontal: false, vertical: true)
+            .environment(\.panelSurface, .menuBar))
+    hosting.layoutSubtreeIfNeeded()
+    return hosting.fittingSize.height
+}
+
+/// headerHeight gives the height of the header of the pane of `thing`, with
+/// its links.
+@MainActor
+private func headerHeight(_ thing: Thing) -> CGFloat {
+    drawnHeight(PaneHeader(thing: thing, eyebrow: nil, links: paneLinks(thing)))
+}
+
+// A: the header is titled by the name, so it is shorter than the header of
+// the same app whose title is the sentence of the advisory (the same fields
+// with an action that is not an advisory to read).
+@MainActor
+@Test func thePaneOfAnAdvisoryAppRenders() async throws {
+    let thing = try await renderRealShape(.advisoryApp, name: "advisory-app")
+    var sentence = RealShape.advisoryApp.fields
+    sentence["action"] = ["type": "update_app", "title": thing.action.title, "steps": [RealShape.advisoryStep]]
+    let short = headerHeight(thing)
+    let long = headerHeight(try realThing(sentence))
+    #expect(short < long, "the header is \(short) points tall with the name and \(long) with the sentence")
+}
+
+// B: the first other fix shows open, because the main fix has no command,
+// so "Other fixes" draws taller than with that row closed by a click.
+@MainActor
+@Test func thePaneOfAnAdvisoryHomebrewGroupRenders() async throws {
+    let fix = paneFix(try await renderRealShape(.advisoryHomebrew, name: "advisory-homebrew"))
+    var closed = OtherFixFolds()
+    closed.toggle(0, in: fix)
+    let first = drawnHeight(FixSection(fix: fix, folds: .constant(OtherFixFolds())))
+    let shut = drawnHeight(FixSection(fix: fix, folds: .constant(closed)))
+    #expect(first > shut + 30, "the fix is \(first) points tall at first and \(shut) with its rows closed")
+}
+
+// C: the title of the header is the action alone, and the fix under it has
+// no title of its own. The tables hold both words
+// (`thePaneTitleIsShortAndNeverSaysTheNameTwice`,
+// `thePaneShowsEveryFixWithItsCommands`); a header with the name in front
+// of the action is one line too at this width, so no measure of the
+// drawing shows the rule, and this test only draws the picture.
+@MainActor
+@Test func thePaneOfARuntimeWhoseTitleLacksItsNameRenders() async throws {
+    _ = try await renderRealShape(.runtimeLead, name: "runtime-lead")
+}
+
+// D: the command of 230 characters is over the cap of four lines on the
+// menu bar panel, so its box folds it under "Show the full command" and
+// draws as tall as the box of a command twice as long.
+@MainActor
+@Test func thePaneOfARuntimeWithALongCommandRenders() async throws {
+    let command = try await renderRealShape(.runtimeLongCommand, name: "runtime-long-command").action.command
+    #expect(paneCommandIsLong(command, lineChars: commandLineChars(.pane, on: .menuBar)))
+    let twice = "\(command) && \(command)"
+    let folded = drawnHeight(CommandBox(command: command, copy: command))
+    let longer = drawnHeight(CommandBox(command: twice, copy: twice))
+    #expect(folded == longer, "the box is \(folded) points tall, and \(longer) for a command twice as long")
+}
+
+// E: no command and no step: the fix is empty, so the pane draws no "How
+// to fix" with nothing under it, and the flaws follow the reason box.
+@MainActor
+@Test func thePaneOfARuntimeWithNoStepsRenders() async throws {
+    let fix = paneFix(try await renderRealShape(.runtimeNoSteps, name: "runtime-no-steps"))
+    let height = drawnHeight(FixSection(fix: fix, folds: .constant(OtherFixFolds())))
+    #expect(height == 0, "the empty fix draws \(height) points")
 }

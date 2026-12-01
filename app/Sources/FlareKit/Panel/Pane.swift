@@ -317,9 +317,10 @@ struct Pane: View {
 
 /// PanePress runs a press of the pane that has no press function of its own
 /// (the main button, "Copy" of a command, a plan folder or step that opens,
-/// the editor button, a link, a fold, each press of the Docker pane) after it
-/// commits a preview of the search and makes the row of the shown update the
-/// person's choice (`pressPane`, R810, each press claims its row). The pane
+/// a row of "Other fixes", the editor button, a link, a fold, each press of
+/// the Docker pane) after it commits a preview of the search and makes the
+/// row of the shown update the person's choice (`pressPane`, R810, each press
+/// claims its row). The pane
 /// puts it in the environment of the update that it shows, so the boxes deep
 /// in the pane call it before their effect. With no pane, as in the gone
 /// pane, it only runs the effect.
@@ -352,9 +353,10 @@ extension EnvironmentValues {
 /// plan of a repo, else "How to fix") and the flaws. It holds the view state
 /// of a repo that the header and the plan share, as the old detail view held
 /// it: the open folder of the plan (`PlanFolding`), because the editor button
-/// opens that folder (`repoPlace`), and the editor list. The pane gives it
-/// the identity of the selection, so the state starts again for each
-/// selected update and never comes back later.
+/// opens that folder (`repoPlace`), and the editor list; and the open rows
+/// of "Other fixes" (`OtherFixFolds`). The pane gives it the identity of the
+/// selection, so the state starts again for each selected update and never
+/// comes back later.
 private struct UpdateContent: View {
     @ObservedObject var presenter: Presenter
     @ObservedObject var model: PanelModel
@@ -384,6 +386,10 @@ private struct UpdateContent: View {
     @Environment(\.panePress) private var panePress
     /// Which folder of the plan is open.
     @State private var folding = PlanFolding()
+    /// Which rows of "Other fixes" are open (`OtherFixFolds`, whose choice
+    /// counts only for the other fixes that it was made for, so no view
+    /// resets it when a scan changes them).
+    @State private var otherFixes = OtherFixFolds()
     /// The editor list of the place of a repo. Asking macOS for it takes a
     /// Launch Services lookup, so it is made after the pane shows and when
     /// the place changes, never in `body`, and the pane keeps it for each
@@ -420,7 +426,7 @@ private struct UpdateContent: View {
                     // open step or fold never points at another step.
                     .id(thing.plan)
                 case .fix(let fix):
-                    FixSection(fix: fix)
+                    FixSection(fix: fix, folds: $otherFixes)
                 case .docker(let neverRuns):
                     if let group {
                         dockerPane(group, neverRuns: neverRuns)

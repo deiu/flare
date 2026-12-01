@@ -2,9 +2,11 @@ import SwiftUI
 
 // The header of the pane (prototype `.p-head`): the 44 point tile, the
 // eyebrow, the title, the description line, the subtitle and the links. The
-// words are today's (M10): the title is `rowTitle`, the subtitle
-// `detailSubtitle` (for the Docker group its name and its summary line,
-// `paneHeaderWords`), the description `Thing.about` (Part B row 31), and the
+// words are placed by `paneHeaderWords`: a short title (the title of the
+// action, or the name for a repo, R172, and for an advisory to read, R830),
+// a subtitle that names the thing once (`detailSubtitle`, M10, or the place
+// alone under a name; for the Docker group its name and its summary line),
+// the description `Thing.about` (Part B row 31), and the
 // eyebrow comes from `paneEyebrow` ("Do this first" only on the first Urgent
 // row, O2). The links come from `paneLinks` and open only web pages, in the
 // default browser. A repo has its editor button among them (Task 5): "Open in

@@ -453,3 +453,39 @@ private func scrolledFromTop(_ scroll: NSScrollView) -> CGFloat {
     guard let document = scroll.documentView else { return 0 }
     return document.isFlipped ? clip.minY : document.bounds.height - clip.maxY
 }
+
+// The Low tab of real data (shape F): a "Not sure" group of 7 rows whose
+// fix is to read the advisory, one of them with a long name, and a group of
+// 15 repos with a security fix. The pane shows the first row.
+@MainActor
+@Test func aLowTabOfRealDataRenders() async throws {
+    let names = [
+        "Example Studio Code Editor", "Example Player", "Example Mail", "Example Fonts", "Example Notes",
+        "Example Viewer", "Example Sync",
+    ]
+    let advisory = names.enumerated().map { n, name in
+        var thing = listThing(
+            "app|advisory\(n)", name: name, when: "later", reason: ("may_be_behind", "May be behind on security fixes"),
+            effort: ("check_advisory", "Check the advisory"), notSure: true)
+        thing["action"] = [
+            "type": "check_advisory",
+            "title": "Flare cannot tell which versions of \(name) have this flaw: check the advisory",
+            "steps": [RealShape.advisoryStep],
+        ]
+        return thing
+    }
+    let efforts = [("code_change", "Code change"), ("one_command", "One command"), ("update", "Update, a few min")]
+    let repos = (1...15).map { n in
+        listThing(
+            "repo|\(n)", kind: "repo", name: "example-repo-\(n)", when: "later",
+            reason: ("security_fix", "Security fix"), effort: efforts[n % efforts.count])
+    }
+    let (presenter, now) = shown(try listOutput(advisory + repos))
+    let model = PanelModel()
+    try await renderPanel(panel(presenter, model: model, now: now), name: "real-low-list")
+    // The picture is of the Low tab only when no other tab has updates.
+    // The title of the pane of such a row is a rule of the tables
+    // (`thePaneTitleIsShortAndNeverSaysTheNameTwice`), and its height is
+    // measured in `thePaneOfAnAdvisoryAppRenders`.
+    #expect(presenter.shownTab == .low)
+}

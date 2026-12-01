@@ -324,3 +324,115 @@ func healthProblemsOutput() throws -> ScanOutput {
     ]
     return try decodeScanOutput(JSONSerialization.data(withJSONObject: json))
 }
+
+// MARK: The shapes of real data
+
+/// RealShape names a shape of the panes that real data gives, with generic
+/// names: the test data of the prototype has short titles and one fix, and
+/// real data has long advisory titles, groups with other fixes, runtimes
+/// whose title does not hold their name, long commands and empty fixes.
+/// `fields` are the fields of the thing that differ from an Urgent app; the
+/// helpers of each test file put them over their own base thing.
+enum RealShape: String, CaseIterable, Sendable {
+    /// A: an app whose fix is to read the advisory, with a description, a
+    /// place, release notes, doubt and one step that holds a URL.
+    case advisoryApp
+    /// B: the Homebrew group with no place, whose main fix is to read the
+    /// advisory (two steps, no command), and two other fixes with commands.
+    case advisoryHomebrew
+    /// C: a runtime whose action title does not hold its name, with a
+    /// command and three long steps.
+    case runtimeLead
+    /// D: a Go toolchain in the module cache of a home folder with a long
+    /// account name, whose command has 230 characters: more than 4 lines of 52, the line count
+    /// of "How to fix" on the menu bar panel, so the box folds it.
+    case runtimeLongCommand
+    /// E: a runtime whose action has no command and no step.
+    case runtimeNoSteps
+
+    /// The step of an advisory that the engine writes (`advisoryStep`).
+    static let advisoryStep =
+        "Read the advisory at https://www.cve.org/CVERecord?id=CVE-2026-21001: it says which versions have the flaw and which version fixes it."
+
+    /// The toolchain folder of shape D and the command that removes it.
+    static let toolchainFolder =
+        "/Users/example-with-a-long-account-name/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.10.darwin-arm64"
+    static let toolchainCommand = "chmod -R u+w '\(toolchainFolder)' && rm -rf '\(toolchainFolder)'"
+
+    var fields: [String: Any] {
+        switch self {
+        case .advisoryApp:
+            return [
+                "id": "app|browser", "kind": "app", "name": "Example Browser",
+                "location": "/Applications/Example Browser.app", "description": "A web browser.",
+                "release_notes_url": "https://example.com/browser/releases", "version": "141.0.7390.108",
+                "reason": ["code": "may_be_behind", "label": "May be behind on security fixes"], "not_sure": true,
+                "effort": ["code": "check_advisory", "label": "Check the advisory"],
+                "action": [
+                    "type": "check_advisory",
+                    "title": "Flare cannot tell which versions of Example Browser have this flaw: check the advisory",
+                    "steps": [Self.advisoryStep],
+                ],
+            ]
+        case .advisoryHomebrew:
+            let main: [String: Any] = [
+                "type": "check_advisory", "title": "No fixed version of example-lib is known: check the advisory",
+                "steps": [
+                    "Versions up to 2.4.1 have this flaw, and the data names no version that fixes it. Look for a newer release of example-lib.",
+                    Self.advisoryStep,
+                ],
+            ]
+            return [
+                "id": "homebrew", "kind": "homebrew", "name": "Homebrew", "location": "",
+                "reason": ["code": "critical", "label": "Critical flaw"],
+                "effort": ["code": "check_advisory", "label": "Check the advisory"],
+                "action": main,
+                "actions": [
+                    main,
+                    ["type": "brew_upgrade", "title": "Upgrade Homebrew packages",
+                     "command": "brew upgrade example-a example-b"],
+                    ["type": "brew_upgrade", "title": "Update example-a to 3.5.10", "command": "brew upgrade example-a"],
+                ],
+            ]
+        case .runtimeLead:
+            return [
+                "id": "runtime|apple|python|3.9", "kind": "runtime", "name": "python 3.9",
+                "location": "/Library/Developer/CommandLineTools/usr/bin/python3",
+                "reason": ["code": "may_be_behind", "label": "May be behind on security fixes"], "not_sure": true,
+                "effort": ["code": "update", "label": "Update, a few min"],
+                "action": [
+                    "type": "update_os", "title": "Update the Command Line Tools", "command": "softwareupdate --list",
+                    "steps": [
+                        "Open Software Update in System Settings and install the newest Command Line Tools, or run the command to list them.",
+                        "Apple builds this Python with its own fixes, so Flare cannot tell whether it has the fixes of these flaws.",
+                        "For your own projects, use another Python of this Mac, such as python 3.13 from Homebrew, which has the fixes.",
+                    ],
+                ],
+            ]
+        case .runtimeLongCommand:
+            return [
+                "id": "runtime|gotoolchain|go|1.26.10", "kind": "runtime", "name": "Go toolchain 1.26",
+                "location": Self.toolchainFolder,
+                "reason": ["code": "security_fix", "label": "Security fix"],
+                "effort": ["code": "one_command", "label": "One command"],
+                "action": [
+                    "type": "update_app", "title": "Remove the old Go toolchain 1.26.10",
+                    "command": Self.toolchainCommand,
+                    "steps": [
+                        "Go downloaded go1.26.10 by itself; it is not a Go that you installed. No go.mod in your code folders asks for it now.",
+                        "Run go env GOTOOLCHAIN. If it names go1.26.10, change it to go1.26.12 or later, or to auto.",
+                        "Then run the command. It removes only this toolchain from the module cache, and that closes this update. If something still asks for go1.26.10, Go downloads it again and this update comes back.",
+                    ],
+                ],
+            ]
+        case .runtimeNoSteps:
+            return [
+                "id": "runtime|homebrew|go|1.27", "kind": "runtime", "name": "go 1.27",
+                "location": "/opt/homebrew/Cellar/go/1.27.2/bin/go",
+                "reason": ["code": "security_fix", "label": "Security fix"],
+                "effort": ["code": "update", "label": "Update, a few min"],
+                "action": ["type": "update_app", "title": "Update stdlib to 1.27.4", "steps": [String]()],
+            ]
+        }
+    }
+}

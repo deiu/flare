@@ -183,8 +183,10 @@ struct PlanPane: View {
 }
 
 /// PaneFolderBox is the box of one folder (the prototype's `.fold`): the calm
-/// fill and a 1 point line, with corners of 10.
-private struct PaneFolderBox<Content: View>: View {
+/// fill and a 1 point line, with corners of 10. The rows of "Other fixes"
+/// (`FixSection.swift`) take it too, so the pane has one look of a box that
+/// opens in place.
+struct PaneFolderBox<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {

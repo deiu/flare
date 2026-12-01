@@ -472,7 +472,8 @@ struct PaneCommand: Equatable {
 /// commands.
 struct PaneFixBlock: Equatable {
     /// The title of the fix, or nil when the title of the pane already says
-    /// it.
+    /// it (`PaneTitle.saysAction`). An other fix always has its title, the
+    /// words of its row.
     let title: String?
     let steps: [String]
     let commands: [PaneCommand]
@@ -483,23 +484,97 @@ struct PaneFixBlock: Equatable {
     /// isEmpty says whether the block has nothing to show, so the pane leaves
     /// out its heading too.
     var isEmpty: Bool { title == nil && steps.isEmpty && commands.isEmpty }
+
+    /// opens says whether the row of an other fix opens: only with a step or
+    /// a command under its title. A row with nothing under it is plain
+    /// words with no arrow, as a row of the status view with nothing to show
+    /// (`StatusFold.opens`), so no click opens an empty box.
+    var opens: Bool { !steps.isEmpty || !commands.isEmpty }
+
+    /// untitled is the block with no title: the open part of the row of an
+    /// other fix, whose row already shows the title.
+    var untitled: PaneFixBlock {
+        PaneFixBlock(title: nil, steps: steps, commands: commands, commandsFirst: commandsFirst)
+    }
 }
 
 /// PaneFix is the fix of the pane of an update that is not a repo with a plan
-/// and not the Docker group: "How to fix", "Other fixes" and whether the line
-/// "Flare never runs a command." shows.
+/// and not the Docker group: "How to fix" and "Other fixes".
 struct PaneFix: Equatable {
     let main: PaneFixBlock
     let others: [PaneFixBlock]
-    /// True when a block has a command: the line says that the app runs
-    /// none of them, so it sits under the commands. The source is the
-    /// prototype, whose line shows only with commands (`thingPane` in
-    /// `app.js`); it changes today's rule, which always showed it (R807).
-    let neverRuns: Bool
 
     /// isEmpty says whether the pane has no fix to show: no main block and
     /// no other fix, so the section leaves out its headings too.
     var isEmpty: Bool { main.isEmpty && others.isEmpty }
+
+    /// neverRuns says whether the line "Flare never runs a command." shows
+    /// when the rows of "Other fixes" at `open` show open: only when a
+    /// command box shows, of the main fix or of an open row. The line says
+    /// that the app runs none of the commands, so it sits under them; with
+    /// every command in a closed row there is nothing in sight for it to
+    /// speak of. The source is the prototype, whose line shows only with
+    /// commands (`thingPane` in `app.js`; R807).
+    func neverRuns(open: Set<Int>) -> Bool {
+        !main.commands.isEmpty
+            || others.indices.contains { open.contains($0) && others[$0].opens && !others[$0].commands.isEmpty }
+    }
+}
+
+/// otherFixesOpenAtFirst gives the rows of "Other fixes" that show open
+/// before the person presses one: none, so the pane shows one fix, as the
+/// prototype does, except that when the main fix has no command, the first
+/// other fix with a command opens. Then the pane of an advisory to read
+/// (the Homebrew group with no fixed version) still shows the one command
+/// that the person can run, and never more than one command box of a fix
+/// shows before a press.
+func otherFixesOpenAtFirst(_ fix: PaneFix) -> Set<Int> {
+    guard fix.main.commands.isEmpty,
+        let first = fix.others.firstIndex(where: { $0.opens && !$0.commands.isEmpty })
+    else {
+        return []
+    }
+    return [first]
+}
+
+/// OtherFixFolds is which rows of "Other fixes" show open: the view state of
+/// the pane of one selected update, kept by `UpdateContent` in
+/// `Panel/Pane.swift`, so it starts again for each selected update, as the
+/// folds of the plan do. A new scan can change the other fixes of the same
+/// update, also while the pane does not draw them (a result hides the fix),
+/// and a view sees no such change, so the choice keeps the other fixes that
+/// it was made for and counts only for that list. It counts again when a
+/// later scan gives that same list again, because its rows are then the
+/// rows that the person left open.
+struct OtherFixFolds: Equatable {
+    /// Choice is a press of the person: the rows left open, and the other
+    /// fixes that they are rows of.
+    struct Choice: Equatable {
+        let rows: Set<Int>
+        let others: [PaneFixBlock]
+    }
+
+    /// The last choice of the person; nil until the first press, so the
+    /// start (`otherFixesOpenAtFirst`) comes from the fix of the moment.
+    private(set) var chosen: Choice?
+
+    /// open gives the rows of `fix` that show open. Several rows may be
+    /// open at once, as the rows of the status view. A choice made for
+    /// other fixes than those of `fix` counts for nothing, because its
+    /// indices would open the rows of another list; the rows open at first
+    /// show then.
+    func open(_ fix: PaneFix) -> Set<Int> {
+        let rows = chosen.flatMap { $0.others == fix.others ? $0.rows : nil } ?? otherFixesOpenAtFirst(fix)
+        return rows.filter { fix.others.indices.contains($0) && fix.others[$0].opens }
+    }
+
+    /// toggle is a click on the row at `index`: it opens a closed row and
+    /// closes an open one, and leaves the other rows as they show. A row
+    /// that does not open (`PaneFixBlock.opens`) does not change.
+    mutating func toggle(_ index: Int, in fix: PaneFix) {
+        guard fix.others.indices.contains(index), fix.others[index].opens else { return }
+        chosen = Choice(rows: open(fix).symmetricDifference([index]), others: fix.others)
+    }
 }
 
 /// paneFix gives the fix of `thing` as the pane shows it.
@@ -507,8 +582,10 @@ struct PaneFix: Equatable {
 /// The main fix is the action of the thing: its steps, all of them as the
 /// old detail view showed them, and its command, or the commands of a Docker entry
 /// with their folders (`dockerCommands`, R562). Its title shows only when the
-/// title of the pane (`rowTitle`) does not already say it, which is the case
-/// of a repo, whose title is its name (R172).
+/// title of the pane does not say it (`paneTitle`, the rule of the header
+/// too, so the two never disagree): a repo, whose title is its name (R172),
+/// and an advisory to read, whose title is the name of the thing, so the
+/// sentence of the advisory heads its fix.
 ///
 /// "Other fixes" are the other actions of the thing (`otherActions`), each
 /// with its title, steps and command, for every kind: the old detail view
@@ -527,14 +604,13 @@ func paneFix(_ thing: Thing) -> PaneFix {
         docker.isEmpty
         ? paneCommands(thing.action)
         : docker.map { PaneCommand(folder: $0.folder, command: $0.command, copy: $0.copy) }
-    let title = rowTitle(thing).title == thing.action.title ? nil : thing.action.title
+    let title = paneTitle(thing).saysAction(of: thing) ? nil : thing.action.title
     let main = PaneFixBlock(
         title: title, steps: thing.action.steps, commands: mainCommands, commandsFirst: !docker.isEmpty)
     let others = otherActions(of: thing).map {
         PaneFixBlock(title: $0.title, steps: $0.steps, commands: paneCommands($0), commandsFirst: false)
     }
-    let neverRuns = ([main] + others).contains { !$0.commands.isEmpty }
-    return PaneFix(main: main, others: others, neverRuns: neverRuns)
+    return PaneFix(main: main, others: others)
 }
 
 /// paneCommands gives the one command of an action, with the text of its
@@ -551,7 +627,7 @@ let paneCommandLines = 4
 /// how wide it is (`commandBoxWidth`) and so how many characters one of its
 /// lines holds (`commandLineChars`).
 enum CommandBoxPlace: CaseIterable, Sendable {
-    /// The commands of "How to fix" and "Other fixes" (`Panel/FixSection.swift`).
+    /// The commands of "How to fix" (`Panel/FixSection.swift`).
     case pane
     /// The commands of an open entry of the Docker group, and the pull
     /// command of a FROM line that Flare cannot check
@@ -560,6 +636,10 @@ enum CommandBoxPlace: CaseIterable, Sendable {
     /// "How to fix". It is a place of its own so that an indent of the entry
     /// body changes only this case of `CommandBoxMeasure.indent`.
     case dockerEntry
+    /// A command of an open row of "Other fixes" (`Panel/FixSection.swift`),
+    /// whose body sits inside the box of the row, with the padding of a
+    /// folder box of the plan on each side.
+    case otherFix
     /// A command, a check or a cooldown command of an open step of the repo
     /// plan (`Panel/PlanPane.swift`).
     case planStep
@@ -574,8 +654,8 @@ enum CommandBoxMeasure {
     /// The padding of the pane on each side (`Pane.swift`, the prototype's
     /// `.pane-scroll`).
     static let paneInset: CGFloat = 24
-    /// The padding of a folder box of the plan on each side (the prototype's
-    /// `.fold-body`).
+    /// The padding of a folder box of the plan, and of the open row of an
+    /// other fix, on each side (the prototype's `.fold-body`).
     static let foldInset: CGFloat = 12
     /// The indent of the body of a plan step (the prototype's `.step-body`).
     static let stepIndent: CGFloat = 30
@@ -593,6 +673,7 @@ enum CommandBoxMeasure {
     static func indent(_ place: CommandBoxPlace) -> CGFloat {
         switch place {
         case .pane, .dockerEntry: return 0
+        case .otherFix: return 2 * foldInset
         case .planStep, .planSnippet: return 2 * foldInset + stepIndent
         }
     }
@@ -612,8 +693,8 @@ func commandBoxWidth(_ place: CommandBoxPlace, on surface: PanelSurface) -> CGFl
 /// command, "$ ". The count rounds down, so no line holds more characters
 /// than it says, and a command that the cap calls long always draws past
 /// `paneCommandLines` lines. A box with Copy is narrower and wraps sooner,
-/// which keeps that true. The results are 52, 52, 45 and 47 on the menu bar
-/// panel (`PanelRowsTests`), and 61, 61, 54 and 56 on the window
+/// which keeps that true. The results are 52, 52, 49, 45 and 47 on the menu
+/// bar panel (`PanelRowsTests`), and 61, 61, 58, 54 and 56 on the window
 /// (`aLineOfTheCountFitsTheDrawnBoxAndOneMoreWraps` checks each count
 /// against the drawn text).
 func commandLineChars(_ place: CommandBoxPlace, on surface: PanelSurface) -> Int {
@@ -671,8 +752,9 @@ enum PaneBody: Equatable {
 /// older engine with no plan, and every other kind, shows `paneFix`, with
 /// "Other fixes" (R807). The line "Flare never runs a command." closes the
 /// plan only when a step of any folder has a command, an optional check or
-/// a cooldown command, as it closes `paneFix` only with a command (R807): a
-/// plan of notes alone (a Dockerfile to change) has nothing to run.
+/// a cooldown command, as it closes `paneFix` only with a command in sight
+/// (`PaneFix.neverRuns(open:)`, R807): a plan of notes alone (a Dockerfile
+/// to change) has nothing to run.
 ///
 /// The Docker group with entries that show (`group`, the shown group of
 /// `Presenter.dockerGroup`) shows its sections (Task 6). The engine gives
@@ -1716,9 +1798,58 @@ struct PaneHeaderWords: Equatable {
     let subtitle: String?
 }
 
+/// PaneTitle is what the title of the pane of an update says, the one rule
+/// that the header (`paneHeaderWords`) and the fix (`paneFix`) read.
+enum PaneTitle: Equatable {
+    /// The title of the action, with the name of the thing in front
+    /// (`lead`) only for a Docker entry whose title does not hold it.
+    case action(lead: String?)
+    /// The name of the thing alone.
+    case name
+
+    /// saysAction says whether the header shows the title of the action of
+    /// `thing`, so the main fix needs no title of its own.
+    func saysAction(of thing: Thing) -> Bool {
+        switch self {
+        case .action: true
+        case .name: thing.name == thing.action.title
+        }
+    }
+}
+
+/// paneTitle gives the title of the pane of `thing`.
+///
+/// A repo with a name is its name, as its row (R172). An advisory to read
+/// (`check_advisory`) with a name is its name too: the engine's title of
+/// such an action is a whole sentence that holds the name ("Flare cannot
+/// tell which versions of <name> have this flaw: check the advisory"), too
+/// long for a title, and a name in front of it would say the name twice; the
+/// sentence heads the fix instead (`paneFix`). Every other update is the
+/// title of its action alone, with no name in front, because the subtitle
+/// under it names the thing (`detailSubtitle`: "python 3.9 · <place>"), and
+/// a name in front would say it twice ("python 3.9 Update the Command Line
+/// Tools").
+///
+/// The Docker group and a Docker entry are outside this rule and keep the
+/// words of `rowTitle`: the header of the group is its own
+/// (`paneHeaderWords`), and the pane of a held main entry has the name in
+/// front when the title of the entry does not hold it.
+func paneTitle(_ thing: Thing) -> PaneTitle {
+    switch thing.kind {
+    case dockerGroupKind, "docker_entry":
+        return .action(lead: rowTitle(thing).lead)
+    case "repo":
+        return thing.name.isEmpty ? .action(lead: nil) : .name
+    default:
+        return thing.action.type == "check_advisory" && !thing.name.isEmpty ? .name : .action(lead: nil)
+    }
+}
+
 /// paneHeaderWords gives the title and the subtitle of the pane of `thing`:
-/// the words of `rowTitle`, with the name in front when the title does not
-/// hold it, and `detailSubtitle` (M10). The Docker group is the exception:
+/// the title of `paneTitle`, and under it `detailSubtitle` (M10) when the
+/// title is the action's, or the place alone (none with no place) when the
+/// title is the name, so the header never says the name twice (R830). The
+/// Docker group is the exception:
 /// the engine gives it the title of one entry, and its pane shows every
 /// entry, so its title is its name ("Docker images", the title of the old
 /// group view) and its subtitle the summary line of the entries that show
@@ -1733,9 +1864,13 @@ func paneHeaderWords(_ thing: Thing, group: ShownDockerGroup?) -> PaneHeaderWord
         return PaneHeaderWords(
             title: thing.name, count: group.map { "· \($0.entries.count)" }, subtitle: summary.isEmpty ? nil : summary)
     }
-    let words = rowTitle(thing)
-    return PaneHeaderWords(
-        title: [words.lead, words.title].compactMap { $0 }.joined(separator: " "), subtitle: detailSubtitle(thing))
+    switch paneTitle(thing) {
+    case .name:
+        return PaneHeaderWords(title: thing.name, subtitle: thing.location.isEmpty ? nil : thing.location)
+    case .action(let lead):
+        return PaneHeaderWords(
+            title: [lead, thing.action.title].compactMap { $0 }.joined(separator: " "), subtitle: detailSubtitle(thing))
+    }
 }
 
 /// paneReasonThing gives the thing whose reason the reason box of the pane of
