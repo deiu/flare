@@ -356,6 +356,17 @@ func theIgnoredLinkShowsOnlyWithAnIgnoredThing(name: String, count: Int, want: I
     #expect(ignoredLinkCount(count) == want, "\(name)")
 }
 
+// A first selection is no move: the list of a tab brings the row into view
+// at once when it had no selected row, and animates only a change from one
+// row to another.
+@Test(arguments: [
+    ("the first settle at an open selects the first row", nil as Thing.ID?, false),
+    ("a key or a click moves to another row", "app|1" as Thing.ID?, true),
+])
+func onlyAMoveFromARowAnimatesTheScrollOfTheList(name: String, old: Thing.ID?, want: Bool) {
+    #expect(selectionScrollAnimates(from: old) == want, "\(name)")
+}
+
 // The calm block of an empty tab shows only for an empty tab of a list
 // (Part B row 40); the other states have their own blocks (`PaneShown`).
 @Test(arguments: [

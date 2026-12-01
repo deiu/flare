@@ -327,6 +327,23 @@ func ignoredLinkCount(_ ignoredCount: Int) -> Int? {
     ignoredCount > 0 ? ignoredCount : nil
 }
 
+/// selectionScrollAnimates says whether the list of a tab scrolls with an
+/// animation to its selection when the selection changes from `old` to a
+/// row. A first selection is no move: when the list marked no row, the
+/// person has seen no row to move from, so the row comes into view at once,
+/// as at the first draw (`onFirstAppear`), and the list is at its place in
+/// the update that selects it. The list marks no row before the first
+/// settle at an open, in a tab with no selected row, while a check keeps a
+/// pane, while the result of a gone update shows, and for the whole time
+/// that the status view shows (`PanelSight.selection`), so a key, a tab or a
+/// notification click that closes the status view and selects a row scrolls
+/// with no animation too. A change from one marked row to another (a key, a
+/// click, a notification) is a move, which the animation lets the eye
+/// follow.
+func selectionScrollAnimates(from old: Thing.ID?) -> Bool {
+    old != nil
+}
+
 extension Presenter {
     /// panelGroups gives the groups of `tab` from the shown output, with the
     /// held result put back (`panelGroups(tab:things:docker:held:press:state:)`)

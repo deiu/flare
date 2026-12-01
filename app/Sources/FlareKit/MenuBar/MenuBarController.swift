@@ -369,22 +369,19 @@ public final class MenuBarController: NSObject, PopoverControl {
             return false
         }
         let host = self.host ?? makeHost()
-        // The hosting view may be in no window: it came back from the window
-        // before `install()` made the panel, or it was made for the window.
-        if panel.contentView !== host {
-            panel.contentView = host
-        }
         // The two-part panel has a fixed size (M20, R803), made again at each
         // show from the screen of the icon, so a new screen or a moved Dock
         // gets the right size. The content fills it, and each part of the
-        // content scrolls inside it; the content never sizes the panel.
-        panel.setFrame(panel.frameRect(forContentRect: NSRect(origin: origin, size: size)), display: false)
-        // The content may have changed while the panel was closed: a click
-        // on a notification selected another row (M15). The layout applies
-        // the updates that wait now, so that the first frame can show that
-        // row and not the one before it. No test can show this; the owner
-        // checks it live (`docs/QA.md` section 4bt, item 62).
-        host.layoutSubtreeIfNeeded()
+        // content scrolls inside it; the content never sizes the panel. The
+        // hosting view may be in no window: it came back from the window
+        // before `install()` made the panel, or it was made for the window.
+        // The content may also have changed while the panel was closed: a
+        // click on a notification selected another row (M15). The layout of
+        // `holdContent` applies the updates that wait now, so that the first
+        // frame can show that row and not the one before it. No test can
+        // show that frame; the owner checks it live (`docs/QA.md` section
+        // 4bt, item 62).
+        panel.holdContent(host, contentRect: NSRect(origin: origin, size: size))
         lastIcon = icon
         // The panel does not activate Flare by itself, and keys such as ⌘R
         // need Flare active and the panel key. This activation worked in
@@ -437,6 +434,15 @@ public final class MenuBarController: NSObject, PopoverControl {
     /// surface (see `host`), on the menu bar surface; the caller puts it in
     /// its window.
     private func makeHost() -> NSHostingView<PanelRoot> {
+        let host = Self.panelHost(content)
+        self.host = host
+        return host
+    }
+
+    /// panelHost makes the one kind of hosting view of the content: the
+    /// content on the menu bar surface. It is apart from `makeHost` so that a
+    /// test hosts what the app hosts (`HostedPanel.init(openedAsThePanel:)`).
+    static func panelHost(_ content: AnyView) -> NSHostingView<PanelRoot> {
         let host = NSHostingView(rootView: PanelRoot(content: content, surface: .menuBar))
         // The frame of the panel comes from panelSize, and the root view
         // fills any size. With the default options the hosting view would
@@ -444,7 +450,6 @@ public final class MenuBarController: NSObject, PopoverControl {
         // of the window, which could fight that frame or move it on a
         // change of the content; with none, the frame alone decides.
         host.sizingOptions = []
-        self.host = host
         return host
     }
 
@@ -558,6 +563,35 @@ extension NSHostingView where Content == PanelRoot {
     /// changes the surface of the hosting view, so a test can play it.
     func setSurface(_ surface: PanelSurface) {
         rootView = PanelRoot(content: rootView.content, surface: surface)
+    }
+}
+
+extension NSWindow {
+    /// holdContent gives this window the frame of `contentRect` first, then
+    /// puts `content` in as its content view when it is not there yet, and
+    /// lays it out. The order is the point. The panel is made 1 by 1 point
+    /// at `install()`, and SwiftUI runs the first appear of the content, and
+    /// the first settle of the selection with it, at the first layout of the
+    /// content in its window, which a change of the frame starts. A scroll
+    /// by code then (the selected row of a list, the open entry of the
+    /// Docker pane) reads the size that the scroll view has at that moment.
+    /// In a window that grows from 1 point, the list is 30 points high, so a
+    /// row of 36 points that is in sight at rest is not whole, and the
+    /// scroll brings it to the top margin: a list longer than its view stays
+    /// scrolled past the heading of its first group when the window has its
+    /// size. In a window that has its size first, the scroll sees the real
+    /// height and leaves a row in sight alone. The layout comes last, so that
+    /// the updates that wait (a row that a notification click selected while
+    /// the panel was closed) apply before the first frame.
+    /// `present` of `MenuBarController` calls it, and
+    /// `HostedPanel.init(openedAsThePanel:)` calls it on a panel of 1 by 1
+    /// point, as `install()` makes it.
+    func holdContent(_ content: NSView, contentRect: NSRect) {
+        setFrame(frameRect(forContentRect: contentRect), display: false)
+        if contentView !== content {
+            contentView = content
+        }
+        content.layoutSubtreeIfNeeded()
     }
 }
 

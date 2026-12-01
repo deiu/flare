@@ -18,7 +18,9 @@ import Testing
 /// has a fixed size (R803), so the window has that size and no fitting pass.
 @MainActor
 final class HostedPanel {
-    let hosting: NSHostingView<AnyView>
+    /// The hosting view: of an `AnyView` for `init(_:size:scheme:)`, of
+    /// `PanelRoot` for `init(openedAsThePanel:scheme:)`.
+    let hosting: NSView
     let window: NSWindow
     let size: CGSize
 
@@ -35,6 +37,26 @@ final class HostedPanel {
             contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered,
             defer: false)
         window.contentView = hosting
+        await turns()
+    }
+
+    /// Holds `view` as the menu bar panel holds its content at its first
+    /// open: the hosting view of `MenuBarController.panelHost`, the one that
+    /// the app makes, goes into a panel of 1 by 1 point, as `install()` makes
+    /// it, through `holdContent`. So the first appear and the first settle
+    /// run at the moment of the app, which a window made at its size does not
+    /// show. It covers `holdContent` and the host, not the call of
+    /// `holdContent` in `present()`, which needs the real status item; the
+    /// owner's live check covers that call and the first frame on screen.
+    init(openedAsThePanel view: some View, scheme: ColorScheme = .dark) async {
+        size = Theme.panelSize
+        let host = MenuBarController.panelHost(AnyView(view.environment(\.colorScheme, scheme)))
+        host.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+        hosting = host
+        window = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 1, height: 1), styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: true)
+        window.holdContent(hosting, contentRect: NSRect(origin: .zero, size: size))
         await turns()
     }
 

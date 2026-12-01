@@ -497,10 +497,7 @@ private func scrolledFromTop(_ scroll: NSScrollView) -> CGFloat {
 /// 46 + 36 (n - 1) points down the content, which ends with the last row.
 /// The margins of the fades lie outside the content.
 private func fortyLowRows() throws -> ScanOutput {
-    try listOutput(
-        (1...40).map { n in
-            listThing("app|\(n)", name: "Example Tool \(n)", when: "later", reason: ("security_fix", "Security fix"))
-        })
+    try listOutput(lowThings())
 }
 
 /// rowCenter is the center of row `n` of `fortyLowRows`, in points down the
@@ -656,16 +653,104 @@ func aFadeGrowsWithTheContentPastItsEdge(scheme: ColorScheme) async throws {
 // A row that a key or a notification selects comes to rest clear of the
 // fade: the margins of `scrollEdgeFade` stop the scroll with no anchor when
 // the row's bottom is the height of the bottom fade over the bottom edge.
+// At the first open of the panel, the scroll of the first draw to a row far
+// down still runs and still stops there. That row fails when the scroll is
+// dropped at the open, and when the panel grows from 1 point after its
+// content went in (`holdContent`): the scroll then puts the row at the
+// bottom of a list of 30 points, and the row stays near the top of the
+// grown list.
 @MainActor
-@Test func aSelectedRowComesToRestClearOfTheFade() async throws {
-    let (presenter, now) = shown(try fortyLowRows())
-    let model = PanelModel()
-    model.select("app|20", in: .low)
-    let hosted = await HostedPanel(panel(presenter, model: model, now: now))
+@Test(arguments: ["in a window of its size", "at the first open of the panel"])
+func aSelectedRowComesToRestClearOfTheFade(held: String) async throws {
+    let select: (PanelModel) -> Void = { $0.select("app|20", in: .low) }
+    let hosted: HostedPanel
+    if held == "at the first open of the panel" {
+        hosted = try await firstOpen(lowThings(), select).0
+    } else {
+        let (presenter, now) = shown(try fortyLowRows())
+        let model = PanelModel()
+        select(model)
+        hosted = await HostedPanel(panel(presenter, model: model, now: now))
+    }
     let scroll = try #require(listScrollView(in: hosted.hosting))
     let height = scroll.contentView.bounds.height
     let rowBottom = shownAt(rowCenter(20) + 18, in: scroll)
     #expect(abs(rowBottom - (height - ScrollFade.bottomHeight)) < 1, "row 20 ends \(height - rowBottom) over the edge")
+}
+
+/// firstOpen holds the panel of `things` as the menu bar panel shows it
+/// at its first open, after `prepare` set the model up.
+@MainActor
+private func firstOpen(
+    _ things: [[String: Any]], _ prepare: (PanelModel) -> Void
+) async throws -> (HostedPanel, PanelModel) {
+    let (presenter, now) = shown(try listOutput(things))
+    let model = PanelModel()
+    prepare(model)
+    return (await HostedPanel(openedAsThePanel: panel(presenter, model: model, now: now)), model)
+}
+
+/// lowThings are the forty Low rows of `fortyLowRows`.
+private func lowThings() -> [[String: Any]] {
+    (1...40).map { n in
+        listThing("app|\(n)", name: "Example Tool \(n)", when: "later", reason: ("security_fix", "Security fix"))
+    }
+}
+
+/// paneScrollView gives the scroll view of the pane: the tallest scroll
+/// view right of the list column.
+@MainActor
+private func paneScrollView(in root: NSView) -> NSScrollView? {
+    var found: [NSScrollView] = []
+    var queue = [root]
+    while let view = queue.popLast() {
+        if let scroll = view as? NSScrollView { found.append(scroll) }
+        queue.append(contentsOf: view.subviews)
+    }
+    return found.filter { root.convert($0.bounds, from: $0).minX >= Theme.listWidth - 1 }
+        .max { $0.bounds.height < $1.bounds.height }
+}
+
+// At the first open the panel gets its size before its content shows
+// (`holdContent`), so a scroll by code at the first draw sees the real
+// height of its view and leaves alone what is whole in sight: the list, the
+// results of the search and the pane stay at rest at their top, with the
+// heading of the first group whole under the top margin. The rows cover the
+// two paths of the first selection of a tab: a row that the model holds
+// when the list is made (as when the list comes back from the Ignored list
+// or from the results of the search), which the first draw scrolls to
+// (`onFirstAppear`), and no row before the
+// open, so that the first settle of the root selects the first row and the
+// list scrolls to it as a new selection, with no animation
+// (`selectionScrollAnimates`). Each list here (40 rows) is longer than its
+// view, and each row fails when the panel grows from 1 point after its
+// content went in: the scroll then sees a list of 30 points and leaves the
+// row or the entry at the top margin. A list that fits its view (5 rows)
+// goes back to its rest place when the view grows, so it passes with either
+// order, and no test here shows the first frame of a short tab; the owner's
+// live check does. The open entry of the Docker group of the app's fixture
+// is the main entry, whose head is in sight at rest.
+@MainActor
+@Test(arguments: [
+    "the first row of a tab", "the first row that the first settle selects", "the first result of the search",
+    "the open entry of the Docker group",
+])
+func theFirstOpenLeavesInSightWhatIsInSight(what: String) async throws {
+    let docker = what == "the open entry of the Docker group"
+    let (hosted, model) = try await firstOpen((docker ? [try dockerGroupThing()] : []) + lowThings()) { model in
+        switch what {
+        case "the first row of a tab": model.select("app|1", in: .low)
+        case "the first result of the search":
+            model.openSearch()
+            model.setQuery("Example Tool", pick: "app|1")
+        default: break
+        }
+    }
+    if what == "the first row that the first settle selects" {
+        #expect(model.selected[.low] == "app|1", "the first settle did not select the first row")
+    }
+    let scroll = try #require(docker ? paneScrollView(in: hosted.hosting) : listScrollView(in: hosted.hosting))
+    #expect(scrolledFromTop(scroll) == -ScrollFade.topHeight, "the view is scrolled \(scrolledFromTop(scroll))")
 }
 
 // A list that Flare works fine with has no status zone: the rows scroll to

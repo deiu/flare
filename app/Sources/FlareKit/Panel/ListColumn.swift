@@ -136,7 +136,8 @@ struct ListColumn<Footer: View>: View {
     /// empty tab, and "Ignored N" at the end. The list scrolls the selected
     /// row into view when the selection changes, so a key or a notification
     /// click never selects a row that the person cannot see; the margins of
-    /// `scrollEdgeFade` stop that scroll with the row clear of the fades.
+    /// `scrollEdgeFade` stop that scroll with the row clear of the fades. Only
+    /// a move from one row to another animates (`selectionScrollAnimates`).
     private var updates: some View {
         let selected = selection
         return ScrollViewReader { proxy in
@@ -179,9 +180,16 @@ struct ListColumn<Footer: View>: View {
             .onFirstAppear {
                 if let selected { proxy.scrollTo(selected) }
             }
-            .onChange(of: selected) { _, id in
+            // The first settle at an open selects the first row of a list
+            // that had none; that scroll lands at once, with the size that
+            // `holdContent` gave the panel before the content went in.
+            .onChange(of: selected) { old, id in
                 guard let id else { return }
-                withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+                if selectionScrollAnimates(from: old) {
+                    withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+                } else {
+                    proxy.scrollTo(id)
+                }
             }
         }
         .frame(maxHeight: .infinity)
