@@ -120,6 +120,8 @@ func theRowNamesTheThingOnlyWhenTheTitleDoesNot(
     ("a repo with no name", "repo", "", "/Users/me/dev/flare", "/Users/me/dev/flare"),
     ("an app", "app", "Zed", "/Applications/Zed.app", "Zed · /Applications/Zed.app"),
     ("macOS", "macos", "macOS", "", "macOS"),
+    ("a thing with no name", "app", "", "/Applications/Zed.app", "/Applications/Zed.app"),
+    ("a thing with no name and no place", "app", "", "", nil),
 ])
 func theDetailSubtitleSaysTheNameOnce(row: String, kind: String, name: String, location: String, want: String?) throws {
     let thing = try thing(kind: kind, name: name, title: "Update", location: location)

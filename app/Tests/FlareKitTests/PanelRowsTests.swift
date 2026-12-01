@@ -1568,6 +1568,10 @@ private func dockerEntry(_ fields: [String: Any] = [:]) throws -> Thing {
          PaneHeaderWords(title: "Update stdlib to 1.27.4", subtitle: "go 1.27 · /opt/homebrew/Cellar/go/1.27.2/bin/go")),
         ("an app whose title holds its name", [String: Any](),
          PaneHeaderWords(title: "Update Example to 2.0", subtitle: "Example · /Applications/Example.app")),
+        ("an advisory to read of a thing with no name and no place", [
+            "kind": "app", "name": "", "location": "",
+            "action": ["type": "check_advisory", "title": "Read the advisory"],
+        ], PaneHeaderWords(title: "Read the advisory", subtitle: nil)),
         ("a repo is its name", [
             "kind": "repo", "name": "web", "place": "code", "location": "/Users/example/dev/web",
             "action": ["type": "check_advisory", "title": "No fixed version of example-lib is known: check the advisory"],

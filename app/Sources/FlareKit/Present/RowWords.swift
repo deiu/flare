@@ -111,9 +111,11 @@ private func containsWord(_ text: String, _ word: String) -> Bool {
 /// the header names the thing that the action is about. A repo gives its
 /// path only: its title is already its name (rowTitle), and the view must
 /// not say the name twice (ruling R172). A repo with no path gives nil,
-/// because an empty line would only add height.
+/// because an empty line would only add height. A thing with no name gives
+/// its place alone, or nil, so the line never starts with the separator and
+/// is never empty.
 func detailSubtitle(_ thing: Thing) -> String? {
-    if thing.kind == "repo" {
+    if thing.kind == "repo" || thing.name.isEmpty {
         return thing.location.isEmpty ? nil : thing.location
     }
     return thing.location.isEmpty ? thing.name : "\(thing.name) · \(thing.location)"
