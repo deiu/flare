@@ -573,8 +573,8 @@ extension NSWindow {
     /// at `install()`, and SwiftUI runs the first appear of the content, and
     /// the first settle of the selection with it, at the first layout of the
     /// content in its window, which a change of the frame starts. A scroll
-    /// by code then (the selected row of a list, the open entry of the
-    /// Docker pane) reads the size that the scroll view has at that moment.
+    /// by code then (the selected row of a list) reads the size that the
+    /// scroll view has at that moment.
     /// In a window that grows from 1 point, the list is 30 points high, so a
     /// row of 36 points that is in sight at rest is not whole, and the
     /// scroll brings it to the top margin: a list longer than its view stays

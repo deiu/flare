@@ -382,37 +382,258 @@ private func withEntryFields(_ fields: [String: Any], on id: String, in json: [S
     }
 }
 
-// The pane opens with the main entry open and scrolled into sight, also when
-// that entry is far down the order of the view: here the unused images are
-// the main entry, under every other section (R697, controller ruling 1).
+/// manyDockerfilesJSON is the Docker fixture in the shape of the group in
+/// the owner's report of 2026-12-01, with generic names: Dockerfile entries
+/// in three repos (2, 2 and 6), each an out of support base image whose long
+/// path wraps the second line of its row, and after them the containers,
+/// where the main entry is, a pull entry that heads the engine's order. So
+/// the head of the main entry is about 1,000 points down a pane that shows
+/// 526 points.
+private func manyDockerfilesJSON() throws -> [String: Any] {
+    var json = try dockerJSON()
+    var things = try #require(json["things"] as? [[String: Any]])
+    var docker = try #require(things[0]["docker"] as? [String: Any])
+    func line(repo: String, path: String, from: String, to: String) -> [String: Any] {
+        let dockerfile = "\(repo)/\(path)"
+        let id = "docker|from|\(dockerfile)|1|\(from)|tag"
+        let action: [String: Any] = [
+            "type": "rebuild_image", "title": "Rebuild on \(to)", "command": "",
+            "steps": ["Change FROM \(from) to FROM \(to) in \(dockerfile)."],
+        ]
+        let entry: [String: Any] = [
+            "id": id, "place": "code", "kind": "docker_entry", "name": from, "location": dockerfile, "when": "later",
+            "reason": ["code": "out_of_support", "label": "Out of support"], "not_sure": false,
+            "effort": ["code": "code_change", "label": "Code change"], "action": action, "actions": [action],
+            "flaws": 1, "critical": 0, "finding_keys": ["eol|\(id)"],
+            "counts": ["exploited": 0, "likely": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 1],
+            "flaw_list": [
+                [
+                    "id": "eol:\(from)", "title": "\(from) is out of support", "level": "unknown", "exploited": false,
+                    "likely": false, "fixed": to, "url": "", "attack_url": "",
+                ]
+            ],
+            "docker_entry": [
+                "entry": "from_tag", "dockerfile": dockerfile, "repo": repo, "ref": from, "stage": "shipped",
+                "stage_id": "1", "commands": [Any](),
+            ],
+        ]
+        return ["dockerfile": dockerfile, "stage_id": "1", "ref": from, "stage": "shipped", "entries": [entry]]
+    }
+    func repo(_ name: String, _ lines: [(String, String, String)]) -> [String: Any] {
+        let location = "/tmp/flare-fixture/010/\(name)"
+        return [
+            "name": name, "location": location,
+            "lines": lines.map { line(repo: location, path: $0.0, from: $0.1, to: $0.2) }, "built": [Any](),
+        ]
+    }
+    let services = ["scheduler", "worker", "indexer"].flatMap { name in
+        [
+            ("services/\(name)/cmd/\(name)/Dockerfile", "alpine:3.18", "alpine:3.22"),
+            ("services/\(name)/cmd/\(name)/Dockerfile.build", "golang:1.21-alpine", "golang:1.25-alpine"),
+        ]
+    }
+    docker["repos"] = [
+        repo(
+            "site",
+            [
+                ("services/gateway/cmd/gateway/Dockerfile", "alpine:3.17", "alpine:3.22"),
+                ("Dockerfile", "node:18-alpine", "node:22-alpine"),
+            ]),
+        repo(
+            "tools",
+            [
+                ("example-service/cmd/example-service/Dockerfile", "alpine:3.18", "alpine:3.22"),
+                ("example-service/cmd/example-service/Dockerfile.build", "golang:1.21-alpine", "golang:1.25-alpine"),
+            ]),
+        repo("platform", services),
+    ]
+    // The order keeps the entries that are still in the group; its first, a
+    // container entry with the effort "Pull", is the main entry.
+    docker["order"] = try #require(docker["order"] as? [String]).filter { !$0.hasPrefix("docker|from|") }
+    docker["not_checked"] = [Any]()
+    things[0]["docker"] = docker
+    json["things"] = things
+    return json
+}
+
+// The owner's rule of 2026-12-01: "When starting the app, the lists should
+// always scroll to the top. Right now the right panel doesn't start from
+// the top." So the pane of the Docker group is at rest at its top each time
+// it shows for a selection, also when its main entry is far down and open
+// (R837). The panel opens as the app opens it after a launch: no row is
+// selected before, the first settle of the root selects the group row, and
+// the pane of that selection shows for the first time. The second row then
+// selects another row and the group row again, as a click does: the pane of
+// each selection is a new view, so a fix for the launch only fails it. A
+// scroll of the first appear to the open entry (R697, controller ruling 1)
+// leaves the pane 555.5 points down, with its header and its reason box out
+// of sight.
 @MainActor
-@Test func theMainEntryFarDownScrollsIntoViewInThePane() async throws {
-    let rig = try DockerRig(try dockerAdviceJSON(main: "docker|unused"))
-    #expect(try rig.group.main.id == "docker|unused")
-    try await renderPanel(rig.view(), name: "docker-main-far-down")
+@Test(arguments: ["at the first open", "when the group row is selected from another row"])
+func thePaneOfTheDockerGroupStartsAtItsTop(when: String) async throws {
+    let output = try decodeScanOutput(JSONSerialization.data(withJSONObject: try manyDockerfilesJSON()))
+    let presenter = Presenter()
+    let now = output.generated.addingTimeInterval(120)
+    presenter.apply(.output(output), now: now)
+    let main = try #require(presenter.dockerGroup("docker")).main
+    #expect(main.dockerEntry?.entry == "containers", "the main entry is not under the Dockerfile entries")
+    let model = PanelModel()
+    var view = PanelView(presenter: presenter, model: model, now: now, scanNow: {})
+    view.exists = { _ in true }
+    let hosted = await HostedPanel(openedAsThePanel: view)
+    let tab = presenter.shownTab
+    #expect(model.selected[tab] == "docker", "the first settle did not select the group row")
+    if when == "when the group row is selected from another row" {
+        let other = try #require(presenter.screen.tabs[tab]?.first { $0 != "docker" })
+        model.select(other, in: tab)
+        await hosted.turns()
+        model.select("docker", in: tab)
+        await hosted.turns()
+    }
+    #expect(model.dockerState(of: "docker").open == .main, "the main entry is not open")
+    let scroll = try #require(paneScrollView(in: hosted.hosting))
+    // At rest the clip view starts above the content by the top margin of
+    // the fade (`scrollEdgeFade`), as the lists of
+    // `theFirstOpenLeavesInSightWhatIsInSight` do.
+    let fromTop = scroll.contentView.bounds.minY
+    #expect(scroll.documentView?.isFlipped == true)
+    #expect(
+        fromTop == -ScrollFade.topHeight,
+        "\(when): the pane is scrolled \(fromTop + ScrollFade.topHeight) points down from its top")
+    // A scroll with no anchor moves nothing when its row is in sight, so
+    // the place above proves the rule only while the head of the main
+    // entry is below the part of the pane that shows at rest (from the top
+    // margin down, whatever place the pane has now).
+    let head = try await manyDockerfilesMainHead(main: main.id)
+    #expect(
+        head > scroll.contentView.bounds.height - ScrollFade.topHeight,
+        "the head of the main entry, \(head) points down, is in sight at rest, so a scroll to it would move nothing")
+}
+
+/// manyDockerfilesMainHeadY is the measure of the head of the main entry of
+/// `manyDockerfilesJSON`, made once for both rows of
+/// `thePaneOfTheDockerGroupStartsAtItsTop`, because `entryHeadY` draws two
+/// tall panels.
+@MainActor private var manyDockerfilesMainHeadY: Task<CGFloat, any Error>?
+
+/// manyDockerfilesMainHead gives how far down the content of the pane the
+/// head of the main entry `main` of `manyDockerfilesJSON` is (`entryHeadY`).
+@MainActor
+private func manyDockerfilesMainHead(main: Thing.ID) async throws -> CGFloat {
+    if let measure = manyDockerfilesMainHeadY {
+        return try await measure.value
+    }
+    let measure = Task { try await entryHeadY(try manyDockerfilesJSON(), entry: main) }
+    manyDockerfilesMainHeadY = measure
+    return try await measure.value
+}
+
+/// ClickCase is one row of the table of a click on a notification of a
+/// Docker entry: where the panel is when the click comes.
+private enum ClickCase: Sendable {
+    /// The pane of the group shows already.
+    case paneShows
+    /// The panel shows another row of the tab, so the pane of the group
+    /// shows first with the click.
+    case otherRowShows
+    /// The panel is closed, and the click opens it.
+    case panelClosed
 }
 
 // A click on a notification of an entry opens it in the pane of the group
-// that shows already (M15, `settleAndShow`): the pane scrolls the entry into
-// sight, as the pane of a group that opens on that entry does. The pane
-// whose open entry changed must look as the pane that opened on it. The
-// click goes through the view's own trigger, so the request to scroll comes
-// from the click path, as in the app, and the pane takes it once.
+// and brings its head into sight (M15, `settleAndShow`, `PanelModel.reveal`),
+// though the pane starts at its top (R837). The entry is far down the pane:
+// its head is out of sight before the click and in sight after it. The click
+// goes through the view's own trigger, so the request to scroll comes from
+// the click path, as in the app, and the pane takes it once. While another
+// row shows, the request comes before the pane of the group, which takes it
+// at its first appear (`initial: true`); with no initial run, that row
+// fails. The closed panel opens as the app opens it, through the panel of 1
+// by 1 point, with the group row selected, so the pane of the group shows
+// before the settle of the open takes the click.
 @MainActor
-@Test func anEntryThatAClickOpensInAShownPaneScrollsIntoSight() async throws {
-    let rig = try DockerRig(try dockerAdviceJSON())
-    #expect(try rig.group.main.id != "docker|unused")
-    let shown = await HostedPanel(rig.view())
-    let before = try await shown.pixels(.pane)
-    rig.model.show(thing: "docker|unused")
+@Test(arguments: [
+    ("the pane of the group shows", ClickCase.paneShows),
+    ("another row of the tab shows", ClickCase.otherRowShows),
+    ("the panel is closed", ClickCase.panelClosed),
+])
+fileprivate func aClickOnANotificationOfAnEntryBringsItsHeadIntoSight(name: String, at place: ClickCase) async throws {
+    let json = try dockerAdviceJSON()
+    let entry = "docker|unused"
+    let head = try await entryHeadY(json, entry: entry)
+    let rig = try DockerRig(json)
+    #expect(try rig.group.main.id != entry)
+    let tab = rig.presenter.shownTab
+    let shown: HostedPanel
+    switch place {
+    case .paneShows:
+        shown = await HostedPanel(rig.view())
+        let before = try #require(paneScrollView(in: shown.hosting))
+        #expect(!showsInSight(head, in: before), "\(name): the head of the entry is in sight before the click")
+        rig.model.show(thing: entry)
+    case .otherRowShows:
+        let other = try #require(rig.presenter.screen.tabs[tab]?.first { $0 != "docker" })
+        rig.model.select(other, in: tab)
+        shown = await HostedPanel(rig.view())
+        rig.model.show(thing: entry)
+    case .panelClosed:
+        rig.model.show(thing: entry)
+        shown = await HostedPanel(openedAsThePanel: rig.view())
+    }
     await shown.turns()
     await eventually("the click resolves") { rig.model.clicked == nil }
-    #expect(rig.model.dockerState(of: "docker").open == .entry("docker|unused"))
-    let changed = try await shown.pixels(.pane)
-    #expect(rig.model.reveal == nil)
-    let opened = await HostedPanel(rig.view())
-    #expect(changed != before)
-    #expect(try await changed == opened.pixels(.pane))
+    #expect(rig.model.selected[tab] == "docker", "\(name)")
+    #expect(rig.model.dockerState(of: "docker").open == .entry(entry), "\(name)")
+    #expect(rig.model.reveal == nil, "\(name): the pane did not take the request")
+    let after = try #require(paneScrollView(in: shown.hosting))
+    #expect(showsInSight(head, in: after), "\(name): the head of the entry is not in sight after the click")
+}
+
+/// entryHeadY gives how far down the content of the pane of the Docker
+/// group a point of the head of `entry` is, with that entry open: the first
+/// row of pixels of the pane that changes when the entry opens (the arrow
+/// of its head turns), in a panel tall enough that the pane does not
+/// scroll. SwiftUI gives a test no frame of a view inside the pane, and an
+/// open changes nothing above the head of the entry.
+@MainActor
+private func entryHeadY(_ json: [String: Any], entry: Thing.ID) async throws -> CGFloat {
+    let size = CGSize(width: Theme.panelWidth, height: 3_000)
+    let rect = PanelRegion.pane.rect(in: size)
+    let closedRig = try DockerRig(json)
+    closedRig.model.openEntry(.none, of: "docker")
+    let closed = try await HostedPanel(closedRig.view(), size: size).image(of: rect)
+    let openRig = try DockerRig(json)
+    openRig.model.openEntry(.entry(entry), of: "docker")
+    let hosted = await HostedPanel(openRig.view(), size: size)
+    let open = try await hosted.image(of: rect)
+    let scroll = try #require(paneScrollView(in: hosted.hosting))
+    let document = try #require(scroll.documentView)
+    #expect(document.isFlipped)
+    #expect(document.frame.height <= scroll.contentView.bounds.height, "the tall pane scrolls")
+    let row = try #require(firstChangedRow(closed, open), "the open changes no pixel of the pane")
+    let frame = hosted.hosting.convert(scroll.bounds, from: scroll)
+    let top = hosted.hosting.isFlipped ? frame.minY : hosted.hosting.bounds.height - frame.maxY
+    return CGFloat(row) / 2 - top + scroll.contentView.bounds.minY
+}
+
+/// firstChangedRow gives the first row of pixels, from the top, in which
+/// `a` and `b` differ, or nil when they are the same.
+private func firstChangedRow(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) -> Int? {
+    guard let one = a.bitmapData, let two = b.bitmapData else { return nil }
+    let width = min(a.bytesPerRow, b.bytesPerRow)
+    for row in 0..<min(a.pixelsHigh, b.pixelsHigh)
+    where memcmp(one + row * a.bytesPerRow, two + row * b.bytesPerRow, width) != 0 {
+        return row
+    }
+    return nil
+}
+
+/// showsInSight says whether the point `y` down the content of `scroll`
+/// is inside the part of the pane that shows.
+@MainActor
+private func showsInSight(_ y: CGFloat, in scroll: NSScrollView) -> Bool {
+    let clip = scroll.contentView.bounds
+    return y >= clip.minY && y <= clip.maxY
 }
 
 // With Docker off the group says so in place of the FROM lines that Flare
@@ -1052,22 +1273,23 @@ private func lastEntryFixed(_ main: Thing, in json: [String: Any]) throws -> Sca
 // The scroll of the pane comes along when the content moves between the
 // panel and the window of "Keep open in a window" (R827, point 2). SwiftUI
 // calls `onAppear` again when the hosting view moves to another window, and
-// the pane scrolls the open entry into sight at its first appear only
-// (`onFirstAppear`), so a pane that the person scrolled away from the open
-// entry stays where the person put it.
+// the pane starts at its top (R837), so a pane that the person scrolled
+// down stays where the person put it: neither at its top nor at the open
+// entry, which is far down here.
 @MainActor
 @Test func aMoveToAnotherWindowKeepsTheScrollOfTheDockerPane() async throws {
     let rig = try DockerRig(try dockerAdviceJSON(main: "docker|unused"))
     let shown = await HostedPanel(rig.view())
-    let atEntry = try await shown.pixels(.pane)
+    let atTop = try await shown.pixels(.pane)
     let scroll = try #require(paneScrollView(in: shown.hosting))
     let clip = scroll.contentView
     let document = try #require(scroll.documentView)
-    let top = document.isFlipped ? 0 : document.bounds.height - clip.bounds.height
-    clip.scroll(to: NSPoint(x: 0, y: top))
+    let down: CGFloat = 200
+    let y = document.isFlipped ? down : document.bounds.height - clip.bounds.height - down
+    clip.scroll(to: NSPoint(x: 0, y: y))
     scroll.reflectScrolledClipView(clip)
-    let atTop = try await shown.pixels(.pane)
-    #expect(atTop != atEntry, "the pane did not scroll to its top")
+    let scrolled = try await shown.pixels(.pane)
+    #expect(scrolled != atTop, "the pane did not scroll down")
 
     let other = NSWindow(
         contentRect: NSRect(origin: .zero, size: shown.size), styleMask: [.borderless], backing: .buffered,
@@ -1075,7 +1297,7 @@ private func lastEntryFixed(_ main: Thing, in json: [String: Any]) throws -> Sca
     shown.window.contentView = NSView()
     other.contentView = shown.hosting
     await shown.turns()
-    #expect(try await shown.pixels(.pane) == atTop, "the move scrolled the pane")
+    #expect(try await shown.pixels(.pane) == scrolled, "the move scrolled the pane")
 }
 
 /// paneScrollView gives the scroll view of the pane: the tallest scroll view

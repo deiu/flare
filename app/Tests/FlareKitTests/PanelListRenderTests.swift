@@ -697,25 +697,11 @@ private func lowThings() -> [[String: Any]] {
     }
 }
 
-/// paneScrollView gives the scroll view of the pane: the tallest scroll
-/// view right of the list column.
-@MainActor
-private func paneScrollView(in root: NSView) -> NSScrollView? {
-    var found: [NSScrollView] = []
-    var queue = [root]
-    while let view = queue.popLast() {
-        if let scroll = view as? NSScrollView { found.append(scroll) }
-        queue.append(contentsOf: view.subviews)
-    }
-    return found.filter { root.convert($0.bounds, from: $0).minX >= Theme.listWidth - 1 }
-        .max { $0.bounds.height < $1.bounds.height }
-}
-
 // At the first open the panel gets its size before its content shows
 // (`holdContent`), so a scroll by code at the first draw sees the real
-// height of its view and leaves alone what is whole in sight: the list, the
-// results of the search and the pane stay at rest at their top, with the
-// heading of the first group whole under the top margin. The rows cover the
+// height of its view and leaves alone what is whole in sight: the list and
+// the results of the search stay at rest at their top, with the heading of
+// the first group whole under the top margin. The rows cover the
 // two paths of the first selection of a tab: a row that the model holds
 // when the list is made (as when the list comes back from the Ignored list
 // or from the results of the search), which the first draw scrolls to
@@ -725,19 +711,18 @@ private func paneScrollView(in root: NSView) -> NSScrollView? {
 // (`selectionScrollAnimates`). Each list here (40 rows) is longer than its
 // view, and each row fails when the panel grows from 1 point after its
 // content went in: the scroll then sees a list of 30 points and leaves the
-// row or the entry at the top margin. A list that fits its view (5 rows)
+// row at the top margin. A list that fits its view (5 rows)
 // goes back to its rest place when the view grows, so it passes with either
 // order, and no test here shows the first frame of a short tab; the owner's
-// live check does. The open entry of the Docker group of the app's fixture
-// is the main entry, whose head is in sight at rest.
+// live check does. The pane has no scroll at its first appear (R837), so
+// `thePaneOfTheDockerGroupStartsAtItsTop` in `PanelDockerRenderTests` holds
+// its first open.
 @MainActor
 @Test(arguments: [
     "the first row of a tab", "the first row that the first settle selects", "the first result of the search",
-    "the open entry of the Docker group",
 ])
 func theFirstOpenLeavesInSightWhatIsInSight(what: String) async throws {
-    let docker = what == "the open entry of the Docker group"
-    let (hosted, model) = try await firstOpen((docker ? [try dockerGroupThing()] : []) + lowThings()) { model in
+    let (hosted, model) = try await firstOpen(lowThings()) { model in
         switch what {
         case "the first row of a tab": model.select("app|1", in: .low)
         case "the first result of the search":
@@ -749,7 +734,7 @@ func theFirstOpenLeavesInSightWhatIsInSight(what: String) async throws {
     if what == "the first row that the first settle selects" {
         #expect(model.selected[.low] == "app|1", "the first settle did not select the first row")
     }
-    let scroll = try #require(docker ? paneScrollView(in: hosted.hosting) : listScrollView(in: hosted.hosting))
+    let scroll = try #require(listScrollView(in: hosted.hosting))
     #expect(scrolledFromTop(scroll) == -ScrollFade.topHeight, "the view is scrolled \(scrolledFromTop(scroll))")
 }
 

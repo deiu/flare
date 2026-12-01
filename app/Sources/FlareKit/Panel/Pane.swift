@@ -182,8 +182,9 @@ struct Pane: View {
             check: check, thing: thing, group: group, docker: model.dockerState(of: id),
             state: { checks?.state(for: $0) }, now: now)
         // The reader adds no layout of its own; a step of the plan that
-        // opens, and the open entry of the Docker group, ask it to bring
-        // their row into sight.
+        // opens, an entry of the Docker group that the person opens, and the
+        // entry of a click on a notification ask it to bring their row into
+        // sight.
         ScrollViewReader { proxy in
             ScrollView {
                 UpdateContent(
@@ -203,27 +204,26 @@ struct Pane: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollEdgeFade()
-            .onFirstAppear {
-                // The open entry of the Docker group comes into sight when
-                // the pane shows, also when the main entry is far down the
-                // order of R569 (R697, controller ruling 1). With no anchor
-                // the scroll moves only as far as it must, so an entry in
-                // sight stays put, as in the old group view. It runs once
-                // for each selection (the `.id` below gives each selection a
-                // new view); a new main entry after a scan does not scroll,
-                // and the open of a click scrolls below. A move of the
-                // content between the panel and the window is no new
-                // appear, so the person's scroll of the pane comes along
-                // (R827, point 2).
-                if let group, let open = dockerShownOpen(model.dockerState(of: id).open, in: group) {
-                    proxy.scrollTo(DockerPane.entryID(open))
-                }
-            }
+            // The pane starts at its top each time it shows for a selection,
+            // at the first open after a launch and when a row is selected
+            // (R837, the owner's report of 2026-12-01: "when starting the
+            // app, the lists should always scroll to the top"). So it has no
+            // scroll at its first appear. The main entry of the Docker group
+            // is still open at first (R697, R797), and it can be out of sight
+            // below. A scroll to it at the appear left the header and the
+            // reason box out of sight, and a fix for the launch only would
+            // not do, because each selection is a new view (the `.id`
+            // below). A move of the content between the panel and the window
+            // is no new view, so the person's scroll of the pane comes along
+            // (R827, point 2).
+            //
             // A click on a notification of an entry opens it in the pane of
-            // the group, which may show already (M15, `settleAndShow`), so
-            // the click asks for a scroll (`PanelModel.reveal`), and the pane
-            // says when it has scrolled. The person's own toggle never asks:
-            // it scrolls by itself after the entry opens.
+            // the group (M15, `settleAndShow`), which may show already, or
+            // show first with the click, so the click asks for a scroll
+            // (`PanelModel.reveal`): `initial: true` takes a request that
+            // came before this pane showed. The pane says when it has
+            // scrolled. The person's own toggle never asks: it scrolls by
+            // itself after the entry opens.
             .onChange(of: model.reveal, initial: true) { _, reveal in
                 guard let reveal, reveal.row == id else { return }
                 if let group, let entry = dockerShownOpen(reveal.open, in: group) {

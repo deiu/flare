@@ -193,10 +193,10 @@ private struct DockerEntryView: View {
                 head
             }
             .buttonStyle(.plain)
-            // The ID is on the row inside the entry. In the render of the
-            // main entry far down, the same ID on the entry itself (the
-            // direct child of the ForEach, whose identity is the entry ID)
-            // did not scroll; on this row it did. The old group view used
+            // The ID is on the row inside the entry. A scroll to the same ID
+            // on the entry itself (the direct child of the ForEach, whose
+            // identity is the entry ID) did not move the pane to an entry far
+            // down (R697); a scroll to this row did. The old group view used
             // the entry ID itself, which is the identity of the ForEach.
             .id(DockerPane.entryID(entry.id))
             .onHover { hovered = $0 }

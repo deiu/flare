@@ -403,9 +403,9 @@ import Foundation
 
     /// revealEntry opens `open` in the pane of the group row `row` and asks
     /// the pane to scroll it into sight. A notification click on an entry
-    /// selects the group row first, then opens the entry here (M15): the
-    /// pane of the group may show already, and then only this request
-    /// scrolls it.
+    /// selects the group row first, then opens the entry here (M15). The
+    /// pane of the group may show already, or show first with the click,
+    /// and it starts at its top (R837), so only this request scrolls it.
     func revealEntry(_ open: DockerViewState.Open, of row: Thing.ID) {
         openEntry(open, of: row)
         reveal = DockerReveal(row: row, open: open)
