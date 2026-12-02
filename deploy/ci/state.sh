@@ -16,7 +16,8 @@
 #
 # Settings: FLARE_STATE_CREDENTIALS (a file with the lines access_key_id=<id>
 # and secret_access_key=<secret>), FLARE_STATE_ENDPOINT, FLARE_STATE_BUCKET
-# (default flare-state), FLARE_STATE_KEEP (archives to keep, default 3) and
+# (default flare-state), FLARE_STATE_KEEP (archives to keep, default 6,
+# because a run of the workflow that publishes saves two) and
 # FLARE_STATE_LABEL (default manual; the workflow passes the run ID).
 #
 # The archive goes through zstd and a pipe, not through tar's own compression
@@ -25,7 +26,7 @@
 set -eu
 
 bucket="${FLARE_STATE_BUCKET:-flare-state}"
-keep="${FLARE_STATE_KEEP:-3}"
+keep="${FLARE_STATE_KEEP:-6}"
 label="${FLARE_STATE_LABEL:-manual}"
 endpoint="${FLARE_STATE_ENDPOINT:-}"
 creds="${FLARE_STATE_CREDENTIALS:-}"

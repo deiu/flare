@@ -31,7 +31,7 @@ const defaultUploadTimeout = time.Hour
 func hintFor(err error) string {
 	switch {
 	case errors.Is(err, pipeline.ErrBucketUnreadable):
-		return "flare-pipeline: the first run of a new store must read the bucket, to start after its seq. Check upload.account_id, upload.endpoint, upload.bucket and the credentials file, then run again"
+		return "flare-pipeline: the first run of a new store, and a run with --publish-only, must read the bucket, to use a seq after it. Check upload.account_id, upload.endpoint, upload.bucket and the credentials file, then run again"
 	case errors.Is(err, upload.ErrBucketAhead):
 		return "flare-pipeline: a new run does not fix this. Restore the newer pipeline.db and feed folder, or move both away, so that the next run starts after the bucket"
 	case errors.Is(err, upload.ErrPathReused):

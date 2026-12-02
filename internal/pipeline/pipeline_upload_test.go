@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/deiu/flare/internal/config"
+	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/publish"
 	"github.com/deiu/flare/internal/store"
 	"github.com/deiu/flare/internal/upload"
@@ -376,18 +377,40 @@ func TestANewStoreStartsAfterTheBucketSeq(t *testing.T) {
 
 func TestAStoreBehindTheBucketIsRefusedBeforeTheSources(t *testing.T) {
 	// The store has one run, so its next seq is 2. A bucket at seq 2 is equal
-	// and a bucket at seq 3 is ahead; both must refuse.
+	// and a bucket at seq 3 is ahead; both must refuse. A bucket at seq 1 is
+	// at the seq of the local feed: when it holds the manifest of another
+	// writer, the run must refuse too, or its seq 2 would replace that feed
+	// with no error. A publish-only run must refuse it before the workflow
+	// saves its state (R839).
 	for _, tt := range []struct {
 		name       string
 		bucketRuns int
-	}{{"the bucket is at the next seq", 2}, {"the bucket is ahead of the next seq", 3}} {
+		next       Options
+	}{
+		{"the bucket is at the next seq", 2, Options{}},
+		{"the bucket is ahead of the next seq", 3, Options{}},
+		{"the bucket holds another feed at the seq of the local feed", 1, Options{}},
+		{"the bucket holds another feed at the seq of the local feed, publish-only", 1, Options{PublishOnly: true}},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			b := uploadedWorld(t, tt.bucketRuns)
 			w := newWorld(t)
+			// Another record than the world of the bucket has, so the two
+			// manifests of seq 1 differ.
+			w.setNPM("GHSA-test-other", t0.Add(48*time.Hour), "9.0.0")
 			w.run(t, Options{}) // seq 1, no upload
+			if tt.bucketRuns == 1 {
+				local, err := os.ReadFile(filepath.Join(w.cfg.OutDir, "manifest.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if up, _ := b.object("manifest.json"); bytes.Equal(local, up) {
+					t.Fatal("the two worlds made the same manifest, so the case tests nothing")
+				}
+			}
 			w.uploadTo(t, b)
 			hits, puts := w.hits.Load(), b.count("PUT")
-			_, err := w.runWith(t, testHooks(), Options{})
+			_, err := w.runWith(t, testHooks(), tt.next)
 			if !errors.Is(err, upload.ErrBucketAhead) {
 				t.Fatalf("err = %v, want ErrBucketAhead", err)
 			}
@@ -578,5 +601,230 @@ func TestAStopDuringTheUploadIsAStoppedRun(t *testing.T) {
 	}
 	if runs := w.history(t); len(runs) != 1 || runs[0].Result != store.ResultStopped {
 		t.Fatalf("history = %+v, want one stopped run", runs)
+	}
+}
+
+// stateParts are the files and folders of the state that the feed workflow
+// saves and restores as one archive (deploy/ci/state.sh).
+func (w *world) stateParts() []string {
+	db := w.cfg.DBPath
+	return []string{db, db + "-wal", db + "-shm", w.cfg.OutDir, w.cfg.CacheDir}
+}
+
+// saveState copies the state of the world, as the Save step of the workflow
+// archives it, and returns the folder of the copy.
+func (w *world) saveState(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for i, p := range w.stateParts() {
+		info, err := os.Stat(p)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		dst := filepath.Join(dir, strconv.Itoa(i))
+		if info.IsDir() {
+			err = os.CopyFS(dst, os.DirFS(p))
+		} else {
+			var b []byte
+			if b, err = os.ReadFile(p); err == nil {
+				err = os.WriteFile(dst, b, 0o600)
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// restoreState puts a copy of saveState back, as the Restore step of the
+// workflow does on a fresh runner: every part of the state is replaced, and a
+// part that the copy lacks (a -wal file) is gone.
+func (w *world) restoreState(t *testing.T, dir string) {
+	t.Helper()
+	for i, p := range w.stateParts() {
+		if err := os.RemoveAll(p); err != nil {
+			t.Fatal(err)
+		}
+		src := filepath.Join(dir, strconv.Itoa(i))
+		info, err := os.Stat(src)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if info.IsDir() {
+			err = os.CopyFS(p, os.DirFS(src))
+		} else {
+			var b []byte
+			if b, err = os.ReadFile(src); err == nil {
+				err = os.WriteFile(p, b, 0o600)
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// uploadLater is the "flare-pipeline upload" step of the workflow after a
+// publish-only run: the same client and options as the command.
+func (w *world) uploadLater(t *testing.T) (upload.Stats, error) {
+	t.Helper()
+	key, err := feed.LoadPrivateKey(w.cfg.SigningKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := NewUploadClient(w.cfg, -1, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(w.cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	return upload.Upload(context.Background(), st, c, UploadOptions(w.cfg, key, false), time.Now())
+}
+
+// checkBucketHoldsTheLocalFeed fails unless the bucket holds the local
+// manifest and every file that it names.
+func (w *world) checkBucketHoldsTheLocalFeed(t *testing.T, b *bucket) {
+	t.Helper()
+	if got, ok := b.object("manifest.json"); !ok || !bytes.Equal(got, w.localManifest(t)) {
+		t.Fatal("the bucket does not hold the local manifest")
+	}
+	for name, sh := range w.manifest(t).Shards {
+		if _, ok := b.object(sh.Snapshot.Path); !ok {
+			t.Errorf("shard %s: %s is not in the bucket", name, sh.Snapshot.Path)
+		}
+		for _, d := range sh.Deltas {
+			if _, ok := b.object(d.Path); !ok {
+				t.Errorf("shard %s: %s is not in the bucket", name, d.Path)
+			}
+		}
+	}
+}
+
+// The gap of R839: the workflow saved the state only after the whole run. A
+// runner that died after the upload and before that save left the state of
+// the run before, and each next run on it was behind the bucket
+// (TestAStoreBehindTheBucketIsRefusedBeforeTheSources). The fix: the state is
+// saved after a publish-only run and before the upload. Whatever the upload
+// did before the runner died, the next run of the workflow on that state (a
+// publish-only run, then the upload) publishes the next seq and leaves a
+// correct bucket.
+func TestAStateSavedAfterAPublishOnlyRunGoesOnAfterTheUpload(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// manifestFails makes the later upload send the shard files but not
+		// the manifest.
+		manifestFails bool
+	}{{"the upload ended", false}, {"only the shard files went up", true}} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			b := newBucket(t)
+			w.uploadTo(t, b)
+			w.run(t, Options{}) // seq 1, uploaded
+			first, _ := b.object("manifest.json")
+
+			// A source change, so seq 2 has new shard files.
+			w.setNPM("GHSA-test-1", t0.Add(48*time.Hour), "2.0.0")
+			rep, err := w.runWith(t, testHooks(), Options{PublishOnly: true})
+			if err != nil || rep.UploadErr != nil || rep.Seq != 2 {
+				t.Fatalf("publish-only run: seq %d, %v, upload %v", rep.Seq, err, rep.UploadErr)
+			}
+			if got, _ := b.object("manifest.json"); !bytes.Equal(got, first) {
+				t.Fatal("the publish-only run changed the manifest of the bucket")
+			}
+			if runs := w.history(t); runs[0].Result != store.ResultUploadLater || runs[0].Upload != (store.UploadRun{}) {
+				t.Fatalf("history = %+v, want an upload_later run with no upload fields", runs[0])
+			}
+			saved := w.saveState(t) // the first Save step
+
+			b.failPut["manifest.json"] = tt.manifestFails
+			stats, err := w.uploadLater(t)
+			if tt.manifestFails != (err != nil) {
+				t.Fatalf("later upload: %v", err)
+			}
+			if stats.Files == 0 {
+				t.Fatal("the later upload sent no shard file")
+			}
+			b.failPut["manifest.json"] = false
+
+			w.restoreState(t, saved) // the runner died before the last save
+			rep, err = w.runWith(t, testHooks(), Options{PublishOnly: true})
+			if err != nil {
+				t.Fatalf("next run: %v", err)
+			}
+			if rep.Seq != 3 {
+				t.Fatalf("next run seq %d, want 3", rep.Seq)
+			}
+			if _, err := w.uploadLater(t); err != nil {
+				t.Fatalf("upload of the next run: %v", err)
+			}
+			w.checkBucketHoldsTheLocalFeed(t, b)
+		})
+	}
+}
+
+// A publish-only run has no upload that reads the bucket again, and its state
+// is saved before the upload, so it must not use a seq without the seq of the
+// bucket, also for a store with runs.
+func TestAnUnreadableBucketStopsAPublishOnlyRunBeforeTheSources(t *testing.T) {
+	w := newWorld(t)
+	w.run(t, Options{}) // seq 1, no upload
+	b := newBucket(t)
+	b.failGets = 1
+	w.uploadTo(t, b)
+	hits := w.hits.Load()
+	_, err := w.runWith(t, testHooks(), Options{PublishOnly: true})
+	if !errors.Is(err, ErrBucketUnreadable) {
+		t.Fatalf("err = %v, want ErrBucketUnreadable", err)
+	}
+	if n := w.hits.Load(); n != hits {
+		t.Errorf("%d source requests after the bucket check failed", n-hits)
+	}
+	st, err := store.Open(w.cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if last, err := st.LastRunSeq(); err != nil || last != 1 {
+		t.Errorf("LastRunSeq = %d, %v; want 1 (no seq used)", last, err)
+	}
+}
+
+// The upload of a publish-only run comes later, so the run keeps the
+// withdrawals: the drop check of that upload needs them, as in
+// TestAWithdrawnLossPassesThePublishAndTheUploadOfOneRun (R785).
+func TestAPublishOnlyRunKeepsTheWithdrawalsForTheLaterUpload(t *testing.T) {
+	// With two runs, the runner died after the first save and before the
+	// upload: the next run publishes one more seq, and its upload must still
+	// count the withdrawals of the seq that never went up.
+	for _, tt := range []struct {
+		name string
+		runs int
+	}{{"one run before the upload", 1}, {"two runs before the one upload", 2}} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			b := newBucket(t)
+			w.uploadTo(t, b)
+			w.setNPMCount(150)
+			w.run(t, Options{})
+
+			w.withdrawNPM(21, 150, t0.Add(24*time.Hour))
+			for range tt.runs {
+				if _, err := w.runWith(t, testHooks(), Options{PublishOnly: true}); err != nil {
+					t.Fatalf("publish-only run: %v", err)
+				}
+			}
+			if _, err := w.uploadLater(t); err != nil {
+				t.Fatalf("later upload: %v, want the withdrawn loss to pass", err)
+			}
+			w.checkBucketHoldsTheLocalFeed(t, b)
+		})
 	}
 }

@@ -20,6 +20,10 @@ const (
 	// ResultNotUploaded: the feed is published in the local folder, but the
 	// upload to the bucket failed (R392).
 	ResultNotUploaded = "not_uploaded"
+	// ResultUploadLater: the feed is published in the local folder, and the
+	// run left the upload to a later "flare-pipeline upload" (--publish-only,
+	// R839). Its exit code is 0, or 2 when a source failed.
+	ResultUploadLater = "upload_later"
 )
 
 // RunRetention is how long a run stays in the history. An hourly job keeps

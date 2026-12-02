@@ -95,6 +95,7 @@ This file holds only the high-level decisions and the state of the work. The ful
 - 2026-12-02: a change is one builder subagent (Opus, medium effort), then one review subagent, then the commit. The main session fixes the findings of the review itself. A new round is a new agent, never a message to an old one (2026-12-01). `.claude/CLAUDE.md` holds the rule.
 - No CI runs the tests of a change. The local gate is the gate (2026-11-05).
 - 2026-12-02: the docs stay lean. The `AGENTS.md` files hold the bare minimum of rules. This file holds only high-level decisions. `docs/DESIGN.md` holds the design philosophy. The detail of one feature or UI element lives in the code, its tests and `git log`. Builder subagents stay.
+- 2026-12-02: the feed workflow must recover from a runner that dies with no step by hand. It saves the state after the local publish and before the upload (R839).
 
 ## 4. Open for the owner
 

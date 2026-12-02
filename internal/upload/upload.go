@@ -99,15 +99,29 @@ func sumHex(b []byte) string {
 // seq; ok is false when the bucket has none. The signature is not checked,
 // as for publish.FeedSeq: the seq only guards against going backward.
 func BucketSeq(ctx context.Context, c *Client) (seq int64, ok bool, err error) {
-	raw, ok, err := c.Get(ctx, manifestKey)
+	_, seq, ok, err = BucketManifest(ctx, c)
+	return seq, ok, err
+}
+
+// BucketManifest is BucketSeq with the bytes of the manifest, for a caller
+// that must also know whether the bucket holds the manifest of the local
+// feed (LocalManifest).
+func BucketManifest(ctx context.Context, c *Client) (raw []byte, seq int64, ok bool, err error) {
+	raw, ok, err = c.Get(ctx, manifestKey)
 	if err != nil || !ok {
-		return 0, false, err
+		return nil, 0, false, err
 	}
 	m, err := publish.ParseManifest(raw)
 	if err != nil {
-		return 0, false, fmt.Errorf("upload: read the manifest of the bucket: %w", err)
+		return nil, 0, false, fmt.Errorf("upload: read the manifest of the bucket: %w", err)
 	}
-	return m.Seq, true, nil
+	return raw, m.Seq, true, nil
+}
+
+// LocalManifest reads the bytes of the manifest of the feed in outDir, the
+// bytes that Upload puts in the bucket.
+func LocalManifest(outDir string) ([]byte, error) {
+	return os.ReadFile(filepath.Join(outDir, manifestKey))
 }
 
 // Upload sends the local feed in o.OutDir to the bucket. The order is the

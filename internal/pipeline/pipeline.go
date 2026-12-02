@@ -49,9 +49,13 @@ const signalsName = "signals"
 // does not use the fetch client, so their download counts are unknown (R298).
 var gitOnlySources = map[string]bool{"homebrew": true}
 
-// ErrBucketUnreadable means a new store, with no run and no feed folder, could
-// not read the seq of the bucket. Such a store must know it, or its first
-// seq could be one that the bucket already holds.
+// ErrBucketUnreadable means the run could not read the seq of the bucket and
+// must know it: a new store, with no run and no feed folder, or else its
+// first seq could be one that the bucket already holds; and any store with
+// Options.PublishOnly. Such a run uses one seq, and the early save of the
+// workflow keeps it. A stale store that cannot see the bucket would thus
+// gain one seq with each run, pass the seq of the bucket after enough runs,
+// and then publish over it (R839).
 var ErrBucketUnreadable = errors.New("the bucket could not be read")
 
 // ErrUnknownSource means Options.Only names a source that is not in the run.
@@ -65,6 +69,12 @@ type Options struct {
 	// last publish (ruling R68). The owner sets it for one run, after a look
 	// at the source.
 	AcceptDrops bool
+	// PublishOnly stops the run after the local publish and the compaction,
+	// and leaves the upload to a later "flare-pipeline upload" (R839). The
+	// feed workflow saves the state between the two, so the saved state is
+	// never behind the bucket. It needs upload.enabled; the command refuses
+	// it with the upload off.
+	PublishOnly bool
 }
 
 // Report is the outcome of one run.
@@ -107,6 +117,9 @@ type Report struct {
 	// UploadRan is true when the upload step ran, also for one that did
 	// nothing because the bucket was current.
 	UploadRan bool
+	// UploadLater is true when the run published with Options.PublishOnly
+	// and left the upload to a later step; the result is then upload_later.
+	UploadLater bool
 }
 
 // hooks holds what tests replace.
@@ -206,8 +219,10 @@ func loadApps(path string) (*appguide.Guides, error) {
 // published. An upload that the drop check against the bucket refuses sets
 // Report.Drops and returns the *publish.DropError, after the compaction. A
 // changes.atom or NOTICE.md that did not go up is only logged (R385, R420). A bad credentials
-// file, a bucket that is ahead of the store and, for a new store, a bucket
-// that cannot be read fail the run before any source runs.
+// file, a bucket that is ahead of the store and, for a new store or with
+// Options.PublishOnly, a bucket that cannot be read fail the run before any
+// source runs. With Options.PublishOnly the run skips the upload and keeps
+// the withdrawals for it (R839).
 //
 // The caller must hold the run lock.
 func Run(ctx context.Context, cfg config.Config, o Options) (Report, error) {
@@ -325,16 +340,21 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 			publish.ErrSeqBehindFeed, cfg.OutDir, fseq, last+1, cfg.DBPath)
 	}
 	// The bucket is read before BeginRun for the same reason. A bucket that
-	// cannot be read is only a warning: Upload reads it again before its
-	// first PUT and stops there if it is ahead.
+	// cannot be read is only a warning for a whole run: Upload reads it again
+	// before its first PUT and stops there if it is ahead. A publish-only run
+	// has no upload of its own, and the workflow saves its state before the
+	// upload, so it must see the bucket before it uses a seq (R839).
 	if uc != nil {
-		bseq, bok, berr := upload.BucketSeq(ctx, uc)
+		braw, bseq, bok, berr := upload.BucketManifest(ctx, uc)
 		switch {
 		case berr != nil:
 			if last == 0 && !feedUp {
 				// A new store cannot publish a seq that the bucket may
 				// already hold: it would be refused for ever after.
 				return rep, fmt.Errorf("%w: the first run of a new store needs the seq of the bucket: %w", ErrBucketUnreadable, berr)
+			}
+			if o.PublishOnly {
+				return rep, fmt.Errorf("%w: a publish-only run needs the seq of the bucket: %w", ErrBucketUnreadable, berr)
 			}
 			h.log.Warn("could not read the manifest of the bucket; the upload checks again", "error", berr)
 		case bok && last == 0 && !feedUp:
@@ -349,6 +369,24 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 				"pipeline.db at %s is older than the bucket (deleted or restored?). "+
 				"Move pipeline.db and the feed folder away, so that the next run starts after the bucket",
 				upload.ErrBucketAhead, bseq, tried, cfg.DBPath)
+		case bok && feedUp && bseq == fseq:
+			// The bucket is at the seq of the local feed, so it must hold the
+			// manifest that this store published. Other bytes mean that
+			// another writer published that seq. Upload refuses other bytes
+			// only at the seq that it sends, and this run would send the next
+			// one, so the feed of the other writer would be replaced with no
+			// error. Stop before a seq is used: no state is saved then, and
+			// every run stops here until the owner has stopped the other
+			// writer (R839).
+			local, lerr := upload.LocalManifest(cfg.OutDir)
+			if lerr != nil {
+				return rep, fmt.Errorf("read the published feed: %w", lerr)
+			}
+			if !bytes.Equal(local, braw) {
+				return rep, fmt.Errorf("%w: the bucket holds seq %d with other bytes than the feed in %s, "+
+					"so another writer published that seq. Stop the other writer before the next run",
+					upload.ErrBucketAhead, bseq, cfg.OutDir)
+			}
 		}
 	}
 	seq, err := st.BeginRun()
@@ -460,7 +498,12 @@ func run(ctx context.Context, cfg config.Config, o Options, h hooks) (rep Report
 	// local feed is complete here, so an upload error is recorded and the
 	// compaction still runs.
 	var uploadDrop error
-	if uc != nil {
+	if uc != nil && o.PublishOnly {
+		// The withdrawals stay: the later upload needs them for its drop
+		// check against the bucket, and prunes them (R785).
+		rep.UploadLater = true
+		h.log.Info("upload left to a later step", "seq", man.Seq)
+	} else if uc != nil {
 		upRan, rep.UploadRan = true, true
 		ustart := h.now()
 		rep.Upload, rep.UploadErr = h.upload(ctx, st, uc, UploadOptions(cfg, key, o.AcceptDrops), h.now())
@@ -524,7 +567,9 @@ func syncSource(ctx context.Context, s source.Source, env *source.Env) (stats so
 // code of the command: published is 0, partial is 2, refused is 4, and
 // stopped and failed are 1. not_uploaded (the feed is published locally but
 // the upload failed) is exit code 5 and comes before partial, so a failed
-// source never hides a failed upload.
+// source never hides a failed upload. upload_later (published locally, the
+// upload left to a later step) is exit code 0 or 2; the failed sources of the
+// run stay in its source rows.
 func resultOf(ctx context.Context, rep Report, err error) string {
 	switch {
 	case errors.Is(err, publish.ErrShardDrop):
@@ -535,6 +580,8 @@ func resultOf(ctx context.Context, rep Report, err error) string {
 		return store.ResultFailed
 	case rep.UploadErr != nil:
 		return store.ResultNotUploaded
+	case rep.UploadLater:
+		return store.ResultUploadLater
 	case len(rep.Errors) > 0:
 		return store.ResultPartial
 	default:

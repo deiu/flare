@@ -6,8 +6,10 @@ The three ways the pipeline publishes the feed: the feed workflow in GitHub Acti
 
 - Two scheduled runs a day and runs by hand (input `new_store`: start empty, run longer, pass `--accept-drops`; input `accept_drops`: a normal run that passes `--accept-drops`, for a real loss upstream that OSV did not mark as withdrawn; a withdrawn loss passes by itself, R785). One job, with a global lock `flare-feed` that never cancels a run. Never start it, and never change it or `deploy/ci/` without the owner's go.
 - The keys reach `~/flare-secrets` from the repo secrets through `env:` only.
-- The pipeline runs under coreutils `timeout --signal=INT -k 2m`, shorter than the step limit, so the step limit never leaves the pipeline running while the state is saved. Exit 124 is that stop.
-- The state is saved after every run that has a `pipeline.db`, and the job fails on a run exit code other than 0 only after that save. A run with exit 6 (the bucket is ahead) saves no state, because that state is behind the public feed.
+- The order (R839): restore, `run --publish-only`, save the state (only after run exit 0 or 2), `flare-pipeline upload` (only after that save worked), `upload --check`, save the state again, prune. The first save keeps the saved state from ever being behind the bucket.
+- The run and the upload each go under coreutils `timeout --signal=INT -k 2m`, shorter than their step limit, so a step limit never leaves the pipeline running while the state is saved. Exit 124 is that stop. The job limit is the sum of the step limits from the run to the last save, plus 20 minutes; `deploy/ci/README.md` gives the numbers.
+- The last save runs after every run that has a `pipeline.db`, and the job fails on an exit code other than 0 of the run or the upload only after that save. Exit 6 of the run or of the upload (the bucket is ahead) skips the last save, because that state is behind the public feed.
+- `state.sh prune` keeps the newest 6 archives, because a run that publishes saves two.
 - `actions/checkout` and `actions/setup-go` are pinned to commit SHAs; no other action is used.
 - `state.sh get|put|prune` keeps the state as archives in the private bucket `flare-state`. The archive goes up first and the pointer `current` (key and SHA-256) last. `get` exits 3 when the bucket has no pointer. Tar goes through `zstd` so that BSD tar and GNU tar both work.
 - `deploy/ci/state_test.go` uses the fake AWS CLI `deploy/ci/testdata/aws`, the only `aws` that a test may call.

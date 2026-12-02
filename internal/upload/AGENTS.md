@@ -18,6 +18,6 @@ Uploads the published feed to an S3 compatible bucket (feed hosting design 5.9 t
 
 ## Other entry points
 
-- `BucketSeq` reads the bucket's seq.
+- `BucketSeq` reads the bucket's seq. `BucketManifest` also gives the bytes, and `LocalManifest` the bytes of the local feed: the run compares them before `BeginRun`.
 - `check.go`: `Check`, the HEAD of each file that the bucket's manifest names, for `flare-pipeline upload --check`.
 - `release.go`, for `flare-release upload`: `PutRelease` sends a HEAD of each versioned file before any PUT. The same bytes are skipped; other bytes are `ErrVersionReused` and nothing is sent. It sends the files in the order given and stops at the first error. `CheckPublic` sends a HEAD to each public address: a versioned file needs 200 and its length (the notes page, `LengthOptional`, may have no `Content-Length`); the others need 200 only.

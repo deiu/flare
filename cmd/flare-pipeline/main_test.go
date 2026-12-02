@@ -438,10 +438,35 @@ func TestPrintSummaryShowsTheUploadLine(t *testing.T) {
 		t.Errorf("summary %q: want the refused line and no upload line", out.String())
 	}
 
+	// A publish-only run says that the upload is still to do, so the
+	// workflow summary never reads as a feed that went out.
+	later := pipeline.Report{Stats: map[string]source.Stats{}, UploadLater: true}
+	later.Manifest.Seq = 7
+	out.Reset()
+	printSummary(&out, nil, later)
+	if want := "manifest seq=7\nupload left to a later step: run flare-pipeline upload\n"; out.String() != want {
+		t.Errorf("summary %q, want %q", out.String(), want)
+	}
+
 	out.Reset()
 	printSummary(&out, nil, pipeline.Report{Stats: map[string]source.Stats{}})
 	if out.Len() != 0 {
 		t.Errorf("summary %q: want nothing when the upload did not run", out.String())
+	}
+}
+
+// With the upload off, --publish-only would leave an upload that no step
+// does, so it is a usage error, refused before any folder or lock is made.
+func TestRunPublishOnlyWithTheUploadOffIsAUsageError(t *testing.T) {
+	cfg, dir := writeConfig(t)
+	var out, errw bytes.Buffer
+	if code := dispatch([]string{"run", "--config", cfg, "--nice=0", "--publish-only"}, &out, &errw); code != exitUsage {
+		t.Fatalf("exit code %d, want %d; stderr %q", code, exitUsage, errw.String())
+	}
+	for _, p := range []string{"state", "feed"} {
+		if _, err := os.Stat(filepath.Join(dir, p)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s exists after a refused run: %v", p, err)
+		}
 	}
 }
 

@@ -63,6 +63,7 @@ func main() {
 type cmdFlags struct {
 	config, query, addr, only         string
 	full, acceptDrops, sources, check bool
+	publishOnly                       bool
 	nice, limit                       int
 	timeout                           time.Duration
 }
@@ -79,6 +80,7 @@ func newFlagSet(name string, f *cmdFlags, stderr io.Writer) *flag.FlagSet {
 		set.StringVar(&f.only, "only", "", "comma-separated sources to run (signals always runs)")
 		set.IntVar(&f.nice, "nice", 10, "process priority to set (0 keeps the current priority)")
 		set.DurationVar(&f.timeout, "timeout", defaultTimeout, "stop the run after this time (0 means no limit)")
+		set.BoolVar(&f.publishOnly, "publish-only", false, "publish the feed in the local folder and leave the upload to a later \"flare-pipeline upload\" (needs upload.enabled)")
 	case "runs":
 		set.IntVar(&f.limit, "limit", defaultRunsLimit, "how many of the newest runs to show")
 		set.BoolVar(&f.sources, "sources", false, "also show one line for each source of each run")
@@ -151,6 +153,13 @@ func runCmd(f cmdFlags, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
 		return exitFatal
 	}
+	// With the upload off there is no later upload to leave the work to, so
+	// the flag is a mistake in the command line. It is refused before any
+	// folder, lock or store is made.
+	if f.publishOnly && !cfg.Upload.Enabled {
+		fmt.Fprintf(stderr, "flare-pipeline run: --publish-only needs upload.enabled true in %s\n", f.config)
+		return exitUsage
+	}
 	only := splitOnly(f.only)
 	names, err := pipeline.Sources(cfg, only)
 	if err != nil {
@@ -192,7 +201,7 @@ func runCmd(f cmdFlags, stdout, stderr io.Writer) int {
 		ctx, cancel = context.WithTimeoutCause(sigCtx, f.timeout, fmt.Errorf("run deadline of %v passed", f.timeout))
 		defer cancel()
 	}
-	rep, err := pipeline.Run(ctx, cfg, pipeline.Options{Full: f.full, Only: only, AcceptDrops: f.acceptDrops})
+	rep, err := pipeline.Run(ctx, cfg, pipeline.Options{Full: f.full, Only: only, AcceptDrops: f.acceptDrops, PublishOnly: f.publishOnly})
 	printSummary(stdout, names, rep)
 	if err != nil {
 		fmt.Fprintf(stderr, "flare-pipeline: %v\n", err)
@@ -234,6 +243,9 @@ func printSummary(w io.Writer, names []string, rep pipeline.Report) {
 		fmt.Fprintf(w, "accepted: shard %s lost %d records, %d withdrawn upstream\n", x.Shard, x.Was-x.Now, x.Withdrawn)
 	}
 	printUpload(w, rep.UploadRan, rep.Upload, rep.UploadDuration, rep.UploadErr)
+	if rep.UploadLater {
+		fmt.Fprintln(w, "upload left to a later step: run flare-pipeline upload")
+	}
 	if rep.CompactNote != "" {
 		fmt.Fprintln(w, rep.CompactNote)
 	}
@@ -387,7 +399,8 @@ func runsCmd(f cmdFlags, stdout, stderr io.Writer) int {
 		failed := 0
 		// A source that was cut short by a stop or a store failure is not a
 		// failed source, as in the exit code of the run.
-		if r.Result == store.ResultPublished || r.Result == store.ResultPartial || r.Result == store.ResultRefused || r.Result == store.ResultNotUploaded {
+		if r.Result == store.ResultPublished || r.Result == store.ResultPartial || r.Result == store.ResultRefused || r.Result == store.ResultNotUploaded ||
+			r.Result == store.ResultUploadLater {
 			for _, sr := range r.Sources {
 				if sr.Error != "" {
 					failed++

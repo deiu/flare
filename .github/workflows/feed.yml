@@ -29,8 +29,8 @@ permissions:
   contents: read
 
 # One run at a time. With cancel-in-progress false GitHub never cancels the
-# run in progress (a cancel could stop it between the upload and the save of
-# the state), but a pending run is replaced when a newer one queues.
+# run in progress (a cancel could stop it before the last save of the
+# state), but a pending run is replaced when a newer one queues.
 concurrency:
   group: flare-feed
   cancel-in-progress: false
@@ -42,7 +42,12 @@ defaults:
 jobs:
   feed:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.new_store && 150 || 90 }}
+    # The job limit is the sum of the step limits from the run step to the
+    # last save (70 + 10 + 25 + 5 + 10, or 130 + 10 + 25 + 5 + 10 for a new
+    # store), plus 20 minutes for the steps before the run, which have no
+    # limit of their own. While those steps stay under 20 minutes, no step
+    # limit can push the last save past the job limit.
+    timeout-minutes: ${{ inputs.new_store && 200 || 140 }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -125,11 +130,13 @@ jobs:
             exit 1
           fi
 
-      # The step limit (70 minutes, 130 for a new store) is 10 minutes above
-      # --timeout and 4 minutes above the hard limit of timeout, and leaves the
-      # rest of the job for the Save step. A step
-      # that hits it fails with no "code" output; the Save step still runs,
-      # and the Result step says that the run step has no exit code.
+      # The run publishes the feed in the local folder and does not upload it
+      # (--publish-only): the state is saved first, so the saved state is
+      # never behind the bucket (R839). The step limit (70 minutes, 130 for a
+      # new store) is 10 minutes above --timeout and 4 minutes above the hard
+      # limit of timeout. A step that hits it fails with no "code" output; the
+      # last Save step still runs, and the Result step says that the run step
+      # has no exit code.
       - name: Run the pipeline
         id: run
         continue-on-error: true
@@ -149,7 +156,8 @@ jobs:
             hard=126m
             extra="--accept-drops"
           fi
-          # The run's --accept-drops also covers the drop check of its upload.
+          # The run's --accept-drops covers the drop check of the publish; the
+          # Upload step passes it again for the drop check of the upload.
           if [ "$ACCEPT_DROPS" = "true" ]; then
             extra="--accept-drops"
           fi
@@ -157,9 +165,59 @@ jobs:
           # $extra is empty or one flag, so it is left unquoted on purpose.
           # timeout stops a run that ignores its own --timeout before the step
           # limit does: the step limit would leave the pipeline running while
-          # the Save step archives pipeline.db. INT lets the run stop cleanly;
+          # a Save step archives pipeline.db. INT lets the run stop cleanly;
           # KILL follows 2 minutes later, still under the step limit.
-          timeout --signal=INT -k 2m "$hard" "$RUNNER_TEMP/flare-pipeline" run --config deploy/ci/pipeline.yaml --timeout "$timeout" $extra 2>&1 | tee "$RUNNER_TEMP/run.log"
+          timeout --signal=INT -k 2m "$hard" "$RUNNER_TEMP/flare-pipeline" run --config deploy/ci/pipeline.yaml --publish-only --timeout "$timeout" $extra 2>&1 | tee "$RUNNER_TEMP/run.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      # The first save, after a publish that worked (exit 0, or 2 when a
+      # source failed) and before the upload. Once the bucket can hold seq N,
+      # the saved state must hold seq N too, or every later run is behind the
+      # bucket and stops with exit 6 (R839). A failed save stops the upload:
+      # the bucket stays at the older seq, which no saved state is behind,
+      # and the next run publishes and uploads again.
+      - name: Save the state after the publish
+        id: save_publish
+        if: steps.run.outputs.code == '0' || steps.run.outputs.code == '2'
+        timeout-minutes: 10
+        env:
+          FLARE_STATE_LABEL: ${{ github.run_id }}-${{ github.run_attempt }}-publish
+          FLARE_STATE_ENDPOINT: https://927519f42875083d0eb4d3c8cbe4a1e1.r2.cloudflarestorage.com
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          AWS_DEFAULT_REGION: auto
+        run: |
+          set -eu
+          export FLARE_STATE_CREDENTIALS="$HOME/flare-secrets/state.credentials"
+          deploy/ci/state.sh put ~/flare/data
+
+      # The upload of the feed that the run published. The step limit (25
+      # minutes) is 5 minutes above --timeout and 3 minutes above the hard
+      # limit of timeout, which stops an upload that ignores its own
+      # --timeout before the step limit could leave it running while the last
+      # Save step archives pipeline.db. KILL follows 2 minutes after INT.
+      - name: Upload the feed
+        id: upload
+        if: "!cancelled() && steps.save_publish.outcome == 'success'"
+        continue-on-error: true
+        timeout-minutes: 25
+        env:
+          NEW_STORE: ${{ inputs.new_store }}
+          ACCEPT_DROPS: ${{ inputs.accept_drops }}
+        run: |
+          set -u
+          extra=""
+          # A new store and a hand run with accept_drops accept the drops of
+          # the bucket, as the run accepted the drops of the publish.
+          if [ "$NEW_STORE" = "true" ] || [ "$ACCEPT_DROPS" = "true" ]; then
+            extra="--accept-drops"
+          fi
+          set +e
+          # $extra is empty or one flag, so it is left unquoted on purpose.
+          timeout --signal=INT -k 2m 22m "$RUNNER_TEMP/flare-pipeline" upload --config deploy/ci/pipeline.yaml --timeout 20m $extra 2>&1 | tee "$RUNNER_TEMP/upload.log"
           code=${PIPESTATUS[0]}
           set -e
           echo "code=$code" >> "$GITHUB_OUTPUT"
@@ -167,22 +225,32 @@ jobs:
 
       - name: Check the bucket
         id: check
-        if: steps.run.outputs.code == '0' || steps.run.outputs.code == '2'
+        if: steps.upload.outputs.code == '0'
+        # A check that hits its step limit must not stop the job here: the
+        # last save and the Result step say what happened.
+        continue-on-error: true
+        timeout-minutes: 5
         run: |
           set +e
-          "$RUNNER_TEMP/flare-pipeline" upload --check --config deploy/ci/pipeline.yaml
+          # --timeout is under the step limit of 5 minutes, so a slow check
+          # ends with exit 1 and a message, not with no exit code.
+          "$RUNNER_TEMP/flare-pipeline" upload --check --config deploy/ci/pipeline.yaml --timeout 4m
           code=$?
           set -e
           echo "code=$code" >> "$GITHUB_OUTPUT"
           exit 0
 
-      # The state is saved after every run that has a database, also after a
-      # failed one, so that the next run starts where this one ended. Exit
-      # code 6 is the exception: the bucket holds a newer feed, so this state
-      # is behind it, and saving it would replace the good one.
+      # The last save, after every run that has a database, also after a
+      # failed one, so that the next run starts where this one ended. After an
+      # upload it keeps the rows of the files that went up. Exit code 6 of the
+      # run is the exception: the bucket holds a newer feed, so this state is
+      # behind it, and saving it would replace the good one. Exit code 6 of
+      # the upload means a second writer: the state stays as the first save
+      # left it, for the owner to judge (deploy/ci/README.md section 5).
       - name: Save the state
         id: save
-        if: always() && steps.state.outcome == 'success' && steps.run.outputs.code != '6'
+        if: always() && steps.state.outcome == 'success' && steps.run.outputs.code != '6' && steps.upload.outputs.code != '6'
+        timeout-minutes: 10
         env:
           FLARE_STATE_LABEL: ${{ github.run_id }}-${{ github.run_attempt }}
           FLARE_STATE_ENDPOINT: https://927519f42875083d0eb4d3c8cbe4a1e1.r2.cloudflarestorage.com
@@ -214,32 +282,36 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/run.log" ]; then
-            {
-              echo '```'
-              grep -v '^time=' "$RUNNER_TEMP/run.log" || true
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+          for log in run.log upload.log; do
+            if [ -f "$RUNNER_TEMP/$log" ]; then
+              {
+                echo '```'
+                grep -v '^time=' "$RUNNER_TEMP/$log" || true
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
 
       - name: Result
         if: always()
         env:
           RUN_CODE: ${{ steps.run.outputs.code }}
+          UPLOAD_CODE: ${{ steps.upload.outputs.code }}
           CHECK_CODE: ${{ steps.check.outputs.code }}
+          SAVE_PUBLISH_OUTCOME: ${{ steps.save_publish.outcome }}
           SAVE_OUTCOME: ${{ steps.save.outcome }}
         run: |
           meaning() {
             case "$1" in
-            0) echo "the run is complete" ;;
+            0) echo "the step is complete" ;;
             1) echo "fatal error, deadline or stop; see the lines above" ;;
-            2) echo "one or more sources failed; the feed was published" ;;
-            3) echo "another run holds the lock; this run did nothing" ;;
+            2) echo "one or more sources failed; the feed was still published" ;;
+            3) echo "another run holds the lock; this step did nothing" ;;
             4) echo "the publish or the upload was refused because shards lost many records" ;;
             5) echo "the feed was published in the local folder, but the upload failed" ;;
-            6) echo "the bucket holds a newer feed than the restored state; the state was not saved" ;;
+            6) echo "the bucket holds a newer feed than this state" ;;
             64) echo "usage error" ;;
-            124) echo "the run passed its hard time limit and was stopped" ;;
+            124) echo "the step passed its hard time limit and was stopped" ;;
             *) echo "unknown exit code" ;;
             esac
           }
@@ -252,7 +324,29 @@ jobs:
             failed=1
           fi
           if [ "$RUN_CODE" = "6" ]; then
-            echo "Restore the newest good state: see deploy/ci/README.md section 5."
+            echo "The state was not saved. Restore the newest good state: see deploy/ci/README.md section 5."
+          fi
+          if [ "$RUN_CODE" = "0" ] || [ "$RUN_CODE" = "2" ]; then
+            if [ "$SAVE_PUBLISH_OUTCOME" = "failure" ]; then
+              echo "The state was not saved after the publish, so the feed was not uploaded. The next run publishes and uploads again."
+              failed=1
+            elif [ "$SAVE_PUBLISH_OUTCOME" != "success" ]; then
+              echo "The save after the publish did not run (for example, the job was cancelled), so the feed was not uploaded. The next run publishes and uploads again."
+              failed=1
+            elif [ -z "$UPLOAD_CODE" ]; then
+              echo "The upload step has no exit code: it was cancelled or hit its time limit. The next run uploads what is missing."
+              failed=1
+            elif [ "$UPLOAD_CODE" != "0" ]; then
+              echo "The upload ended with exit code $UPLOAD_CODE ($(meaning "$UPLOAD_CODE"))."
+              failed=1
+            fi
+          fi
+          if [ "$UPLOAD_CODE" = "6" ]; then
+            echo "A second writer may have published. The last save did not run; see deploy/ci/README.md section 5."
+          fi
+          if [ "$UPLOAD_CODE" = "0" ] && [ -z "$CHECK_CODE" ]; then
+            echo "The check of the bucket has no exit code: it was cancelled or hit its time limit. The feed is uploaded; look at the check step."
+            failed=1
           fi
           if [ -n "$CHECK_CODE" ] && [ "$CHECK_CODE" != "0" ]; then
             echo "The check of the bucket ended with exit code $CHECK_CODE (exit 1: a file is missing, holds other bytes, or the bucket cannot be read)."
