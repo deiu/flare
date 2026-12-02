@@ -1,5 +1,7 @@
 # Flare: QA plans
 
+A pointer in a section below to a numbered section or item of `docs/DECISIONS.md` names that file as it was before 2026-12-02, when it was cut to high-level decisions. The old text is in `git log` of that file.
+
 This file holds the live checks on the owner's Mac. Sections 1 to 6 are the check of the engine. Section 4b is the check of stage 1 of the app, section 4c is the check of app stages 3 and 4, section 4d is the check of phase 1 of the feed hosting (the feed decoupling), section 4e is the check of the Docker feed service, section 4f is the check of phases 2 and 3 of the feed hosting, and section 4g is the check of the fixes of the two agent dry runs.
 
 The engine check is Task 23 of `docs/superpowers/plans/2026-11-04-flare-engine.md`. Tasks 1 to 22 are done, reviewed and on `main`.

@@ -20,6 +20,17 @@ The three ways the pipeline publishes the feed: the feed workflow in GitHub Acti
 - `docker-compose.upload.yml` adds the R2 credentials secret to `pipeline` only. It stays out of `docker-compose.yml` because a missing `file:` secret stops `up`. `.env` turns it on with `COMPOSE_FILE`.
 - `deploy/docker/`: the container config `pipeline.yaml` (every path under `/data`), `hourly.sh` (one run each hour, start to start), and `import.sh` and `export.sh`, which copy the state between a launchd install, the volume and a Mac folder. Each refuses a target that is not empty; a copy is safe only when the old writer stops first.
 
+## A test with Docker
+
+`docker compose up`, `make docker-start` and `make docker-rebuild` publish the real feed with the owner's key on the volume `flare_feed-data`. An agent may build the image, and may run one-off containers only by this recipe:
+
+- Use the project `-p flare-test` (so the volume is `flare-test_feed-data`), or `FLARE_PROJECT=<name>` for the make targets, and set `FLARE_SIGNING_KEY` to a test key in the scratchpad. Never mount the owner's `feed.key` or `r2.credentials` into a test container.
+- `.env` in the repo folder applies to every compose command there, also to a test. It may turn the upload on. So set in the shell, which wins over `.env`: `COMPOSE_FILE=docker-compose.yml` (plus your own override files), `FLARE_PIPELINE_CONFIG_DIR` to a folder whose `pipeline.yaml` is a test config with the upload off, and, only with the upload override, `FLARE_R2_CREDENTIALS` to a fake file. Or run in a worktree, which has no `.env`.
+- Use a `FLARE_FEED_PORT` other than the owner's (8787 by default), and add an override that limits the run; else it is a full run of every source.
+- Remove the containers and volumes after (`docker compose -p flare-test down --volumes`), and the `flare-test-pipeline` and `flare-test-feed` images with `docker rmi`. A volume made with `docker volume create` needs `docker volume rm`.
+- Set `LAUNCHD_JOB` to another label only to see the refusal.
+- Run `make docker-stop` only when the owner asks.
+
 ## launchd: `deploy/launchd/`
 
 The launchd job of the pipeline. Only the owner starts, stops or installs it.
