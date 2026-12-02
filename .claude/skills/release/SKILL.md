@@ -150,6 +150,11 @@ Run `bin/flare-release upload --version <version>`. It sends the four files in
 the order above and then a HEAD request to each public address. Show its
 output to the owner.
 
+`appcast.xml` has a cache time of 5 minutes (`docs/RELEASES.md`, section 4).
+Tell the owner that an installed Flare can say that it has no update for
+about 5 minutes after the upload, and that a second check after that time
+finds the new version.
+
 ## Step 10: the homepage, the commit and the tag
 
 1. Copy `build/release/<version>/releases.json` to `release/releases.json`
