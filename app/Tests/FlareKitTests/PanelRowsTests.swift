@@ -1332,6 +1332,7 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
         case .allClear: "all clear"
         case .nothing: "nothing"
         case .status: "status"
+        case .settings: "settings"
         }
     }
     let rows: [(String, Thing.ID?, Thing?, Thing.ID?, Screen.State, [Thing.ID], String)] = [
@@ -2100,4 +2101,101 @@ func theStatusViewCoversThePaneInEveryState(row: String) throws {
     // place of the gone result of b.
     if row == "a list" { #expect(open.stepFrom == "b") }
     if row == "a gone result" { #expect(open.gone == 1) }
+}
+
+// MARK: Settings in the pane (R838)
+
+/// settingsSight gives what the panel shows in the state `row`, with
+/// Settings closed and open: a list of a and b in the Urgent tab with b
+/// selected by the person, and the states made from it.
+@MainActor
+private func settingsSight(_ row: String) throws -> (closed: PanelSight, open: PanelSight, presenter: Presenter) {
+    let presenter: Presenter
+    let model: PanelModel
+    if row == "the first scan" {
+        presenter = Presenter()
+        model = PanelModel()
+    } else {
+        let walk = try PanelWalk(walkList(urgent: ["a", "b"], high: ["h1"]), select: "b")
+        presenter = walk.presenter
+        model = walk.model
+    }
+    let without = try walkOutput(walkList(urgent: ["a"], high: ["h1"]), minute: 44)
+    switch row {
+    case "a gone result":
+        presenter.apply(.output(without), now: walkStart)
+        model.settle(rows: panelOutputRows(presenter))
+    case "a kept check":
+        // A check of b that still runs while the output no longer lists b:
+        // the pane keeps b with "Checking…" (R810).
+        model.checkStarted(tab: .urgent, row: "b", checked: "b", keepsTab: true)
+        presenter.apply(.output(without), now: walkStart)
+        model.settle(rows: panelOutputRows(presenter))
+    case "the preview of the search":
+        model.openSearch()
+        typeSearch("Example a", model: model, presenter: presenter)
+    case "all clear":
+        presenter.apply(.output(try walkOutput([], minute: 44)), now: walkStart)
+    case "an engine that needs an update":
+        presenter.apply(.needsUpdate(schema: 9), now: walkStart)
+    default:
+        break
+    }
+    let notice = row == "a notice"
+    let closed = presenter.panelSight(model: model, held: nil, notice: notice)
+    model.openSettings(tab: nil)
+    return (closed, presenter.panelSight(model: model, held: nil, notice: notice), presenter)
+}
+
+// Settings covers the pane in every state of the screen (R838, point 1): a
+// list, a gone result, the update that a running check keeps, the preview of
+// the search (which the open closes), all clear, the first scan, an engine
+// that needs an update and a notice. It is a look: the list marks no row,
+// the status view does not show, the rows of up and down and the place they
+// step from stay those of the pane under it, its bar acts on no row, and the
+// bar is "Done" alone, also while a scan runs and with a notice.
+@MainActor
+@Test(arguments: [
+    "a list", "a gone result", "a kept check", "the preview of the search", "all clear", "the first scan",
+    "an engine that needs an update", "a notice",
+])
+func settingsCoversThePaneInEveryState(row: String) throws {
+    let (closed, open, presenter) = try settingsSight(row)
+    guard case .settings = open.pane.shown else {
+        Issue.record("\(row): the pane does not show Settings")
+        return
+    }
+    #expect(open.settingsShows && !closed.settingsShows, "\(row)")
+    #expect(open.keys.settingsShows && !closed.keys.settingsShows, "\(row)")
+    #expect(!open.statusShows && !open.keys.statusShows, "\(row)")
+    #expect(open.selection == nil, "\(row)")
+    #expect(open.pane.row == nil, "\(row)")
+    #expect(open.tab == closed.tab, "\(row)")
+    if row == "the preview of the search" {
+        #expect(closed.searchShows && closed.pane.preview?.id == "a")
+        #expect(!open.searchShows)
+        if case .off = open.search {} else { Issue.record("the search still shows its results") }
+    } else {
+        #expect(open.stepFrom == closed.selection, "\(row)")
+        #expect(open.keyRows == closed.keyRows, "\(row)")
+        #expect(open.gone == closed.gone, "\(row)")
+        #expect(open.list == closed.list, "\(row)")
+        #expect(open.rows == closed.rows, "\(row)")
+    }
+    if row == "a list" { #expect(closed.selection == "b" && open.stepFrom == "b") }
+    if row == "a gone result" { #expect(open.gone == 1) }
+    if row == "a kept check" {
+        guard case .checking(let thing) = closed.pane.shown else {
+            Issue.record("the pane under Settings does not keep b")
+            return
+        }
+        #expect(thing.id == "b")
+    }
+    for scanning in [false, true] {
+        if scanning { presenter.scanStarted() }
+        let bar = presenter.paneBar(
+            open.pane.shown, held: nil, checks: nil, canIgnore: true, end: { _, _ in .copyPrompt },
+            reduceMotion: false, now: walkStart, notice: row == "a notice")
+        #expect(bar == PanelActions(left: [], main: .done), "\(row), scanning \(scanning)")
+    }
 }

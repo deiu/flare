@@ -67,6 +67,7 @@ private func state(_ change: (inout PanelKeyState) -> Void = { _ in }) -> PanelK
     "⌘R not while scanning or with a notice",
     "⌘, and ⌘Q always",
     "the bar of the status view: Return is Scan Now, never Scanning",
+    "Settings: the keys of the list and of an update are off, also Return of Done",
     "Escape: the search, then the status view, then the Ignored list, else the panel",
 ])
 func eachKeyWorksOnlyWhereItCan(row: String) throws {
@@ -177,14 +178,71 @@ func eachKeyWorksOnlyWhereItCan(row: String) throws {
         #expect(!PanelCommand.mainButton.isEnabled(scanning))
         let none = state().bar(statusBar(offers: false, scanning: false, notice: false, reduceMotion: false))
         #expect(!PanelCommand.mainButton.isEnabled(none))
+    case "Settings: the keys of the list and of an update are off, also Return of Done":
+        // R838, point 5: the time field of General takes digits, arrows and
+        // Return, and the pane shows no update. The state has every part
+        // that would turn a key on, so only Settings turns it off; the same
+        // state with no Settings has each key on.
+        let settings = settingsBar
+        #expect(settings.main?.takesPress == true)
+        func full(_ shows: Bool) -> PanelKeyState {
+            var keys = state { $0.settingsShows = shows }.bar(settings)
+            keys.canIgnore = true
+            keys.canCheck = true
+            return keys.note(IgnoreNote(text: "Example ignored", undo: "a"))
+        }
+        let off: [PanelCommand] = [.up, .down, .tab1, .tab2, .tab3, .search, .mainButton, .ignore, .checkAgain]
+        let on: [PanelCommand] = [.find, .scanNow, .settings, .quit, .undo, .escape]
+        #expect(Set(off + on) == Set(PanelCommand.allCases))
+        for command in off {
+            #expect(!command.isEnabled(full(true)), "\(command)")
+            #expect(command.isEnabled(full(false)), "\(command)")
+        }
+        for command in on {
+            #expect(command.isEnabled(full(true)), "\(command)")
+        }
+        // "Done" shows no sign of Return, and its tooltip names Escape.
+        #expect(settings.main?.showsReturnSign == false)
+        #expect(PanelMainButton.scanNow.showsReturnSign)
+        #expect(SettingsDoneWords.help.contains(PanelCommand.escape.sign))
     default:
         // With nothing to leave the key is off, so the panel takes it
         // and closes, as today (`MenuPanel.cancelOperation`).
         #expect(!PanelCommand.escape.isEnabled(state()))
         #expect(PanelCommand.escape.isEnabled(state { $0.searchShows = true }))
         #expect(PanelCommand.escape.isEnabled(state { $0.statusShows = true }))
+        #expect(PanelCommand.escape.isEnabled(state { $0.settingsShows = true }))
         #expect(PanelCommand.escape.isEnabled(state { $0.mode = .ignored }))
     }
+}
+
+// The order of Escape (M22, R838 point 4): the search, then Settings, then
+// the status view, then the Ignored list. The model never shows two looks,
+// so the key states here claim more than one at a time, and each press must
+// close only the first in the order.
+@MainActor
+@Test func escapeClosesTheSearchThenSettingsThenTheStatusViewThenTheIgnoredList() {
+    let model = PanelModel()
+    model.showIgnored()
+    model.openSettings(tab: nil)
+    var keys = PanelKeyState()
+    keys.mode = .ignored
+    keys.statusShows = true
+    keys.settingsShows = true
+    keys.searchShows = true
+    // The search goes first: Settings stays.
+    pressEscape(keys: keys, model: model)
+    #expect(model.settings != nil)
+    keys.searchShows = false
+    pressEscape(keys: keys, model: model)
+    #expect(model.settings == nil && model.mode == .ignored)
+    model.openStatus(at: .top)
+    keys.settingsShows = false
+    pressEscape(keys: keys, model: model)
+    #expect(model.status == nil && model.mode == .ignored)
+    keys.statusShows = false
+    pressEscape(keys: keys, model: model)
+    #expect(model.mode == .updates)
 }
 
 // The root makes the key state from what the list column draws: the tab

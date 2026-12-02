@@ -23,8 +23,7 @@ private func statusView(
     model.openStatus(at: .top)
     if !open.isEmpty { model.setStatusRows(open) }
     var view = PanelView(
-        presenter: presenter, model: model, now: now, scanNow: {}, notice: notice, settings: SettingsNavigation(),
-        reasonStore: store)
+        presenter: presenter, model: model, now: now, scanNow: {}, notice: notice, reasonStore: store)
     view.exists = { _ in true }
     return view
 }

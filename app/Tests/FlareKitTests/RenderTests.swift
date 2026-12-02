@@ -129,7 +129,11 @@ func writeTheSiteImages() async throws {
         claudeDesktop: FakeClaudeDesktop(file: URL(filePath: "/x/Flare.mcpb"), app: URL(filePath: "/x/Claude.app")))
     await model.load()
     model.choice = .claudeCode
-    let hosting = NSHostingView(rootView: AgentTab(model: model).environment(\.colorScheme, .dark))
+    // The width of the old Settings window, so the picture of the homepage
+    // keeps its size now that the tab takes the width of the pane (R838).
+    let hosting = NSHostingView(
+        rootView: AgentTab(model: model, question: PaneAccessQuestion()).frame(width: 480)
+            .environment(\.colorScheme, .dark))
     hosting.frame.size = hosting.fittingSize
     hosting.layoutSubtreeIfNeeded()
     let rep = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))

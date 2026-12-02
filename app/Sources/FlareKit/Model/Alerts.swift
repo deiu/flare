@@ -133,7 +133,7 @@ public func decodeSummary(_ data: Data) throws -> SummaryOutput {
 /// EngineSettings is what `flare-engine settings` prints (ruling R192): the
 /// agent access, the time it was turned on, the code folders that a scan
 /// given none reads, and whether the code scan reads linked Git worktrees
-/// (R660). The Settings window shows them.
+/// (R660). Settings shows them.
 public struct EngineSettings: Decodable, Sendable, Equatable {
     /// True when a local agent may read Flare's results (engine design 12).
     public let agentAccess: Bool

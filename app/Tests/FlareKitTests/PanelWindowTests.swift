@@ -178,10 +178,6 @@ private final class QuietFrontSystem: SettingsFrontSystem {
     func windows() -> [NSWindow] { [] }
     func bring(_ window: NSWindow) { brought.append(window) }
     func pause() async { await Task.yield() }
-    func clock() -> TimeInterval { 0 }
-    func wait(_ seconds: TimeInterval) async { await Task.yield() }
-    func observeFocus(_ handler: @escaping @MainActor (FocusEvent) -> Void) -> AnyObject { NSObject() }
-    func stopObserving(_ token: AnyObject) {}
 }
 
 /// Leaves counts the leave duties of the content.

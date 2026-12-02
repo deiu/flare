@@ -36,31 +36,6 @@ struct FlareApp: App {
     // (`AppDelegate.menuBar`) hold it, because no macOS has a public call
     // that opens a MenuBarExtra window from code (R794).
     var body: some Scene {
-        // The Settings window opens only from a press of the person in Flare
-        // (the more menu or ⌘,, "Add folders…" and the welcome window), always
-        // through `SettingsFront.open`, which shows the Dock icon while the
-        // window is open and brings it to the front (R765). The "Settings…"
-        // item that SwiftUI adds to the app menu skips it, but Flare is the
-        // active app there already. A Settings scene never opens by itself
-        // at launch (ruling R193).
-        Settings {
-            SettingsView(
-                navigation: model.settings, store: DefaultsChoiceStore(), teller: model.teller, login: model.login,
-                folders: model.folders, agent: model.agent,
-                notificationsButton: model.notificationsButton,
-                timeChanged: model.summaryTimeChanged, scanOnChange: model.scanOnChangeChanged,
-                // A new choice of "Appearance" changes every window of the
-                // app at once (R706).
-                appearanceChanged: { AppearanceSetting.apply($0, to: NSApp) },
-                update: model.update
-            )
-        }
-        // With no MenuBarExtra scene (R794), SwiftUI shows the first scene at
-        // launch when no other scene is presented, and that is Settings: a
-        // probe on macOS 27.2.1 saw the Settings window at every launch. The
-        // suppressed launch behavior keeps R193 true: Settings never opens
-        // by itself at launch.
-        .defaultLaunchBehavior(.suppressed)
         // The welcome window opens by itself only at a launch that the
         // decision of AppModel allows (welcome design, section 4); every other
         // launch keeps it closed. macOS never reopens it from a saved window
@@ -76,14 +51,28 @@ struct FlareApp: App {
         .defaultPosition(.center)
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(model.showWelcome ? .presented : .suppressed)
-        // Flare has an app menu while the welcome or Settings is open
-        // (R765, R775), and a Window scene adds an item to its Window menu
-        // that opens the window. That item would show the welcome again
+        // Flare has an app menu while the welcome or the window of "Keep
+        // open in a window" is open (R775, R827), and a Window scene adds an
+        // item to its Window menu that opens the window. That item would
+        // show the welcome again
         // after it closed, or an empty window at a launch with no welcome,
         // so the scene gives no commands. It opens only by the launch
         // behavior above; Apple's documentation of the modifier says that a
         // window then appears only programmatically (R775).
         .commandsRemoved()
+        // The welcome is the only scene (R838: Settings shows in the pane,
+        // with no scene of its own), so the app menu gets its "Settings…"
+        // item here: it opens Settings in the panel, on the tab that it
+        // showed last, as ⌘, in the panel does. The commands sit outside
+        // `commandsRemoved()`, which removes only the commands of the scene
+        // that it wraps, so they stay; the live app is the proof (`docs/QA.md`
+        // section 4bz).
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { model.openSettingsInPanel(tab: nil) }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
+        }
     }
 }
 
@@ -108,7 +97,16 @@ struct PopoverContent: View {
                         notice: model.notice, chooser: model.chooser,
                         findClaude: { SystemClaudeDesktop().editor() },
                         teller: model.teller,
-                        notificationsButton: model.notificationsButton, settings: model.settings,
+                        notificationsButton: model.notificationsButton,
+                        settings: SettingsParts(
+                            store: DefaultsChoiceStore(), teller: model.teller, login: model.login,
+                            folders: model.folders, agent: model.agent,
+                            notificationsButton: model.notificationsButton,
+                            timeChanged: model.summaryTimeChanged, scanOnChange: model.scanOnChangeChanged,
+                            // A new choice of "Appearance" changes every window
+                            // of the app at once (R706).
+                            appearanceChanged: { AppearanceSetting.apply($0, to: NSApp) },
+                            update: model.update),
                         ignore: model.ignore,
                         checks: model.check,
                         // Docker.app is found by its fixed bundle ID,
@@ -120,7 +118,6 @@ struct PopoverContent: View {
                         chromeAccess: model.chromeAccess,
                         update: ready, installUpdate: model.update.update,
                         panelOpen: { AppDelegate.notifier?.panelOpen = $0 }, noCodeFolders: noCode,
-                        popover: AppDelegate.menuBar,
                         // The reasons of the last scan, which the scheduler
                         // keeps in the app's defaults (R592), for the status
                         // view.
@@ -169,8 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // lost. Reading the notifier makes it, and makes it the delegate.
         _ = Self.notifier
         // The stored appearance (R706) is applied before any window exists,
-        // so the panel and the Settings window never show in the other
-        // look first.
+        // so the panel and the windows never show in the other look first.
         AppearanceSetting.apply(AppearanceSetting.choice(in: DefaultsChoiceStore()), to: NSApp)
     }
 
@@ -182,25 +178,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// applicationShouldTerminateAfterLastWindowClosed keeps Flare running
-    /// when its last window closes. With no MenuBarExtra scene (R794), only
-    /// the Settings and welcome scenes are left, and Apple's documentation
-    /// of Window says that an app whose primary scene is a Window quits when
-    /// that window closes. A menu bar app must keep running after the
-    /// welcome or Settings closes.
+    /// when its last window closes. With no MenuBarExtra scene (R794) and no
+    /// Settings scene (R838), only the welcome scene is left, and Apple's
+    /// documentation of Window says that an app whose primary scene is a
+    /// Window quits when that window closes. A menu bar app must keep
+    /// running after the welcome closes.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
 
     /// applicationShouldHandleReopen keeps a reopen from showing a new
     /// window. A double click on Flare in Finder while it runs is a reopen,
-    /// and so is a click on Flare's Dock icon, which shows while Settings,
-    /// the welcome or the window of "Keep open in a window" is open (R765,
-    /// R775, R827). The click makes Flare active, which brings a window that
+    /// and so is a click on Flare's Dock icon, which shows while the welcome
+    /// or the window of "Keep open in a window" is open (R775, R827). The click makes Flare active, which brings a window that
     /// is on screen forward, but leaves a minimized window in the Dock. So
     /// while the window of "Keep open in a window" shows, the handler calls
     /// its `show()`, which puts it back on screen and brings it; that window
     /// is the panel's content, and the Dock icon is the person's way back to
-    /// it. A minimized Settings or welcome window stays minimized. On a
+    /// it. A minimized welcome window stays minimized. On a
     /// reopen, SwiftUI can present a window scene: the welcome window, which
     /// is empty at a launch with no welcome, and which would show the
     /// welcome again after it closed in this session. Returning false asks
@@ -240,7 +235,6 @@ struct WelcomeWindow: View {
     let model: WelcomeModel
     let app: AppModel
     @Environment(\.dismissWindow) private var dismissWindow
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         WelcomeView(
@@ -252,23 +246,20 @@ struct WelcomeWindow: View {
                 // the panel closes when Flare is not active (R775). The
                 // show activates "regardless", because macOS can refuse the
                 // plain call for an accessory app (R748, R765, R794).
-                app.settings.front.endWelcome(thenOpen: { _ = AppDelegate.menuBar.show() })
+                app.front.endWelcome(thenOpen: { _ = AppDelegate.menuBar.show() })
                 dismissWindow(id: "welcome")
             },
             openFolders: {
-                app.settings.tab = .folders
-                // macOS can refuse to bring an app with no Dock icon
-                // forward, so the Settings window opens through the same
-                // front as from the panel, which makes Flare a regular app
-                // while Settings is open (R765).
-                app.settings.front.open { openSettings() }
+                // "Open Settings" opens Settings on Code Folders in the
+                // panel (R838, point 3); the welcome stays open beside it.
+                app.openSettingsInPanel(tab: .folders)
             })
         // Flare has no Dock icon (LSUIElement), so the window opens behind
         // the window that the person used last unless Flare brings it to the
         // front (spec 5). WelcomeFront does that when the window exists,
-        // through the front that also owns the Dock icon of Settings (R748,
-        // R775).
-        .background(WelcomeFront(front: app.settings.front))
+        // through the front that also owns the Dock icon of the window of
+        // "Keep open in a window" (R748, R775).
+        .background(WelcomeFront(front: app.front))
         .onAppear {
             WelcomeRecord(store: DefaultsChoiceStore()).markStarted()
         }
@@ -286,7 +277,7 @@ struct WelcomeWindow: View {
 /// WelcomeFront is an empty view that hands the welcome window to
 /// `SettingsFront.holdWelcome` when the window first holds it. The owner saw
 /// the window open at launch on screen but behind the other apps' windows
-/// (macOS 27.2), and the calls of R748 alone failed live for the Settings
+/// (macOS 27.2), and the calls of R748 alone failed live for the old Settings
 /// window on 2026-11-24, so Flare is a regular app with its Dock icon while
 /// the welcome shows (R775). `onAppear` is not used, because it can run
 /// before the view has a window, and SwiftUI shows the window after that.
@@ -377,22 +368,23 @@ final class AppModel: ObservableObject {
     /// keeps the choices of the person in the app's UserDefaults (repo fix
     /// plan design, section 4.5).
     let chooser = EditorChooser(environment: MacEditorEnvironment(), store: DefaultsChoiceStore())
-    /// The tab of the Settings window, kept for the life of the app, so the
-    /// more menu opens the tab that the person last saw.
-    let settings = SettingsNavigation()
+    /// The front that gives Flare its Dock icon while the welcome window or
+    /// the window of "Keep open in a window" shows (R775), for the life of
+    /// the app.
+    let front = SettingsFront()
     /// The window of "Keep open in a window" (O8, R827), for the life of the
     /// app. The model owns it and not the delegate, because it needs the
-    /// front of `settings` for its Dock icon, and the panel's content reaches
-    /// it through the model: "Keep open in a window" and "Back to the menu
-    /// bar" of the more menu (`PopoverContent`).
+    /// front for its Dock icon, and the panel's content reaches it through
+    /// the model: "Keep open in a window" and "Back to the menu bar" of the
+    /// more menu (`PopoverContent`).
     let panelWindow: PanelWindowController
     /// Start at login, through SMAppService.mainApp (ruling R197). It is off
     /// until the person turns it on in the General tab.
     let login = LoginModel(control: MainAppLoginItem())
-    /// The Code folders tab of the Settings window (ruling R191); nil when
+    /// The Code folders tab of Settings (ruling R191); nil when
     /// the engine is missing, because then no command can run.
     let folders: FoldersModel?
-    /// The Agent access tab of the Settings window (ruling R191); nil when
+    /// The Agent access tab of Settings (ruling R191); nil when
     /// the engine is missing, for the same reason.
     let agent: AgentModel?
     /// Ignore and Undo of the panel's action bar and note; nil
@@ -444,7 +436,7 @@ final class AppModel: ObservableObject {
     init() {
         // Before the early return for a missing engine below, because a
         // bundle without its engine has the panel too, and so the window.
-        panelWindow = PanelWindowController(menuBar: AppDelegate.menuBar, front: settings.front)
+        panelWindow = PanelWindowController(menuBar: AppDelegate.menuBar, front: front)
         // The model owns the driver and the driver holds the model weakly,
         // so neither keeps the other alive in a cycle. This comes first: the
         // early return for a missing engine below must still give the model.
@@ -578,7 +570,7 @@ final class AppModel: ObservableObject {
         // waits for it (R590). Both give the reason `folders`, because the
         // scheduler has no reason for another setting and both change the
         // code that the scan reads. The folder list comes only from the
-        // person's action in the Settings window and from the engine; see
+        // person's action in Settings or the welcome and from the engine; see
         // FoldersModel.
         let folders = FoldersModel(runner: runner, picker: SheetFolderPicker(), engine: engine) { [scheduler] in
             scheduler.request(.folders)
@@ -703,12 +695,14 @@ final class AppModel: ObservableObject {
             break
         }
         showWelcome = decision == .show || decision == .loginOnly
-        // Access goes on only from the "Turn on" button of the dialog, never
-        // from a stored value or an argument; see AgentModel. The Agent
+        // Access goes on only from the "Turn On" button of the question,
+        // never from a stored value or an argument; see AgentModel. The Agent
         // Access tab and the welcome's Done page share this one model, so
-        // both show one state (R778).
+        // both show one state (R778). The question shows where the switch
+        // was pressed (R838, point 7).
         let agent = AgentModel(
-            runner: runner, confirmer: SheetAccessConfirmer(), engine: engine, claudeDesktop: SystemClaudeDesktop())
+            runner: runner, confirmer: PlaceAccessConfirmer(pane: panel.accessQuestion), engine: engine,
+            claudeDesktop: SystemClaudeDesktop())
         self.agent = agent
         // The welcome saves its folders through the same FoldersModel as the
         // Folders tab (spec 5). On `locked` it waits for the scheduler to go
@@ -830,9 +824,8 @@ final class AppModel: ObservableObject {
                 })
         }
         // The same holds for start at login: the person approves Flare in
-        // Login Items and comes back to the Settings window, which still
-        // shows its tab, so the tab's own read does not run again (ruling
-        // R243).
+        // Login Items and comes back to Settings, which still shows its tab,
+        // so the tab's own read does not run again (ruling R243).
         permissionObservers.append(
             NotificationCenter.default.addObserver(
                 forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
@@ -854,10 +847,6 @@ final class AppModel: ObservableObject {
     /// the icon and the panel that says what is wrong.
     private func connectMenuBar() {
         AppDelegate.menuBar.setContent(PopoverContent(model: self))
-        // Settings opens under the icon at every open (R795). It is set here
-        // and not passed by the panel, because the welcome window opens
-        // Settings with no panel.
-        settings.front.place = { AppDelegate.menuBar.topLeft(forWidth: $0) }
         // While the window holds the content, a click on the icon, a session
         // begin and a show from code bring the window (R827, point 2).
         AppDelegate.menuBar.bringWindow = { [panelWindow] in panelWindow.show() }
@@ -886,6 +875,20 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// openSettingsInPanel opens Settings in the pane on `tab` (nil: the tab
+    /// that it showed last) and shows the panel, or brings the window of
+    /// "Keep open in a window" when it holds the content. "Open Settings" of
+    /// the welcome window and "Settings…" of the app menu use it (R838,
+    /// point 3); a press in the panel opens Settings with no show. The show
+    /// runs one turn later, as for a notification click, so the click or
+    /// the menu that asked has ended first.
+    func openSettingsInPanel(tab: SettingsTab?) {
+        panel.openSettings(tab: tab)
+        Task { @MainActor in
+            _ = AppDelegate.menuBar.show()
+        }
+    }
+
     /// scanOnChangeChanged follows the switch "Scan when something
     /// changes"; the General tab has saved it in the defaults already.
     func scanOnChangeChanged(_ on: Bool) {
@@ -905,11 +908,30 @@ final class AppModel: ObservableObject {
     }
 }
 
+/// dialogPlace says where a dialog was asked for, from the key window at the
+/// press (R838, point 7): the menu bar panel, the window of "Keep open in a
+/// window", another normal window (the welcome), or none that can hold a
+/// sheet. An open panel and an alert are NSPanels too, so the menu bar panel
+/// is found by its identity, never by its class. `folderDialogWay` and
+/// `accessQuestionWay` decide from it.
+@MainActor
+func dialogPlace(of window: NSWindow?) -> DialogPlace {
+    guard let window else { return .none }
+    if AppDelegate.menuBar.isPanel(window) { return .menuBarPanel }
+    if AppDelegate.panelWindow?.holds(window) == true { return .panelWindow }
+    if window is NSPanel || window.isSheet || window.sheetParent != nil { return .none }
+    return .otherWindow
+}
+
 /// SheetFolderPicker asks for code folders with the macOS open panel (ruling
-/// R191). The panel is a sheet on the window that asked for it, the Settings
-/// window or the welcome window: it takes the window's look, and it never
-/// blocks Flare's panel or the rest of the app as an app-modal panel would.
-/// No test makes one; the tests use a fake.
+/// R191), in the way of `folderDialogWay`. On the welcome window and on the
+/// window of "Keep open in a window" the open panel is a sheet on that
+/// window: it takes the window's look, and it never blocks the rest of the
+/// app as an app-modal panel would. The menu bar panel cannot hold a sheet,
+/// and it closes when the open panel becomes key, so from there the open
+/// panel is a window of its own, and the menu bar panel opens again when it
+/// ends, on Settings, which stayed (R838, point 7). No test makes one; the
+/// tests use a fake, and `folderDialogWay` has its table test.
 @MainActor
 struct SheetFolderPicker: FolderPicking {
     /// The folder that the panel opens at; nil leaves it to macOS, which
@@ -919,6 +941,10 @@ struct SheetFolderPicker: FolderPicking {
     var startFolder: URL?
 
     func pickFolders() async -> [URL] {
+        // The window of the press is the key window now; it is read before
+        // the activation below, which could change it.
+        let key = NSApp.keyWindow
+        let way = folderDialogWay(at: dialogPlace(of: key))
         let panel = NSOpenPanel()
         if let startFolder {
             panel.directoryURL = startFolder
@@ -931,22 +957,42 @@ struct SheetFolderPicker: FolderPicking {
         panel.message = "Choose the folders where you keep your projects."
         // An app with no Dock icon does not come to the front by itself.
         NSApp.activate()
-        // The person pressed "Add folder…" in the Settings window, or
-        // "Choose a folder…" in the welcome window, so that window is the key
-        // window now. The check for NSPanel keeps the sheet off the
-        // menu bar panel (an NSPanel, R794), should that panel be key: the
-        // panel closes when the sheet takes the focus, and the sheet would
-        // go with it.
-        if let window = NSApp.keyWindow, !(window is NSPanel) {
-            let response = await panel.beginSheetModal(for: window)
+        switch way {
+        case .sheet:
+            guard let key else { return [] }
+            let response = await panel.beginSheetModal(for: key)
             return response == .OK ? panel.urls : []
-        }
-        // With no such window in front, the panel shows as a window of its
-        // own, still not app-modal.
-        return await withCheckedContinuation { continuation in
-            panel.begin { response in
-                continuation.resume(returning: response == .OK ? panel.urls : [])
+        case .ownWindow(let reopensPanel):
+            let urls = await withCheckedContinuation { continuation in
+                panel.begin { response in
+                    continuation.resume(returning: response == .OK ? panel.urls : [])
+                }
             }
+            if reopensPanel {
+                // One turn after the end, so the open panel has given up
+                // the key state before the menu bar panel takes it.
+                Task { @MainActor in
+                    _ = AppDelegate.menuBar.show()
+                }
+            }
+            return urls
+        }
+    }
+}
+
+/// PlaceAccessConfirmer asks before agent access goes on where the switch
+/// was pressed (`accessQuestionWay`, R838 point 7): in the Agent Access tab
+/// of the pane on the menu bar panel and on the window of "Keep open in a
+/// window", and as the sheet of `SheetAccessConfirmer` on the welcome window.
+@MainActor
+struct PlaceAccessConfirmer: AccessConfirming {
+    /// The question of the pane (`PanelModel.accessQuestion`).
+    let pane: PaneAccessQuestion
+
+    func confirmAccess() async -> Bool {
+        switch accessQuestionWay(at: dialogPlace(of: NSApp.keyWindow)) {
+        case .pane: await pane.confirmAccess()
+        case .sheet: await SheetAccessConfirmer().confirmAccess()
         }
     }
 }
@@ -963,9 +1009,9 @@ struct SheetAccessConfirmer: AccessConfirming {
     private static let escape: UInt16 = 53
 
     func confirmAccess() async -> Bool {
-        // The person turned the switch on in the Settings window or in the
-        // welcome window, so that window is the key window now. Both are
-        // windows of a SwiftUI scene, never an NSPanel. With no such window
+        // The person turned the switch on in the welcome window, so that
+        // window is the key window now. It is the window of a SwiftUI
+        // scene, never an NSPanel. With no such window
         // there is nothing to put the sheet on, and no answer means no
         // access.
         NSApp.activate()

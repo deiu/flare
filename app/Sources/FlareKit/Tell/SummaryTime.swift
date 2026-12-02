@@ -17,7 +17,7 @@ public struct SummaryTime: Sendable, Equatable {
     public static let standard = SummaryTime(hour: 9, minute: 0)
 
     // The keys in the app's UserDefaults. Stage 4 writes them from the
-    // Settings window through save.
+    // Settings through save.
     static let hourKey = "summaryHour"
     static let minuteKey = "summaryMinute"
 

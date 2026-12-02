@@ -624,7 +624,7 @@ private struct PanelIgnoredLink: View {
 /// end of the list column (welcome design, section 8; B12). It is a note and
 /// not an update: it has no tile, and its words are quiet.
 private struct PanelNoCodeRow: View {
-    /// Opens the Folders tab of the Settings window.
+    /// Opens Settings in the pane on the Folders tab (R838).
     let add: () -> Void
     /// The least height of the row (`noCodeRowHeight`).
     let height: CGFloat

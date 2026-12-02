@@ -4,7 +4,7 @@ import Testing
 
 @testable import FlareKit
 
-// The code folders of the Settings window (app stages 3 and 4 plan, Task 16;
+// The Code Folders tab of Settings (app stages 3 and 4 plan, Task 16;
 // rulings R191, R195 and R199). No test opens a real open panel: the panel
 // sits behind FolderPicking, and the engine behind SettingsRunning, so these
 // tests run no child process. The runner's own tests in

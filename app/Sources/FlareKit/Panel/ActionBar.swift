@@ -147,6 +147,9 @@ struct ActionBar: View {
             endButton(end)
         case .scanNow:
             PrimaryButton(words: "Scan Now", symbol: "arrow.clockwise") { run(.scanNow) }
+        case .done:
+            PrimaryButton(words: SettingsDoneWords.title, symbol: nil, key: main.showsReturnSign) { run(.done) }
+                .help(SettingsDoneWords.help)
         case .scanning(let turns):
             // A scan runs: the ring and the words that the button of the
             // Health tab had then, with no press, as "Checking…" of a check.
@@ -176,7 +179,7 @@ struct ActionBar: View {
             press(.copyDetails) { copied.show() }
         case .scanNow:
             press(.scanNow) { scanNow() }
-        case .ignore, .checkAgain, .showAgain, .next:
+        case .ignore, .checkAgain, .showAgain, .next, .done:
             press(barPress) {}
         }
     }

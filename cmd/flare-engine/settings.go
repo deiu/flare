@@ -31,7 +31,7 @@ type settingsJSON struct {
 }
 
 // settingsCmd runs `flare-engine settings`: it prints the stored settings
-// for the app's Settings window (ruling R192). `folders show` prints text for
+// for Settings in the app (ruling R192). `folders show` prints text for
 // people, and the app needs the access state and its date too.
 //
 // It reads through agent.LoadSettings, which opens the database read-only

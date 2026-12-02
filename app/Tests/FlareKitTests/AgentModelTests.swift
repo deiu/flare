@@ -3,7 +3,7 @@ import Testing
 
 @testable import FlareKit
 
-// Agent access in the Settings window (app stages 3 and 4 plan, Task 17;
+// Agent access in Settings (app stages 3 and 4 plan, Task 17;
 // ruling R191). No test opens the real dialog: it sits behind
 // AccessConfirming, and the engine behind SettingsRunning (the fake of
 // FoldersModelTests.swift), so these tests run no child process and open no

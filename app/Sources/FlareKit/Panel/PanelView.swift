@@ -22,7 +22,9 @@ public struct PanelView: View {
     let findClaude: (() -> EditorApp?)?
     let teller: Teller?
     let notificationsButton: (NotificationsOff) -> Void
-    let settings: SettingsNavigation?
+    /// What the tabs of Settings in the pane need from the app (R838); nil
+    /// shows only the tabs that need nothing of it.
+    let settings: SettingsParts?
     let ignore: IgnoreController?
     let checks: CheckController?
     /// Finds Docker.app for "Launch Docker" (R761); asked only when the
@@ -39,7 +41,6 @@ public struct PanelView: View {
     /// sees the list (R703, `panelDuties`).
     let panelOpen: (Bool) -> Void
     let noCodeFolders: Bool
-    let popover: (any PopoverControl)?
     /// Where the app keeps the reasons of the last scan (R592), for the fact
     /// "Why the last scan ran" of the status view; nil shows none.
     let reasonStore: (any ChoiceStore)?
@@ -50,14 +51,8 @@ public struct PanelView: View {
     /// calls it one turn after the action of the item, when the menu has
     /// ended its tracking.
     let moveSurface: ((PanelSurface) -> Void)?
-    /// Opens the window of the app's Settings scene (R193).
-    @Environment(\.openSettings) private var openSettings
-    /// SwiftUI's dismiss, which an open of Settings passes to
-    /// `SettingsFront.open`, as the old popover did (R765); `popover` closes
-    /// Flare's own panel.
-    @Environment(\.dismiss) private var dismiss
     /// The surface that shows this content (`PanelSurface`): the width of
-    /// the list, the hairline at the top and the open of Settings follow it.
+    /// the list and the hairline at the top follow it.
     @Environment(\.panelSurface) private var surface
     /// The file check of the open button of the action bar (openTarget,
     /// R736). A render test gives its own, because the apps of its output
@@ -89,12 +84,12 @@ public struct PanelView: View {
         presenter: Presenter, model: PanelModel, now: Date, scanNow: @escaping () -> Void,
         notice: String? = nil, chooser: EditorChooser? = nil, findClaude: (() -> EditorApp?)? = nil,
         teller: Teller? = nil, notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
-        settings: SettingsNavigation? = nil, ignore: IgnoreController? = nil,
+        settings: SettingsParts? = nil, ignore: IgnoreController? = nil,
         checks: CheckController? = nil, findDocker: (() -> URL?)? = nil, dockerLaunch: DockerLaunch? = nil,
         chromeAccess: ChromeAccessCheck? = nil,
         update: String? = nil, installUpdate: @escaping () -> Void = {},
         panelOpen: @escaping (Bool) -> Void = { _ in }, noCodeFolders: Bool = false,
-        popover: (any PopoverControl)? = nil, reasonStore: (any ChoiceStore)? = nil,
+        reasonStore: (any ChoiceStore)? = nil,
         moveSurface: ((PanelSurface) -> Void)? = nil
     ) {
         self.presenter = presenter
@@ -116,7 +111,6 @@ public struct PanelView: View {
         self.installUpdate = installUpdate
         self.panelOpen = panelOpen
         self.noCodeFolders = noCodeFolders
-        self.popover = popover
         self.reasonStore = reasonStore
         self.moveSurface = moveSurface
     }
@@ -193,8 +187,7 @@ public struct PanelView: View {
             pressKey(
                 command, sight: sight, model: model, checks: checks, presenter: presenter,
                 effects: PanelKeyEffects(
-                    focusSearch: { searchFocused = true }, scanNow: scanNow,
-                    settings: { openSettingsInFront() }, quit: quit))
+                    focusSearch: { searchFocused = true }, scanNow: scanNow, quit: quit))
         }
         return HStack(spacing: 0) {
             // The slot decides the line of the status zone once and gives
@@ -214,11 +207,12 @@ public struct PanelView: View {
                 ListColumn(
                     presenter: presenter, model: model, sight: sight, held: held,
                     checks: checks, ignore: ignore, noCodeFolders: noCodeFolders,
-                    noCodeRowHeight: noCodeRowHeight(zone: line), addFolders: showFolders,
+                    noCodeRowHeight: noCodeRowHeight(zone: line),
+                    addFolders: { pressAddFolders(model: model) },
                     update: update,
                     installUpdate: installUpdate, scanNow: scanNow,
                     menu: PanelMenuActions(
-                        settings: { openSettingsInFront() }, ignored: model.showIgnored,
+                        settings: { pressSettingsItem(model: model) }, ignored: model.showIgnored,
                         status: { pressStatusItem(model: model) },
                         surface: panelSurfaceItem(on: surface, canMove: moveSurface != nil),
                         move: { target in
@@ -265,7 +259,7 @@ public struct PanelView: View {
                     pressTab(choice, model: model, checks: checks, presenter: presenter)
                 }, notice: notice, noCodeFolders: noCodeFolders, keys: sight.keys, submit: submit,
                 answered: { token in if submit?.token == token { submit = nil } },
-                editorLists: $editorLists, scanNow: scanNow, reasonStore: reasonStore)
+                editorLists: $editorLists, scanNow: scanNow, reasonStore: reasonStore, settings: settings)
         }
         // The keys of the list and of the app; the action bar and the note
         // of an Ignore hold their own (`PanelCommand.owner`).
@@ -333,31 +327,6 @@ public struct PanelView: View {
             if let dockerApp { dockerLaunch?.launch(app: dockerApp) }
         case .openSettings: chromeAccess?.openSettings()
         case .learnMore(let part): pressLearnMore(part, model: model, presenter: presenter)
-        }
-    }
-
-    /// showFolders opens the Settings window on the Folders tab, for "Add
-    /// folders…" of the no-code row. The tab is set first, so the window
-    /// opens on it; it comes to the front through `SettingsFront.open`
-    /// (R765).
-    private func showFolders() {
-        settings?.tab = .folders
-        openSettingsInFront()
-    }
-
-    /// openSettingsInFront is the one way the panel opens the Settings
-    /// window (R765). `SettingsFront` makes Flare a regular app while
-    /// Settings is open and brings the window to the front on every open;
-    /// the panel closes before the bring (`PopoverControl.closed`), so it
-    /// does not cover the window. The window of "Keep open in a window"
-    /// stays open: `settingsPopover` gives it no panel, and with no panel
-    /// the front calls no dismiss. With no navigation (some tests) the
-    /// window only opens.
-    private func openSettingsInFront() {
-        if let front = settings?.front {
-            front.open(popover: settingsPopover(popover, on: surface), dismiss: { dismiss() }) { openSettings() }
-        } else {
-            openSettings()
         }
     }
 

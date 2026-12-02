@@ -121,7 +121,7 @@ public final class SummaryLoop {
     }
 
     /// timeChanged tells the loop that the person chose a new summary time
-    /// (the Settings window, Task 14). After a grace of 2 seconds with no
+    /// (Settings, Task 14). After a grace of 2 seconds with no
     /// other change, a running loop checks at once and then sleeps until
     /// the new time, so the change needs no restart and a time a few minutes
     /// ahead is not up to 15 minutes late. A loop that has not started reads

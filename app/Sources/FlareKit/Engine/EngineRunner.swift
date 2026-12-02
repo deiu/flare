@@ -486,7 +486,7 @@ extension EngineRunner: SettingsRunning {
 
     /// The settings commands read or write one row and answer in well under
     /// a second. 30 seconds covers a slow disk and the code signature check
-    /// of `--app`, and a person who waits in the Settings window does not
+    /// of `--app`, and a person who waits in Settings does not
     /// wait longer for an engine that hangs.
     static let settingsTimeout: Duration = .seconds(30)
 

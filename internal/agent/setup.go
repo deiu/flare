@@ -53,7 +53,7 @@ Codex and ChatGPT desktop (add to ~/.codex/config.toml):
 
 %s
 
-The agent gets no data until agent access is on (in the Settings window of the Flare app, or with: flare-engine agent enable).
+The agent gets no data until agent access is on (in Settings, Agent Access, of the Flare app, or with: flare-engine agent enable).
 `, s.ClaudeCode, s.Cursor, s.Codex)
 	return err
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-// The code folders of the Settings window (app stages 3 and 4 plan, Task 16;
+// The code folders of Settings (app stages 3 and 4 plan, Task 16;
 // rulings R191, R195 and R199). The folders decide what the person's and the
 // agent's scans read (engine design 12.5), so the engine changes them only
 // through `folders set --app`, which works only when the signed Flare app

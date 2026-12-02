@@ -266,7 +266,7 @@ enum StatusAction: Equatable {
 /// what the wait answers (R761, R766). "Learn more" shows for an error, old
 /// data, and Docker off or the Chrome note with no button of their own
 /// (`learnMorePart`); it acts in every state of the panel, because it opens
-/// the status view of the panel, which needs no Settings window (plan Task
+/// the status view of the panel, which needs no Settings (plan Task
 /// 11; this changes R812 point 11). A message with another button, or none,
 /// still opens the view: its sentence is the toggle of the status line
 /// (`StatusZone`).

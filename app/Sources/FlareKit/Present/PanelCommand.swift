@@ -71,24 +71,30 @@ public enum PanelCommand: CaseIterable, Sendable {
     /// which has no "Ignore" (B11). ⌘Z needs the Undo of the note. ⌘R does
     /// not start a scan while one runs, as the scan button does not, or when
     /// no scan can run (a notice). ⌘, and ⌘Q work everywhere. Escape works
-    /// while there is something to leave, first the search, then the status
-    /// view, then the Ignored list (M22); else it is off, so the panel's own
-    /// `cancelOperation` closes the panel, as today. While the status view
-    /// shows, its bar has no "Ignore" and no "Check again", so ⌘I and ⌘K are
-    /// off, and Return is its "Scan Now" when it offers one.
+    /// while there is something to leave, first the search, then Settings,
+    /// then the status view, then the Ignored list (M22, R838 point 4); else
+    /// it is off, so the panel's own `cancelOperation` closes the panel, as
+    /// today. While the status view shows, its bar has no "Ignore" and no
+    /// "Check again", so ⌘I and ⌘K are off, and Return is its "Scan Now"
+    /// when it offers one. While Settings shows (R838, point 5), up, down,
+    /// 1 2 3, `/`, Return, ⌘I and ⌘K are off: the time field of General
+    /// takes digits, arrows and Return (Return ends an edit there, so "Done"
+    /// does not answer it), and the pane shows no update to step through or
+    /// act on. ⌘F still opens the search, which closes Settings; ⌘R, ⌘,, ⌘Q
+    /// and ⌘Z keep their own rules.
     public func isEnabled(_ state: PanelKeyState) -> Bool {
         switch self {
-        case .up, .down: state.hasRows
-        case .mainButton: state.mainButton && !state.searchFocused
-        case .tab1, .tab2, .tab3: state.tabs && !state.searchFocused
-        case .search: state.canSearch && !state.searchShows && !state.searchFocused
+        case .up, .down: state.hasRows && !state.settingsShows
+        case .mainButton: state.mainButton && !state.searchFocused && !state.settingsShows
+        case .tab1, .tab2, .tab3: state.tabs && !state.searchFocused && !state.settingsShows
+        case .search: state.canSearch && !state.searchShows && !state.searchFocused && !state.settingsShows
         case .find: state.canSearch
-        case .ignore: state.canIgnore && !state.searchFocused
-        case .checkAgain: state.canCheck && !state.searchFocused
+        case .ignore: state.canIgnore && !state.searchFocused && !state.settingsShows
+        case .checkAgain: state.canCheck && !state.searchFocused && !state.settingsShows
         case .undo: state.canUndo && !state.searchFocused
         case .scanNow: !state.scanning && !state.notice
         case .settings, .quit: true
-        case .escape: state.searchShows || state.statusShows || state.mode != .updates
+        case .escape: state.searchShows || state.settingsShows || state.statusShows || state.mode != .updates
         }
     }
 
@@ -176,11 +182,17 @@ public struct PanelKeyState: Equatable {
     /// The status view shows in the pane (plan Task 11), which Escape
     /// closes.
     var statusShows = false
+    /// Settings shows in the pane (R838), which Escape closes and which
+    /// turns off the keys of the list and of an update (`isEnabled`).
+    var settingsShows = false
 
     /// submits says whether Return in the focused search field presses the
     /// main button of the bar, through the field's submit: the path of
     /// Return while the field has the focus, when the hidden button is off
-    /// (`PanelCommand.isEnabled`).
+    /// (`PanelCommand.isEnabled`). It needs no rule for Settings: the
+    /// search never shows with Settings (R838, point 2), and each reader
+    /// (`panelSubmitRequest`, `panelSubmitPress`) also needs the search to
+    /// show.
     var submits: Bool { mainButton && searchFocused }
 
     /// bar gives this state with the buttons of `actions`, the action bar

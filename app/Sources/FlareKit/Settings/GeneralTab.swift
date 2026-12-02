@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The General tab of the Settings window (app stages 3 and 4 plan, Task 14;
+// The General tab of Settings (app stages 3 and 4 plan, Task 14;
 // rulings R193 and R194), a form of groups (R699): the first group has
 // Flare's own switch "Notifications" with the macOS state and the button of
 // the popover line under it (Task 10, rulings R198 and R669) and the time of
@@ -8,18 +8,7 @@ import SwiftUI
 // something changes" (R598) and start at login (Task 15, ruling R197); the
 // last group has the setting "Appearance" (R706).
 
-/// settingsWidth is the width of the Settings window's content in points.
-public let settingsWidth: CGFloat = 480
-
-/// settingsMaxHeight is the most height that a tab of the Settings window
-/// takes, in points (R738). Each tab is as tall as its content up to this
-/// cap (SettingsTabFrame), so the window fits each tab as a native settings
-/// window does, and a taller content scrolls inside the cap. Sources
-/// reaches it; with the title bar and the tab strip the window still fits
-/// the 800 point high screen of a 13 inch Mac.
-public let settingsMaxHeight: CGFloat = 580
-
-/// GeneralTab is the first tab of the Settings window.
+/// GeneralTab is the first tab of Settings.
 struct GeneralTab: View {
     let store: any ChoiceStore
     let teller: Teller?

@@ -16,7 +16,7 @@ import SwiftUI
 /// state, for the life of the app. Every event goes through one
 /// `MenuBarState`, and the controller does what the state answers.
 @MainActor
-public final class MenuBarController: NSObject, PopoverControl {
+public final class MenuBarController: NSObject {
     private var menuState = MenuBarState()
     private var statusItem: NSStatusItem?
     private var panel: MenuPanel?
@@ -36,7 +36,7 @@ public final class MenuBarController: NSObject, PopoverControl {
     /// The icon rectangle of the last show of the panel. `topLeft` uses it
     /// when the icon has no place now: with "Automatically hide and show
     /// the menu bar", the bar may hide while the person moves from the icon
-    /// into the panel and presses "Settings…" (R795).
+    /// into the panel and presses "Keep open in a window" (R795, O8).
     private var lastIcon: CGRect?
     /// True when macOS 27 sends the clicks on the icon as sessions to this
     /// controller. Then the button has no action, and macOS highlights the
@@ -118,8 +118,9 @@ public final class MenuBarController: NSObject, PopoverControl {
             contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         // The level of a pop-up menu, as the MenuBarExtra panel had: it shows
-        // over every normal window, and SettingsFront finds or leaves out
-        // the panel by it as before; onPanelLeave knows it as an NSPanel.
+        // over every normal window, SettingsFront leaves the panel out of
+        // the windows that keep the Dock icon by it, and onPanelLeave knows
+        // it as an NSPanel.
         panel.level = .popUpMenu
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -195,11 +196,6 @@ public final class MenuBarController: NSObject, PopoverControl {
         }
     }
 
-    /// close closes the panel. The open of Settings calls it (R765).
-    public func close() {
-        feed(.closeFromCode)
-    }
-
     /// lendContent gives the one hosting view of the content to the window
     /// of "Keep open in a window" (R827, point 2), with the window surface
     /// in its environment, and closes the panel. In the app the window opens
@@ -249,25 +245,12 @@ public final class MenuBarController: NSObject, PopoverControl {
         panel?.isVisible ?? false
     }
 
-    // MARK: PopoverControl
-
-    /// shows says whether the panel shows now.
-    public func shows() -> Bool { isShown }
-
-    /// closed closes the panel at once. SettingsFront calls it when it opens
-    /// Settings (R765); the guard of "Two clicks" lives in MenuBarState, so
-    /// there is no open click to forget any more.
-    public func closed() {
-        feed(.closeFromCode)
-    }
-
-    /// state gives one line for the log: the panel's window number,
-    /// visibility and level, and whether the state takes the panel as open.
-    /// It has no user data.
-    public func state() -> String {
-        let open = "open \(menuState.isOpen)"
-        guard let panel else { return "no panel, \(open)" }
-        return "panel \(panel.windowNumber) visible \(panel.isVisible) level \(panel.level.rawValue), \(open)"
+    /// isPanel says whether `window` is the panel under the menu bar icon,
+    /// so the app can tell where a dialog was asked for: the panel cannot
+    /// hold a sheet, and it closes when another window becomes key (R838,
+    /// point 7).
+    public func isPanel(_ window: NSWindow) -> Bool {
+        panel != nil && window === panel
     }
 
     // MARK: Events
@@ -319,7 +302,8 @@ public final class MenuBarController: NSObject, PopoverControl {
     }
 
     /// topLeft gives the top-left corner, in screen coordinates, for a window
-    /// of `width` under the icon (R795): the x of the panel's place, and the
+    /// of `width` under the icon, for the first place of the window of "Keep
+    /// open in a window" (R795, O8): the x of the panel's place, and the
     /// top edge, which with a height of 0 is the origin's y. When the icon
     /// has no place now, it uses the icon rectangle of the last show of the
     /// panel, which is where the person last saw the icon. It gives nil when
@@ -498,7 +482,7 @@ public final class MenuBarController: NSObject, PopoverControl {
 
 extension MenuBarController: NSWindowDelegate {
     /// A click outside the panel, Command-Tab and another key window of
-    /// Flare (Settings) take the key state from the panel, and it closes. A
+    /// Flare (the folder dialog of "Add Folder…") take the key state from the panel, and it closes. A
     /// click on the icon does this too, before the click reaches Flare,
     /// which is why MenuBarState has the guard of "Two clicks".
     public func windowDidResignKey(_ notification: Notification) {

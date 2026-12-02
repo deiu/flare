@@ -1,20 +1,26 @@
 import AppKit
 import SwiftUI
 
-// The Agent Access tab of the Settings window (app stages 3 and 4 plan,
-// Task 17; ruling R191; engine design 12.2 to 12.6), a form of groups
-// (R699, R700): one switch that turns access on after a dialog
-// with the warning and off without one, with its state under it; then the
-// group "Connect an agent" with a menu of the agents, and only the setup of the chosen
-// agent, with one Copy. The model decides what each action runs; this view
-// only shows it.
+// The Agent Access tab of Settings (app stages 3 and 4 plan, Task 17;
+// ruling R191; engine design 12.2 to 12.6), a form of groups (R699, R700):
+// one switch that turns access on after the question with the warning and
+// off without one, with its state under it; then the group "Connect an agent"
+// with a menu of the agents, and only the setup of the chosen agent, with one
+// Copy. The model decides what each action runs; this view only shows it. On
+// the panel and its window the question shows in the tab itself (R838, point
+// 7), under the switch.
 
-/// AgentTab is the third tab of the Settings window.
+/// AgentTab is the third tab of Settings.
 struct AgentTab: View {
     @ObservedObject var model: AgentModel
+    /// The question before access goes on, which the tab draws while it
+    /// waits (`PaneAccessQuestion`).
+    @ObservedObject var question: PaneAccessQuestion
 
     var body: some View {
-        SettingsForm {
+        // The question comes into sight when it shows, under a switch that
+        // the person just pressed.
+        SettingsForm(scrollTo: question.asking ? AnyHashable("question") : nil) {
             SettingsGroup {
                 Toggle(isOn: isOn) {
                     Text("Let agents read what Flare found")
@@ -27,6 +33,12 @@ struct AgentTab: View {
                     }
                 }
                 .disabled(model.busy)
+            }
+            if question.asking {
+                SettingsGroup {
+                    AccessQuestionRows(question: question)
+                        .settingsScrollTarget("question")
+                }
             }
             if let problem = model.problem {
                 SettingsGroup {
@@ -86,7 +98,7 @@ struct AgentTab: View {
         .task { await model.load() }
     }
 
-    /// isOn turns access on only through the dialog: a switch to on asks
+    /// isOn turns access on only through the question: a switch to on asks
     /// the model to show it, and the switch stays off until the engine says
     /// that access is on. A switch to off turns access off at once.
     private var isOn: Binding<Bool> {
@@ -99,6 +111,44 @@ struct AgentTab: View {
                     Task { await model.turnOff() }
                 }
             })
+    }
+}
+
+/// AccessQuestionRows is the question before agent access goes on, as the
+/// pane draws it (R838, point 7): the title and the four paragraphs of the
+/// old dialog (`AgentModel.warningTitle`, `AgentModel.warning`), then
+/// "Cancel" and "Turn On" at the right. Neither button has a key, so a stray
+/// Return never turns access on, as in the dialog, where Return was
+/// "Cancel"; Escape closes Settings, which answers no.
+private struct AccessQuestionRows: View {
+    let question: PaneAccessQuestion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(AgentModel.warningTitle)
+                .font(Theme.font(.body, .semibold))
+                .foregroundStyle(Theme.t1)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(AgentModel.warning.components(separatedBy: "\n\n"), id: \.self) { paragraph in
+                Text(paragraph)
+                    .font(Theme.font(.body))
+                    .foregroundStyle(Theme.t2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button("Cancel") { question.answer(false) }
+                    .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
+                    .fixedSize()
+                // Neutral as "Cancel": the pane has one main button, "Done"
+                // in its bar (R838, point 6).
+                Button("Turn On") { question.answer(true) }
+                    .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
+                    .fixedSize()
+            }
+            .padding(.top, 4)
+        }
     }
 }
 
@@ -270,9 +320,9 @@ private struct SetupBlock: View {
 }
 
 /// makeAccessAlert makes the dialog that asks before agent access goes on
-/// (ruling R191). The app shows it as a sheet on the Settings window or the
-/// welcome window (R779), so it takes the window's look and never blocks
-/// the rest of the app.
+/// (ruling R191). The app shows it as a sheet on the welcome window (R779),
+/// so it takes the window's look and never blocks the rest of the app; the
+/// panel and its window draw the question in the pane instead (R838).
 ///
 /// "Cancel" is the first button and has Return as its key, and "Turn on"
 /// has no key, so a stray Return never turns access on. The keys are set

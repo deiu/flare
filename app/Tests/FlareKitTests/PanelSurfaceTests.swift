@@ -19,22 +19,6 @@ func eachSurfaceHasThePaneOfItsContent(name: String, surface: PanelSurface, pane
     #expect(PanelSurface.window.contentSize == CGSize(width: 860, height: 576))
 }
 
-// Only the panel gives its control to an open of Settings, so only the panel
-// closes for Settings. The window is made to stay open beside other windows,
-// and with no control `SettingsFront.open` calls no dismiss either.
-@MainActor
-@Test(arguments: [
-    ("the menu bar gives its control back", PanelSurface.menuBar, true, true),
-    ("the window gives no control", .window, true, false),
-    ("no control stays none", .menuBar, false, false),
-])
-func onlyThePanelClosesForSettings(name: String, surface: PanelSurface, hasControl: Bool, givesIt: Bool) {
-    let control = SurfacePopover()
-    let got = settingsPopover(hasControl ? control : nil, on: surface)
-    let want: SurfacePopover? = givesIt ? control : nil
-    #expect((got as AnyObject?) === want, "\(name)")
-}
-
 // The more menu moves the content to the other surface only when the app
 // gave the way to move it, so a render or a walk with no action has no item.
 // Each surface offers the way to the other one, with the words of the
@@ -65,14 +49,4 @@ func theMoreMenuMovesTheContentToTheOtherSurface(
 @MainActor
 @Test func theGlyphOfFlareStatusIsDrawn() {
     #expect(NSImage(systemSymbolName: PanelMenuActions.statusSymbol, accessibilityDescription: nil) != nil)
-}
-
-/// SurfacePopover is a panel control with no behavior: the choice of
-/// `settingsPopover` reads only its identity.
-@MainActor
-private final class SurfacePopover: PopoverControl {
-    func shows() -> Bool { true }
-    func close() {}
-    func closed() {}
-    func state() -> String { "fake" }
 }

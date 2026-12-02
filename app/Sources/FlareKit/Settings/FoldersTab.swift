@@ -1,6 +1,6 @@
 import SwiftUI
 
-// The Code Folders tab of the Settings window (app stages 3 and 4 plan,
+// The Code Folders tab of Settings (app stages 3 and 4 plan,
 // Task 16; rulings R191, R195 and R199), a form of groups
 // (R699): the folders whose lock files Flare reads, as a list with a plus
 // (the macOS open panel) and a minus (the selected folder) under it, the
@@ -8,7 +8,7 @@ import SwiftUI
 // "Scan Git worktrees" (R660). The model decides what each action runs;
 // this view only shows it.
 
-/// FoldersTab is the second tab of the Settings window.
+/// FoldersTab is the second tab of Settings.
 struct FoldersTab: View {
     @ObservedObject var model: FoldersModel
     /// The folder that the minus removes, or nil.

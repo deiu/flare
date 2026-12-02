@@ -226,7 +226,8 @@ final class PanelWalk {
     /// the bar's main button is "Next"; "none left" for the Docker group with
     /// no entry left; "empty" for an empty tab; the words of the state for a
     /// pane with no update ("all clear", "first scan", "needs update",
-    /// "notice"), "status" for the status view, and "nothing" for none.
+    /// "notice"), "status" for the status view, "settings" for Settings, and
+    /// "nothing" for none.
     var pane: String {
         switch shown {
         case .update(let thing):
@@ -254,6 +255,8 @@ final class PanelWalk {
             return "nothing"
         case .status:
             return "status"
+        case .settings:
+            return "settings"
         }
     }
 
@@ -3607,4 +3610,361 @@ func scanNowUnderTheStatusViewKeepsOnlyThePersonsRow(personChose: Bool) throws {
     #expect(text.contains("Verdict: \(HealthVerdict.attention)"))
     walk.statusLine()
     #expect(walk.pane == "notice")
+}
+
+// MARK: Settings in the pane (R838)
+
+extension PanelWalk {
+    /// settingsShows says that the pane shows Settings.
+    var settingsShows: Bool { sight.settingsShows }
+
+    /// settingsTab is the tab that Settings shows, or nil while it is closed.
+    var settingsTab: SettingsTab? { model.settings?.tab }
+
+    /// settingsItem is "Settings…" of the more menu of the header.
+    func settingsItem() {
+        pressSettingsItem(model: model)
+    }
+
+    /// addFolders is "Add folders…" of the no-code row.
+    func addFolders() {
+        pressAddFolders(model: model)
+    }
+
+    /// clickSettingsTab is a click on a tab of the strip of Settings.
+    func clickSettingsTab(_ tab: SettingsTab) {
+        pressSettingsTab(tab, model: model)
+    }
+
+    /// done is "Done" of the bar of Settings, as `ActionBar` runs it.
+    func done() {
+        pressBar(
+            .done, pane: sight.pane, model: model, checks: checks, ignore: ignore, presenter: presenter,
+            now: walkStart)
+    }
+}
+
+// "Settings…" opens Settings over the pane of the selected row, and the list
+// marks no row. While it shows, the keys that R838 turns off (point 5) do
+// nothing, each pressed as the control that owns it runs it: no row moves,
+// no tab changes, the search does not open, no Ignore and no check run, and
+// Return does not press "Done". ⌘, does not close it. A step that a view
+// would call with the keys off changes nothing either.
+@MainActor
+@Test func theKeysThatSettingsTurnsOffChangeNothing() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    let check = walk.plan(.output(try walkOutput(walkList(), minute: 50)))
+    let before = walk.choices
+    walk.settingsItem()
+    #expect(walk.pane == "settings")
+    #expect(walk.settingsTab == .general)
+    #expect(walk.marked == nil)
+    for command in [PanelCommand.up, .down, .tab1, .tab2, .tab3, .search, .mainButton, .ignore, .checkAgain] {
+        await walk.key(command).value
+        #expect(walk.settingsShows, "\(command)")
+        #expect(walk.choices == before, "\(command)")
+        #expect(walk.model.search == nil, "\(command)")
+    }
+    pressStep(.down, sight: walk.sight, model: walk.model, checks: walk.checks, presenter: walk.presenter)
+    await walk.key(.settings).value
+    #expect(walk.settingsShows && walk.settingsTab == .general)
+    #expect(walk.marks.calls == 0 && !check.started)
+    #expect(walk.choices == before)
+    #expect(walk.tab == .urgent)
+}
+
+// ⌘, opens Settings on the tab that it showed last in this run of the app,
+// and "Add folders…" opens Code Folders, also while Settings shows another
+// tab. A click on the strip changes the tab and nothing else.
+@MainActor
+@Test func eachOpenShowsItsTabOfSettings() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    let before = walk.choices
+    await walk.key(.settings).value
+    #expect(walk.settingsTab == .general)
+    walk.clickSettingsTab(.agent)
+    #expect(walk.settingsTab == .agent)
+    walk.addFolders()
+    #expect(walk.settingsTab == .folders)
+    walk.clickSettingsTab(.sources)
+    walk.done()
+    #expect(!walk.settingsShows)
+    await walk.key(.settings).value
+    #expect(walk.settingsTab == .sources)
+    #expect(walk.choices == before)
+}
+
+// Each way to close Settings, and what the pane shows then (R838, point
+// 4): Escape and "Done" give back the pane as it was, with the same row
+// marked; a click on a row (also the row that Settings covered) selects that
+// row; a click on a tab shows that tab; ⌘F and the search button open the
+// search; and the status line and "Flare status" open the status view. The
+// leave of the panel does not close it (`theLeaveKeepsSettingsAndClosesTheOtherLooks`).
+@MainActor
+@Test(arguments: [
+    "Escape", "Done", "a click on the covered row", "a click on another row", "a tab", "⌘F", "the search button",
+    "the status line", "Flare status",
+])
+func eachStepClosesSettings(step: String) async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    let before = walk.choices
+    walk.settingsItem()
+    #expect(walk.settingsShows)
+    var pane = "b"
+    switch step {
+    case "Escape": await walk.key(.escape).value
+    case "Done": walk.done()
+    case "a click on the covered row": walk.click("b")
+    case "a click on another row":
+        walk.click("d")
+        pane = "d"
+    case "a tab":
+        walk.showTab(.high)
+        pane = "h1"
+    case "⌘F":
+        await walk.key(.find).value
+        #expect(walk.model.search != nil)
+    case "the search button":
+        walk.searchButton()
+        #expect(walk.model.search != nil)
+    case "the status line":
+        walk.statusLine()
+        pane = "status"
+    case "Flare status":
+        walk.statusItem()
+        pane = "status"
+    default:
+        Issue.record("no step \(step)")
+    }
+    #expect(!walk.settingsShows && walk.model.settings == nil, "\(step)")
+    #expect(walk.pane == pane, "\(step)")
+    if pane == "b" || pane == "status" {
+        #expect(walk.choices == before, "\(step)")
+    }
+    if pane == "b" {
+        #expect(walk.marked == "b", "\(step)")
+    }
+}
+
+// "Settings…" while the status view shows closes the status view, because
+// the pane shows one look at a time (R838, point 2); Escape then closes
+// Settings and shows the update, not the status view.
+@MainActor
+@Test func settingsOverTheStatusViewClosesIt() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    let before = walk.choices
+    walk.statusLine()
+    #expect(walk.statusShows)
+    walk.settingsItem()
+    #expect(walk.settingsShows && !walk.statusShows && walk.model.status == nil)
+    #expect(walk.pane == "settings")
+    await walk.key(.escape).value
+    #expect(walk.pane == "b")
+    #expect(walk.choices == before)
+}
+
+// Escape with Settings over the Ignored list closes Settings first and keeps
+// the list, then leaves the list, then is off, so the panel closes.
+@MainActor
+@Test func escapeClosesSettingsThenTheIgnoredList() async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    walk.model.showIgnored()
+    walk.settingsItem()
+    #expect(walk.sight.list == .ignored && walk.settingsShows)
+    await walk.key(.escape).value
+    #expect(!walk.settingsShows && walk.model.mode == .ignored)
+    await walk.key(.escape).value
+    #expect(walk.model.mode == .updates)
+    #expect(!PanelCommand.escape.isEnabled(walk.keys))
+    #expect(walk.pane == "b")
+}
+
+// A click on a notification closes Settings and shows what it names: at
+// the click when Settings showed before it, also when Settings stayed over
+// the close of the panel (R838, point 4) and the click comes while the panel
+// is closed, and at the settle that resolves the click when the person
+// opened Settings between the click and that settle, for every target: a
+// listed update, a gone update, and an update whose Ignore waits (the
+// Ignored list, which changes no pane by itself).
+@MainActor
+@Test(arguments: [
+    "before the click", "before the click, with the panel closed", "a listed update", "a gone update",
+    "an update whose Ignore waits",
+])
+func aClickOnANotificationClosesSettings(target: String) async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    var pane: String?
+    switch target {
+    case "before the click":
+        walk.settingsItem()
+        walk.notify("h2")
+        #expect(!walk.settingsShows)
+        pane = "h2"
+    case "before the click, with the panel closed":
+        walk.addFolders()
+        walk.leave()
+        #expect(walk.settingsShows && walk.settingsTab == .folders)
+        walk.notify("h2")
+        // The click closes Settings before the next open settles: that
+        // settle shows the tab of the update, which would close it too.
+        #expect(!walk.settingsShows && walk.model.settings == nil)
+        pane = "h2"
+    case "a listed update":
+        walk.notify("h2")
+        pane = "h2"
+    case "a gone update":
+        walk.notify("x")
+    default:
+        try await walk.pressIgnore()
+        walk.notify("c")
+    }
+    if !target.hasPrefix("before the click") {
+        walk.settingsItem()
+        #expect(walk.settingsShows, "\(target)")
+    }
+    walk.settle()
+    #expect(!walk.settingsShows, "\(target)")
+    if let pane { #expect(walk.pane == pane, "\(target)") }
+    if target == "an update whose Ignore waits" {
+        #expect(walk.model.mode == .ignored)
+    }
+}
+
+// Settings is a look over what the pane keeps (R810, R838 point 1): over a
+// held result, over the update that a running check keeps, and over a gone
+// result, an open, a tab change and "Done" change nothing, and the pane
+// shows what it showed before.
+@MainActor
+@Test(arguments: ["a held result", "a kept pane", "a gone result"])
+func settingsLeavesWhatThePaneKeeps(kept: String) async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    let check = walk.plan(.output(try fixedC()))
+    let press = try await walk.pressCheck()
+    await walk.applied(check)
+    walk.settle()
+    switch kept {
+    case "a held result":
+        await walk.end(check, press)
+        walk.settle()
+        #expect(walk.pane == "c fixed next")
+    case "a kept pane":
+        #expect(walk.pane == "c checking")
+    default:
+        await walk.end(check, press)
+        walk.closeAndOpen()
+        #expect(walk.pane == "gone c fixed next")
+    }
+    let pane = walk.pane
+    let marked = walk.marked
+    let before = walk.choices
+    let held = walk.checks.held?.id
+    walk.settingsItem()
+    #expect(walk.pane == "settings", "\(kept)")
+    walk.settle()
+    walk.clickSettingsTab(.agent)
+    walk.done()
+    #expect(walk.pane == pane, "\(kept)")
+    #expect(walk.marked == marked, "\(kept)")
+    #expect(walk.choices == before, "\(kept)")
+    #expect(walk.checks.held?.id == held, "\(kept)")
+    if kept == "a kept pane" {
+        await walk.end(check, press)
+        walk.settle()
+        #expect(walk.pane == "c fixed next")
+    }
+}
+
+// The leave of the panel and the next open, with each look of the pane:
+// Settings stays, on its tab, and its keys stay off (R838, point 4: "keep
+// the settings up until Done"), while the search and the status view close
+// and the pane shows the update again. No look changes a choice.
+@MainActor
+@Test(arguments: ["Settings", "the search", "the status view"])
+func theLeaveKeepsSettingsAndClosesTheOtherLooks(look: String) async throws {
+    let walk = try PanelWalk(walkList(), select: "b")
+    let before = walk.choices
+    switch look {
+    case "Settings":
+        walk.settingsItem()
+        walk.clickSettingsTab(.agent)
+    case "the search":
+        walk.searchButton()
+        #expect(walk.model.search != nil)
+    default:
+        walk.statusLine()
+        #expect(walk.statusShows)
+    }
+    walk.closeAndOpen()
+    #expect(walk.model.search == nil, "\(look)")
+    #expect(!walk.statusShows && walk.model.status == nil, "\(look)")
+    if look == "Settings" {
+        #expect(walk.pane == "settings")
+        #expect(walk.settingsShows && walk.settingsTab == .agent)
+        #expect(walk.marked == nil)
+        for command in [PanelCommand.up, .down, .tab1, .tab2, .tab3, .search, .mainButton, .ignore, .checkAgain] {
+            #expect(!command.isEnabled(walk.keys), "\(command)")
+        }
+        #expect(PanelCommand.escape.isEnabled(walk.keys))
+        // The person closes it at last, and the pane shows the update.
+        walk.done()
+    }
+    #expect(!walk.settingsShows, "\(look)")
+    #expect(walk.pane == "b", "\(look)")
+    #expect(walk.marked == "b", "\(look)")
+    #expect(walk.choices == before, "\(look)")
+}
+
+// R816 with Settings: Settings is no step of the person, so after an open,
+// a tab change and "Done", a new first row still takes the selection that
+// the model chose at the open.
+@MainActor
+@Test func settingsMakesNoRowThePersonsChoice() throws {
+    let walk = try PanelWalk(walkList())
+    #expect(walk.marked == "a")
+    walk.settingsItem()
+    walk.clickSettingsTab(.about)
+    walk.done()
+    walk.scan(try walkOutput(walkList(urgent: ["n", "a", "b", "c", "d"]), minute: 44))
+    walk.settle()
+    #expect(walk.marked == "n")
+}
+
+// A press of the action bar that comes with another pane while Settings
+// shows does nothing: the press read the pane before Settings opened, in the
+// same turn, and the person does not see that bar. So no Ignore, no check,
+// no "Next", no end button and no "Scan Now" of a covered status view acts,
+// and Settings stays.
+@MainActor
+@Test(arguments: [PanelBarPress.ignore, .checkAgain, .end, .next, .scanNow])
+func aPressOfABarThatSettingsCoversDoesNothing(press: PanelBarPress) async throws {
+    let walk = try PanelWalk(walkList(), select: "c")
+    if press == .next {
+        // "Next" shows on a gone result.
+        let check = walk.plan(.output(try fixedC()))
+        let pressed = try await walk.pressCheck()
+        await walk.end(check, pressed)
+        walk.closeAndOpen()
+        #expect(walk.pane == "gone c fixed next")
+    }
+    if press == .scanNow {
+        // The status view offers "Scan Now" after a failed scan.
+        walk.presenter.apply(.failed("The scan stopped."), now: walkStart)
+        walk.statusLine()
+        #expect(walk.pane == "status")
+    }
+    // A check that the press could start has an answer, so a wrong press
+    // runs and does not stop the test.
+    let check = walk.plan(.output(try walkOutput(walkList(), minute: 50)))
+    let pane = walk.sight.pane
+    let before = walk.choices
+    walk.settingsItem()
+    let task = pressBar(
+        press, pane: pane, model: walk.model, checks: walk.checks, ignore: walk.ignore, presenter: walk.presenter,
+        now: walkStart, effect: { walk.endPresses += 1 })
+    #expect(task == nil, "\(press)")
+    #expect(!check.started, "\(press)")
+    #expect(walk.endPresses == 0, "\(press)")
+    #expect(!walk.presenter.screen.scanning, "\(press)")
+    #expect(walk.choices == before, "\(press)")
+    #expect(walk.settingsShows, "\(press)")
 }

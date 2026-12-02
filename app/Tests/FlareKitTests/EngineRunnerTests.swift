@@ -283,7 +283,7 @@ func aLockedSummaryIsLockedAndOtherEndsFail(
     }
 }
 
-// The Settings window reads the settings with `flare-engine settings`
+// Settings reads the settings with `flare-engine settings`
 // (Task 12, ruling R192). The arguments are the contract with the engine.
 @Test(.timeLimit(.minutes(1))) func theSettingsAreReadFromTheEngine() async throws {
     let folder = try scratchFolder()

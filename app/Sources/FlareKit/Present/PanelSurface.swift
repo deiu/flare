@@ -5,10 +5,10 @@ import SwiftUI
 // one `NSHostingView` of `MenuBarController`, and it shows on one surface at a
 // time: the panel under the menu bar icon, or a normal titled window that
 // stays open beside other apps. The view moves between the two, so its state
-// (the scroll places, the open folders, the search and the status view) comes
-// along. Three things differ on the window: the sizes, what happens when the
-// surface stops being key (`panelDuties` in MenuBar/PanelLeave.swift), and
-// how Settings opens (`settingsPopover`).
+// (the scroll places, the open folders, the search, the status view and
+// Settings) comes along. Two things differ on the window: the sizes, and what
+// happens when the surface stops being key (`panelDuties` in
+// MenuBar/PanelLeave.swift).
 
 /// PanelSurface is where the content of the panel shows.
 public enum PanelSurface: Sendable {
@@ -62,20 +62,6 @@ extension EnvironmentValues {
     /// outside, with no new view identity, so the state of the views stays,
     /// and a render test sets it the same way.
     @Entry public var panelSurface: PanelSurface = .menuBar
-}
-
-/// settingsPopover is the panel control that an open of Settings from
-/// `surface` gives to `SettingsFront.open`. The panel sits at the level of a
-/// pop-up menu and would cover Settings, so it gives its control and closes
-/// (R765, R794). The window is made to stay open beside other windows, so it
-/// gives none. `SettingsFront.open` calls its `dismiss` only when it gets a
-/// control, so this one choice also keeps SwiftUI's `dismiss` from closing
-/// the titled window that hosts the view.
-func settingsPopover(_ popover: (any PopoverControl)?, on surface: PanelSurface) -> (any PopoverControl)? {
-    switch surface {
-    case .menuBar: return popover
-    case .window: return nil
-    }
 }
 
 /// PanelSurfaceItem is the item of the more menu that moves the content to

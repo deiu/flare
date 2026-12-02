@@ -36,7 +36,7 @@ Names are relative to `app/Sources/FlareKit/` unless they say otherwise. No guid
 - **Rules in `Present/`, layout in `Panel/`.** One rule is one function with a table test. A view calls the rule and never copies it. `Presenter.panelSight` gives all that the panel shows at one moment; the views draw it and the keys read it.
 - **Each press is one function** in `Present/PanelPresses.swift`. The views, the keys and the tests call the same function.
 - **`PanelModel` holds the state of the panel** for the life of the app: the selection of each tab, the search, the status view, Settings in the pane. The search, the status view and Settings are looks: they cover the pane and change no selection.
-- **Settings is in the move from a window to the pane** (ruling R838, in build). Until that lands, `Settings/SettingsFront.swift` opens the Settings window. `SettingsFront` also owns the Dock icon of the welcome window and of the window of "Keep open in a window"; that part stays.
+- **Settings is a look of the pane** (ruling R838): `Panel/SettingsPane.swift` draws the strip and the tab, and `SettingsParts` carries what the tabs need from `FlareApp.swift`. The app has no Settings scene; the welcome scene adds "Settings…" to the app menu. `Settings/SettingsFront.swift` only owns the Dock icon of the welcome window and of the window of "Keep open in a window".
 
 ## Facts that cost time when you do not know them
 
@@ -44,7 +44,7 @@ Names are relative to `app/Sources/FlareKit/` unless they say otherwise. No guid
 - **The panel keeps its views between opens**, and closes when it loses the key state. So view state stays over a close, and `onAppear` is not "the panel opened": use `onPanelLeave` and `onFirstAppear` (`MenuBar/PanelLeave.swift`).
 - **The panel gets its frame before its content** (`holdContent`). Content that goes in first lays out in a panel of 1 by 1 point, and a scroll by code then goes to a wrong place.
 - **One hosting view moves between the panel and the window** of "Keep open in a window". A move changes no view identity. The content reads its surface from the environment (`panelSurface`).
-- **The menu bar panel cannot hold a sheet.** A dialog that needs a window shows on the welcome window or on the window of "Keep open in a window", or as a window of its own.
+- **The menu bar panel cannot hold a sheet.** A dialog that needs a window shows on the welcome window or on the window of "Keep open in a window", or as a window of its own (`Present/DialogPlace.swift` decides). The question before agent access goes on is drawn in the pane (`PaneAccessQuestion`).
 - **Key equivalents run before the first responder.** The hidden buttons of the keys (`Present/PanelCommand.swift`, `isEnabled`) must be off where a field takes the same key.
 - **Text draws with no font smoothing.** macOS reads the setting one time in a process, so `drawTextWithoutSmoothing` runs first in `main` and in a constructor of the test bundle.
 - **Updates are on only in a release build** (an https feed URL and a public key in the bundle).

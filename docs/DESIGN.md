@@ -19,7 +19,7 @@ Flare tells a developer what to fix first on this Mac, why, and how much work it
 ## 3. Layout
 
 - **One panel with two parts.** The list of updates is on the left. The right part, the pane, shows the detail of what is selected. The panel hangs under the menu bar icon, 780 by 580 points.
-- **The pane is the one place for detail.** An update, the status of Flare and Settings all show in the pane (Settings in the pane is in build). Flare opens no extra window for them. The only windows are the welcome of the first launch and "Keep open in a window", which holds the same panel.
+- **The pane is the one place for detail.** An update, the status of Flare and Settings all show in the pane. Flare opens no extra window for them. The only windows are the welcome of the first launch and "Keep open in a window", which holds the same panel.
 - **A pane starts at its top.** A scroll by code happens only when the person asks for a place (a click on a notification, a row that they open).
 - **One main action.** The bar at the bottom of the pane has one main button at its right. Other actions are quiet.
 - **The tabs are urgency:** Urgent, High, Low. The most urgent update is first.

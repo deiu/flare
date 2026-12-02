@@ -463,7 +463,7 @@ func aSummaryThatCannotBeShownCountsAsRunAndSaysSo(name: String) async throws {
     // The stored time moves to 10:05 with no call of timeChanged, as a
     // summary time that a clock change brings near; the loop sleeps 15
     // minutes from 10:00, since the next 9:00 is a day away. (A change in
-    // the Settings window goes through timeChanged and ruling R237.)
+    // Settings goes through timeChanged and ruling R237.)
     SummaryTime(hour: 10, minute: 5).save(to: rig.store)
     rig.now.date = at(6, 10, 14)
     rig.clock.advance(by: .seconds(14 * 60 + 59))
@@ -474,7 +474,7 @@ func aSummaryThatCannotBeShownCountsAsRunAndSaysSo(name: String) async throws {
     await eventually("the check after the sleep") { rig.summaries.calls == 1 }
 }
 
-// Task 14: the person changes the time in the Settings window, and the
+// Task 14: the person changes the time in Settings, and the
 // running loop reads it after a grace of 2 seconds (timeChanged), with no
 // restart. Here the day had no summary yet, and the new time has passed, so
 // the summary runs then.

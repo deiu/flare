@@ -1076,13 +1076,31 @@ enum PanelMainButton: Equatable {
     /// which turns only when `turns`: the words that the button of the
     /// Health tab had then. It takes no press, as the ring of a check takes none.
     case scanning(turns: Bool)
+    /// "Done" of Settings in the pane (R838, point 6): it closes Settings.
+    case done
 
-    /// takesPress says whether the button runs a press, so Return works:
-    /// every main button but "Scanning…".
+    /// takesPress says whether the button runs a press: every main button
+    /// but "Scanning…". Return works only where the key rule also allows it
+    /// (`PanelCommand.isEnabled`), which keeps it off for "Done".
     var takesPress: Bool {
         if case .scanning = self { return false }
         return true
     }
+
+    /// showsReturnSign says whether the button shows the sign of Return.
+    /// "Done" shows none, because Return does not press it: Return in the
+    /// time field of General ends an edit (R838, points 5 and 6).
+    var showsReturnSign: Bool {
+        self != .done
+    }
+}
+
+/// SettingsDoneWords are the words of "Done" in the bar of Settings in the
+/// pane (R838, point 6). Its tooltip names Escape, its key, with the sign of
+/// `PanelCommand.escape`, so the tooltip never names another key.
+enum SettingsDoneWords {
+    static let title = "Done"
+    static var help: String { PanelCommand.escape.help("Close Settings") }
 }
 
 /// PanelActions is what the action bar of the pane shows.
@@ -1217,6 +1235,8 @@ extension Presenter {
                 reduceMotion: reduceMotion)
         case .noDockerEntryLeft(_, let gone):
             return noDockerEntryActions(gone: gone)
+        case .settings:
+            return settingsBar
         case .status:
             let reading = healthReading(page: healthPage(output), screen: screen, now: now)
             return statusBar(
@@ -1236,6 +1256,11 @@ extension Presenter {
             checkDecidedAt: checks?.decidedAt(for: id))
     }
 }
+
+/// settingsBar is the action bar of Settings in the pane (R838, point 6):
+/// one main button, "Done", and nothing else, because Settings acts on no
+/// update.
+let settingsBar = PanelActions(left: [], main: .done)
 
 /// statusBar gives the action bar of the status view (plan Task 11):
 /// "Copy the technical details" always, and at the right "Scan Now" only
@@ -1506,15 +1531,17 @@ struct PanelSight {
     let rows: [Thing.ID]
     /// The row that the list marks: the preview while results show, else
     /// the selection of the tab (`panelSelection`); none while the status
-    /// view shows.
+    /// view or Settings shows.
     let selection: Thing.ID?
     /// The row from which up and down step (`panelStep`): the row that the
     /// list marks, and under the status view the selection of the tab that
     /// the view covers, so a step acts as with no status view.
     let stepFrom: Thing.ID?
     /// The status view shows in the pane (plan Task 11): the status line
-    /// looks pressed.
+    /// looks pressed. False while Settings shows, which covers it.
     let statusShows: Bool
+    /// Settings shows in the pane (R838): the views and the keys read it.
+    let settingsShows: Bool
     /// What the pane shows, and for which tab and row.
     let pane: PaneSight
     /// The rows of up and down (`panelKeyRows`).
@@ -1554,8 +1581,9 @@ struct PaneSight {
     var row: Thing.ID? {
         switch shown {
         case .update(let thing), .checking(let thing): row(showing: thing)
-        // The status view acts on no row: a press there claims none.
-        case .status: nil
+        // The status view and Settings act on no row: a press there claims
+        // none.
+        case .status, .settings: nil
         default: selection
         }
     }
@@ -1604,6 +1632,10 @@ enum PaneShown {
     /// The status view (plan Task 11, O3), which covers every other pane
     /// while it shows, in every state of the screen.
     case status
+    /// Settings (R838, point 1), which covers every other pane while it
+    /// shows, also the status view, in every state of the screen. Its tab is
+    /// `PanelModel.settings`, the one place that keeps it.
+    case settings
 
     /// thing is the update of a pane of one update: the selected update, or
     /// the update that the pane keeps while its check runs; nil for every
@@ -1702,7 +1734,8 @@ extension Presenter {
     /// show again when the search closes (B10). With no match the pane shows
     /// nothing and has no bar, so no key of the bar acts. While the status
     /// view shows, the pane is the status view (`.status`), before every
-    /// other pane, and the list marks no row. `PanelView` draws it, and the
+    /// other pane, and the list marks no row; Settings (`.settings`) covers
+    /// the pane in the same way, also over the status view (R838). `PanelView` draws it, and the
     /// walks of the tests read it.
     func panelSight(model: PanelModel, held: HeldCard?, notice: Bool, searchFocused: Bool = false) -> PanelSight {
         let tab = panelTab(held: held, shown: shownTab, kept: model.keptTab)
@@ -1740,22 +1773,27 @@ extension Presenter {
             searchFocused: searchFocused, scanning: screen.scanning, notice: notice, mode: model.mode)
         let raised: UrgencyTab?
         if case .off = search { raised = tab } else { raised = nil }
-        // The status view covers the pane of the tab, in every state of the
-        // screen (plan Task 11). It is a look: the list marks no row, and the
-        // pane under it, with its selection, its held result and its gone
-        // result, stays as it is, so up and down step from that selection
-        // and from the place of that gone result, and the pane shows it
-        // again when the view closes.
-        let statusShows = model.status != nil
+        // The status view and Settings cover the pane of the tab, in every
+        // state of the screen (plan Task 11, R838 point 1). Each is a look:
+        // the list marks no row, and the pane under it, with its selection,
+        // its held result and its gone result, stays as it is, so up and down
+        // step from that selection and from the place of that gone result,
+        // and the pane shows it again when the look closes. The model never
+        // shows both; if both were set, Settings covers the status view, so
+        // the sight still gives one answer and the keys of one look.
+        let settingsShows = model.settings != nil
+        let statusShows = model.status != nil && !settingsShows
+        let look: PaneShown? = settingsShows ? .settings : statusShows ? .status : nil
         let shownPane =
-            statusShows
-            ? PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: .status, preview: nil) : pane
-        var statusKeys = keys
-        statusKeys.statusShows = statusShows
+            look.map { PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: $0, preview: nil) } ?? pane
+        var lookKeys = keys
+        lookKeys.statusShows = statusShows
+        lookKeys.settingsShows = settingsShows
         return PanelSight(
             list: list, offer: offer, searchShows: searchShows, search: search, tab: tab, raisedTab: raised,
             groups: groups, rows: rows, selection: shownPane.selection, stepFrom: pane.selection,
-            statusShows: statusShows, pane: shownPane, keyRows: keyRows, gone: gone, keys: statusKeys)
+            statusShows: statusShows, settingsShows: settingsShows, pane: shownPane, keyRows: keyRows, gone: gone,
+            keys: lookKeys)
     }
 
     /// panePreview gives the pane of the result `preview` of the search: the

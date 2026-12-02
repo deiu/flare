@@ -1,6 +1,6 @@
 import Foundation
 
-// Agent access in the Settings window and on the Done page of the welcome
+// Agent access in Settings and on the Done page of the welcome
 // window, which share one model (app stages 3 and 4 plan, Task 17; rulings
 // R191 and R778; engine design 12.2 to 12.6). With access on, the local agent
 // reads Flare's findings over the MCP server and sends them to its model
@@ -18,9 +18,9 @@ import Foundation
 
 /// AccessConfirming asks the person whether agent access may go on, with
 /// the warning (ruling R191). The app shows the alert of `makeAccessAlert`
-/// as a sheet on the window of the switch, the Settings window or the
-/// welcome window (R779); the tests use a fake, because a test must never
-/// open a window.
+/// as a sheet on the welcome window (R779), and the Agent Access tab of the
+/// pane draws the same question on the panel (R838); the tests use a fake,
+/// because a test must never open a window.
 @MainActor
 public protocol AccessConfirming {
     /// confirmAccess gives true only when the person pressed "Turn on".

@@ -168,10 +168,12 @@ extension Presenter {
 func settleAndShow(model: PanelModel, checks: CheckController?, presenter: Presenter) {
     settlePanel(model, presenter: presenter)
     guard model.clicked != nil, panelShowsGone(presenter.screen.state), let id = model.takeClick() else { return }
-    // The person can open the status view between the click and this
-    // settle; the click asks the pane for its update, so the view closes for
-    // every target, also the Ignored list, which changes no pane by itself.
+    // The person can open the status view or Settings between the click
+    // and this settle; the click asks the pane for its update, so the look
+    // closes for every target, also the Ignored list, which changes no pane
+    // by itself (R838, point 4).
     model.closeStatus()
+    model.closeSettings()
     switch presenter.panelClickTarget(id) {
     case .row(let row, let tab, let entry):
         pressTab(tab, model: model, checks: checks, presenter: presenter)
@@ -279,11 +281,13 @@ func panelTabAfterPress(
 /// commit of a preview of the search: a step of the person, so it ends a held
 /// check result, as the tab bar of the old popover did, and no running check
 /// keeps its tab any more (`PanelModel.tabChosen`). It closes the status
-/// view and the search and leaves the Ignored list, as a tab does in the
-/// prototype (`tab()`): the person asks for the list of that tab.
+/// view, Settings and the search and leaves the Ignored list, as a tab does
+/// in the prototype (`tab()`): the person asks for the list of that tab
+/// (R838, point 4).
 @MainActor
 func pressTab(_ tab: UrgencyTab, model: PanelModel, checks: CheckController?, presenter: Presenter) {
     model.closeStatus()
+    model.closeSettings()
     model.closeSearch()
     model.showUpdates()
     checks?.dismissHeld()
@@ -351,7 +355,9 @@ func commitPreview(_ pane: PaneSight, model: PanelModel, checks: CheckController
 /// of a tab, a selection or a held result (B10); a row of the tab is
 /// selected as a click does (`pressRow`), so a key ends a held result and
 /// makes its row the person's choice. A key that is off, or that moves
-/// nothing, does nothing.
+/// nothing, does nothing: so while Settings shows, whose keys turn the
+/// arrows off for the time field of General (R838, point 5), a step changes
+/// nothing, and Settings stays.
 @MainActor
 func pressStep(
     _ command: PanelCommand, sight: PanelSight, model: PanelModel, checks: CheckController?, presenter: Presenter
@@ -368,14 +374,17 @@ func pressStep(
     }
 }
 
-/// pressEscape is the key Escape, in the order of M22: it closes the search
-/// first, then the status view, then leaves the Ignored list. While it is
-/// off (`isEnabled`) the panel gets the key and closes, as today.
+/// pressEscape is the key Escape, in the order of M22 and R838 point 4: it
+/// closes the search first, then Settings, then the status view, then leaves
+/// the Ignored list. While it is off (`isEnabled`) the panel gets the key
+/// and closes, as today.
 @MainActor
 func pressEscape(keys: PanelKeyState, model: PanelModel) {
     guard PanelCommand.escape.isEnabled(keys) else { return }
     if keys.searchShows {
         model.closeSearch()
+    } else if keys.settingsShows {
+        model.closeSettings()
     } else if keys.statusShows {
         model.closeStatus()
     } else if model.mode == .ignored {
@@ -392,8 +401,13 @@ func pressEscape(keys: PanelKeyState, model: PanelModel) {
 /// the tab and its selection as they were before the search, and not the old
 /// words. The status view closes too, so a later open shows the updates;
 /// a click on "Flare cannot see" opens it again before the panel shows
-/// (`PanelModel.openHealth`). The Ignored list and the selection of each
-/// tab stay (M14).
+/// (`PanelModel.openHealth`). Settings does not close, and in this it
+/// differs from the search and the status view: the owner decided "keep the
+/// settings up until Done" (R838, point 4), so the next open of the panel,
+/// also hours later, shows Settings again on the same tab, until the person
+/// closes it. The folder dialog of "Add Folder…" needs this too, because it
+/// shows as a window of its own and so makes the menu bar panel leave
+/// (point 7). The Ignored list and the selection of each tab stay (M14).
 @MainActor
 func leavePanel(model: PanelModel, checks: CheckController?) {
     checks?.clear()
@@ -402,21 +416,21 @@ func leavePanel(model: PanelModel, checks: CheckController?) {
 }
 
 /// PanelKeyEffects are the effects of the keys of the root that only a view
-/// has: the focus of the search field, a scan, the Settings window and the
-/// quit of the app. A test passes the effects that it watches.
+/// has: the focus of the search field, a scan and the quit of the app. A
+/// test passes the effects that it watches. ⌘, needs none: Settings is a
+/// look of the model (R838).
 struct PanelKeyEffects {
     var focusSearch: () -> Void = {}
     var scanNow: () -> Void = {}
-    var settings: () -> Void = {}
     var quit: () -> Void = {}
 }
 
 /// pressKey runs a key of the root (`PanelCommand.owner`) on what the panel
 /// shows (`sight`), while the key state of the root enables it: up and down
 /// (`pressStep`), 1 2 3 (`pressTab`), `/` and ⌘F open the search and give
-/// its field the focus, ⌘R scans, ⌘, opens Settings, ⌘Q quits, and Escape
-/// closes the search, then the status view, then the Ignored list
-/// (`pressEscape`). The hidden
+/// its field the focus, ⌘R scans, ⌘, opens Settings in the pane
+/// (`pressSettingsItem`), ⌘Q quits, and Escape closes the search, then
+/// Settings, then the status view, then the Ignored list (`pressEscape`). The hidden
 /// buttons of the root and the walks of the tests both call it. The keys of
 /// the bar and of the note run their own presses (`pressBar`, `pressUndo`).
 @MainActor
@@ -435,7 +449,7 @@ func pressKey(
         model.openSearch()
         effects.focusSearch()
     case .scanNow: effects.scanNow()
-    case .settings: effects.settings()
+    case .settings: pressSettingsItem(model: model)
     case .quit: effects.quit()
     case .escape: pressEscape(keys: sight.keys, model: model)
     case .mainButton, .ignore, .checkAgain, .undo: break
@@ -450,6 +464,8 @@ enum PanelBarPress: Equatable {
     /// "Copy the technical details" and "Scan Now" of the bar of the status
     /// view (plan Task 11).
     case copyDetails, scanNow
+    /// "Done" of the bar of Settings in the pane (R838, point 6).
+    case done
 
     /// The press of the main button `main`. "Scanning…" takes no press; it
     /// maps to "Scan Now", whose press does nothing while a scan runs
@@ -459,6 +475,7 @@ enum PanelBarPress: Equatable {
         case .next: self = .next
         case .end: self = .end
         case .scanNow, .scanning: self = .scanNow
+        case .done: self = .done
         }
     }
 
@@ -495,10 +512,11 @@ enum PanelBarPress: Equatable {
 /// run `pressCopyDetails`, which gives its text to `copy` (the clipboard in
 /// the app; a test passes its own) and then runs `effect` (the "Copied" of
 /// the button), and `pressScanNow`, whose effect is the scan. `notice` is
-/// the notice of a bundle with no engine, which the copied text names. While the
-/// status view shows, a press that comes with another pane (read before the
-/// view opened, in the same turn) does nothing, because the person does not
-/// see that bar. It does not decide what the bar offers: the bar draws only the
+/// the notice of a bundle with no engine, which the copied text names. "Done"
+/// of Settings closes it (`pressSettingsDone`). While Settings or the status
+/// view shows, a press that comes with another pane (read before the look
+/// opened, in the same turn) does nothing, because the person does not see
+/// that bar. It does not decide what the bar offers: the bar draws only the
 /// buttons of `paneBar`, and a key of the bar is off without its button
 /// (`PanelKeyState.bar`). It gives the task of a press that waits for a
 /// controller (Ignore, Check again, Show again), else nil.
@@ -509,10 +527,13 @@ func pressBar(
     ignore: IgnoreController?, presenter: Presenter, now: Date, effect: () -> Void = {},
     copy: (String) -> Void = { _ in }, notice: String? = nil
 ) -> Task<Void, Never>? {
-    // A pane read before the status view opened (a press in the same turn as
-    // the open) is a bar that the person no longer sees: only the bar of the
-    // status view acts while it shows (plan Task 11).
-    if model.status != nil {
+    // A pane read before Settings or the status view opened (a press in the
+    // same turn as the open) is a bar that the person no longer sees: only
+    // the bar of the look that shows acts (plan Task 11, R838). Settings
+    // comes first, because it covers the status view.
+    if model.settings != nil {
+        guard case .settings = pane.shown else { return nil }
+    } else if model.status != nil {
         guard case .status = pane.shown else { return nil }
     }
     let commit = { commitPreview(pane, model: model, checks: checks, presenter: presenter) }
@@ -553,6 +574,8 @@ func pressBar(
         effect()
     case (.scanNow, .status):
         pressScanNow(presenter: presenter, scan: effect)
+    case (.done, .settings):
+        pressSettingsDone(model: model)
     case (.end, _) where pane.shown.thing != nil:
         // The end button acts on the update of the pane, also on the update
         // that the pane keeps while its check runs: the bar draws it there by
@@ -630,8 +653,10 @@ func pressRow(
     _ id: Thing.ID, tab: UrgencyTab, model: PanelModel, checks: CheckController?, presenter: Presenter
 ) {
     // A click on a row asks the pane for that row, also on the row that the
-    // status view covers, so the view closes first (plan Task 11).
+    // status view or Settings covers, so the look closes first (plan Task
+    // 11, R838 point 4).
     model.closeStatus()
+    model.closeSettings()
     let heldRow = checks?.held.map { $0.id == id && $0.tab == tab } ?? false
     let rows = panelOutputRows(presenter)[tab]
     if heldRow, rows?.contains(id) != true {
@@ -952,4 +977,39 @@ func pressCopyDetails(presenter: Presenter, now: Date, notice: String?, copy: (S
 func pressScanNow(presenter: Presenter, scan: () -> Void) {
     guard !presenter.screen.scanning else { return }
     scan()
+}
+
+// MARK: Settings in the pane (R838)
+
+/// pressSettingsItem is "Settings…" of the more menu of the header and ⌘,:
+/// it opens Settings in the pane on the tab that it showed last in this run
+/// of the app (General at first). It never closes Settings, because the item
+/// says where it goes. As every open of a look, it closes the search and the
+/// status view, and changes no selection, no tab and no held result, so no
+/// row becomes the person's choice (R816).
+@MainActor
+func pressSettingsItem(model: PanelModel) {
+    model.openSettings(tab: nil)
+}
+
+/// pressAddFolders is "Add folders…" of the no-code row: it opens Settings
+/// in the pane on Code Folders, also when Settings shows another tab
+/// (R838, point 3).
+@MainActor
+func pressAddFolders(model: PanelModel) {
+    model.openSettings(tab: .folders)
+}
+
+/// pressSettingsTab is a click on a tab of the strip of Settings: it shows
+/// that tab, which the next "Settings…" opens again.
+@MainActor
+func pressSettingsTab(_ tab: SettingsTab, model: PanelModel) {
+    model.setSettingsTab(tab)
+}
+
+/// pressSettingsDone is "Done" of the bar of Settings, which `pressBar`
+/// runs: it closes Settings, and the pane shows what it showed before.
+@MainActor
+func pressSettingsDone(model: PanelModel) {
+    model.closeSettings()
 }

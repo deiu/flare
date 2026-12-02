@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// The About tab of the Settings window (owner request of 2026-11-11), a
+// The About tab of Settings (owner request of 2026-11-11), a
 // form of groups (R699): the app name and its version, the group "Updates" of
 // a release build (R678), and how to reach the author. It runs no engine
 // command, so it shows in every build. It says nothing about a license,
@@ -40,7 +40,7 @@ struct UpdatesGroup: View {
     }
 }
 
-/// AboutTab is the last tab of the Settings window.
+/// AboutTab is the last tab of Settings.
 struct AboutTab: View {
     /// The icon of the app, or nil to show none.
     let icon: NSImage?

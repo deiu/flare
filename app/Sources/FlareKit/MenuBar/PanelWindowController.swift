@@ -47,6 +47,13 @@ public final class PanelWindowController {
     /// turn before the front brings the window.
     public private(set) var isShown = false
 
+    /// holds says whether `window` is the window of "Keep open in a window",
+    /// so the app can tell where a dialog was asked for: this window holds
+    /// a sheet, where the menu bar panel cannot (R838, point 7).
+    public func holds(_ window: NSWindow) -> Bool {
+        self.window != nil && window === self.window
+    }
+
     /// Makes the controller. It makes no window until the first show. The
     /// app gives `frameName` as `autosaveName`; a test gives nil, or a name
     /// of its own, so that it writes no frame into the defaults of the app.
@@ -169,7 +176,7 @@ public final class PanelWindowController {
         // The content draws its own hairline under the title bar on the
         // window surface (`drawsTopHairline`), so the window draws none.
         window.titlebarSeparatorStyle = .none
-        // One window of its own kind: a tab bar or a merge with the Settings
+        // One window of its own kind: a tab bar or a merge with another
         // window would change the content size.
         window.tabbingMode = .disallowed
         // Each launch starts in the menu bar (R827, point 3), so macOS must

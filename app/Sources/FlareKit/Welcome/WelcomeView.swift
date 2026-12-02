@@ -50,7 +50,7 @@ public struct WelcomeView: View {
     }
 
     /// Makes the view. `openFlare` closes the window and opens the popover;
-    /// `openFolders` opens the Folders tab of the Settings window, for code
+    /// `openFolders` opens Settings on the Folders tab in the panel, for code
     /// folders that the engine did not store (spec 7).
     public init(
         model: WelcomeModel, presenter: Presenter, openFlare: @escaping () -> Void,

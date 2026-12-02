@@ -7,7 +7,7 @@ This file holds only the high-level decisions and the state of the work. The ful
 - **Pipeline (Go):** built, with a golden set, a publish check and a round trip test through the engine.
 - **Feed hosting:** built and live. The feed workflow (`.github/workflows/feed.yml`) is the one writer of the public feed since the handover of 2026-11-10. It runs two times a day and uploads to the R2 bucket behind `https://feed.flarescan.dev/`. The Docker feed service of the second Mac is stopped and is the fallback (`deploy/ci/README.md`). Owner's checks that are left: `docs/QA.md` sections 4f (part B), 4i and 4n.
 - **Engine (Go):** built: sync, scan, match, alerts, the fix plan of a repo, the Docker images group, the MCP server for agents. Harness layers 2 and 3 passed with no open difference on 2026-11-05. Owner's checks that are left: `docs/QA.md` sections 3 (steps 7 and 8) and 4.
-- **App (Swift):** the two-part panel replaces the popover since 2026-11-29, and its three stages are built. Settings in the pane of the panel is in build (section 3). All of it waits for the owner's live checks: `docs/QA.md` sections 4bt, 4bu, 4bv, 4bw, 4bx and 4by. A build of `main` shows the new panel, so do not release `main` until these checks, and the check of Settings in the pane, have no open point. Many older sections of `docs/QA.md` (4b to 4bs) wait too; read a step that names the popover, the card or the detail view as a check of the same data in the pane.
+- **App (Swift):** the two-part panel replaces the popover since 2026-11-29, and its three stages are built. Settings shows in the pane of the panel (section 3). All of it waits for the owner's live checks: `docs/QA.md` sections 4bt, 4bu, 4bv, 4bw, 4bx, 4by and 4bz. A build of `main` shows the new panel, so do not release `main` until these checks have no open point. Many older sections of `docs/QA.md` (4b to 4bs) wait too; read a step that names the popover, the card or the detail view as a check of the same data in the pane.
 - **Releases:** built. Flare 0.1.0 and 0.1.1 are live, and the update from 0.1.0 to 0.1.1 proved the updater (2026-11-18). The homepage is live at `https://flarescan.dev`. Not started: the Intel build.
 - **Harness:** built: the test harness (three layers) and the agent dry run.
 
@@ -80,7 +80,7 @@ This file holds only the high-level decisions and the state of the work. The ful
 
 - 2026-11-28: the interface is one panel with two parts. The list of updates is on the left, and the fix of the selected update, with its steps and commands, is on the right. It replaces the popover, the card and the detail view. The prototype `docs/design/ui/mockups-2026-11-28/` is the design record, and `docs/DESIGN.md` holds the design philosophy.
 - 2026-11-28: the status view of the panel replaces the Health tab of Settings, and "Keep open in a window" shows the panel as a normal window.
-- 2026-12-01: Settings shows in the pane of the panel, in place of a Settings window. It stays up until the person closes it ("Done"). This is in build.
+- 2026-12-01: Settings shows in the pane of the panel, in place of a Settings window. It stays up until the person closes it ("Done").
 - A fix that an agent can do has "Open in Claude", with "Copy prompt" in its menu (2026-11-25). An app has an open button in its place (2026-11-18).
 
 ### Releases
@@ -98,7 +98,7 @@ This file holds only the high-level decisions and the state of the work. The ful
 
 ## 4. Open for the owner
 
-- **Live checks:** `docs/QA.md` sections 4bt to 4by, and Settings in the pane when it is built, gate a release. The older sections with no "QA done" wait too.
+- **Live checks:** `docs/QA.md` sections 4bt to 4by, and 4bz (Settings in the pane), gate a release. The older sections with no "QA done" wait too.
 - **Rulings:** the agent's rulings since the owner's last check are in `docs/superpowers/rulings.md`. The owner may check them there.
 - **Questions that came with rulings** (the agent's call holds until the owner answers): a flaw that may affect only another OS gets a note and keeps its urgency; every browser extension counts as exposed, so its critical flaw can be Urgent; a Firefox folder that Flare cannot read is skipped with no word. The others are in the old section 4 of this file (`git log`).
 - **The new panel against approved rules:** the build made calls where the prototype and an approved rule differ (my call), for example that Return presses the main button. They hold until the owner says otherwise.

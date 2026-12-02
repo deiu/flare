@@ -81,7 +81,7 @@ private func panel(
 ) -> PanelView {
     var view = PanelView(
         presenter: presenter, model: model, now: now, scanNow: {}, notice: notice, teller: teller,
-        settings: SettingsNavigation(), findDocker: findDocker, dockerLaunch: dockerLaunch,
+        findDocker: findDocker, dockerLaunch: dockerLaunch,
         chromeAccess: chromeAccess, update: update, noCodeFolders: noCodeFolders)
     view.exists = { _ in true }
     return view

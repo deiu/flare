@@ -4,7 +4,7 @@ import AppKit
 // 2026-11-16): the app follows macOS, or stays light, or stays dark. Every
 // color of Theme has a form for each appearance, so the choice only has
 // to reach AppKit; it is applied to the whole app (NSApp.appearance) and not
-// to each view, so the panel, the Settings window and its sheets change
+// to each view, so the panel, its window and the sheets change
 // together and at once.
 
 /// AppearanceChoice is one of the three choices of the setting "Appearance".

@@ -139,7 +139,7 @@ enum Theme {
     /// pair makes one color that AppKit resolves, each time it draws, to
     /// `dark` under a dark appearance and to `light` under any other.
     /// SwiftUI resolves it by the color scheme of the view, so one token is
-    /// right in the panel, the Settings window and a render test.
+    /// right in the panel, its window and a render test.
     private static func pair(dark: NSColor, light: NSColor) -> Color {
         Color(
             nsColor: NSColor(name: nil) { appearance in

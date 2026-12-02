@@ -22,8 +22,9 @@ import SwiftUI
 // has its editor button in the header. The Docker group shows its sections
 // and entries in place of "How to fix" and the flaws (`DockerPane`), and a
 // group with no entry left to show says so (`paneShown`). The status view
-// (plan Task 11, `StatusPane.swift`) takes the place of all of these while
-// it shows, with its own bar, and the note of an Ignore stays above it.
+// (plan Task 11, `StatusPane.swift`) and Settings (R838, `SettingsPane.swift`)
+// each take the place of all of these while they show, with their own bar,
+// and the note of an Ignore stays above it.
 
 /// Pane is the right part of the panel.
 struct Pane: View {
@@ -69,6 +70,9 @@ struct Pane: View {
     /// Where the app keeps the reasons of the last scan, for the fact "Why
     /// the last scan ran" of the status view; nil shows none.
     var reasonStore: (any ChoiceStore)? = nil
+    /// What the tabs of Settings need from the app (`SettingsParts`); nil
+    /// shows only Sources and About.
+    var settings: SettingsParts? = nil
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.panelReduceMotion) private var renderReduceMotion
 
@@ -138,6 +142,8 @@ struct Pane: View {
                 note
             case .status:
                 statusPane
+            case .settings:
+                settingsPane
             }
         }
     }
@@ -276,6 +282,18 @@ struct Pane: View {
             scanNow: scanNow)
             // The bar of the status view has its own "Copied".
             .id("status")
+    }
+
+    // MARK: Settings
+
+    /// settingsPane is Settings in the pane (R838, point 6): the strip and
+    /// the selected tab (`SettingsPane`), then the note of an Ignore and the
+    /// bar of `settingsBar`, with "Done", as the status view has them.
+    @ViewBuilder private var settingsPane: some View {
+        SettingsPane(model: model, parts: settings)
+        note
+        ActionBar(actions: bar(.settings), press: press, keys: keys, row: nil, submit: submit, answered: answered)
+            .id("settings")
     }
 
     // MARK: A gone result

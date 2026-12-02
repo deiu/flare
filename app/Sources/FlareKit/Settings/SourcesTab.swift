@@ -1,17 +1,17 @@
 import SwiftUI
 
-// The Sources tab of the Settings window (ruling R420), a form of groups as
+// The Sources tab of Settings (ruling R420), a form of groups as
 // every tab (R699): the sources of the vulnerability data in short form,
 // with what Flare takes, the license and the credit of each, the NVD notice
 // word for word and the line that points to the full notice in the feed.
 // The list is static (DataSources), so the tab needs no model and runs no
 // command.
 
-/// SourcesTab is the fifth tab of the Settings window.
+/// SourcesTab is the fifth tab of Settings.
 struct SourcesTab: View {
     var body: some View {
-        // The list is taller than a 13 inch screen, so the form scrolls in
-        // the cap of the Settings window (R738).
+        // The list is taller than the pane, so the form scrolls in the room
+        // that the pane gives (R838, point 6).
         SettingsForm {
             SettingsGroup {
                 VStack(alignment: .leading, spacing: 6) {

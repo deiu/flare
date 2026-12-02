@@ -23,8 +23,8 @@ import Foundation
 
 /// PanelModel holds what the panel shows besides the scan: the selected row
 /// of each tab, the gone result of a selection that left, what the list
-/// column shows (`mode`), the status view of the pane (`status`), and the
-/// "Check again" presses (`presses`).
+/// column shows (`mode`), the status view of the pane (`status`), Settings
+/// in the pane (`settings`), and the "Check again" presses (`presses`).
 @MainActor public final class PanelModel: ObservableObject {
     /// GoneSelection is a selection of the person that a new screen no
     /// longer lists: its ID, for the gone result of the pane, and its index
@@ -216,6 +216,30 @@ import Foundation
     /// showed before. It is not a mode of the list column, which keeps what
     /// it shows (the updates or the Ignored list).
     @Published private(set) var status: StatusViewState?
+    /// Settings in the pane while it shows, nil while it is closed (R838,
+    /// point 1). It is a look, as the status view is: it covers the pane in
+    /// every state and changes no selection, no held result, no kept pane,
+    /// no tab, no Docker state and no mode of the list column, so when it
+    /// closes the pane shows what it showed before. The pane shows one look
+    /// at a time, so it never shows with the search or the status view.
+    @Published private(set) var settings: SettingsViewState? {
+        // The question before agent access goes on shows only in the Agent
+        // Access tab, so every change that leaves that tab (a tab change, a
+        // close of Settings by any way) answers no (R838, point 7). This is
+        // the one place for it: a close comes from many presses, and from a
+        // notification click while the panel is closed, when no view runs.
+        didSet {
+            if settings?.tab != .agent { accessQuestion.answer(false) }
+        }
+    }
+    /// The question before agent access goes on, as the Agent Access tab of
+    /// the pane draws it (R838, point 7). The app gives it to the confirmer
+    /// of `AgentModel` for a question asked on the panel or its window.
+    public let accessQuestion = PaneAccessQuestion()
+    /// The tab that Settings showed last in this run of the app, which
+    /// "Settings…" and ⌘, open again (R838, point 3). It lives only in
+    /// memory, so each launch starts on General.
+    private var lastSettingsTab: SettingsTab = .general
     /// The update that a click on a notification names, until the next
     /// settle of the panel resolves it (`settleAndShow`, M15). Only that
     /// settle knows the rows, the Docker group of an entry and the held
@@ -240,6 +264,7 @@ import Foundation
         mode = .updates
         search = nil
         status = nil
+        closeSettings()
         requestedTab = nil
         clicked = id
     }
@@ -253,6 +278,7 @@ import Foundation
         mode = .updates
         search = nil
         status = nil
+        closeSettings()
         clicked = nil
         requestedTab = tab
     }
@@ -273,11 +299,12 @@ import Foundation
 
     /// openStatus shows the status view and asks for `part` (`asked`): its
     /// row opens and comes into sight, as "Learn more" of a message asks.
-    /// The search closes, because the pane shows one thing (the preview of
-    /// the search or the status view). A status view that shows keeps the
-    /// rows that the person opened.
+    /// The search and Settings close, because the pane shows one thing (the
+    /// preview of the search, the status view or Settings, R838 point 2). A
+    /// status view that shows keeps the rows that the person opened.
     func openStatus(at part: HealthPart) {
         search = nil
+        closeSettings()
         var state = status ?? StatusViewState()
         state.asked = part
         status = state
@@ -312,6 +339,40 @@ import Foundation
     func takeStatusAsk(rows: Set<HealthRow>, place: HealthRow?) {
         guard status != nil else { return }
         status = StatusViewState(open: rows, asked: nil, place: place)
+    }
+
+    /// openSettings shows Settings in the pane (R838, point 3): on `tab`,
+    /// or, for nil, on the tab that Settings showed last in this run of the
+    /// app ("Settings…" and ⌘,). It closes the search and the status view,
+    /// because the pane shows one look at a time (point 2). While Settings
+    /// shows, it only changes the tab (a named tab) or changes nothing (nil):
+    /// "Settings…" and ⌘, never close it. It changes no mode of the list
+    /// column, so the Ignored list stays, as it stays under the status view.
+    public func openSettings(tab: SettingsTab?) {
+        search = nil
+        status = nil
+        if let tab { lastSettingsTab = tab }
+        if settings?.tab != lastSettingsTab {
+            settings = SettingsViewState(tab: lastSettingsTab)
+        }
+    }
+
+    /// setSettingsTab is a click on a tab of the strip of Settings. A closed
+    /// Settings stays closed, because a strip that the person does not see
+    /// cannot be clicked; a press read before a close must not open it.
+    func setSettingsTab(_ tab: SettingsTab) {
+        guard settings != nil else { return }
+        lastSettingsTab = tab
+        settings = SettingsViewState(tab: tab)
+    }
+
+    /// closeSettings closes Settings: "Done", Escape, and every step that
+    /// asks the pane for something else (a row, a tab, the search, the
+    /// status view, a notification click) (R838, point 4). The leave of the
+    /// panel does not call it (`leavePanel`). The tab stays the last tab for
+    /// the next open.
+    func closeSettings() {
+        settings = nil
     }
 
     /// takeClick gives the click that waits and forgets it, so it resolves
@@ -426,7 +487,8 @@ import Foundation
 
     /// showIgnored shows the Ignored list in the list column ("Ignored N").
     /// The search closes, as in the prototype: the Ignored list has no
-    /// search. A status view stays: the list column changes, not the pane.
+    /// search. A status view and Settings stay: the list column changes,
+    /// not the pane.
     func showIgnored() {
         mode = .ignored
         search = nil
@@ -434,10 +496,12 @@ import Foundation
 
     /// openSearch shows the search field, with the query that it has, and
     /// the updates under it: the prototype leaves the Ignored list for the
-    /// search.
+    /// search. The status view and Settings close, because the pane shows
+    /// one look at a time (R838, point 2).
     func openSearch() {
         mode = .updates
         status = nil
+        closeSettings()
         if search == nil { search = Search(query: "") }
     }
 
@@ -876,6 +940,13 @@ import Foundation
     private static func row(at index: Int, in list: [Thing.ID]) -> Thing.ID? {
         list.indices.contains(index) ? list[index] : list.last
     }
+}
+
+/// SettingsViewState is the state of Settings in the pane while it shows
+/// (R838, point 1): the tab of the strip. The view reads the tab here, so
+/// the model is the one place that keeps it.
+struct SettingsViewState: Equatable {
+    var tab: SettingsTab
 }
 
 /// StatusViewState is the state of the status view while it shows (plan

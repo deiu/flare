@@ -1864,3 +1864,16 @@ Tell the agent: "Resume the Flare engine QA from `docs/QA.md`." The agent:
 5. Hands the owner the step 6 list and waits.
 
 The progress ledger of the build is `.superpowers/sdd/2026-11-04-flare-engine/progress.md` (git-ignored, on the build Mac only). It is not needed to resume; this file and `docs/superpowers/rulings.md` hold what matters.
+
+## 4bz. Settings in the pane, please verify
+
+Settings shows in the right part of the panel now, and there is no Settings window (ruling R838). No test can make the real menu bar, the app menu or a real dialog. Install a new build first (`make app`, then your install).
+
+1. **A launch.** Quit Flare and start it. No window opens by itself: no Settings window and no empty window. With the welcome, only the welcome shows.
+2. **The app menu.** While the welcome window or the window of "Keep open in a window" is in front, choose "Settings…" in the Flare menu, and press ⌘,. Settings opens in the panel (or in that window), on the tab it showed last.
+3. **Open Settings from the welcome.** Only when the Done page of the welcome shows "Open Settings": press it. The panel opens on Code Folders.
+4. **Add Folder from the menu bar panel.** Open Settings, Code Folders, and press "Add Folder…". The panel closes and the folder dialog shows as a window of its own. Say so if the dialog opens behind another app. Press Cancel: the panel opens again on Code Folders. Do it again and add a folder: the panel opens again and lists it. In the window of "Keep open in a window" the dialog is a sheet on that window.
+5. **The time field.** On General, click the hour of the daily summary, type "1" then "8", and step it with the up and down arrows. The list does not move, and no other key acts.
+6. **The question of Agent Access.** Turn the switch on. The question shows under the switch, with "Cancel" and "Turn On". Cancel leaves access off. Turn the switch on again and change the tab: access stays off. Turn it on again, click another app (the panel closes), open the panel: the question is still there. Press "Turn On": access goes on.
+7. **Settings stays.** Open Settings, click another app, then open the panel again, also some minutes later. Settings shows on the same tab, until you press "Done" or Escape.
+8. **The look.** Look at the strip and at each of the five tabs, in dark and in light, on the panel and in the window. On a small screen the strip shows the names with no glyphs. No name is cut, and "Done" is always in sight.

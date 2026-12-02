@@ -539,6 +539,139 @@ func theStatusViewOpensAndCloses(row: String) {
     }
 }
 
+// Settings in the pane (R838): the tab that each open shows (General at
+// first, the last tab for "Settings…" and ⌘,, a named tab for "Add
+// folders…", a click on the strip), what closes it, the search and the
+// status view and Settings closing each other in both directions, and the
+// Ignored list keeping it. The leave of the panel is a press
+// (`leavePanel`), so its walk is in `PanelWalkTests`.
+@MainActor
+@Test(arguments: [
+    "the item opens General at first",
+    "a named tab opens that tab",
+    "the item opens the last tab",
+    "a click on the strip is the last tab",
+    "a click on the strip while it is closed opens nothing",
+    "the item while it shows changes nothing",
+    "a named tab while it shows changes only the tab",
+    "Done closes it",
+    "it closes the search",
+    "it closes the status view",
+    "the search closes it",
+    "the status view closes it",
+    "a click on Flare cannot see closes it",
+    "a click on an update closes it",
+    "a click on a tab closes it",
+    "the Ignored list keeps it",
+])
+func settingsInThePaneOpensAndCloses(row: String) {
+    let model = PanelModel()
+    switch row {
+    case "the item opens General at first":
+        model.openSettings(tab: nil)
+        #expect(model.settings == SettingsViewState(tab: .general))
+    case "a named tab opens that tab":
+        model.openSettings(tab: .folders)
+        #expect(model.settings == SettingsViewState(tab: .folders))
+    case "the item opens the last tab":
+        model.openSettings(tab: .agent)
+        model.closeSettings()
+        #expect(model.settings == nil)
+        model.openSettings(tab: nil)
+        #expect(model.settings == SettingsViewState(tab: .agent))
+    case "a click on the strip is the last tab":
+        model.openSettings(tab: nil)
+        model.setSettingsTab(.sources)
+        #expect(model.settings == SettingsViewState(tab: .sources))
+        model.closeSettings()
+        model.openSettings(tab: nil)
+        #expect(model.settings == SettingsViewState(tab: .sources))
+    case "a click on the strip while it is closed opens nothing":
+        model.setSettingsTab(.about)
+        #expect(model.settings == nil)
+        model.openSettings(tab: nil)
+        #expect(model.settings == SettingsViewState(tab: .general))
+    case "the item while it shows changes nothing":
+        model.openSettings(tab: .agent)
+        model.openSettings(tab: nil)
+        #expect(model.settings == SettingsViewState(tab: .agent))
+    case "a named tab while it shows changes only the tab":
+        model.openSettings(tab: .agent)
+        model.openSettings(tab: .folders)
+        #expect(model.settings == SettingsViewState(tab: .folders))
+    case "Done closes it":
+        model.openSettings(tab: nil)
+        pressSettingsDone(model: model)
+        #expect(model.settings == nil)
+    case "it closes the search":
+        model.openSearch()
+        model.openSettings(tab: nil)
+        #expect(model.search == nil && model.settings != nil)
+    case "it closes the status view":
+        model.openStatus(at: .top)
+        model.openSettings(tab: nil)
+        #expect(model.status == nil && model.settings != nil)
+    case "the search closes it":
+        model.openSettings(tab: nil)
+        model.openSearch()
+        #expect(model.settings == nil && model.search != nil)
+    case "the status view closes it":
+        model.openSettings(tab: nil)
+        model.openStatus(at: .failedAreas)
+        #expect(model.settings == nil && model.status != nil)
+    case "a click on Flare cannot see closes it":
+        model.openSettings(tab: nil)
+        model.openHealth()
+        #expect(model.settings == nil && model.status != nil)
+    case "a click on an update closes it":
+        model.openSettings(tab: nil)
+        model.show(thing: "a")
+        #expect(model.settings == nil)
+    case "a click on a tab closes it":
+        model.openSettings(tab: nil)
+        model.show(tab: .low)
+        #expect(model.settings == nil)
+    case "the Ignored list keeps it":
+        model.openSettings(tab: nil)
+        model.showIgnored()
+        #expect(model.settings != nil)
+        model.showUpdates()
+        #expect(model.settings != nil)
+    default:
+        Issue.record("no row \(row)")
+    }
+}
+
+// Settings is a look (R838, point 1): no open, tab change or close of it
+// changes the selection or the gone result of a tab, the mode of the list
+// column, the Docker state, the unfolded flaws, the presses, the runs, a tab
+// request or a click that waits.
+@MainActor
+@Test func settingsChangesNoChoiceOfThePanel() {
+    let model = PanelModel()
+    model.settle(rows: abcd)
+    model.select("c", in: .urgent)
+    model.clickGone("g", in: .high)
+    model.showAllFlaws(of: "c")
+    model.openEntry(.entry("e2"), of: "c")
+    model.checkStarted(tab: .urgent, row: "c", checked: "c", keepsTab: true)
+    model.showIgnored()
+    model.show(thing: "x")
+    model.showIgnored()
+    func choices() -> String {
+        "\(model.selected.sorted { $0.key.rawValue < $1.key.rawValue }) \(model.gone) \(model.mode) \(model.dockerState(of: "c")) \(String(describing: model.allFlaws)) \(model.presses) \(model.runs.map(\.token)) \(String(describing: model.requestedTab)) \(String(describing: model.clicked))"
+    }
+    let before = choices()
+    model.openSettings(tab: nil)
+    model.setSettingsTab(.agent)
+    model.openSettings(tab: .folders)
+    model.closeSettings()
+    #expect(model.settings == nil)
+    model.openSettings(tab: nil)
+    model.closeSettings()
+    #expect(choices() == before)
+}
+
 /// PressRow is one row of the table of `checkStarted`.
 private struct PressRow: Sendable, CustomTestStringConvertible {
     let name: String
