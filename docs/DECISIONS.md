@@ -85,7 +85,7 @@ This file holds only the high-level decisions and the state of the work. The ful
 
 ### Releases
 
-- 2026-11-16: updates come through Sparkle, and only a release build checks for them. Only the owner starts a release, with `/release` (`docs/RELEASES.md`).
+- 2026-11-16: updates come through Sparkle, and only a release build checks for them. A release starts only on the owner's request in the task: the owner types `/release`, or asks an agent for a release, and the owner's "go" comes before any upload (2026-12-02; `docs/RELEASES.md`).
 - The homepage is `site/`, dark only, with no version number (2026-11-18). Its pictures still show the old interface; new ones come last, after the owner's live checks of the panel (2026-11-29).
 
 ### How agents work in this repo
