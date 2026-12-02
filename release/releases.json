@@ -221,5 +221,22 @@
       "The app has new colors and type, in dark and in light.",
       "Bug fixes"
     ]
+  },
+  {
+    "version": "0.5.1",
+    "build": 1108,
+    "commit": "v0.5.0-2-g784b2cf5",
+    "date": "2026-12-02T14:31:35.955473Z",
+    "length": 18150434,
+    "sha256": "df970ede05e7f23b6d327f014ceea5a23894c14ab04af483ddf5164d3c49726e",
+    "ed_signature": "XVxYKnEWg2KITkPaAbHRG3NUxm2y74zGVS0uedgxjejzgt+Xr9m/w/P92W/wuMdE9r1gm0ffYajbRV3ye4t6AQ==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "This version has no change in the app. It tests the update from 0.5.0."
+    ]
   }
 ]
