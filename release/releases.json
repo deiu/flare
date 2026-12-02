@@ -196,5 +196,30 @@
     "notes": [
       "The Settings window now opens under the Flare icon in the menu bar."
     ]
+  },
+  {
+    "version": "0.5.0",
+    "build": 1106,
+    "commit": "v0.4.5-52-ge4a873f7",
+    "date": "2026-12-02T14:04:11.021209Z",
+    "length": 18150439,
+    "sha256": "f2e6c37e3bda303f537bb87392fec81c93d64b3db1522600ad762b83ffdce0de",
+    "ed_signature": "5uDKT2cOtSXyeSQKG0gYIlXcoJqX6De07TIvU+PIf8XQsROJpGybG/pPk+1fc7wt590WXvuKYBHU9KEDWh5DCA==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "Flare has a new panel with two parts. The list of updates is at the left, and the details of the selected update show at the right.",
+      "The list puts the updates in groups by reason, such as \"Used in real attacks\", with the most urgent group first.",
+      "You can search the updates, and each action of the panel has a key.",
+      "\"Keep open in a window\" in the more menu holds the panel in a window. \"Back to the menu bar\" closes that window.",
+      "The status of Flare shows in the panel. It replaces the Health tab of Settings.",
+      "Settings now shows in the panel and stays until you press \"Done\".",
+      "The About tab has a link to the homepage.",
+      "The app has new colors and type, in dark and in light.",
+      "Bug fixes"
+    ]
   }
 ]

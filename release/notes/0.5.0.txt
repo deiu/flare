@@ -1,0 +1,9 @@
+Flare has a new panel with two parts. The list of updates is at the left, and the details of the selected update show at the right.
+The list puts the updates in groups by reason, such as "Used in real attacks", with the most urgent group first.
+You can search the updates, and each action of the panel has a key.
+"Keep open in a window" in the more menu holds the panel in a window. "Back to the menu bar" closes that window.
+The status of Flare shows in the panel. It replaces the Health tab of Settings.
+Settings now shows in the panel and stays until you press "Done".
+The About tab has a link to the homepage.
+The app has new colors and type, in dark and in light.
+Bug fixes
