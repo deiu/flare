@@ -94,6 +94,20 @@ struct AboutTab: View {
                 UpdatesGroup(model: update)
             }
             SettingsGroup {
+                LabeledContent("Homepage") {
+                    // The link opens the homepage in the person's browser;
+                    // the app itself sends nothing. The help shows the
+                    // address before the click.
+                    Link(destination: Self.homepage) {
+                        Text(Self.homepageWords)
+                            .font(Theme.font(.label, .medium))
+                            .foregroundStyle(Theme.accent)
+                            .hoverFill(.link, outset: 6, outsetY: 3)
+                    }
+                    .buttonStyle(.plain)
+                    .help(Self.homepage.absoluteString)
+                    .fixedSize()
+                }
                 LabeledContent("Made by Andrei Sambra") {
                     // A mailto link opens the person's mail app; the app
                     // itself sends nothing. The help shows the address
@@ -120,6 +134,13 @@ struct AboutTab: View {
             }
         }
     }
+
+    /// The words of the homepage link: the address with no scheme.
+    static let homepageWords = "flarescan.dev"
+
+    /// The homepage of Flare. It is a constant, so the force unwrap cannot
+    /// fail.
+    static let homepage = URL(string: "https://\(homepageWords)")!
 
     /// The contact address of the author.
     static let address = "andrei.sambra@gmail.com"
