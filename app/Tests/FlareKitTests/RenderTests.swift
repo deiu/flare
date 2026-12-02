@@ -161,6 +161,10 @@ func writeTheSiteImages() async throws {
     var hero = PanelView(presenter: presenter, model: PanelModel(), now: now, scanNow: {})
     hero.exists = { _ in true }
     try writeSiteImage(try await siteShot(hero, CGRect(origin: .zero, size: size)), name: "panel")
+    // The same state with the pane alone, for the top of the page on a
+    // phone: the whole panel is 780 points wide and would show there at less
+    // than half its size, too small to read.
+    try writeSiteImage(try await siteShot(hero, pane), name: "update")
 
     // The list column alone, with a heading in each tone, as `list-groups`.
     // It leaves out the edge line at the right of the column, which would

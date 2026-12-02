@@ -178,6 +178,10 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
   box-shadow: 0 28px 56px -20px rgb(0 0 0 / 0.6), 0 10px 20px -10px rgb(0 0 0 / 0.45);
 }
 .shot img { border-radius: inherit; }
+/* The top of the page gives a phone the pane alone: the whole panel would
+   show there at less than half its size. The picture element must pass the
+   round corners on to the image. */
+.shot picture { display: block; border-radius: inherit; }
 /* The top edge of the panel catches the light of the icon above it. */
 .hero .shot::before {
   content: ""; position: absolute; z-index: 1; top: 0; left: 14%; right: 14%; height: 1px;
