@@ -138,9 +138,22 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
 .hero .lead { margin-top: 24px; max-width: 27em; }
 .hero .act { margin-top: 28px; }
 .hero .fine { margin-top: 18px; }
-/* The icon stands above the popover, as the menu bar icon does on the Mac. */
+/* The icon stands above the panel, as the menu bar icon does on the Mac. */
 .show { display: grid; justify-items: center; width: fit-content; max-width: 100%; }
 .hero .lamp { margin-bottom: 14px; }
+/* The panel of the hero is 780 px wide, too wide for the rail, and it is
+   only readable at about 0.85 of its size or more. So the hero stacks the
+   words above the panel until the page has room for a column of words of
+   380 px next to a panel of 668 px or more, from a window of 1160 px; the
+   rail of the other parts stays as it is. */
+@media (min-width: 880px) {
+  .hero .split { grid-template-columns: minmax(0, 1fr); }
+  .hero .split > .show { justify-self: start; }
+}
+@media (min-width: 1160px) {
+  .hero .split { grid-template-columns: minmax(380px, 1fr) minmax(0, 780px); }
+  .hero .split > .show { justify-self: end; }
+}
 
 /* The icon is the main light of the page: a soft glow behind it, with its
    center on the ember of the icon. The part of agent access has a weaker
@@ -159,13 +172,13 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
 
 /* A picture of the app. The owner asked for no box around the pictures, so
    a picture has no frame and no line around it: the box is only as large as
-   the picture, with the round corners of a popover and a soft shadow. */
+   the picture, with the round corners of the panel and a soft shadow. */
 .shot {
   position: relative; width: fit-content; max-width: 100%; border-radius: 14px;
   box-shadow: 0 28px 56px -20px rgb(0 0 0 / 0.6), 0 10px 20px -10px rgb(0 0 0 / 0.45);
 }
 .shot img { border-radius: inherit; }
-/* The top edge of the popover catches the light of the icon above it. */
+/* The top edge of the panel catches the light of the icon above it. */
 .hero .shot::before {
   content: ""; position: absolute; z-index: 1; top: 0; left: 14%; right: 14%; height: 1px;
   background: linear-gradient(90deg, transparent, var(--ember), transparent); opacity: 0.55;
@@ -177,7 +190,6 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
   -webkit-mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent);
   mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent);
 }
-.shot.cut.short { --fade: 56px; }
 
 /* What Flare checks: three short blocks under a hairline each. From a wide
    window the third block starts where the rail of the pictures starts. */
@@ -225,7 +237,7 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
 .feature.spot { position: relative; isolation: isolate; z-index: -1; }
 .feature.spot p { color: var(--soft); }
 /* Under the words, the picture starts at the left edge and is at most
-   480 px wide, so min(50%, 240px) is its middle across. 170 px above its
+   476 px wide, so min(50%, 238px) is its middle across. 182 px above its
    bottom is its middle at full size; a smaller picture has the light a
    little higher, which does not show. */
 .feature.spot::before {
@@ -234,7 +246,7 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
      still clear at the edges of the picture, about a third of the way out.
      The steps follow 0.32 × (1 − r)³: the curve reaches zero with no bend,
      so the eye sees no edge where the light ends. */
-  width: 1400px; height: 1400px; left: min(50%, 240px); bottom: 170px; transform: translate(-50%, 50%);
+  width: 1400px; height: 1400px; left: min(50%, 238px); bottom: 182px; transform: translate(-50%, 50%);
   background: radial-gradient(closest-side,
     rgb(255 150 60 / 0.32), rgb(247 142 56 / 0.249) 8%, rgb(238 134 53 / 0.19) 16%,
     rgb(230 126 49 / 0.14) 24%, rgb(221 117 45 / 0.101) 32%, rgb(213 109 42 / 0.069) 40%,
@@ -242,7 +254,7 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
     rgb(179 77 27 / 0.007) 72%, rgb(171 68 23 / 0.003) 80%, rgb(163 60 20 / 0.001) 88%,
     transparent 96%);
 }
-/* The top edge of the picture catches the light, as the popover of the
+/* The top edge of the picture catches the light, as the panel of the
    hero catches the light of the icon. */
 .feature.spot .shot::before {
   content: ""; position: absolute; z-index: 1; top: 0; left: 12%; right: 12%; height: 1px;
@@ -332,7 +344,7 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
   .js .reveal.shown { opacity: 1; transform: none; }
 
   /* The one moment of the page: the words come in line by line, the icon
-     lights up, and the popover opens downward from it, as on the Mac. */
+     lights up, and the panel opens downward from it, as on the Mac. */
   .js .hero .lead.reveal { transition-delay: 0.07s; }
   .js .hero .act.reveal { transition-delay: 0.14s; }
   .js .hero .fine.reveal { transition-delay: 0.21s; }

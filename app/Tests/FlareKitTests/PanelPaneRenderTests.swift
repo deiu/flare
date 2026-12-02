@@ -553,6 +553,20 @@ private func partlyFields() -> [String: Any] {
     await press.value
 }
 
+/// siteCheckFixedPanel is the panel of the `check-fixed` render, for the
+/// picture of the homepage (`writeTheSiteImages`): the browser with seven
+/// flaws after a check whose scan wrote its done row, so the pane says
+/// "Fixed".
+@MainActor
+func siteCheckFixedPanel() async throws -> PanelView {
+    let rig = try CheckRig([sevenFlaws(), notesThing()], select: "app|browser")
+    let fixed = try paneOutput(
+        [notesThing()], generated: checkedAt, extra: ["done": [doneRow("app|browser", name: "Example Browser")]])
+    let checks = try await rig.check("app|browser", result: .output(fixed))
+    #expect(checks.held?.outcome == .fixed)
+    return rig.view(checks: checks)
+}
+
 // The results of "Check again" (Part B rows 19 to 22): "Fixed" with "Next"
 // and no reason box or fix (`#fixed`), the red box of the flaws that remain
 // with "and N more", not fixed, the calm box of doubt, could not check, left

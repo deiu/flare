@@ -96,9 +96,9 @@ func theMenuIconRenders(state: IconState, name: String) throws {
 // drawn with test data, never with the owner's scan, and written to
 // site/images/ of the repo, which `make site-images` commits to the working
 // tree. The test is off in a normal run, so `swift test` never writes into
-// the repo. Until stage 4 of the plan of the two-part panel it writes only
-// agent.png (B17): the pictures of the old popover went with it, and the
-// homepage keeps its committed pictures until the new ones are drawn.
+// the repo. Each picture is a state of a panel render test, drawn dark at
+// scale 2, and cut from the panel by code, so one run writes every picture
+// of the app on the page and no such picture is cut by hand.
 private let siteImagesEnabled = ProcessInfo.processInfo.environment["FLARE_WRITE_SITE_IMAGES"] == "1"
 
 /// writeSiteImage writes a picture as PNG to site/images/<name>.png of the
@@ -114,32 +114,84 @@ private func writeSiteImage(_ image: CGImage, name: String, filePath: String = #
     print("site image: \(name).png \(image.width)x\(image.height)")
 }
 
+/// siteShot draws `rect` of `view`, held at the size of the panel in the
+/// dark scheme, at scale 2.
+@MainActor
+private func siteShot(_ view: some View, _ rect: CGRect) async throws -> CGImage {
+    let host = await HostedPanel(view, scheme: .dark)
+    return try #require(try await host.image(of: rect).cgImage)
+}
+
+/// contentBottom gives the lowest row of `image`, in points from its top,
+/// whose pixels differ from the ground of the pane, so a crop can end under
+/// the last content of a view whose height depends on its words. The
+/// ground is read in the bottom left corner, which the views of the pane
+/// leave empty.
+private func contentBottom(_ image: CGImage) throws -> CGFloat {
+    let rep = NSBitmapImageRep(cgImage: image)
+    let ground = try #require(rep.colorAt(x: 4, y: rep.pixelsHigh - 4))
+    for y in stride(from: rep.pixelsHigh - 1, through: 0, by: -1) {
+        for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+            guard let c = rep.colorAt(x: x, y: y) else { continue }
+            let diff = abs(c.redComponent - ground.redComponent) + abs(c.greenComponent - ground.greenComponent)
+                + abs(c.blueComponent - ground.blueComponent)
+            if diff > 0.06 { return CGFloat(y + 1) / 2 }
+        }
+    }
+    return 0
+}
+
 @MainActor
 @Test(.enabled(if: siteImagesEnabled))
 func writeTheSiteImages() async throws {
-    // The Agent tab with access on.
-    let runner = FakeSettingsRunner(stored: [])
-    runner.access = true
-    runner.accessSince = fakeEnableTime
-    // The setup of one agent, so that the picture holds whole elements and no cut text.
-    runner.setup = .success(try agentSetupFixture())
-    let model = AgentModel(
-        runner: runner, confirmer: FakeConfirmer(true),
-        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"),
-        claudeDesktop: FakeClaudeDesktop(file: URL(filePath: "/x/Flare.mcpb"), app: URL(filePath: "/x/Claude.app")))
-    await model.load()
-    model.choice = .claudeCode
-    // The width of the old Settings window, so the picture of the homepage
-    // keeps its size now that the tab takes the width of the pane (R838).
-    let hosting = NSHostingView(
-        rootView: AgentTab(model: model, question: PaneAccessQuestion()).frame(width: 480)
-            .environment(\.colorScheme, .dark))
-    hosting.frame.size = hosting.fittingSize
-    hosting.layoutSubtreeIfNeeded()
-    let rep = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
-    hosting.cacheDisplay(in: hosting.bounds, to: rep)
-    let agent = try #require(rep.cgImage)
-    // The window is taller than its content; the crop sits below the last line.
-    let agentTop = try #require(agent.cropping(to: CGRect(x: 0, y: 0, width: agent.width, height: min(agent.height, 680))))
-    try writeSiteImage(agentTop, name: "agent")
+    let size = Theme.panelSize
+    let pane = PanelRegion.pane.rect(in: size)
+    // The pane above its action bar: the bar holds only the button of the
+    // pane, which the page does not need, and a cut there ends in the fade
+    // of the page (`.shot.cut`).
+    let paneAboveBar = CGRect(x: pane.minX, y: 0, width: pane.width, height: size.height - ActionBar.height)
+
+    // The hero: the whole panel on the Urgent tab, with the first update in
+    // the pane ("Do this first"), as `panel-slice`. It has no "Update" pill,
+    // because an update of Flare itself is not what the page shows.
+    let slice = try sliceOutput()
+    let presenter = Presenter()
+    let now = slice.generated.addingTimeInterval(120)
+    presenter.apply(.output(slice), now: now)
+    var hero = PanelView(presenter: presenter, model: PanelModel(), now: now, scanNow: {})
+    hero.exists = { _ in true }
+    try writeSiteImage(try await siteShot(hero, CGRect(origin: .zero, size: size)), name: "panel")
+
+    // The list column alone, with a heading in each tone, as `list-groups`.
+    // It leaves out the edge line at the right of the column, which would
+    // read as a frame on the page.
+    let list = CGRect(x: 0, y: 0, width: Theme.listWidth - 1, height: size.height)
+    try writeSiteImage(try await siteShot(try siteListPanel(), list), name: "list")
+
+    // The pane of a repo with its fix plan, as `panel-plan`. The plan is
+    // longer than the pane, so the page fades the cut (`.shot.cut`).
+    try writeSiteImage(try await siteShot(try sitePlanPanel(), paneAboveBar), name: "plan")
+
+    // Settings on Agent Access with access on and the setup of Claude Code.
+    // The tab is shorter than the pane, so the crop ends under its last line,
+    // with the margin of the pane below it.
+    let agentPane = try await siteShot(try await siteAgentPanel(), paneAboveBar)
+    let agentHeight = min(paneAboveBar.height, (try contentBottom(agentPane) + 24).rounded(.up))
+    let agent = try #require(agentPane.cropping(to: CGRect(x: 0, y: 0, width: agentPane.width, height: Int(agentHeight * 2))))
+    try writeSiteImage(agent, name: "agent")
+
+    // The pane of an update after "Check again" with the result "Fixed", as
+    // `check-fixed`: the header, the result and the first three fixed flaws.
+    // The crop ends just above the hairline under the third flaw, so no line
+    // of text is cut.
+    let check = CGRect(x: pane.minX, y: 0, width: pane.width, height: 350)
+    let checkImage = try await siteShot(try await siteCheckFixedPanel(), check)
+    // The height is a fixed number, so a row that changes its height can
+    // move a line of text into the cut. The writer then stops, and the
+    // number gets a new value.
+    let lastPoints = CGRect(x: 0, y: check.height - 4, width: check.width, height: 4)
+    try #require(
+        bandSpread(NSBitmapImageRep(cgImage: checkImage), lastPoints) < 0.02,
+        "check.png: the cut goes through content; give the crop a new height")
+    try writeSiteImage(checkImage, name: "check")
 }

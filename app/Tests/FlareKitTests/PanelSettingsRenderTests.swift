@@ -21,7 +21,9 @@ private struct SettingsRig {
     let parts: SettingsParts
     let agent: AgentModel
 
-    init(tab: SettingsTab) async throws {
+    /// `agentAccess` turns agent access on in the fake engine, with the
+    /// setup lines of the fixture, as the homepage picture shows the tab.
+    init(tab: SettingsTab, agentAccess: Bool = false) async throws {
         (presenter, now) = try healthPresenter("clean")
         let store = DictStore()
         SummaryTime(hour: 18, minute: 30).save(to: store)
@@ -30,7 +32,11 @@ private struct SettingsRig {
         let login = LoginModel(
             control: FakeLoginControl(.off), app: URL(filePath: "/tmp/build/Flare.app"), applicationFolders: [])
         let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/Documents/Projects"])
-        runner.setup = .success(exampleAgentSetup)
+        runner.setup = .success(agentAccess ? try agentSetupFixture() : exampleAgentSetup)
+        if agentAccess {
+            runner.access = true
+            runner.accessSince = fakeEnableTime
+        }
         let engine = URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine")
         let folders = FoldersModel(runner: runner, picker: FakeFolderPicker([]), engine: engine, scanNow: {})
         await folders.load()
@@ -48,6 +54,16 @@ private struct SettingsRig {
         view.exists = { _ in true }
         return view
     }
+}
+
+/// siteAgentPanel is the panel with Settings open on Agent Access, with
+/// access on and the setup of Claude Code, for the picture of the homepage
+/// (`writeTheSiteImages`).
+@MainActor
+func siteAgentPanel() async throws -> PanelView {
+    let rig = try await SettingsRig(tab: .agent, agentAccess: true)
+    rig.agent.choice = .claudeCode
+    return rig.view
 }
 
 /// The name of a tab in the names of the pictures.

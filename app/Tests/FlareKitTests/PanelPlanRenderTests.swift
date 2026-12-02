@@ -213,6 +213,19 @@ private func renderPlan(
     start: PlanPaneStart? = nil, size: CGSize = Theme.panelSize, ignore: IgnoreController? = nil,
     checks: CheckController? = nil
 ) async throws -> Thing {
+    let (view, thing) = try planPanel(
+        repo, chooser: chooser, claude: claude, start: start, ignore: ignore, checks: checks)
+    try await renderPanel(view, name: name, size: size)
+    return thing
+}
+
+/// planPanel builds the panel of `renderPlan` without drawing it, so the
+/// homepage picture of a plan (`sitePlanPanel`) shows the same state.
+@MainActor
+private func planPanel(
+    _ repo: [String: Any], chooser: EditorChooser? = nil, claude: EditorApp? = claudeDesktop,
+    start: PlanPaneStart? = nil, ignore: IgnoreController? = nil, checks: CheckController? = nil
+) throws -> (view: some View, thing: Thing) {
     let body: [String: Any] = [
         "schema": 4, "generated": "2026-11-28T09:39:00Z", "texts": planTexts, "things": [firstUpdate(), repo],
     ]
@@ -228,8 +241,15 @@ private func renderPlan(
         presenter: presenter, model: model, now: now, scanNow: {}, chooser: chooser, findClaude: { claude },
         ignore: ignore, checks: checks)
     view.exists = { _ in true }
-    try await renderPanel(view.environment(\.planPaneStart, start), name: name, size: size)
-    return thing
+    return (view.environment(\.planPaneStart, start), thing)
+}
+
+/// sitePlanPanel is the panel of the `plan` render, for the picture of the
+/// homepage (`writeTheSiteImages`): a repo with a plan of two folders, the
+/// remove step open.
+@MainActor
+func sitePlanPanel() throws -> some View {
+    try planPanel(planRepo([rootFolder(), deployFolder()])).view
 }
 
 // A repo with a plan of two folders, as the prototype's #repo: the first

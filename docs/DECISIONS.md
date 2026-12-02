@@ -7,7 +7,7 @@ This file holds only the high-level decisions and the state of the work. The ful
 - **Pipeline (Go):** built, with a golden set, a publish check and a round trip test through the engine.
 - **Feed hosting:** built and live. The feed workflow (`.github/workflows/feed.yml`) is the one writer of the public feed since the handover of 2026-11-10. It runs two times a day and uploads to the R2 bucket behind `https://feed.flarescan.dev/`. The Docker feed service of the second Mac is stopped and is the fallback (`deploy/ci/README.md`). Owner's checks that are left: `docs/QA.md` sections 4f (part B), 4i and 4n.
 - **Engine (Go):** built: sync, scan, match, alerts, the fix plan of a repo, the Docker images group, the MCP server for agents. Harness layers 2 and 3 passed with no open difference on 2026-11-05. Owner's checks that are left: `docs/QA.md` sections 3 (steps 7 and 8) and 4.
-- **App (Swift):** the two-part panel replaces the popover since 2026-11-29, and its three stages are built. Settings shows in the pane of the panel (section 3). All of it waits for the owner's live checks: `docs/QA.md` sections 4bt, 4bu, 4bv, 4bw, 4bx, 4by and 4bz. A build of `main` shows the new panel, so do not release `main` until these checks have no open point. Many older sections of `docs/QA.md` (4b to 4bs) wait too; read a step that names the popover, the card or the detail view as a check of the same data in the pane.
+- **App (Swift):** the two-part panel replaces the popover since 2026-11-29, and its three stages are built. Settings shows in the pane of the panel (section 3). The owner did the live checks of the panel (`docs/QA.md` sections 4bt to 4bz) and said on 2026-12-02 that they have no open point, so `main` is for a release. Older sections of `docs/QA.md` (4b to 4bs) name the popover, the card or the detail view: read such a step as a check of the same data in the pane.
 - **Releases:** built. Flare 0.1.0 and 0.1.1 are live, and the update from 0.1.0 to 0.1.1 proved the updater (2026-11-18). The homepage is live at `https://flarescan.dev`. Not started: the Intel build.
 - **Harness:** built: the test harness (three layers) and the agent dry run.
 
@@ -86,7 +86,7 @@ This file holds only the high-level decisions and the state of the work. The ful
 ### Releases
 
 - 2026-11-16: updates come through Sparkle, and only a release build checks for them. A release starts only on the owner's request in the task: the owner types `/release`, or asks an agent for a release, and the owner's "go" comes before any upload (2026-12-02; `docs/RELEASES.md`).
-- The homepage is `site/`, dark only, with no version number (2026-11-18). Its pictures still show the old interface; new ones come last, after the owner's live checks of the panel (2026-11-29).
+- The homepage is `site/`, dark only, with no version number (2026-11-18). Its pictures show the two-part panel (owner, 2026-12-02). They go out with the push of the first release that has the panel, so that the page and the download agree.
 
 ### How agents work in this repo
 

@@ -6,10 +6,11 @@ Run it from the repo root with Pillow, through uv:
 
 The image is 1200 x 630 pixels, the size that Open Graph and X expect for a
 large link preview. It uses the ground color and the text colors of
-site/style.css, the master of the app icon and a part of the popover picture
-of the homepage. Chat apps crop the edges of a preview, so the words and the
-panel stay inside a margin of 70 pixels. It writes site/images/share.png and
-site/images/apple-touch-icon.png (ruling R753).
+site/style.css, the master of the app icon and the top of the list column
+of the homepage (site/images/list.png). Chat apps crop the edges of a
+preview, so the words and the panel stay inside a margin of 70 pixels. It
+writes site/images/share.png and site/images/apple-touch-icon.png (ruling
+R753).
 """
 from PIL import Image, ImageDraw, ImageFont
 
@@ -44,14 +45,15 @@ def wrap(draw, text, f, width):
 img = Image.new("RGB", (W, H), GROUND)
 d = ImageDraw.Draw(img)
 
-# The popover on the right, cut at the bottom of a rounded panel.
-pop = Image.open("site/images/popover.png").convert("RGB")
-px, py, pw, ph = 720, 76, 410, 478
-pop = pop.resize((pw, round(pop.height * pw / pop.width)), Image.LANCZOS)
-pop = pop.crop((0, 0, pw, ph))
-mask = Image.new("L", pop.size, 0)
+# The top of the list column on the right, in a rounded panel. The panel
+# ends in the gap under the "node 26" row, so no row or heading is cut.
+column = Image.open("site/images/list.png").convert("RGB")
+px, py, pw, ph = 720, 93, 410, 444
+column = column.resize((pw, round(column.height * pw / column.width)), Image.LANCZOS)
+column = column.crop((0, 0, pw, ph))
+mask = Image.new("L", column.size, 0)
 ImageDraw.Draw(mask).rounded_rectangle((0, 0, pw - 1, ph - 1), 28, fill=255)
-img.paste(pop, (px, py), mask)
+img.paste(column, (px, py), mask)
 d.rounded_rectangle((px, py, px + pw - 1, py + ph - 1), 28, outline=BORDER, width=2)
 
 # The icon, the headline and the sub line on the left.

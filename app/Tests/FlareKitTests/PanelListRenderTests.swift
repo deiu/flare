@@ -92,6 +92,15 @@ private func shown(_ output: ScanOutput) -> (Presenter, Date) {
     return (presenter, now)
 }
 
+/// siteListPanel is the panel of the `list-groups` render, for the picture
+/// of the list column on the homepage (`writeTheSiteImages`): a heading in
+/// each tone and the Docker row.
+@MainActor
+func siteListPanel() throws -> PanelView {
+    let (presenter, now) = shown(try listOutput(try groupThings()))
+    return panel(presenter, now: now)
+}
+
 // Every heading tone, the Docker row and the "Not sure" group: red for the
 // threats, apricot for the critical flaws, calm for the rest (O7, B6).
 @MainActor
