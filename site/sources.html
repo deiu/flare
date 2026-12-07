@@ -49,7 +49,7 @@
 <li><code>npm</code>, <code>pypi</code>, <code>go</code>, <code>crates.io</code>, <code>maven</code>, <code>rubygems</code>, <code>packagist*</code>, <code>vscode</code>: records that OSV.dev collects. Each record keeps the license of the database that it comes from, and the prefix of its ID names that database: <code>GHSA-</code> GitHub Advisory Database, <code>PYSEC-</code> PyPA Advisory Database, <code>GO-</code> Go Vulnerability Database, <code>OSV-</code> OSS-Fuzz, <code>RUSTSEC-</code> RustSec Advisory Database, <code>MAL-</code> OpenSSF Malicious Packages, <code>DRUPAL-</code> Drupal Advisory Database. The <code>packagist*</code> family also holds the shard <code>packagist-https---packages.drupal.org-8</code>, whose records are the <code>DRUPAL-</code> records of the Drupal Advisory Database (MIT).</li>
 <li><code>homebrew</code>: Homebrew Advisory Database.</li>
 <li><code>flare-runtime</code>: Node.js Security Working Group, Node.js Release Index and CVE List.</li>
-<li><code>flare-macapp</code> and <code>flare-browser-extension</code>: CVE List.</li>
+<li><code>flare-macapp</code> and <code>flare-browser-extension</code>: CVE List and Visual Studio Code releases.</li>
 <li><code>flare-apple-os</code>: SOFA.</li>
 <li><code>kev</code>: CISA KEV Catalog, SOFA (the notes that attackers use a flaw in Apple software) and Chrome Releases blog.</li>
 <li><code>epss</code> and <code>epss-debian</code>, <code>epss-alpine</code>: EPSS.</li>
@@ -169,13 +169,18 @@
 </ul>
 <h3>CVE List</h3>
 <ul>
-<li>Flare takes: the CVE records of Mac apps, runtimes and browser extensions that the Flare mapping names, with the CVSS scores of the CNA.</li>
+<li>Flare takes: the CVE records of Mac apps, runtimes and browser extensions that the Flare mapping names, with the CVSS scores of the CNA. Flare works out some fixed versions from the date of a record and the maker&#39;s release dates.</li>
 <li>License: CVE Program Terms of Use, <a href="https://www.cve.org/Legal/TermsOfUse">https://www.cve.org/Legal/TermsOfUse</a></li>
 <li>Copyright: Copyright © 1999-2026, The MITRE Corporation</li>
 <li><p>The license text of the CVE Program Terms of Use:</p><p>CVE Usage: MITRE hereby grants you a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense, and distribute Common Vulnerabilities and Exposures (CVE®). Any copy you make for such purposes is authorized provided that you reproduce MITRE&#39;s copyright designation and this license in any such copy.</p><p>DISCLAIMERS: ALL DOCUMENTS AND THE INFORMATION CONTAINED THEREIN PROVIDED BY MITRE ARE PROVIDED ON AN &#34;AS IS&#34; BASIS AND THE CONTRIBUTOR, THE ORGANIZATION HE/SHE REPRESENTS OR IS SPONSORED BY (IF ANY), THE MITRE CORPORATION, ITS BOARD OF TRUSTEES, OFFICERS, AGENTS, AND EMPLOYEES, DISCLAIM ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION THEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</p></li>
 <li>Credit: CVE List of the CVE Program, <a href="https://github.com/CVEProject/cvelistV5">https://github.com/CVEProject/cvelistV5</a></li>
 <li>CVE is a trademark of The MITRE Corporation.</li>
 <li>Flare converts and changes this data; the original is at <a href="https://github.com/CVEProject/cvelistV5">https://github.com/CVEProject/cvelistV5</a></li>
+</ul>
+<h3>Visual Studio Code releases</h3>
+<ul>
+<li>Flare takes: only the version numbers and the dates of the published releases, to work out a fixed version for a CVE record that gives none.</li>
+<li>Credit: Visual Studio Code releases, <a href="https://github.com/microsoft/vscode/releases">https://github.com/microsoft/vscode/releases</a></li>
 </ul>
 <h3>NVD</h3>
 <ul>

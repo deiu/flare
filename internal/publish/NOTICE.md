@@ -33,7 +33,8 @@ example `ubuntu-24.04-lts`, `ubuntu-pro-18.04-lts` or `alpine-v3.20`.
 - `homebrew`: Homebrew Advisory Database.
 - `flare-runtime`: Node.js Security Working Group, Node.js Release Index and
   CVE List.
-- `flare-macapp` and `flare-browser-extension`: CVE List.
+- `flare-macapp` and `flare-browser-extension`: CVE List and Visual Studio
+  Code releases.
 - `flare-apple-os`: SOFA.
 - `kev`: CISA KEV Catalog, SOFA (the notes that attackers use a flaw in
   Apple software) and Chrome Releases blog.
@@ -207,7 +208,9 @@ name). A CVE that no record in the feed names has no EPSS or severity row.
 ### CVE List
 
 - Flare takes: the CVE records of Mac apps, runtimes and browser extensions
-  that the Flare mapping names, with the CVSS scores of the CNA.
+  that the Flare mapping names, with the CVSS scores of the CNA. Flare works
+  out some fixed versions from the date of a record and the maker's release
+  dates.
 - License: CVE Program Terms of Use, https://www.cve.org/Legal/TermsOfUse
 - Copyright: Copyright © 1999-2026, The MITRE Corporation
 - The license text of the CVE Program Terms of Use:
@@ -232,6 +235,12 @@ name). A CVE that no record in the feed names has no EPSS or severity row.
 - CVE is a trademark of The MITRE Corporation.
 - Flare converts and changes this data; the original is at
   https://github.com/CVEProject/cvelistV5
+
+### Visual Studio Code releases
+
+- Flare takes: only the version numbers and the dates of the published
+  releases, to work out a fixed version for a CVE record that gives none.
+- Credit: Visual Studio Code releases, https://github.com/microsoft/vscode/releases
 
 ### NVD
 

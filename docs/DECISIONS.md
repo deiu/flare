@@ -64,6 +64,7 @@ This file holds only the high-level decisions and the state of the work. The ful
 - The app has three tabs: Urgent, High and Low (2026-11-10). The person can put a whole update aside with "Ignore". Flare never hides open flaws by itself (2026-11-23).
 - A certain critical flaw of a dev dependency is High, with no alert (2026-11-12).
 - A host browser (Arc, Zen) matches through the browser engine that it ships, and its findings stay "not sure" (2026-11-05).
+- A CVE List record with no usable version gets a fixed version from the maker's release dates: Microsoft's `lessThan: "publication"`, and a record of the maker's own CNA one year after its date. Such a match is always "not sure" (owner, 2026-12-07).
 - Stored data has a bound. The marks of the person survive every cleanup (2026-11-05).
 - Harness layer 3 (the owner's Mac and repos) stays on each Mac. The owner checks only the "Flare only, certain" differences (2026-11-04).
 

@@ -11,7 +11,10 @@ requirement: >
   the source rates as not mattering, the pipeline leaves out of the feed
   (Debian's kernel records and its `unimportant` entries, owner,
   2026-11-09), and `NOTICE.md` names each such filter, so the rule is
-  written down once for every Mac. A real flaw that has no fix yet is not
+  written down once for every Mac. A record from the maker's own CNA that
+  names no version counts as fixed in the first release of the maker that
+  came out at least a year after the record (owner, 2026-12-07); a bound
+  worked out from dates is never certain. A real flaw that has no fix yet is not
   noise. It stays, but it never
   interrupts the person, and it says what the person can do: wait, change
   the base image, or limit its use.

@@ -16,7 +16,8 @@ struct DataSource: Hashable, Sendable {
     let takes: String
     /// The license and its link. It is nil for Debian and EPSS, because the
     /// owner chose to show no license for them (2026-11-07), and for the
-    /// Chrome Releases blog, from which Flare takes only facts.
+    /// Chrome Releases blog and the Visual Studio Code releases, from which
+    /// Flare takes only facts.
     let license: String?
     /// The credit line, with the address of the original data.
     let credit: String
@@ -113,6 +114,11 @@ enum DataSources {
             takes: "CVE records of Mac apps, runtimes and browser extensions, with CVSS scores",
             license: "CVE Program Terms of Use, https://www.cve.org/Legal/TermsOfUse; Copyright © 1999-2026, The MITRE Corporation",
             credit: "CVE List of the CVE Program, https://github.com/CVEProject/cvelistV5. CVE is a trademark of The MITRE Corporation."),
+        DataSource(
+            name: "Visual Studio Code releases",
+            takes: "Only the version numbers and dates of the releases, to work out a fixed version for a CVE record that gives none",
+            license: nil,
+            credit: "Visual Studio Code releases, https://github.com/microsoft/vscode/releases"),
         DataSource(
             name: "NVD",
             takes: "The CVSS vector of the NVD, as published, for CVEs whose CNA gave no score; Flare computes its own severity level from it",
