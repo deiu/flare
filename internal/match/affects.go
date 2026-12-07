@@ -9,8 +9,8 @@ package match
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
-	"strings"
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/version"
@@ -68,14 +68,19 @@ func Affects(ecosystem string, a feed.Affected, installed string) (bool, error) 
 		}
 		c, err := version.Compare(ecosystem, installed, v)
 		if err != nil {
-			// A listed value that is not a version of the ecosystem, such
+			// A listed value that cannot be compared with installed, such
 			// as the Git name "ciflow/slow/a837609" in a PyPI record of
-			// torch, can be the installed version only as the same text.
-			// installed compares, so two different strings are two
-			// different versions: the value proves no hit and no doubt,
-			// and the ranges give the answer (design 2026-12-07, goal 2).
-			if strings.TrimPrefix(v, "v") == strings.TrimPrefix(installed, "v") {
+			// torch, proves no hit and no doubt when it is clearly another
+			// version: it has no version core, or a core other than the
+			// one of installed. With the same core it may be installed
+			// written another way ("7.1.9-88375" for "7.1.9 (88375)",
+			// "V3.31.15"), so it keeps its doubt (design 2026-12-07,
+			// goal 2, and its review).
+			if trimV(v) == trimV(installed) {
 				return true, nil
+			}
+			if core := versionCore(v); core != "" && core == versionCore(installed) {
+				note(err)
 			}
 			continue
 		}
@@ -125,15 +130,16 @@ func inRange(ecosystem string, r feed.Range, installed string) (bool, error) {
 	if len(r.Events) == 0 {
 		return false, fmt.Errorf("range has no events: %w", version.ErrNotComparable)
 	}
-	// A date in any event says that the range counts another version line
-	// of the product, such as a CLI build or a fix on the maker's servers,
-	// when the installed version does not start with a year. The range then
+	// A date in any event of a Mac app's range says that the range counts
+	// another version line of the product, such as a CLI build or a fix on
+	// the maker's servers, when the installed version does not start with
+	// a year (dateOfOtherLine says why only a Mac app). The range then
 	// says nothing about installed, so it is a miss before any compare: read
 	// as a version, the date would be far above installed and look like a
 	// hit or a doubt (design 2026-12-07, goal 1).
 	for _, e := range r.Events {
 		for _, v := range []string{e.Introduced, e.Fixed, e.LastAffected, e.Limit} {
-			if dateOfOtherLine(v, installed) {
+			if dateOfOtherLine(ecosystem, v, installed) {
 				return false, nil
 			}
 		}
@@ -465,4 +471,20 @@ func compareEvents(ecosystem string, a, b feed.Event) (int, error) {
 		return 0, err
 	}
 	return version.Compare(ecosystem, va, vb)
+}
+
+// versionCore returns the leading dotted number of v after a "v" or "V"
+// ("7.1.9" of "7.1.9-88375"), or "" when v does not start with one.
+func versionCore(v string) string {
+	return coreText.FindString(trimV(v))
+}
+
+var coreText = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*`)
+
+// trimV removes one leading "v" or "V".
+func trimV(v string) string {
+	if v != "" && (v[0] == 'v' || v[0] == 'V') {
+		return v[1:]
+	}
+	return v
 }

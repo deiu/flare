@@ -16,12 +16,12 @@ requirement: >
   came out at least a year after the record (owner, 2026-12-07); a bound
   worked out from dates is never certain. A record value that is not a
   version of the installed line is evidence that the value is not about it:
-  a calendar date in a range, against an installed version that does not
-  start with a year, and a listed value that is not a version and differs
-  from the installed version as text (owner, 2026-12-07). A real flaw that has no fix yet is not
-  noise. It stays, but it never
-  interrupts the person, and it says what the person can do: wait, change
-  the base image, or limit its use.
+  a calendar date in a range of a Mac app, against an installed version
+  that does not start with a year, and a listed value that is not a version
+  and has another leading version number than the installed version, or
+  none (owner, 2026-12-07). A real flaw that has no fix yet is not noise.
+  It stays, but it never interrupts the person, and it says what the person
+  can do: wait, change the base image, or limit its use.
 purpose: >
   The person sees only what matters and what they can act on, and nothing
   real is hidden by a guess (owner, 2026-11-09: "we need to filter out all

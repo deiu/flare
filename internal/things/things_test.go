@@ -271,7 +271,7 @@ func TestAllHomebrewIsOneThingWithOneCommand(t *testing.T) {
 	}
 }
 
-func TestTheMainActionOfARepoOrHomebrewWhoseMostUrgentFindingHasNoFix(t *testing.T) {
+func TestARepoLeadsWithTheNoFixActionAndHomebrewWithItsUpgrade(t *testing.T) {
 	const repo = "/r/app"
 	bump := action(finding.ActionBumpDependency)
 	noFix := action(finding.ActionRemoveOrMitigate)
@@ -316,6 +316,13 @@ func TestTheMainActionOfARepoOrHomebrewWhoseMostUrgentFindingHasNoFix(t *testing
 			}
 			if th.Effort.Code != tt.wantEffort {
 				t.Errorf("effort = %q, want %q", th.Effort.Code, tt.wantEffort)
+			}
+			// An upgrade that leads over an unknown fix says that it leaves
+			// a package unfixed, so an agent that runs the one command does
+			// not stop before the urgent flaw (review of 2026-12-07).
+			leftStep := slices.Contains(th.Action.Steps, UpgradeLeavesAnUnknownFix)
+			if wantLeft := tt.wantNext == finding.ActionCheckAdvisory; leftStep != wantLeft {
+				t.Errorf("main action steps %q: the step on the package left unfixed is there %v, want %v", th.Action.Steps, leftStep, wantLeft)
 			}
 			// The upgrade names only the products that it fixes.
 			for _, a := range th.Actions {

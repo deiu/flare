@@ -904,3 +904,29 @@ func TestAFixTargetThatStillHasAFlawNamesIt(t *testing.T) {
 		t.Errorf("a target of another fix changed the fix: %+v", f.Fix)
 	}
 }
+
+// TestAFixThatIsADateOfAnotherLineLeavesTheFixUnknown: a record that lists
+// the installed version and names only a date as its fix proves the flaw, but
+// the date is the fix of another version line (design 2026-12-07), so it
+// proves nothing about a fix for this one. "No fix exists" would send the
+// person to remove an app that an update may fix (review of 2026-12-07).
+func TestAFixThatIsADateOfAnotherLineLeavesTheFixUnknown(t *testing.T) {
+	cursor := inventory.Component{
+		Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: "cursor", Version: "3.31.15",
+		Location: inventory.Location{Path: "/Applications/Cursor.app"}, App: &inventory.AppInfo{},
+	}
+	m := match.Match{
+		Component: cursor,
+		Record:    feed.Record{ID: "CVE-2026-0201", Kind: feed.KindVuln},
+		Affected: feed.Affected{
+			Ecosystem: feed.EcoMacApp, Package: "cursor", Versions: []string{"3.31.15"},
+			Ranges: []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "0"}, {Fixed: "2025.09.17"}}}},
+			Action: feed.Action{Type: ActionUpdateApp, FixedVersions: []string{"2025.09.17"}},
+		},
+		Version: cursor.Version, Confidence: match.Certain,
+	}
+	fix := FixOf(m)
+	if fix.NoFix || !fix.Unknown {
+		t.Errorf("fix = %+v, want an unknown fix, not a proven no fix", fix)
+	}
+}

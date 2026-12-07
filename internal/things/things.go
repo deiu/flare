@@ -483,8 +483,20 @@ func makeThing(id string, fs []finding.Finding, now time.Time) Thing {
 		}
 	}
 	t.Actions = []finding.Action{}
-	if combined != nil && (hasFix(top.Action) || kind == KindHomebrew && top.Action.Type == finding.ActionCheckAdvisory) {
+	if combined != nil && hasFix(top.Action) {
 		t.Action = *combined
+	} else if combined != nil && kind == KindHomebrew && top.Action.Type == finding.ActionCheckAdvisory {
+		// The upgrade fixes other findings now, so it leads (design
+		// 2026-12-07, goal 3), but it leaves the most urgent one: the
+		// step says so, as BrewNoCommandStep does for a name left out, so
+		// that the card does not look fixed by the one command and an
+		// agent does not stop after it (review of 2026-12-07).
+		lead := *combined
+		lead.Steps = append(slices.Clone(lead.Steps), UpgradeLeavesAnUnknownFix)
+		t.Action = lead
+		// The lead is the combined action with one more step, so the
+		// combined action is not listed a second time.
+		combined = nil
 	}
 	for _, a := range []*finding.Action{&t.Action, combined} {
 		if a != nil && !slices.ContainsFunc(t.Actions, func(b finding.Action) bool { return sameAction(*a, b) }) {
@@ -842,6 +854,11 @@ func brewAction(fs []finding.Finding) (finding.Action, bool) {
 		Steps:   steps,
 	}, true
 }
+
+// UpgradeLeavesAnUnknownFix is the step of a Homebrew upgrade that leads a
+// thing whose most urgent finding has an unknown fix. It names no package,
+// as BrewNoCommandStep names none.
+const UpgradeLeavesAnUnknownFix = "This command does not fix every package: Flare knows no fixed version for at least one of them. Read its advisory below."
 
 // hasFix reports whether an action fixes its finding by an update. A
 // malicious package is removed, remove_or_mitigate means that no fix exists,

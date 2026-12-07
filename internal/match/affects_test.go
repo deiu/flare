@@ -317,3 +317,45 @@ func TestAListedValueThatIsNotAVersionMatchesOnlyAsText(t *testing.T) {
 		})
 	}
 }
+
+// In a package ecosystem an event value is a published version of the same
+// package, so a date there is a move to calendar versions, not another line:
+// an install from before the move is still affected (review of 2026-12-07).
+// The date rule is only for a Mac app, whose CVE List record can name a CLI
+// build or a server fix by its date.
+func TestADateBoundOfAPackageIsAVersion(t *testing.T) {
+	for _, eco := range []string{"PyPI", "npm"} {
+		t.Run(eco, func(t *testing.T) {
+			a := feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed("2024.10.15"))}}
+			got, err := Affects(eco, a, "1.4.0")
+			if err != nil || !got {
+				t.Errorf("Affects = %v, %v; want a hit", got, err)
+			}
+		})
+	}
+}
+
+// A listed value that does not compare but has the version core of the
+// installed version may be that version written another way ("7.1.9-88375"
+// for "7.1.9 (88375)", "V3.31.15"), so it is a hit or a doubt, never a clean
+// miss; only a value with another core, or none, is a different version
+// (review of 2026-12-07).
+func TestAListedValueWithTheCoreOfTheInstalledVersionIsNeverACleanMiss(t *testing.T) {
+	tests := []struct{ name, listed, installed string }{
+		{"a build in another form", "7.1.9-88375", "7.1.9 (88375)"},
+		{"a capital V", "V3.31.15", "3.31.15"},
+		{"a release suffix", "3.31.15-1", "3.31.15"},
+		{"a build suffix", "3.31.15+1", "3.31.15"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := version.Compare(feed.EcoMacApp, tt.installed, tt.listed); err == nil {
+				t.Skipf("%q compares with %q, so the row tests nothing", tt.listed, tt.installed)
+			}
+			got, err := Affects(feed.EcoMacApp, feed.Affected{Versions: []string{tt.listed}}, tt.installed)
+			if !got && !errors.Is(err, version.ErrNotComparable) {
+				t.Errorf("Affects = %v, %v; want a hit or the doubt of a value that cannot be compared", got, err)
+			}
+		})
+	}
+}

@@ -192,6 +192,11 @@ func FixOf(m match.Match) match.Fix {
 			fix = match.Fix{Unknown: true, LastAffected: x}
 		} else if fixUnknown(m) {
 			fix = match.Fix{Unknown: true}
+		} else if match.NamesFixOfOtherLine(fixEcosystem(c), m.Version, m.Affected.Action.FixedVersions) {
+			// A date of another version line was the only fix the record
+			// named: it proves nothing about a fix of this line (design
+			// 2026-12-07, and its review).
+			fix = match.Fix{Unknown: true}
 		}
 	}
 	// The match step checked the fix against every record of the package

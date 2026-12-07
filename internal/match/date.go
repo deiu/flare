@@ -1,5 +1,7 @@
 package match
 
+import "github.com/deiu/flare/internal/feed"
+
 // isDateValue reports whether s, a whole event value of a record, is a
 // calendar date: YYYY.MM.DD, YYYY-MM-DD or YYYY/MM/DD, which a non-digit and
 // more text may follow (the Cursor CLI build "2025.09.17-25b418f"), or
@@ -48,10 +50,27 @@ func startsWithYear(v string) bool {
 }
 
 // dateOfOtherLine reports whether the event value f is a date that cannot be
-// a version of the line of installed: f is a date and installed does not
-// start with a year.
-func dateOfOtherLine(f, installed string) bool {
-	return isDateValue(f) && !startsWithYear(installed)
+// a version of the line of installed: f is a date, installed does not start
+// with a year, and the record is of a Mac app. Only a Mac app's CVE List
+// record names a CLI build or a server fix by its date. In a package
+// ecosystem an event value is a published version of the same package, so a
+// date there means that the package moved to calendar versions, and an
+// install from before the move is still affected (review of 2026-12-07).
+func dateOfOtherLine(ecosystem, f, installed string) bool {
+	return ecosystem == feed.EcoMacApp && isDateValue(f) && !startsWithYear(installed)
+}
+
+// NamesFixOfOtherLine reports whether a fixed version of the list is a date
+// of another version line for installed. Such a date says nothing about a fix
+// of this line, so a finding whose only fixed versions are such dates has an
+// unknown fix, not a proven "no fix".
+func NamesFixOfOtherLine(ecosystem, installed string, fixed []string) bool {
+	for _, f := range fixed {
+		if dateOfOtherLine(ecosystem, eventValue(f), installed) {
+			return true
+		}
+	}
+	return false
 }
 
 func validDate(y, m, d int) bool {
