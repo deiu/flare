@@ -147,6 +147,9 @@ enum Theme {
         ArtRole(name: "bar", paint: .fill, dark: (t3, 0.30), light: (t4, 0.20)),
         ArtRole(name: "glyph", paint: .fill, dark: (t4, 1), light: (t4, 1)),
         ArtRole(name: "glyph-line", paint: .stroke, dark: (t4, 1), light: (t4, 1)),
+        // The gaps inside a logo (the edges of Chrome, the lines of the
+        // Homebrew mug) are lines in the color of the screen under them.
+        ArtRole(name: "surface-line", paint: .stroke, dark: (t1, 1), light: (ink2, 1)),
         ArtRole(name: "line", paint: .stroke, dark: (t4, 1), light: (t4, 1)),
         ArtRole(name: "deco", paint: .stroke, dark: (t3, 1), light: (t4, 0.55)),
         ArtRole(name: "deco-fill", paint: .fill, dark: (t3, 1), light: (t4, 0.40)),

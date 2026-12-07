@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="180 120 1176 690" width="1176" height="690">
 <style id="palette">
-.disc{fill:#8C929D;fill-opacity:.12}.surface{fill:#FFFFFF}.shade{fill:#8C929D;fill-opacity:.1}.tile{fill:#8C929D;fill-opacity:.16}.bar{fill:#8C929D;fill-opacity:.2}.glyph{fill:#8C929D}.glyph-line{stroke:#8C929D}.line{stroke:#8C929D}.deco{stroke:#8C929D;stroke-opacity:.55}.deco-fill{fill:#8C929D;fill-opacity:.4}.spark{stroke:#186B3A;stroke-opacity:.6}
-@media (prefers-color-scheme: dark){.disc{fill:#8B93A2;fill-opacity:.3}.surface{fill:#ECEEF3}.shade{fill:#8B93A2;fill-opacity:.16}.tile{fill:#8B93A2;fill-opacity:.24}.bar{fill:#8B93A2;fill-opacity:.3}.glyph{fill:#5D6472}.glyph-line{stroke:#5D6472}.line{stroke:#5D6472}.deco{stroke:#8B93A2;stroke-opacity:1}.deco-fill{fill:#8B93A2;fill-opacity:1}.spark{stroke:#86D3A0;stroke-opacity:1}}
+.disc{fill:#8C929D;fill-opacity:.12}.surface{fill:#FFFFFF}.shade{fill:#8C929D;fill-opacity:.1}.tile{fill:#8C929D;fill-opacity:.16}.bar{fill:#8C929D;fill-opacity:.2}.glyph{fill:#8C929D}.glyph-line{stroke:#8C929D}.surface-line{stroke:#FFFFFF}.line{stroke:#8C929D}.deco{stroke:#8C929D;stroke-opacity:.55}.deco-fill{fill:#8C929D;fill-opacity:.4}.spark{stroke:#186B3A;stroke-opacity:.6}
+@media (prefers-color-scheme: dark){.disc{fill:#8B93A2;fill-opacity:.3}.surface{fill:#ECEEF3}.shade{fill:#8B93A2;fill-opacity:.16}.tile{fill:#8B93A2;fill-opacity:.24}.bar{fill:#8B93A2;fill-opacity:.3}.glyph{fill:#5D6472}.glyph-line{stroke:#5D6472}.surface-line{stroke:#ECEEF3}.line{stroke:#5D6472}.deco{stroke:#8B93A2;stroke-opacity:1}.deco-fill{fill:#8B93A2;fill-opacity:1}.spark{stroke:#86D3A0;stroke-opacity:1}}
 </style>
 <defs><clipPath id="above-ground"><rect x="0" y="0" width="1536" height="735"/></clipPath></defs>
 <circle class="disc" cx="768" cy="480" r="342" clip-path="url(#above-ground)"/>
@@ -45,13 +45,31 @@
 <rect class="tile" x="567" y="583" width="62" height="62" rx="13"/>
 <rect class="bar" x="662" y="593" width="140" height="12" rx="6"/>
 <rect class="bar" x="662" y="617" width="92" height="12" rx="6"/>
-<circle class="glyph" cx="598" cy="404" r="19"/>
-<path class="surface" d="M609 393 L601 407 L587 415 L595 401 Z"/>
-<circle class="glyph" cx="598" cy="474" r="19"/><circle class="surface" cx="598" cy="474" r="11"/><circle class="glyph" cx="598" cy="474" r="6"/>
-<path class="glyph-line" fill="none" stroke-width="5" stroke-linecap="round" d="M584 560 L598 527 L612 560 M581 551 H615"/>
-<path class="glyph" d="M598 595 L615 605 V624 L598 634 L581 624 V605 Z"/>
-<path class="surface" fill-opacity=".35" d="M598 595 L615 605 L598 615 L581 605 Z"/>
-<path class="glyph-line" fill="none" stroke-width="2" d="M598 615 V634"/>
+<circle class="glyph" cx="598" cy="404" r="21"/>
+<clipPath id="chrome-disc"><circle cx="598" cy="404" r="21"/></clipPath>
+<path class="surface-line" fill="none" stroke-width="3" stroke-linecap="butt" clip-path="url(#chrome-disc)" d="M598.0 394.5 L577.1 394.5"/>
+<path class="surface-line" fill="none" stroke-width="3" stroke-linecap="butt" clip-path="url(#chrome-disc)" d="M606.2 408.8 L616.7 390.6"/>
+<path class="surface-line" fill="none" stroke-width="3" stroke-linecap="butt" clip-path="url(#chrome-disc)" d="M589.8 408.8 L600.2 426.9"/>
+<circle class="surface" cx="598" cy="404" r="12.0"/><circle class="glyph" cx="598" cy="404" r="9.0"/>
+<path class="glyph" d="M575 475 H612 C613 470 617 468 621 469 C619 472 620 475 622 476 C618 478 615 478 613 480 C607 490 596 493 589 493 C579 493 574 486 575 475 Z"/>
+<circle class="surface" cx="584" cy="482" r="1.8"/>
+<rect class="glyph" x="578.0" y="466.1" width="5.6" height="5.6" rx="0.8"/>
+<rect class="glyph" x="584.9" y="466.1" width="5.6" height="5.6" rx="0.8"/>
+<rect class="glyph" x="591.8" y="466.1" width="5.6" height="5.6" rx="0.8"/>
+<rect class="glyph" x="598.7" y="466.1" width="5.6" height="5.6" rx="0.8"/>
+<rect class="glyph" x="605.6" y="466.1" width="5.6" height="5.6" rx="0.8"/>
+<rect class="glyph" x="584.9" y="459.2" width="5.6" height="5.6" rx="0.8"/>
+<rect class="glyph" x="591.8" y="459.2" width="5.6" height="5.6" rx="0.8"/>
+<rect class="glyph" x="598.7" y="459.2" width="5.6" height="5.6" rx="0.8"/>
+<rect class="glyph" x="598.7" y="452.3" width="5.6" height="5.6" rx="0.8"/>
+<path class="glyph" stroke-linejoin="round" d="M611 523 L592 541 L583 534 L578 536.5 V551.5 L583 554 L592 547 L611 565 L618 561.5 V526.5 Z"/>
+<path class="surface" d="M611 535 L600 544 L611 553 Z"/>
+<path class="surface" d="M583 539.5 L588.5 544 L583 548.5 Z"/>
+<path class="glyph-line" fill="none" stroke-width="4.5" stroke-linejoin="round" d="M605 615 H609 a5 5 0 0 1 5 5 V623 a5 5 0 0 1 -5 5 H605"/>
+<path class="glyph" d="M585 611 H607 V630 a5 5 0 0 1 -5 5 H590 a5 5 0 0 1 -5 -5 Z"/>
+<path class="glyph" d="M584.7 613.0 A4.8 4.8 0 0 1 589.1 604.8 A5.6 5.6 0 0 1 598.4 602.6 A5.2 5.2 0 0 1 606.4 605.4 A4.4 4.4 0 0 1 609.6 613.0 Z"/>
+<path class="surface-line" fill="none" stroke-width="2.6" stroke-linecap="round" d="M586 614.5 H606"/>
+<path class="surface-line" fill="none" stroke-width="2.4" stroke-linecap="round" d="M592 620 V629 M599 620 V629"/>
 <path class="surface" d="M978 370 C1030 393 1068 401 1098 405 V472 C1098 560 1044 610 978 640 C912 610 858 560 858 472 V405 C888 401 926 393 978 370 Z"/><path class="shade" d="M978 370 C1030 393 1068 401 1098 405 V472 C1098 560 1044 610 978 640 Z"/>
 <path class="line" fill="none" stroke-width="5" stroke-linejoin="round" d="M978 370 C1030 393 1068 401 1098 405 V472 C1098 560 1044 610 978 640 C912 610 858 560 858 472 V405 C888 401 926 393 978 370 Z"/>
 <path class="glyph-line" fill="none" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" d="M931 500 L965 534 L1033 466"/>
