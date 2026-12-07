@@ -283,6 +283,7 @@ func newWorld(t *testing.T) *world {
 			EOL:                w.srv.URL + "/eol",
 			NVD:                w.srv.URL + "/nvd",
 			ChromeReleases:     w.srv.URL + "/chromerel.xml",
+			GitHubAPI:          w.srv.URL + "/github",
 		},
 	}
 	if err := feed.GenerateKeyFiles(w.cfg.SigningKey, w.cfg.SigningKey+".pub"); err != nil {

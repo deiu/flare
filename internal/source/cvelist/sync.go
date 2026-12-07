@@ -14,6 +14,7 @@ package cvelist
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -73,7 +74,10 @@ func (*cveSource) Name() string { return sourceName }
 // reach the feed in the same run, so one raise covers both. Version 3 is the
 // upper bound read from the words "before V" and "prior to V" (ruling R649).
 // Version 4 adds the Chrome milestone bound "before Blink M<N>" (ruling R708).
-const converterVersion = 4
+// Version 5 reads "All versions prior to V" and "V and earlier", and gives
+// a fixed version from the maker's release dates to lessThan "publication"
+// and to the maker's records with no version (design 2026-12-07).
+const converterVersion = 5
 
 // extra is the JSON kept in State.Extra.
 type extra struct {
@@ -82,6 +86,14 @@ type extra struct {
 	// ConverterVersion is 0 in a state written before the field existed,
 	// which converter reads as version 1.
 	ConverterVersion int `json:"converter_version,omitempty"`
+	// ReleaseDates is the last good release list of each product with a
+	// date rule. It is kept so that a failed fetch does not drop it.
+	ReleaseDates ReleaseDates `json:"release_dates,omitempty"`
+	// Waiting holds the raw records that a date rule applied to but no
+	// release bounded yet, by CVE ID. They are converted again when the
+	// release list changes, because a new release of the product is not a
+	// change of the record, so no delta brings them back.
+	Waiting map[string]json.RawMessage `json:"waiting,omitempty"`
 }
 
 // converter is the version of the conversion rules that wrote the state.
@@ -125,6 +137,7 @@ type result struct {
 	res   Result
 	bad   bool
 	warns []string
+	raw   []byte // the record, only when res.Waiting
 }
 
 type run struct {
@@ -139,6 +152,9 @@ type run struct {
 
 	sevs            []store.CVESeverity
 	platformSkipped int // affected entries dropped for not naming macOS
+
+	dates   ReleaseDates               // given to every Convert of the run
+	waiting map[string]json.RawMessage // the Waiting of the state, kept up to date by apply
 }
 
 // Sync runs a full or an incremental sync.
@@ -159,13 +175,21 @@ func (s *cveSource) Sync(ctx context.Context, env *source.Env) (source.Stats, er
 	}
 	var old extra
 	extraOK := json.Unmarshal([]byte(st.Extra), &old) == nil && old.BaselineDate != ""
+	r.dates = r.fetchReleaseDates(ctx, env.Mapping.DateRules(), old.ReleaseDates)
 	mode := "incremental"
 	if env.Full || st.Cursor == "" || !extraOK || old.MappingHash != env.Mapping.Hash() ||
 		old.converter() != converterVersion || st.Cursor < releases[0].Tag {
 		mode = "full"
+		// A full run converts every record with the new dates, so the
+		// waiting list starts again from what it finds.
+		r.waiting = map[string]json.RawMessage{}
 		err = r.full(ctx, st, old, extraOK, releases)
 	} else {
-		err = r.incremental(ctx, st, releases)
+		r.waiting = map[string]json.RawMessage{}
+		for id, raw := range old.Waiting {
+			r.waiting[id] = raw
+		}
+		err = r.incremental(ctx, st, old, releases)
 	}
 	if err != nil {
 		return r.stats, fmt.Errorf("%s: %w", sourceName, err)
@@ -312,19 +336,57 @@ func (r *run) full(ctx context.Context, old store.State, oldExtra extra, oldExtr
 		}
 		r.stats.Deletes += n
 	}
-	ex, err := json.Marshal(extra{BaselineDate: baseDate, MappingHash: r.env.Mapping.Hash(), ConverterVersion: converterVersion})
+	ex, err := r.extraJSON(baseDate)
 	if err != nil {
 		return err
 	}
 	return r.env.Store.SetSourceState(sourceName, store.State{
-		ETag: old.ETag, LastModified: old.LastModified, Cursor: last, Extra: string(ex)})
+		ETag: old.ETag, LastModified: old.LastModified, Cursor: last, Extra: ex})
+}
+
+// extraJSON is the state of this run: the baseline, the mapping and
+// converter it used, and the release dates and waiting records.
+func (r *run) extraJSON(baseDate string) (string, error) {
+	ex := extra{BaselineDate: baseDate, MappingHash: r.env.Mapping.Hash(), ConverterVersion: converterVersion,
+		ReleaseDates: r.dates}
+	if len(r.waiting) > 0 {
+		ex.Waiting = r.waiting
+	}
+	b, err := json.Marshal(ex)
+	return string(b), err
+}
+
+// convertWaiting converts every waiting record again with the dates of this
+// run, as if a delta had brought it, and so removes it from the waiting list
+// once a release gives its bound.
+func (r *run) convertWaiting() error {
+	ids := make([]string, 0, len(r.waiting))
+	for id := range r.waiting {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		res := r.convert(r.waiting[id], id)
+		for _, w := range res.warns {
+			r.warn(w)
+		}
+		if err := r.apply(res, true); err != nil {
+			return err
+		}
+	}
+	return r.flushSeverities()
 }
 
 // incremental processes the deltas of every release newer than the cursor,
 // oldest first. A release whose delta asset is not attached yet ends the run
 // without an error: the cursor stays on the last release that was applied, and
 // the next run continues there.
-func (r *run) incremental(ctx context.Context, st store.State, releases []releaseInfo) error {
+//
+// When the release dates differ from the stored ones, the waiting records
+// are converted again after the deltas. The state is written on every run,
+// so that the release dates and the waiting list are kept also when no new
+// CVE List release came.
+func (r *run) incremental(ctx context.Context, st store.State, old extra, releases []releaseInfo) error {
 	var last string
 	for _, rl := range releases {
 		if rl.Tag <= st.Cursor {
@@ -340,11 +402,27 @@ func (r *run) incremental(ctx context.Context, st store.State, releases []releas
 		}
 		last = rl.Tag
 	}
-	if last == "" {
-		return nil
+	if !sameDates(old.ReleaseDates, r.dates) {
+		if err := r.convertWaiting(); err != nil {
+			return err
+		}
 	}
-	st.Cursor = last // only after the deltas up to here went through
+	if last != "" {
+		st.Cursor = last // only after the deltas up to here went through
+	}
+	ex, err := r.extraJSON(old.BaselineDate)
+	if err != nil {
+		return err
+	}
+	st.Extra = ex
 	return r.env.Store.SetSourceState(sourceName, st)
+}
+
+// sameDates reports whether two release lists hold the same releases.
+func sameDates(a, b ReleaseDates) bool {
+	ja, errA := json.Marshal(a)
+	jb, errB := json.Marshal(b)
+	return errA == nil && errB == nil && string(ja) == string(jb)
 }
 
 // downloadBaseline fetches the outer zip, extracts the inner zip to dest and
@@ -465,14 +543,27 @@ func (r *run) decode(j job) (result, error) {
 	if err != nil {
 		return result{}, fmt.Errorf("zip entry %s: %w", j.f.Name, err)
 	}
-	res, err := Convert(b, r.env.Mapping, nil)
+	return r.convert(b, j.id), nil
+}
+
+// convert converts one raw record with the release dates of the run. A
+// waiting result keeps the raw record, compacted, for the waiting list.
+func (r *run) convert(b []byte, id string) result {
+	res, err := Convert(b, r.env.Mapping, r.dates)
 	if err != nil {
-		return result{id: j.id, bad: true, warns: []string{fmt.Sprintf("bad record %s: %v", j.id, err)}}, nil
+		return result{id: id, bad: true, warns: []string{fmt.Sprintf("bad record %s: %v", id, err)}}
 	}
 	if res.CVE == "" {
-		return result{id: j.id, bad: true, warns: []string{fmt.Sprintf("bad record %s: no cveId", j.id)}}, nil
+		return result{id: id, bad: true, warns: []string{fmt.Sprintf("bad record %s: no cveId", id)}}
 	}
-	return result{id: res.CVE, res: res, warns: res.Warnings}, nil
+	out := result{id: res.CVE, res: res, warns: res.Warnings}
+	if res.Waiting {
+		var buf bytes.Buffer
+		if json.Compact(&buf, b) == nil {
+			out.raw = buf.Bytes()
+		}
+	}
+	return out
 }
 
 func (r *run) apply(res result, deletes bool) error {
@@ -481,6 +572,14 @@ func (r *run) apply(res result, deletes bool) error {
 			r.keep[res.id] = struct{}{} // keep the stored copy through the sweep
 		}
 		return nil // and keep it in an incremental run
+	}
+	if r.waiting != nil {
+		// The latest conversion of a record decides whether it waits.
+		if res.raw != nil {
+			r.waiting[res.id] = res.raw
+		} else {
+			delete(r.waiting, res.id)
+		}
 	}
 	r.sevs = append(r.sevs, res.res.Severity)
 	if len(r.sevs) >= severityBatch {

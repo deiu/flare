@@ -82,6 +82,9 @@ type SourceURLs struct {
 	EOL                string `yaml:"eol"`
 	NVD                string `yaml:"nvd"`
 	ChromeReleases     string `yaml:"chrome_releases"`
+	// GitHubAPI is the base URL of the GitHub API for the release dates of
+	// the products with a releases key in the mapping.
+	GitHubAPI string `yaml:"github_api"`
 }
 
 // Config is the full pipeline configuration.
@@ -157,6 +160,7 @@ func defaults() Config {
 			// blog posts many channel updates a week, so a note on an
 			// exploit could leave the feed before a missed run reads it.
 			ChromeReleases: "https://chromereleases.googleblog.com/feeds/posts/default?max-results=100",
+			GitHubAPI:      "https://api.github.com",
 		},
 	}
 }

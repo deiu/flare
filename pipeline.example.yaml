@@ -42,6 +42,7 @@ sources:
   eol: https://endoflife.date/api/v1/products
   nvd: https://services.nvd.nist.gov/rest/json/cves/2.0
   chrome_releases: https://chromereleases.googleblog.com/feeds/posts/default?max-results=100
+  github_api: https://api.github.com
 # Copy the published feed to a Cloudflare R2 bucket after each run (off by
 # default). The block is checked only when "enabled" is true. Never put a key
 # here: the keys are in the credentials file, and this file holds its path.

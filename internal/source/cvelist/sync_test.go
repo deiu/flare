@@ -98,6 +98,17 @@ type fakeCVE struct {
 	apiURLs  []string
 	apiAuth  []string // Authorization header of each releases request
 	dlAuth   []string // Authorization header of each download request
+	// The GitHub releases of microsoft/vscode, for the release dates.
+	ghStatus int // 0 serves the list
+	ghRels   []ghRelease
+	ghAuth   []string // Authorization header of each release dates request
+}
+
+type ghRelease struct {
+	Tag        string `json:"tag_name"`
+	Published  string `json:"published_at"`
+	Draft      bool   `json:"draft"`
+	Prerelease bool   `json:"prerelease"`
 }
 
 func newFakeCVE(t *testing.T) *fakeCVE {
@@ -113,6 +124,19 @@ func hhmm(tag string) string { return tag[15:19] }
 func (f *fakeCVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if r.URL.Path == "/repos/microsoft/vscode/releases" {
+		f.ghAuth = append(f.ghAuth, r.Header.Get("Authorization"))
+		if f.ghStatus != 0 {
+			w.WriteHeader(f.ghStatus)
+			return
+		}
+		page, per := 1, 100
+		fmt.Sscan(r.URL.Query().Get("page"), &page)
+		fmt.Sscan(r.URL.Query().Get("per_page"), &per)
+		lo, hi := min((page-1)*per, len(f.ghRels)), min(page*per, len(f.ghRels))
+		json.NewEncoder(w).Encode(append([]ghRelease{}, f.ghRels[lo:hi]...))
+		return
+	}
 	if r.URL.Path == "/releases" {
 		f.apiURLs = append(f.apiURLs, r.URL.String()+" "+r.Header.Get("Accept"))
 		f.apiAuth = append(f.apiAuth, r.Header.Get("Authorization"))
@@ -191,6 +215,9 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	f := newFakeCVE(t)
+	// One release, so that a test that is not about the release dates gets
+	// no warning for an empty list.
+	f.ghRels = []ghRelease{vscode1552}
 	db := filepath.Join(t.TempDir(), "s.db")
 	st, err := store.Open(db)
 	if err != nil {
@@ -201,7 +228,9 @@ func newHarness(t *testing.T) *harness {
 		Store: st,
 		Fetch: fetch.New(fetch.Options{Retries: -1}),
 		Cfg: config.Config{CacheDir: t.TempDir(), HTTPConcurrency: 8, Workers: 2,
-			Sources: config.SourceURLs{CVEListReleasesAPI: f.URL + "/releases"}},
+			// The test mapping gives vscode a date rule, so every sync
+			// asks for its releases: from the fake, never from GitHub.
+			Sources: config.SourceURLs{CVEListReleasesAPI: f.URL + "/releases", GitHubAPI: f.URL}},
 		Mapping: testMapping(t),
 		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Workers: 2,
@@ -774,5 +803,138 @@ func TestCVEListSendsNoTokenWhenNoneIsSet(t *testing.T) {
 		if a != "" {
 			t.Errorf("releases request carried Authorization %q with no token set, want none", a)
 		}
+	}
+}
+
+// vscodePublication is a Microsoft record for vscode with lessThan
+// "publication", published on 2021-04-13 (the shape of CVE-2021-28477).
+func vscodePublication(id string) []byte {
+	return []byte(fmt.Sprintf(`{"cveMetadata":{"cveId":%q,"state":"PUBLISHED","assignerShortName":"microsoft",
+"datePublished":"2021-04-13T19:33:45.000Z","dateUpdated":"2026-11-01T00:00:00.000Z"},
+"containers":{"cna":{"descriptions":[{"lang":"en","value":"Visual Studio Code Remote Code Execution Vulnerability"}],
+"affected":[{"vendor":"Microsoft","product":"Visual Studio Code","versions":[{"version":"1.0.0","lessThan":"publication","versionType":"custom","status":"affected"}]}]}}}`, id))
+}
+
+// fixedOf returns the fixed versions of the stored macapp record id.
+func (h *harness) fixedOf(id string) []string {
+	h.t.Helper()
+	var fixed []string
+	found := false
+	err := h.st.All(macShard, func(e feed.Entry) error {
+		if e.ID != id || e.Vuln == nil {
+			return nil
+		}
+		found = true
+		for _, a := range e.Vuln.Affected {
+			for _, r := range a.Ranges {
+				for _, ev := range r.Events {
+					if ev.Fixed != "" {
+						fixed = append(fixed, ev.Fixed)
+					}
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if !found {
+		h.t.Fatalf("no stored record %s", id)
+	}
+	return fixed
+}
+
+func (h *harness) storedExtra() extra {
+	h.t.Helper()
+	var ex extra
+	if err := json.Unmarshal([]byte(h.state().Extra), &ex); err != nil {
+		h.t.Fatal(err)
+	}
+	return ex
+}
+
+const vscodeCVE = "CVE-2021-28477"
+
+var (
+	vscode1551 = ghRelease{Tag: "1.55.1", Published: "2021-04-08T18:25:24Z"}
+	vscode1552 = ghRelease{Tag: "1.55.2", Published: "2021-04-13T17:06:06Z"}
+)
+
+func TestReleaseDatesFetchFailureKeepsTheStoredList(t *testing.T) {
+	h := newHarness(t)
+	h.f.ghRels = []ghRelease{vscode1551, vscode1552}
+	h.f.add(baseRelease(t, day1, "1400", map[string][]byte{vscodeCVE: vscodePublication(vscodeCVE)}, nil))
+	h.sync()
+	eq(t, h.fixedOf(vscodeCVE), []string{"1.55.2"})
+
+	// GitHub fails, and a new delta converts the record again: it must
+	// keep its bound from the stored list, not fall back to "not sure".
+	h.f.mu.Lock()
+	h.f.ghStatus = http.StatusInternalServerError
+	h.f.mu.Unlock()
+	h.f.add(release{tag: tag(day1, "1500"), delta: deltaZip(t, map[string][]byte{vscodeCVE: vscodePublication(vscodeCVE)})})
+	stats := h.sync()
+	if stats.Warnings == 0 {
+		t.Error("a failed release dates fetch gave no warning")
+	}
+	eq(t, h.fixedOf(vscodeCVE), []string{"1.55.2"})
+	if got := h.storedExtra().ReleaseDates["vscode"]; len(got) != 2 {
+		t.Fatalf("stored vscode releases %v, want the 2 of the first run", got)
+	}
+}
+
+func TestAWaitingRecordGetsItsBoundWhenANewReleaseComes(t *testing.T) {
+	h := newHarness(t)
+	h.f.ghRels = []ghRelease{vscode1551}
+	h.f.add(baseRelease(t, day1, "1400", map[string][]byte{vscodeCVE: vscodePublication(vscodeCVE)}, nil))
+	h.sync()
+	eq(t, h.fixedOf(vscodeCVE), nil)
+	if _, ok := h.storedExtra().Waiting[vscodeCVE]; !ok {
+		t.Fatalf("%s is not waiting after a run with no release after its date", vscodeCVE)
+	}
+
+	// No new CVE List release, so the run is incremental with no delta;
+	// the new VS Code release alone must reach the record.
+	h.f.mu.Lock()
+	h.f.ghRels = append(h.f.ghRels, vscode1552)
+	h.f.mu.Unlock()
+	h.f.reset()
+	h.sync()
+	eq(t, h.f.downloads(), nil)
+	eq(t, h.fixedOf(vscodeCVE), []string{"1.55.2"})
+	if _, ok := h.storedExtra().Waiting[vscodeCVE]; ok {
+		t.Fatalf("%s still waits after it got its bound", vscodeCVE)
+	}
+}
+
+func TestTheGitHubTokenGoesOnlyToTheGitHubAPIForReleaseDates(t *testing.T) {
+	cases := []struct {
+		name    string
+		apiHost bool // the release dates host counts as api.github.com
+		want    string
+	}{
+		{name: "the GitHub API gets the token", apiHost: true, want: "Bearer tok"},
+		{name: "another host gets no token", apiHost: false, want: ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := tokenHarness(t, "tok")
+			if c.apiHost {
+				pointAPIHostAt(t, h)
+			}
+			h.f.ghRels = []ghRelease{vscode1552}
+			h.sync()
+			h.f.mu.Lock()
+			defer h.f.mu.Unlock()
+			if len(h.f.ghAuth) == 0 {
+				t.Fatal("no release dates request was made, so the check proves nothing")
+			}
+			for _, a := range h.f.ghAuth {
+				if a != c.want {
+					t.Errorf("release dates request Authorization = %q, want %q", a, c.want)
+				}
+			}
+		})
 	}
 }

@@ -35,3 +35,12 @@ products:
       - {vendor: "Qwerty23", product: "Rocket Font"}
     version_scheme: dotted
     exact: true
+  - id: vscode
+    kind: macapp
+    name: Visual Studio Code
+    cve_products:
+      - {vendor: "Microsoft", product: "Visual Studio Code"}
+    version_scheme: dotted
+    exact: true
+    releases: github:microsoft/vscode
+    cna: microsoft
