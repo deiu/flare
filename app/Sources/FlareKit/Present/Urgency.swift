@@ -115,15 +115,22 @@ extension PendingIgnore.State {
 }
 
 extension UrgencyTab {
-    /// The title of the calm block of this tab when it has no thing (ruling
-    /// R549). The line under it is the same for every tab.
+    /// The title of the calm block of this tab when it has no thing (the
+    /// block of ruling R549). The words say only that the tab is empty, not
+    /// that things were there and left, because a new person may never have
+    /// had an update in the tab. The line under it is `emptyLine`.
     var emptyTitle: String {
         switch self {
-        case .urgent: "Nothing urgent left."
-        case .high: "Nothing left in High."
-        case .low: "Nothing left in Low."
+        case .urgent: "No urgent updates."
+        case .high: "No updates in High."
+        case .low: "No updates in Low."
         }
     }
+
+    /// The line under the title of an empty tab, the same for every tab. It
+    /// says what fills the tab, which is true whether the tab was never full
+    /// or the person fixed or ignored its updates.
+    static let emptyLine = "A new update shows here after a scan finds it."
 }
 
 /// emptyTabLink gives the tab that the calm block of an empty tab links to

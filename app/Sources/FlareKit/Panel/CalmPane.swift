@@ -2,9 +2,10 @@ import SwiftUI
 
 // The pane of an empty tab (Part B row 40; M21, R804): today's calm block with
 // its ways out, in the prototype's `.rest` look, centered in the pane. The
-// title is the tab's (`UrgencyTab.emptyTitle`), the line is today's, and the
-// rows go to the nearest tab with updates (`emptyTabLink`) and to the Ignored
-// list (`ignoredLinkCount`), as the empty tab block of the old popover did.
+// title and the line are the tab's (`UrgencyTab.emptyTitle` and
+// `UrgencyTab.emptyLine`), and the rows go to the nearest tab with updates
+// (`emptyTabLink`) and to the Ignored list (`ignoredLinkCount`), as the
+// empty tab block of the old popover did.
 // The Docker group with no entry left to show has the same block, with the
 // words of the old group view (`NoDockerEntryWords`) and the row to the
 // Ignored list, where its entries are. The states with no list (M21, R804)
@@ -25,16 +26,13 @@ struct CalmPane: View {
     let choose: (UrgencyTab) -> Void
     let openIgnored: () -> Void
 
-    /// The line under the title of an empty tab, today's words (R549).
-    static let line = "Fixed, or ignored by you."
-
     /// Makes the pane of the empty tab `tab`.
     init(
         tab: UrgencyTab, link: (tab: UrgencyTab, count: Int)?, ignored: Int?, choose: @escaping (UrgencyTab) -> Void,
         openIgnored: @escaping () -> Void
     ) {
         self.init(
-            title: tab.emptyTitle, line: Self.line, link: link, ignored: ignored, choose: choose,
+            title: tab.emptyTitle, line: UrgencyTab.emptyLine, link: link, ignored: ignored, choose: choose,
             openIgnored: openIgnored)
     }
 

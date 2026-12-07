@@ -126,6 +126,23 @@ func anEmptyTabLinksToTheNearestTabWithThings(name: String, shown: UrgencyTab, c
     #expect(emptyTabLink(from: shown, tabs: tabs) == want, "\(name)")
 }
 
+// The words of an empty tab must be true for a person who never had an
+// update in the tab: they name the tab and say that it is empty, and never
+// that updates were there and left ("left", "Fixed", "ignored"), which
+// the old words said to a new person.
+@Test(arguments: [
+    ("Urgent", UrgencyTab.urgent, "urgent"),
+    ("High", .high, "High"),
+    ("Low", .low, "Low"),
+] as [(String, UrgencyTab, String)])
+func theWordsOfAnEmptyTabClaimNoPastUpdate(name: String, tab: UrgencyTab, tabWord: String) {
+    let words = [tab.emptyTitle, UrgencyTab.emptyLine]
+    #expect(tab.emptyTitle.contains(tabWord), "\(name)")
+    for word in ["left", "fixed", "ignored"] {
+        #expect(!words.joined(separator: " ").lowercased().contains(word), "\(name): \(word)")
+    }
+}
+
 // Spec 3.4 and O2: the label over the pane is "Do this first" only for the
 // first update of the Urgent tab, because only that one is the most urgent
 // of all. Every other row has none: the tab name of the old card and its

@@ -144,7 +144,7 @@ struct ListColumn<Footer: View>: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if let empty = panelEmptyTab(tab, state: presenter.screen.state, rows: groups.flatMap(\.ids)) {
-                        ListNote(title: empty.emptyTitle, line: CalmPane.line)
+                        ListNote(title: empty.emptyTitle, line: UrgencyTab.emptyLine)
                     }
                     ForEach(groups, id: \.sign.code) { group in
                         ListHeading(title: group.title, count: group.ids.count, color: color(of: group))
@@ -559,9 +559,9 @@ private struct ListHeading: View {
 }
 
 /// ListNote is a calm block of the list (prototype `.q-empty`): the calm
-/// block of an empty tab, with the tab's title and the line of today's block
-/// (the pane shows the same block with its ways out, `CalmPane`), or the
-/// words of a search that found nothing.
+/// block of an empty tab, with the tab's title and line (the pane shows the
+/// same block with its ways out, `CalmPane`), or the words of a search that
+/// found nothing.
 private struct ListNote: View {
     let title: String
     let line: String
