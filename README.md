@@ -138,6 +138,8 @@ This builds the engine and the app into `build/Flare.app`. It prints the signing
 
 To build in an address, run `FLARE_FEED_URL=https://feed.example.org/ make app`, or put the address on the first line of `feed-url.local` in the repo folder (Git ignores it). `make notarize` needs an `https://` address, a "Developer ID Application" identity of the owner's team and the one-time `xcrun notarytool store-credentials` step of `docs/QA.md` section 4b, step 1. It uploads the app to Apple, so run it only when you mean to.
 
+A `make app` build can show the empty states of the panel on a Mac that has updates. Quit Flare first, because `open` gives no argument to an app that runs, then run `open /Applications/Flare.app --args -FlarePreview all-clear` (or `all-clear-ignored`, or `empty-tab`). This hides things only from what the app shows, for that launch; a normal launch shows the real results. A notarized or released build does not have it.
+
 Every build embeds Sparkle (`Sparkle.framework` in `Contents/Frameworks`), but only a release build checks for updates: a local build has no update keys, so it shows no update line and no update controls.
 
 ### Install

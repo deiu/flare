@@ -5,7 +5,8 @@
 # installs, copies to /Applications, launches or runs anything.
 #
 #   scripts/build-app.sh             local build: Apple Development identity,
-#                                    else ad hoc
+#                                    else ad hoc, with the empty state
+#                                    preview (FLARE_PREVIEW)
 #   scripts/build-app.sh --notarize  Developer ID build, notarized by Apple
 #                                    and stapled; it uploads the app to
 #                                    Apple's notary service
@@ -216,8 +217,19 @@ commit="$(git describe --always --dirty)"
 head_at_start="$(git rev-parse HEAD)"
 
 go build "${engine_flags[@]+"${engine_flags[@]}"}" -o bin/flare-engine ./cmd/flare-engine
-swift build -c release --package-path app
-bin_dir="$(swift build -c release --package-path app --show-bin-path)"
+# Only a local build compiles the empty state preview of the app
+# (app/Sources/Flare/LaunchPreview.swift): it hides things from the panel on
+# the owner's launch argument, so a notarized or released binary must not
+# hold that code. Every swift build call gets the same flags, or
+# --show-bin-path could name the folder of another build.
+swift_flags=()
+preview_line="off"
+if [ "$notarize" = 0 ]; then
+	swift_flags=(-Xswiftc -DFLARE_PREVIEW)
+	preview_line="on (launch argument -FlarePreview all-clear, all-clear-ignored or empty-tab)"
+fi
+swift build -c release --package-path app "${swift_flags[@]+"${swift_flags[@]}"}"
+bin_dir="$(swift build -c release --package-path app "${swift_flags[@]+"${swift_flags[@]}"}" --show-bin-path)"
 
 # A local build must never leave a stale notarized zip beside it, and no
 # build may find the entitlements file of an earlier ad hoc build.
@@ -389,6 +401,7 @@ echo "commit: $commit"
 echo "identity: $label"
 echo "feed: $feed_line"
 echo "updates: $updates"
+echo "empty state preview: $preview_line"
 if [ -n "$validation_line" ]; then
 	echo "$validation_line"
 fi

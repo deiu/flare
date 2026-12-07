@@ -16,7 +16,7 @@ Names are relative to `app/Sources/FlareKit/` unless they say otherwise. No guid
 
 | Folder | What |
 |---|---|
-| `app/Sources/Flare/` | The executable: `FlareApp.swift` (entry point, `AppModel`, `AppDelegate`, the scenes) and `SparkleUpdater.swift`. Only this target links Sparkle (2.6.4, pinned with `exact:`). It has no tests. |
+| `app/Sources/Flare/` | The executable: `FlareApp.swift` (entry point, `AppModel`, `AppDelegate`, the scenes), `SparkleUpdater.swift` and `LaunchPreview.swift` (the empty state preview of a local build). Only this target links Sparkle (2.6.4, pinned with `exact:`). It has no tests. |
 | `Model/` | The decoded engine output. |
 | `Engine/` | `EngineRunner` (runs `flare-engine`) and `Scheduler` (one scan at a time). |
 | `Watch/` | File events, the feed check, the Docker launch, the Chrome access check and its drag helper. |
@@ -48,6 +48,7 @@ Names are relative to `app/Sources/FlareKit/` unless they say otherwise. No guid
 - **Key equivalents run before the first responder.** The hidden buttons of the keys (`Present/PanelCommand.swift`, `isEnabled`) must be off where a field takes the same key.
 - **Text draws with no font smoothing.** macOS reads the setting one time in a process, so `drawTextWithoutSmoothing` runs first in `main` and in a constructor of the test bundle.
 - **Updates are on only in a release build** (an https feed URL and a public key in the bundle).
+- **Only a `make app` build has the empty state preview.** `scripts/build-app.sh` with no option compiles with `FLARE_PREVIEW`; then the launch argument `-FlarePreview all-clear`, `all-clear-ignored` or `empty-tab` hides things from what the app shows, for one launch (`app/Sources/Flare/LaunchPreview.swift`, `Present/EmptyStatePreview.swift`). It changes no data, and the ignore controller and the checks keep the real result. A notarized or released build has no code that reads the argument or calls the filter.
 - **Never edit `Views/MenuGlyphData.swift` by hand.** `scripts/extract-icons.py` writes it.
 - **Never edit `Views/AllClearArtData.swift` by hand.** `scripts/embed-art.py` writes it from `app/Resources/art/all-clear.svg`. The app replaces the style block of the drawing with the colors of `Theme.allClearArt` for the scheme of the view, because NSImage picks `prefers-color-scheme` by the appearance of the Mac.
 

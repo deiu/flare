@@ -336,3 +336,86 @@ func TestBuildAppRefusesAReleaseWithNoVersion(t *testing.T) {
 		})
 	}
 }
+
+// Only a local build compiles the empty state preview of the app, which
+// hides things on a launch argument; a notarized or released binary must not
+// hold it. The script runs in the repo with fakes first on PATH: go and swift
+// record their arguments, security gives a Developer ID identity for the
+// notarized rows, and the fake swift fails at --show-bin-path, so the script
+// stops before it removes or signs anything.
+func TestOnlyALocalBuildGetsTheEmptyStatePreview(t *testing.T) {
+	needTools(t, "plutil", "git")
+	script, err := filepath.Abs("build-app.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	log := filepath.Join(t.TempDir(), "swift.log")
+	fakes := map[string]string{
+		"go": "#!/bin/sh\nexit 0\n",
+		"swift": `#!/bin/sh
+echo "$*" >> "$SWIFT_LOG"
+case "$*" in *--show-bin-path*) exit 1 ;; esac
+exit 0
+`,
+		"security": `#!/bin/sh
+if [ "$FAKE_IDENTITY" = 1 ]; then
+	echo '  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: Test Person (9NH9RD9DM5)"'
+fi
+`,
+	}
+	for name, body := range fakes {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := []struct {
+		name        string
+		args        []string
+		wantPreview bool
+	}{
+		{"a local build", nil, true},
+		{"a notarized build", []string{"--notarize"}, false},
+		{"a release build", []string{"--release", "99.0.0"}, false},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			os.Remove(log)
+			// A local build with no identity signs ad hoc; a notarized one
+			// needs the Developer ID identity to reach the build.
+			identity := "FAKE_IDENTITY=1"
+			if r.wantPreview {
+				identity = "FAKE_IDENTITY=0"
+			}
+			env := []string{
+				"FLARE_FEED_URL=https://feed.example.test/", "SWIFT_LOG=" + log, identity,
+				// The team of release/config.json, so a team in the owner's
+				// shell cannot stop the notarized rows before the build.
+				"FLARE_TEAM_ID=9NH9RD9DM5",
+				"PATH=" + bin + ":" + os.Getenv("PATH"),
+			}
+			out, code := run(t, "..", env, "bash", append([]string{script}, r.args...)...)
+			// The fake swift fails at --show-bin-path, so the script must
+			// stop there, before it removes or signs build/Flare.app.
+			if code == 0 {
+				t.Fatalf("build-app.sh went on after the fake swift failed\n%s", out)
+			}
+			data, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatalf("swift was not called: %v\n%s", err, out)
+			}
+			calls := strings.Split(strings.TrimSpace(string(data)), "\n")
+			// The build and the --show-bin-path call, so a flag on only one
+			// of them would show.
+			if len(calls) != 2 {
+				t.Fatalf("want 2 swift calls, got %q", calls)
+			}
+			for _, call := range calls {
+				has := strings.Contains(" "+call+" ", " -Xswiftc -DFLARE_PREVIEW ")
+				if has != r.wantPreview {
+					t.Errorf("swift %q: preview flag %v, want %v", call, has, r.wantPreview)
+				}
+			}
+		})
+	}
+}

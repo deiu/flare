@@ -38,7 +38,10 @@ public struct ScanOutput: Decodable, Sendable {
     /// the reason for each. Their records may be old, so the engine counts
     /// the scan as not complete; the Health page says so.
     public let stale: [String: String]
-    public let things: [Thing]
+    /// `things` and `ignored` can be set only inside FlareKit, so that
+    /// `previewed(_:as:now:)` can make a copy with fewer things and every
+    /// other field as the engine gave it, also a field added later.
+    public internal(set) var things: [Thing]
     /// The plain sentence of each reason and not checked code in this output.
     public let texts: [String: String]
     public let notChecked: [NotCheckedEntry]
@@ -52,7 +55,7 @@ public struct ScanOutput: Decodable, Sendable {
     /// The things that the person ignored and that are not in `things`
     /// (popover redesign, R540). Empty from an engine, or a saved output,
     /// older than this field.
-    public let ignored: [IgnoredThing]
+    public internal(set) var ignored: [IgnoredThing]
     /// The Today things done and left, by place ("mac" and "code"). Empty
     /// from an output that has none.
     public let progress: [String: PlaceProgress]

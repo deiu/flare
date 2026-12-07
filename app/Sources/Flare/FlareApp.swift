@@ -608,7 +608,15 @@ final class AppModel: ObservableObject {
             dockerStarted: { eventWatch.dockerStarted() },
             sleep: { try await ContinuousClock().sleep(for: $0) })
         self.dockerLaunch = dockerLaunch
-        scheduler.onResult = { [weak scheduler, presenter, teller, blind, eventWatch, folders, dockerLaunch] result, recorded, reasons in
+        // A local build may hide things from what the app shows, on the
+        // owner's launch argument (LaunchPreview.swift). The filter runs
+        // here, where a result enters the app, so the panel and the icon
+        // see the same things; the words of a banner and of the summary come
+        // from the engine, and only their click target uses the things. The ignore
+        // controller (afterResult) and the checks keep the real result: the
+        // reconcile would take a hidden thing for one that is gone.
+        scheduler.onResult = { [weak scheduler, presenter, teller, blind, eventWatch, folders, dockerLaunch] engineResult, recorded, reasons in
+            let result = shownResult(engineResult)
             // A check does only the steps of R673: it never saves the reason
             // record, never reaches the blind or the event watch, and a
             // failed or locked one shows only in its pane.
@@ -754,7 +762,7 @@ final class AppModel: ObservableObject {
         // the watch starts after it (R595, R597).
         eventWatch.start()
         Task { [presenter, blind] in
-            let saved = await runner.last()
+            let saved = shownSaved(await runner.last())
             presenter.applySaved(saved, now: Date())
             // The saved scan tells a relaunch when the last good scan was,
             // so a Mac that was off for days does not start from nothing

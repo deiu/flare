@@ -83,6 +83,7 @@ This file holds only the high-level decisions and the state of the work. The ful
 - 2026-11-28: the interface is one panel with two parts. The list of updates is on the left, and the fix of the selected update, with its steps and commands, is on the right. It replaces the popover, the card and the detail view. The prototype `docs/design/ui/mockups-2026-11-28/` is the design record, and `docs/DESIGN.md` holds the design philosophy.
 - 2026-11-28: the status view of the panel replaces the Health tab of Settings, and "Keep open in a window" shows the panel as a normal window.
 - 2026-12-01: Settings shows in the pane of the panel, in place of a Settings window. It stays up until the person closes it ("Done").
+- 2026-12-07: a `make app` build can hide findings from what the panel shows, for one launch, on the owner's argument `-FlarePreview`, so that the owner can see the empty states. It is the one exception to `docs/conventions/hide-only-on-evidence.md`. A notarized or released build cannot do it, and the preview changes no data.
 - A fix that an agent can do has "Open in Claude", with "Copy prompt" in its menu (2026-11-25). An app has an open button in its place (2026-11-18).
 
 ### Releases
