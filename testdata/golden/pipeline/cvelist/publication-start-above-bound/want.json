@@ -1,0 +1,62 @@
+{
+  "CVE": "CVE-2020-16977",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2020-16977",
+    "CNA": {
+      "level": "high",
+      "vector": "CVSS:3.1/AV:L/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H/E:P/RL:O/RC:C",
+      "source": "cna"
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": {
+    "flare-macapp": {
+      "id": "CVE-2020-16977",
+      "modified": "2024-08-04T13:45:34.781Z",
+      "kind": "vuln",
+      "summary": "\u003cp\u003eA remote code execution vulnerability exists in Visual Studio Code when the Python extension loads a Jupyter notebook file. An attacker who successfully exploited the vulnerability could run…",
+      "severity": {
+        "level": "high",
+        "vector": "CVSS:3.1/AV:L/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H/E:P/RL:O/RC:C",
+        "source": "cna"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:macapp",
+          "package": "vscode",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "1.51.0"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "update_app",
+            "fixed_versions": [
+              "1.51.0"
+            ]
+          }
+        }
+      ],
+      "confidence_hints": [
+        "fixed_version_from_date"
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2020-16977",
+        "https://portal.msrc.microsoft.com/en-US/security-guidance/advisory/CVE-2020-16977"
+      ]
+    }
+  },
+  "Warnings": null,
+  "PlatformSkipped": 0
+}

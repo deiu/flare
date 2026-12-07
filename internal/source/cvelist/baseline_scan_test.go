@@ -57,7 +57,7 @@ func TestBaselinePlatformScan(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := Convert(b, m)
+		res, err := Convert(b, m, nil)
 		if err != nil {
 			continue
 		}

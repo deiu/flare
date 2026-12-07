@@ -1,0 +1,45 @@
+{
+  "CVE": "CVE-2019-0728",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2019-0728",
+    "CNA": {
+      "level": ""
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": {
+    "flare-macapp": {
+      "id": "CVE-2019-0728",
+      "modified": "2024-08-04T17:58:57.387Z",
+      "kind": "vuln",
+      "summary": "A remote code execution vulnerability exists in Visual Studio Code when it process environment variables after opening a project, aka 'Visual Studio Code Remote Code Execution Vulnerability'.",
+      "severity": {
+        "level": "unknown"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:macapp",
+          "package": "vscode",
+          "action": {
+            "type": "remove_or_mitigate"
+          }
+        }
+      ],
+      "confidence_hints": [
+        "no_version_range"
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2019-0728",
+        "http://www.securityfocus.com/bid/106913",
+        "https://portal.msrc.microsoft.com/en-US/security-guidance/advisory/CVE-2019-0728",
+        "http://www.openwall.com/lists/oss-security/2019/04/30/4",
+        "http://seclists.org/fulldisclosure/2019/Apr/38"
+      ]
+    }
+  },
+  "Warnings": null,
+  "PlatformSkipped": 0
+}

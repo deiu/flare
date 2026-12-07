@@ -13,6 +13,7 @@ import (
 	"github.com/deiu/flare/internal/mapping"
 	"github.com/deiu/flare/internal/severity"
 	"github.com/deiu/flare/internal/store"
+	"github.com/deiu/flare/internal/version"
 )
 
 // Severity source strings.
@@ -26,7 +27,16 @@ const (
 	hintNoVersionRange  = "no_version_range"
 	hintMappingNotExact = "mapping_not_exact"
 	hintPartialRange    = "partial_version_range"
+	// hintFixedFromDate marks a fixed version that Flare worked out from the
+	// date of the record and the maker's releases. It is never the maker's
+	// own number, so a match below it is never certain.
+	hintFixedFromDate = "fixed_version_from_date"
 )
+
+// makerMargin is how long after the date of a maker's record with no version
+// the first release counts as fixed (design 2026-12-07, goal 2). One year is
+// far more than a maker needs to ship a fix it has announced.
+const makerMargin = 365 * 24 * time.Hour
 
 const (
 	maxRefs      = 4
@@ -47,13 +57,20 @@ type Result struct {
 	// PlatformSkipped counts affected entries dropped because they name no
 	// macOS platform.
 	PlatformSkipped int
+	// Waiting is true when a date rule applied to a product but no release
+	// gave a bound yet. The sync keeps the record and converts it again when
+	// the release list grows, so that a new release reaches it without a
+	// full run of the CVE List.
+	Waiting bool `json:"Waiting,omitempty"`
 }
 
 type cveRecord struct {
 	Metadata struct {
-		ID          string `json:"cveId"`
-		State       string `json:"state"`
-		DateUpdated string `json:"dateUpdated"`
+		ID            string `json:"cveId"`
+		State         string `json:"state"`
+		DateUpdated   string `json:"dateUpdated"`
+		DatePublished string `json:"datePublished"`
+		Assigner      string `json:"assignerShortName"`
 	} `json:"cveMetadata"`
 	Containers struct {
 		CNA cnaContainer   `json:"cna"`
@@ -100,8 +117,10 @@ type versionEntry struct {
 }
 
 // Convert turns one CVE JSON 5.x record into its severities and the feed
-// records for the products in m. Malformed JSON returns an error.
-func Convert(raw []byte, m *mapping.Mapping) (Result, error) {
+// records for the products in m. dates holds the release dates of the
+// products with a date rule in m; nil gives no date bound. Malformed JSON
+// returns an error.
+func Convert(raw []byte, m *mapping.Mapping, dates ReleaseDates) (Result, error) {
 	var rec cveRecord
 	if err := json.Unmarshal(raw, &rec); err != nil {
 		return Result{}, fmt.Errorf("cvelist: parse record: %w", err)
@@ -123,7 +142,15 @@ func Convert(raw []byte, m *mapping.Mapping) (Result, error) {
 		break
 	}
 
-	hits := matchProducts(rec, m, id, &res.Warnings, &res.PlatformSkipped)
+	dc := dateContext{m: m, dates: dates, assigner: rec.Metadata.Assigner}
+	dc.cut, dc.cutOK = publishedDay(rec.Metadata.DatePublished)
+	hits := matchProducts(rec, m, dc, id, &res.Warnings, &res.PlatformSkipped)
+	for _, h := range hits {
+		h.makerBound(dc)
+		if h.waiting {
+			res.Waiting = true
+		}
+	}
 	if len(hits) == 0 {
 		return res, nil
 	}
@@ -161,6 +188,11 @@ func Convert(raw []byte, m *mapping.Mapping) (Result, error) {
 		}
 		if !h.product.Exact {
 			r.ConfidenceHints = appendUnique(r.ConfidenceHints, hintMappingNotExact)
+		}
+		if h.fromDate {
+			// The hint is on the record, so another product of the same
+			// record also matches as not sure: that only adds doubt.
+			r.ConfidenceHints = appendUnique(r.ConfidenceHints, hintFixedFromDate)
 		}
 		res.Records[shard] = r
 	}
@@ -207,6 +239,77 @@ type hit struct {
 	beforeN    int // how many such entries there were
 	beforeType string
 	affected   bool // some matched CNA entry says the product is affected
+	// pubBound is the fixed version that stands for lessThan "publication",
+	// and pubRule is true when the product has a date rule and the record a
+	// date, so that the word may be read at all.
+	pubBound string
+	pubRule  bool
+	fromDate bool // a range of the hit ends at a bound from release dates
+	waiting  bool // a date rule applied, but no release gave a bound yet
+}
+
+// dateContext is what the date rules need from the record and the mapping.
+type dateContext struct {
+	m        *mapping.Mapping
+	dates    ReleaseDates
+	assigner string
+	cut      time.Time // the UTC day of datePublished
+	cutOK    bool
+}
+
+// publishedDay returns the UTC date part of datePublished. A record without a
+// date that parses gets no date bound, so it keeps its doubt.
+func publishedDay(s string) (time.Time, bool) {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		// Some older records write the time with no zone; the CVE List
+		// times are UTC.
+		if t, err = time.Parse("2006-01-02T15:04:05.999999999", s); err != nil {
+			return time.Time{}, false
+		}
+	}
+	t = t.UTC()
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC), true
+}
+
+// newHit prepares the hit of product p, with the bound of the word
+// "publication" (design 2026-12-07, goal 1): the first release on or after
+// the date of the record. There is no margin, because Microsoft's word means
+// the fix that came out with the advisory.
+func newHit(p feed.Product, dc dateContext) *hit {
+	h := &hit{product: p}
+	if _, ok := dc.m.DateRule(p.ID); !ok || !dc.cutOK {
+		return h
+	}
+	h.pubRule = true
+	h.pubBound, _ = boundAfter(mapping.Ecosystem(p.Kind), dc.dates[p.ID], dc.cut)
+	return h
+}
+
+// makerBound gives a product with no range and no version a bound from the
+// dates when the record comes from the maker's own CNA (design 2026-12-07,
+// goal 2, and docs/conventions/hide-only-on-evidence.md): the first release
+// at least makerMargin after the date of the record. A record of another
+// CNA, or one that gives the product any range or version, keeps its data.
+func (h *hit) makerBound(dc dateContext) {
+	if len(h.ranges) > 0 || len(h.versions) > 0 || !dc.cutOK {
+		return
+	}
+	rule, ok := dc.m.DateRule(h.product.ID)
+	if !ok || rule.CNA == "" || !strings.EqualFold(rule.CNA, dc.assigner) {
+		return
+	}
+	bound, ok := boundAfter(mapping.Ecosystem(h.product.Kind), dc.dates[h.product.ID], dc.cut.Add(makerMargin))
+	if !ok {
+		h.waiting = true
+		return
+	}
+	h.ranges = append(h.ranges, feed.Range{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "0"}, {Fixed: bound}}})
+	h.fixed = appendUnique(h.fixed, bound)
+	h.fromDate = true
+	// Every entry of the product was a placeholder or unusable, and the
+	// date range now covers the whole product, so no part of it is missing.
+	h.skipped = 0
 }
 
 // matchProducts matches each CNA affected entry to the mapping and merges the
@@ -215,7 +318,7 @@ type hit struct {
 // that name the same vendor and product, or from all ADP entries when the CNA
 // lists a single entry. A product is kept only if a matched entry has an
 // affected version or defaultStatus "affected".
-func matchProducts(rec cveRecord, m *mapping.Mapping, id string, warnings *[]string, platformSkipped *int) []*hit {
+func matchProducts(rec cveRecord, m *mapping.Mapping, dc dateContext, id string, warnings *[]string, platformSkipped *int) []*hit {
 	var adpEntries []affectedEntry
 	for _, adp := range rec.Containers.ADP {
 		adpEntries = append(adpEntries, adp.Affected...)
@@ -243,7 +346,7 @@ func matchProducts(rec cveRecord, m *mapping.Mapping, id string, warnings *[]str
 		}
 		h := byID[p.ID]
 		if h == nil {
-			h = &hit{product: p}
+			h = newHit(p, dc)
 			byID[p.ID] = h
 			hits = append(hits, h)
 		}
@@ -560,6 +663,16 @@ func (h *hit) addVersion(v versionEntry) string {
 	if !isPlaceholder(version, true) {
 		introduced = version
 	}
+	if lte == "" && strings.EqualFold(lt, "publication") && h.pubRule {
+		if h.pubBound == "" {
+			// No release came out on or after the date yet: the entry
+			// stays unusable (R426) until the list grows.
+			h.waiting = true
+		} else {
+			h.addPublication(v, introduced)
+			return ""
+		}
+	}
 	var end feed.Event
 	if lt != "" {
 		if isPlaceholder(lt, true) || badVersion(lt) {
@@ -579,6 +692,22 @@ func (h *hit) addVersion(v versionEntry) string {
 	}
 	h.ranges = append(h.ranges, feed.Range{Type: rangeType(v), Events: []feed.Event{{Introduced: introduced}, end}})
 	return ""
+}
+
+// addPublication adds the range of an entry whose bound is the word
+// "publication", ending at the bound from the release dates. A start that
+// does not compare below the bound (CVE-2020-16977 has "2020", the version of
+// an extension) would give an inverted range, which the engine reads as not
+// sure for every version; the start 0 is the wider, safe side.
+func (h *hit) addPublication(v versionEntry, introduced string) {
+	if introduced != "0" {
+		if c, err := version.Compare(mapping.Ecosystem(h.product.Kind), introduced, h.pubBound); err != nil || c >= 0 {
+			introduced = "0"
+		}
+	}
+	h.fixed = appendUnique(h.fixed, h.pubBound)
+	h.fromDate = true
+	h.ranges = append(h.ranges, feed.Range{Type: rangeType(v), Events: []feed.Event{{Introduced: introduced}, {Fixed: h.pubBound}}})
 }
 
 // boundText is a whole version text that only gives an upper bound in words.
@@ -656,7 +785,9 @@ func isPlaceholder(s string, zeroCounts bool) bool {
 // a bound such a word gave a fixed version that no installed version can be
 // compared with, and a fix action that named the word as the version to
 // update to. The callers check isPlaceholder first, so "n/a", "*" and
-// "unspecified" keep their own meaning.
+// "unspecified" keep their own meaning. The one exception is "publication"
+// for a product with a date rule: addVersion reads it before this check, as
+// the first release on or after the date of the record (addPublication).
 func badVersion(s string) bool {
 	if !strings.ContainsAny(s, "0123456789") {
 		return true

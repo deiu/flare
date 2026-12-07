@@ -1,0 +1,3 @@
+The Python extension entry reaches vscode through its CPE and has the start "2020" with lessThan "publication". The start is above the bound 1.51.0 (first release on or after 2020-10-16), so the range starts at 0, not an inverted range (design 2026-12-07 goal 1).
+source: the CVE List record CVE-2020-16977, https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/2020/16xxx/CVE-2020-16977.json, copied 2026-12-07.
+The releases.json holds real release dates of microsoft/vscode from the GitHub API (published_at), a subset that brackets the date of the record, copied 2026-12-07.

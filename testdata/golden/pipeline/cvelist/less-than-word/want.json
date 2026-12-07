@@ -44,5 +44,6 @@
   "Warnings": [
     "CVE-2099-21001 Microsoft/Visual Studio Code: skipped version entry \"1.0.0\": unusable lessThan publication"
   ],
-  "PlatformSkipped": 0
+  "PlatformSkipped": 0,
+  "Waiting": true
 }

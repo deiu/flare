@@ -1,0 +1,2 @@
+The record of publication-bound with a release list that ends before the date of the record (2021-04-13): no release gives a bound, so the entry gives no range, as ruling R426 says, and the result is Waiting, so that the sync converts it again when a new release comes (design 2026-12-07 goal 1).
+source: the CVE List record CVE-2021-28477, https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/2021/28xxx/CVE-2021-28477.json, copied 2026-12-07. The releases.json is the subset of real microsoft/vscode release dates of publication-bound, cut before 2021-04-13.

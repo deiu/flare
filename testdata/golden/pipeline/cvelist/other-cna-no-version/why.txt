@@ -1,0 +1,3 @@
+The same record as maker-record-no-version, but from the CNA mitre: a record that is not from the maker CNA never gets a date bound, so vscode keeps no range and the hint no_version_range (design 2026-12-07 goal 2).
+source: a copy of the CVE List record CVE-2019-0728 with assignerShortName changed by hand to mitre.
+The releases.json holds real release dates of microsoft/vscode from the GitHub API (published_at), a subset that brackets the date of the record, copied 2026-12-07.

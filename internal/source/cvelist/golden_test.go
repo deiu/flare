@@ -22,7 +22,8 @@ const goldenDir = "../../../testdata/golden/pipeline/cvelist"
 
 // TestCVEListConversionMatchesTheGoldenSet converts each upstream CVE record
 // in testdata/golden/pipeline/cvelist with the mapping built into the binary,
-// as the pipeline does, and compares the Result byte for byte with its
+// as the pipeline does, with the release dates of its releases.json when it
+// has one, and compares the Result byte for byte with its
 // want.json. A conversion error is written as {"error": true}.
 func TestCVEListConversionMatchesTheGoldenSet(t *testing.T) {
 	m, err := mapping.Parse(mappingdata.Products, "embedded products.yaml")
@@ -46,8 +47,17 @@ func TestCVEListConversionMatchesTheGoldenSet(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// A case may give the release dates of the products with a date
+			// rule; without the file, the conversion has none, as on a
+			// first run whose release fetch failed.
+			var dates ReleaseDates
+			if b, err := os.ReadFile(filepath.Join(dir, "releases.json")); err == nil {
+				if err := json.Unmarshal(b, &dates); err != nil {
+					t.Fatalf("releases.json: %v", err)
+				}
+			}
 			var gotJSON []byte
-			res, convErr := Convert(input, m)
+			res, convErr := Convert(input, m, dates)
 			if convErr != nil {
 				gotJSON, err = json.MarshalIndent(map[string]bool{"error": true}, "", "  ")
 			} else {

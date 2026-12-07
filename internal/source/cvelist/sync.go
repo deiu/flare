@@ -465,7 +465,7 @@ func (r *run) decode(j job) (result, error) {
 	if err != nil {
 		return result{}, fmt.Errorf("zip entry %s: %w", j.f.Name, err)
 	}
-	res, err := Convert(b, r.env.Mapping)
+	res, err := Convert(b, r.env.Mapping, nil)
 	if err != nil {
 		return result{id: j.id, bad: true, warns: []string{fmt.Sprintf("bad record %s: %v", j.id, err)}}, nil
 	}

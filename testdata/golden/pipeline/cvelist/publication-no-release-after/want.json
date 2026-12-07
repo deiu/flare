@@ -1,0 +1,49 @@
+{
+  "CVE": "CVE-2021-28477",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2021-28477",
+    "CNA": {
+      "level": "high",
+      "vector": "CVSS:3.1/AV:L/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C",
+      "source": "cna"
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": {
+    "flare-macapp": {
+      "id": "CVE-2021-28477",
+      "modified": "2024-08-03T21:47:31.792Z",
+      "kind": "vuln",
+      "summary": "Visual Studio Code Remote Code Execution Vulnerability",
+      "severity": {
+        "level": "high",
+        "vector": "CVSS:3.1/AV:L/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C",
+        "source": "cna"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:macapp",
+          "package": "vscode",
+          "action": {
+            "type": "remove_or_mitigate"
+          }
+        }
+      ],
+      "confidence_hints": [
+        "no_version_range"
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2021-28477",
+        "https://portal.msrc.microsoft.com/en-US/security-guidance/advisory/CVE-2021-28477"
+      ]
+    }
+  },
+  "Warnings": [
+    "CVE-2021-28477 Microsoft/Visual Studio Code: skipped version entry \"1.0.0\": unusable lessThan publication"
+  ],
+  "PlatformSkipped": 0,
+  "Waiting": true
+}

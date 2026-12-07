@@ -32,7 +32,7 @@ func fixture(t *testing.T, name string) []byte {
 
 func convertFixture(t *testing.T, name string) Result {
 	t.Helper()
-	res, err := Convert(fixture(t, name), testMapping(t))
+	res, err := Convert(fixture(t, name), testMapping(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestUnmappedKeepsSeverity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := Convert(fixture(t, "CVE-2023-46035.json"), m)
+	res, err := Convert(fixture(t, "CVE-2023-46035.json"), m, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestUnmappedKeepsSeverity(t *testing.T) {
 }
 
 func TestMalformedJSON(t *testing.T) {
-	if _, err := Convert([]byte("{not json"), testMapping(t)); err == nil {
+	if _, err := Convert([]byte("{not json"), testMapping(t), nil); err == nil {
 		t.Fatal("want error")
 	}
 }
@@ -189,7 +189,7 @@ func TestInvalidVectorWarnsAndFallsThrough(t *testing.T) {
 	cna := `{"descriptions":[{"lang":"fr","value":"bonjour"},{"lang":"en-US","value":"hello"}],
 	 "metrics":[{"cvssV3_1":{"vectorString":"garbage"},"cvssV3_0":{"vectorString":"CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}}],
 	 "affected":[{"vendor":"Google","product":"Chrome","versions":[{"version":"1.0","status":"affected"}]}]}`
-	res, err := Convert(cveDoc(cna, ""), testMapping(t))
+	res, err := Convert(cveDoc(cna, ""), testMapping(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestSkipsUnusableVersionsAndNonAffected(t *testing.T) {
 	  {"version":"2.0","status":"unaffected","lessThan":"3.0"},
 	  {"version":"4.0","lessThan":"*","status":"affected"},
 	  {"version":"all versions","status":"affected"}]}]}`
-	res, err := Convert(cveDoc(cna, ""), testMapping(t))
+	res, err := Convert(cveDoc(cna, ""), testMapping(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestTwoProductsSameShardAndOtherShard(t *testing.T) {
 	 {"vendor":"Google","product":"Chrome","versions":[{"version":"0","lessThan":"10","status":"affected","versionType":"semver"}]},
 	 {"vendor":"fnando","product":"svg_optimizer","versions":[{"version":"1.0","lessThanOrEqual":"1.5","status":"affected"}]},
 	 {"vendor":"Qwerty23","product":"Rocket Font","versions":[{"version":"2.0","status":"affected"}]}]}`
-	res, err := Convert(cveDoc(cna, ""), testMapping(t))
+	res, err := Convert(cveDoc(cna, ""), testMapping(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestSummaryIsTheFeedCutOfTheDescription(t *testing.T) {
 	long := strings.Repeat("é", 300)
 	cna := `{"descriptions":[{"lang":"en","value":"` + long + `"}],
 	 "affected":[{"vendor":"Google","product":"Chrome","versions":[{"version":"1","status":"affected"}]}]}`
-	res, err := Convert(cveDoc(cna, ""), testMapping(t))
+	res, err := Convert(cveDoc(cna, ""), testMapping(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +286,7 @@ func TestDefaultStatusRules(t *testing.T) {
 		"affected version":              {chromeCNA("unaffected", `{"version":"1.0","status":"affected"}`), true},
 	}
 	for name, c := range cases {
-		res, err := Convert(cveDoc(c.cna, ""), testMapping(t))
+		res, err := Convert(cveDoc(c.cna, ""), testMapping(t), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -294,14 +294,14 @@ func TestDefaultStatusRules(t *testing.T) {
 			t.Errorf("%s: record present = %v, want %v", name, got, c.want)
 		}
 	}
-	res, _ := Convert(cveDoc(chromeCNA("affected", ``), ""), testMapping(t))
+	res, _ := Convert(cveDoc(chromeCNA("affected", ``), ""), testMapping(t), nil)
 	if !slices.Contains(res.Records["flare-macapp"].ConfidenceHints, "no_version_range") {
 		t.Errorf("hints %v", res.Records["flare-macapp"].ConfidenceHints)
 	}
 }
 
 func TestDroppedRangeLeavesNoFixedVersion(t *testing.T) {
-	res, err := Convert(cveDoc(chromeCNA("", `{"version":">= 1.0","lessThan":"1.5","status":"affected"}`), ""), testMapping(t))
+	res, err := Convert(cveDoc(chromeCNA("", `{"version":">= 1.0","lessThan":"1.5","status":"affected"}`), ""), testMapping(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +315,7 @@ func TestDroppedRangeLeavesNoFixedVersion(t *testing.T) {
 }
 
 func TestPartialRangeHint(t *testing.T) {
-	res, err := Convert(cveDoc(chromeCNA("", `{"version":"0","lessThan":"3.2","status":"affected"},{"version":"4.0","lessThan":"*","status":"affected"}`), ""), testMapping(t))
+	res, err := Convert(cveDoc(chromeCNA("", `{"version":"0","lessThan":"3.2","status":"affected"},{"version":"4.0","lessThan":"*","status":"affected"}`), ""), testMapping(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +338,7 @@ func TestSkippedEntryKinds(t *testing.T) {
 		"wildcard": `{"version":"6.1.*","status":"affected"}`,
 		"x":        `{"version":"1.0","lessThan":"1.x","status":"affected"}`,
 	} {
-		res, err := Convert(cveDoc(chromeCNA("", `{"version":"0","lessThan":"9","status":"affected"},`+v), ""), testMapping(t))
+		res, err := Convert(cveDoc(chromeCNA("", `{"version":"0","lessThan":"9","status":"affected"},`+v), ""), testMapping(t), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -364,7 +364,7 @@ func TestAWordWithNoDigitIsNotAVersion(t *testing.T) {
 		"start word beside a real bound": `{"version":"unknown","lessThan":"1.5","status":"affected"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			res, err := Convert(cveDoc(chromeCNA("", entry), ""), testMapping(t))
+			res, err := Convert(cveDoc(chromeCNA("", entry), ""), testMapping(t), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -380,7 +380,7 @@ func TestAWordWithNoDigitIsNotAVersion(t *testing.T) {
 }
 
 func TestRangeWithRealStart(t *testing.T) {
-	res, err := Convert(cveDoc(chromeCNA("", `{"version":"1.0","lessThan":"2.0","status":"affected"}`), ""), testMapping(t))
+	res, err := Convert(cveDoc(chromeCNA("", `{"version":"1.0","lessThan":"2.0","status":"affected"}`), ""), testMapping(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestADPCPEPairing(t *testing.T) {
 	 {"vendor":"mozilla","product":"firefox","cpes":["cpe:2.3:a:mozilla:firefox:*:*:*:*:*:*:*:*"]},
 	 {"vendor":"mozilla","product":"firefox_esr","cpes":["cpe:2.3:a:mozilla:firefox_esr:*:*:*:*:*:*:*:*"]},
 	 {"vendor":"mozilla","product":"thunderbird","cpes":["cpe:2.3:a:mozilla:thunderbird:*:*:*:*:*:*:*:*"]}]}`
-	res, err := Convert(cveDoc(cna, adp), testMapping(t))
+	res, err := Convert(cveDoc(cna, adp), testMapping(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +415,7 @@ func TestVendorProductMatchBeatsADPCPE(t *testing.T) {
 	// svg-optimizer is later in the mapping than chrome, which the ADP CPE matches.
 	cna := `{"affected":[{"vendor":"fnando","product":"svg_optimizer","versions":[{"version":"0","lessThan":"5","status":"affected"}]}]}`
 	adp := `{"providerMetadata":{"shortName":"CISA-ADP"},"affected":[{"vendor":"fnando","product":"svg_optimizer","cpes":["cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*"]}]}`
-	res, err := Convert(cveDoc(cna, adp), testMapping(t))
+	res, err := Convert(cveDoc(cna, adp), testMapping(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +426,7 @@ func TestVendorProductMatchBeatsADPCPE(t *testing.T) {
 }
 
 func TestPlaceholderBesideRangeIsPartial(t *testing.T) {
-	res, err := Convert(cveDoc(chromeCNA("", `{"version":"1.0","lessThan":"2.0","status":"affected"},{"version":"*","status":"affected"}`), ""), testMapping(t))
+	res, err := Convert(cveDoc(chromeCNA("", `{"version":"1.0","lessThan":"2.0","status":"affected"},{"version":"*","status":"affected"}`), ""), testMapping(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -442,7 +442,7 @@ func TestPlaceholderBesideRangeIsPartial(t *testing.T) {
 func TestMissingDateNoWarning(t *testing.T) {
 	doc := `{"cveMetadata":{"cveId":"CVE-2099-0003","state":"PUBLISHED"},"containers":{"cna":` +
 		chromeCNA("", `{"version":"0","lessThan":"5","status":"affected"}`) + `}}`
-	res, err := Convert([]byte(doc), testMapping(t))
+	res, err := Convert([]byte(doc), testMapping(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +454,7 @@ func TestMissingDateNoWarning(t *testing.T) {
 func TestBadDateWarns(t *testing.T) {
 	doc := `{"cveMetadata":{"cveId":"CVE-2099-0002","state":"PUBLISHED","dateUpdated":"yesterday"},"containers":{"cna":` +
 		chromeCNA("", `{"version":"0","lessThan":"5","status":"affected"}`) + `}}`
-	res, err := Convert([]byte(doc), testMapping(t))
+	res, err := Convert([]byte(doc), testMapping(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +474,7 @@ func chromeWith(t *testing.T, desc, platforms, version string) Result {
 	raw := `{"cveMetadata":{"cveId":"CVE-2026-1","state":"PUBLISHED"},"containers":{"cna":{
 "descriptions":[{"lang":"en","value":"` + desc + `"}],
 "affected":[{"vendor":"Google","product":"Chrome",` + pl + `"versions":[{"version":"` + version + `","status":"affected"}]}]}}}`
-	res, err := Convert([]byte(raw), testMapping(t))
+	res, err := Convert([]byte(raw), testMapping(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -640,7 +640,7 @@ func TestAUpperBoundInWordsGivesARange(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			res, err := Convert(cveDoc(c.cna, ""), testMapping(t))
+			res, err := Convert(cveDoc(c.cna, ""), testMapping(t), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
