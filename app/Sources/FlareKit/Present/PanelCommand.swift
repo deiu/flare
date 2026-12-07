@@ -255,7 +255,7 @@ struct PanelKeyRow: Equatable {
 /// the list draws and a person can select: the results of the search when it
 /// shows a query (`search`), in their order, else the rows of the shown tab
 /// (`rows`, with a held row at its place, `panelGroups`). The Ignored list,
-/// whose rows are not selectable (B13), "Fixed lately", the dim rows of the
+/// whose rows are not selectable (B13), the all clear list, the dim rows of the
 /// first scan and a list column with no list give none, and so does a search
 /// that found nothing, so up and down never move a selection that the person
 /// cannot see.

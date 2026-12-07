@@ -130,3 +130,79 @@ func fixedLately(_ done: [DoneThing], now: Date) -> [FixedLatelyRow] {
             words: row.notRecorded ? nil : "Fixed \(checkedAgo(row.doneAt, now: now))")
     }
 }
+
+/// CheckedAreaRow is one line of "Checked" in the all clear list: an area
+/// that the last scan checked, its name, and the words under the name.
+struct CheckedAreaRow: Equatable, Identifiable {
+    let area: ScanArea
+    let name: String
+    let words: String
+    var id: ScanArea { area }
+}
+
+/// The heading of the rows of `checkedAreas`.
+let checkedAreasTitle = "Checked"
+
+/// checkedAreas gives the lines of "Checked" in the all clear list, so that
+/// a list with no fixed thing and no ignored thing still says what Flare
+/// looked at. A line shows only for an area that Flare is sure it checked
+/// (DESIGN principle 3), in the order Mac, code, Docker. Every whole-Mac
+/// scan writes a time for each area in `area_scans`, also for an area that
+/// failed or read nothing, so the time alone is no proof of a check:
+///
+/// - "Your Mac", unless the mac area failed, or one of its scanners failed
+///   as a whole (an error line "mac: apps: " and the like; a line about one
+///   input does not hide it).
+/// - "Code", only when the settings now hold at least one folder
+///   (`codeFolders`, nil before a read that worked), the code area did not
+///   fail, and the scan read code: an entry with the reason
+///   `no_code_folders` says that the last scan had no folder, also while the
+///   scan of a folder that the person just added still runs. The line gives
+///   no folder count, because the output does not say how many folders the
+///   scan read.
+/// - "Docker", only when Docker answered: the area did not fail, no entry
+///   says that Docker did not run, and no error line of the area exists.
+///   Docker gives a plain error line, and no failed area, when it cannot be
+///   reached for another reason (`scanDocker` in the engine), so an error
+///   line of the area is the only sign of that case. A line of one bad
+///   image or Dockerfile also hides the row: the list then says less, and
+///   never claims more than the scan did.
+///
+/// A "Check again" of one area moves the time of that area, but the merged
+/// output keeps the error lines of the last whole scan; the errors of the
+/// check are in `check.errors`, so they count for the area of the check.
+/// The age of each line is the time of its own area (R671). The heading
+/// says "Checked", so a line gives only the age.
+func checkedAreas(_ output: ScanOutput, codeFolders: Int?, now: Date) -> [CheckedAreaRow] {
+    let failed = Set(output.failedAreas)
+    func errors(_ area: ScanArea) -> [String] {
+        let check = output.check?.area == area ? output.check?.errors ?? [] : []
+        let prefix = area.rawValue + ": "
+        return (output.errors + check).filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+    }
+    func row(_ area: ScanArea, _ name: String) -> CheckedAreaRow {
+        CheckedAreaRow(area: area, name: name, words: checkedAgo(output.areaScans[area.rawValue] ?? output.generated, now: now))
+    }
+    let reasons = Set(output.notChecked.map(\.reason))
+    var rows: [CheckedAreaRow] = []
+    let macScanners = ["apps: ", "homebrew: ", "runtimes: ", "extensions: ", "macOS and Safari: "]
+    let macScannerFailed = errors(.mac).contains { line in macScanners.contains { line.hasPrefix($0) } }
+    if !failed.contains(ScanArea.mac.rawValue), !macScannerFailed {
+        rows.append(row(.mac, "Your Mac"))
+    }
+    if let codeFolders, codeFolders > 0, !failed.contains(ScanArea.code.rawValue),
+        !reasons.contains(noCodeFoldersReason)
+    {
+        rows.append(row(.code, "Code"))
+    }
+    if !failed.contains(ScanArea.docker.rawValue), !reasons.contains(Presenter.dockerNotRunning),
+        errors(.docker).isEmpty
+    {
+        rows.append(row(.docker, "Docker"))
+    }
+    return rows
+}
+
+/// The reason of the engine's entry for a scan with no code folder
+/// (`inventory.ReasonNoCodeFolders`).
+let noCodeFoldersReason = "no_code_folders"

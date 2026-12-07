@@ -5,7 +5,7 @@ import SwiftUI
 // search shows (Task 8), the three tabs with their counts, the progress line
 // and the groups of the shown tab, or the results of the search by tab; the
 // Ignored list with its back row; the dim rows of the first scan; the all
-// clear list with "Fixed lately"; or nothing. The status zone
+// clear list with "Checked" and "Fixed lately"; or nothing. The status zone
 // (`StatusZone`, which the `StatusZoneSlot` around the column gives) ends
 // the column in every state, and draws nothing while Flare works fine. The
 // numbers are those of style.css: a header of 50 points, a search field of
@@ -34,6 +34,10 @@ struct ListColumn<Footer: View>: View {
     /// True when the list ends with the row "Flare checks no code yet."
     /// (`showsNoCodeRow`, which the app reads).
     let noCodeFolders: Bool
+    /// The number of code folders in the settings, or nil before a read of
+    /// the settings that worked; the "Code" line of "Checked" shows only
+    /// with at least one (`checkedAreas`).
+    let codeFolders: Int?
     /// The least height of the no-code row (`noCodeRowHeight`), from the
     /// line that the status zone under it shows. The slot that draws the
     /// zone gives it, so the row and the zone read the same line.
@@ -45,8 +49,8 @@ struct ListColumn<Footer: View>: View {
     let installUpdate: () -> Void
     let scanNow: () -> Void
     let menu: PanelMenuActions
-    /// The time of the second line of "Fixed lately"; a render test fixes
-    /// it.
+    /// The time of the second lines of "Checked" and "Fixed lately"; a
+    /// render test fixes it.
     let now: Date
     /// The words of the search field.
     let query: Binding<String>
@@ -249,13 +253,30 @@ struct ListColumn<Footer: View>: View {
         }
     }
 
-    /// The all clear list (M11): "Fixed lately" with the things that a scan
-    /// found done (`fixedLately`), then "Ignored N". With no done thing the
-    /// heading does not show, because an empty heading says nothing.
+    /// The all clear list (M11): "Checked" with the areas that the last scan
+    /// checked (`checkedAreas`), "Fixed lately" with the things that a scan
+    /// found done (`fixedLately`), then "Ignored N". "Checked" comes first:
+    /// it is there in each all clear state, so the column never stands
+    /// empty, and the parts that come and go stay under it. With no done
+    /// thing the heading of "Fixed lately" does not show, because an empty
+    /// heading says nothing.
     private var allClear: some View {
         let rows = fixedLately(presenter.output?.done ?? [], now: now)
+        let checked = presenter.output.map { checkedAreas($0, codeFolders: codeFolders, now: now) } ?? []
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if !checked.isEmpty {
+                    Text(checkedAreasTitle)
+                        .font(Theme.font(.caption, .semibold))
+                        .foregroundStyle(Theme.t3)
+                        .padding(.horizontal, 8)
+                        .frame(height: 22)
+                        .padding(.top, 6)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(checked) { row in
+                        CheckedAreaLine(row: row)
+                    }
+                }
                 if !rows.isEmpty {
                     HStack(spacing: 6) {
                         Text(fixedLatelyTitle)
@@ -343,6 +364,34 @@ private struct FixedLatelyLine: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 7)
         .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// CheckedAreaLine is one line of "Checked" in the all clear list: the name
+/// of an area and the age of its check (`checkedAreas`). It is plain text
+/// and takes no press, because the list has nothing to do for a checked
+/// area; it has no glyph and no color, because all is well (DESIGN
+/// principle 7). Its name and its line keep the left edge of the "Fixed
+/// lately" heading, so the two sections read as one list.
+private struct CheckedAreaLine: View {
+    let row: CheckedAreaRow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(row.name)
+                .font(Theme.font(.body, .medium))
+                .foregroundStyle(Theme.t2)
+                .lineLimit(1)
+            Text(row.words)
+                .font(Theme.font(.caption))
+                .foregroundStyle(Theme.t3)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
         .accessibilityElement(children: .combine)
     }
 }

@@ -77,12 +77,13 @@ private func tellerWith(_ permission: NotifyPermission) async -> Teller {
 private func panel(
     _ presenter: Presenter, now: Date, model: PanelModel = PanelModel(), notice: String? = nil,
     teller: Teller? = nil, findDocker: (() -> URL?)? = nil, dockerLaunch: DockerLaunch? = nil,
-    chromeAccess: ChromeAccessCheck? = nil, update: String? = nil, noCodeFolders: Bool = false
+    chromeAccess: ChromeAccessCheck? = nil, update: String? = nil, noCodeFolders: Bool = false,
+    codeFolders: Int? = nil
 ) -> PanelView {
     var view = PanelView(
         presenter: presenter, model: model, now: now, scanNow: {}, notice: notice, teller: teller,
         findDocker: findDocker, dockerLaunch: dockerLaunch,
-        chromeAccess: chromeAccess, update: update, noCodeFolders: noCodeFolders)
+        chromeAccess: chromeAccess, update: update, noCodeFolders: noCodeFolders, codeFolders: codeFolders)
     view.exists = { _ in true }
     return view
 }
@@ -421,17 +422,19 @@ private func ignoredItems(_ count: Int) -> [[String: Any]] {
 // All clear: today's words (M21), with "Ignored N" in the list and no "up
 // to date" while the person ignores updates (R549), the words of the Mac
 // alone and the no-code row with no code folder (R746, B12), and "Fixed
-// lately" with the things that a scan found done (M11).
+// lately" with the things that a scan found done (M11). "Checked" leads
+// the list in each of them: the Mac, the code when a folder exists, and
+// Docker (`checkedAreas`).
 @MainActor
 @Test func allClearRenders() async throws {
     let (clear, now) = shown(try statusOutput([]))
     #expect(clear.screen.state == .allClear)
-    try await renderPanel(panel(clear, now: now), name: "all-clear")
+    try await renderPanel(panel(clear, now: now, codeFolders: 3), name: "all-clear")
 
     let (ignored, ignoredNow) = shown(try statusOutput([], extra: ["ignored": ignoredItems(2)]))
-    try await renderPanel(panel(ignored, now: ignoredNow), name: "all-clear-ignored")
+    try await renderPanel(panel(ignored, now: ignoredNow, codeFolders: 3), name: "all-clear-ignored")
 
-    try await renderPanel(panel(clear, now: now, noCodeFolders: true), name: "all-clear-no-code")
+    try await renderPanel(panel(clear, now: now, noCodeFolders: true, codeFolders: 0), name: "all-clear-no-code")
 
     let fixed = try statusOutput(
         [],
@@ -444,7 +447,8 @@ private func ignoredItems(_ count: Int) -> [[String: Any]] {
             "ignored": ignoredItems(3),
         ])
     let (lately, latelyNow) = shown(fixed)
-    try await renderPanel(panel(lately, now: latelyNow, update: "0.5.0"), name: "all-clear-fixed-lately")
+    try await renderPanel(
+        panel(lately, now: latelyNow, update: "0.5.0", codeFolders: 1), name: "all-clear-fixed-lately")
 }
 
 // The "Update" pill of a ready update in the header (O5), in the state of a

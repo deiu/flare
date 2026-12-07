@@ -132,3 +132,80 @@ func theAllClearWordsSpeakOfCodeOnlyWhileFlareChecksCode(
     #expect(rows.map(\.words) == ["Fixed 2 min ago", nil, "Fixed 2 hours ago"])
     #expect(fixedLately([], now: output.generated).isEmpty)
 }
+
+/// areaOutput gives an all clear output whose scan ran at `scan`, with the
+/// code area checked `codeAge` seconds later (a check of one area, R671),
+/// and the failed areas, not checked reasons and error lines of a row. A
+/// `check` gives the block of a "Check again" of that area, with its errors.
+private func areaOutput(
+    failed: [String] = [], notChecked: [String] = [], errors: [String] = [], codeAge: TimeInterval = 0,
+    check: (area: String, errors: [String])? = nil
+) throws -> ScanOutput {
+    let format = ISO8601DateFormatter()
+    var body: [String: Any] = [
+        "schema": 4, "generated": format.string(from: scan), "things": [[String: Any]](),
+        "failed_areas": failed, "errors": errors,
+        "not_checked": notChecked.map { ["kind": "image", "name": "Docker", "location": "", "reason": $0] },
+        "area_scans": [
+            "mac": format.string(from: scan), "code": format.string(from: scan.addingTimeInterval(codeAge)),
+            "docker": format.string(from: scan),
+        ],
+    ]
+    if let check {
+        body["check"] = ["area": check.area, "errors": check.errors, "not_checked": [String: String](), "feed_seq": 0]
+    }
+    return try decodeScanOutput(JSONSerialization.data(withJSONObject: body))
+}
+
+// "Checked" in the all clear list names only the areas that Flare is sure it
+// checked (DESIGN principle 3). The Mac shows unless its area or one of its
+// scanners failed as a whole. The code shows only with a known folder count
+// above zero, no failed area, and a scan that read code (no `no_code_folders`
+// entry, which the last scan gives while the scan of a first folder runs).
+// Docker shows only when Docker answered: no failed area, no entry that says
+// Docker did not run, and no error line of the area, in the last scan or in a
+// "Check again" of the area, whose errors the merged output keeps apart.
+@Test(arguments: [
+    ("all three areas", [String](), [String](), [String](), 2 as Int?, [ScanArea.mac, .code, .docker]),
+    ("no folder in the settings", [], [], [], 0, [.mac, .docker]),
+    ("settings not read yet", [], [], [], nil, [.mac, .docker]),
+    ("a folder added after a scan with none", [], ["no_code_folders"], [], 1, [.mac, .docker]),
+    ("Docker not running", [], ["docker_not_running"], [], 2, [.mac, .code]),
+    ("Docker area failed", ["docker"], [], [], 2, [.mac, .code]),
+    ("Docker could not be reached", [], [], ["docker: images: connection refused"], 2, [.mac, .code]),
+    ("an error line of the code area keeps Docker", [], [], ["code: /r/web/package-lock.json: bad"], 2,
+     [.mac, .code, .docker]),
+    ("code area failed", ["code"], [], [], 2, [.mac, .docker]),
+    ("mac area failed", ["mac"], [], [], 2, [.code, .docker]),
+    ("a Mac scanner failed as a whole", [], [], ["mac: homebrew: no Cellar"], 2, [.code, .docker]),
+    ("an error line of one Mac input keeps the Mac", [], [], ["mac: /Applications/X.app: bad plist"], 2,
+     [.mac, .code, .docker]),
+] as [(String, [String], [String], [String], Int?, [ScanArea])])
+func checkedNamesOnlyTheAreasThatFlareChecked(
+    row: String, failed: [String], notChecked: [String], errors: [String], folders: Int?, want: [ScanArea]
+) throws {
+    let output = try areaOutput(failed: failed, notChecked: notChecked, errors: errors)
+    #expect(checkedAreas(output, codeFolders: folders, now: scan).map(\.area) == want, "\(row)")
+}
+
+// A "Check again" of Docker that met an error hides the Docker line, though
+// the merged output keeps the clean error lines of the last whole scan; an
+// error of a check of another area does not hide it.
+@Test(arguments: [
+    ("a check of Docker with an error", "docker", [ScanArea.mac, .code]),
+    ("a check of the code with a Docker-like error", "code", [ScanArea.mac, .code, .docker]),
+] as [(String, String, [ScanArea])])
+func aCheckThatMetADockerErrorHidesTheDockerLine(row: String, area: String, want: [ScanArea]) throws {
+    let output = try areaOutput(check: (area, ["docker: images: list failed"]))
+    #expect(checkedAreas(output, codeFolders: 2, now: scan).map(\.area) == want, "\(row)")
+}
+
+// Each line of "Checked" gives the age of its own area, because a check of
+// one area moves only that area's time (R671).
+@Test func eachCheckedLineGivesTheAgeOfItsOwnArea() throws {
+    let output = try areaOutput(codeAge: 50 * 60)
+    let now = scan.addingTimeInterval(60 * 60)
+    let words = Dictionary(
+        uniqueKeysWithValues: checkedAreas(output, codeFolders: 1, now: now).map { ($0.area, $0.words) })
+    #expect(words == [.mac: "1 hour ago", .code: "10 min ago", .docker: "1 hour ago"])
+}

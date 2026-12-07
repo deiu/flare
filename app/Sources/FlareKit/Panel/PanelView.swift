@@ -41,6 +41,10 @@ public struct PanelView: View {
     /// sees the list (R703, `panelDuties`).
     let panelOpen: (Bool) -> Void
     let noCodeFolders: Bool
+    /// The number of code folders in the settings, or nil before a read of
+    /// the settings that worked, for the "Checked" lines of the all clear
+    /// list.
+    let codeFolders: Int?
     /// Where the app keeps the reasons of the last scan (R592), for the fact
     /// "Why the last scan ran" of the status view; nil shows none.
     let reasonStore: (any ChoiceStore)?
@@ -88,7 +92,7 @@ public struct PanelView: View {
         checks: CheckController? = nil, findDocker: (() -> URL?)? = nil, dockerLaunch: DockerLaunch? = nil,
         chromeAccess: ChromeAccessCheck? = nil,
         update: String? = nil, installUpdate: @escaping () -> Void = {},
-        panelOpen: @escaping (Bool) -> Void = { _ in }, noCodeFolders: Bool = false,
+        panelOpen: @escaping (Bool) -> Void = { _ in }, noCodeFolders: Bool = false, codeFolders: Int? = nil,
         reasonStore: (any ChoiceStore)? = nil,
         moveSurface: ((PanelSurface) -> Void)? = nil
     ) {
@@ -111,6 +115,7 @@ public struct PanelView: View {
         self.installUpdate = installUpdate
         self.panelOpen = panelOpen
         self.noCodeFolders = noCodeFolders
+        self.codeFolders = codeFolders
         self.reasonStore = reasonStore
         self.moveSurface = moveSurface
     }
@@ -206,7 +211,7 @@ public struct PanelView: View {
             ) { line, zone in
                 ListColumn(
                     presenter: presenter, model: model, sight: sight, held: held,
-                    checks: checks, ignore: ignore, noCodeFolders: noCodeFolders,
+                    checks: checks, ignore: ignore, noCodeFolders: noCodeFolders, codeFolders: codeFolders,
                     noCodeRowHeight: noCodeRowHeight(zone: line),
                     addFolders: { pressAddFolders(model: model) },
                     update: update,

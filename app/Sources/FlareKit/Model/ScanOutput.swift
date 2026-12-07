@@ -188,12 +188,17 @@ public struct CheckBlock: Decodable, Sendable {
     public let area: ScanArea?
     /// The ID of each thing that the check kept as not checked, with its reason.
     public let notChecked: [String: String]
+    /// The error lines of the check, with the area in front ("docker: ...").
+    /// The merged output keeps the error lines of the last whole scan, so
+    /// only these say that the check itself met an error.
+    public let errors: [String]
     /// The feed seq that the check's sync stored.
     public let feedSeq: Int64
 
     enum CodingKeys: String, CodingKey {
         case area
         case notChecked = "not_checked"
+        case errors
         case feedSeq = "feed_seq"
     }
 
@@ -201,6 +206,7 @@ public struct CheckBlock: Decodable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         area = try c.decodeIfPresent(String.self, forKey: .area).flatMap(ScanArea.init(rawValue:))
         notChecked = try c.decodeIfPresent([String: String].self, forKey: .notChecked) ?? [:]
+        errors = try c.decodeIfPresent([String].self, forKey: .errors) ?? []
         feedSeq = try c.decodeIfPresent(Int64.self, forKey: .feedSeq) ?? 0
     }
 }

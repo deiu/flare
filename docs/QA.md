@@ -1877,3 +1877,12 @@ Settings shows in the right part of the panel now, and there is no Settings wind
 6. **The question of Agent Access.** Turn the switch on. The question shows under the switch, with "Cancel" and "Turn On". Cancel leaves access off. Turn the switch on again and change the tab: access stays off. Turn it on again, click another app (the panel closes), open the panel: the question is still there. Press "Turn On": access goes on.
 7. **Settings stays.** Open Settings, click another app, then open the panel again, also some minutes later. Settings shows on the same tab, until you press "Done" or Escape.
 8. **The look.** Look at the strip and at each of the five tabs, in dark and in light, on the panel and in the window. On a small screen the strip shows the names with no glyphs. No name is cut, and "Done" is always in sight.
+
+## 4ca. The empty states, please verify
+
+The list of the all clear state shows what Flare checked, and an empty tab no longer says that updates were there. Install a new build first (`make app`, then your install). You can see the all clear state only when no update is listed; the pictures `panel-all-clear*.png` of the tests show it too.
+
+1. **The "Checked" lines.** In the all clear state, the list shows "Checked" with "Your Mac", "Code" and "Docker", each with the age of its last check ("2 min ago"). The lines take no click and have no color.
+2. **Docker off.** Quit Docker Desktop and scan: the Docker line does not show.
+3. **No code folder.** Remove every folder in Settings, Code Folders: the Code line goes away, and "Flare checks no code yet." shows. Add a folder: the Code line comes back only after the scan of the folder ends.
+4. **An empty tab.** On an empty tab the list and the pane say "No urgent updates." (or "No updates in High.", "No updates in Low.") and "A new update shows here after a scan finds it.".

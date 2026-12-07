@@ -90,7 +90,7 @@ struct PopoverContent: View {
         // the panel is open.
         TimelineView(.periodic(from: .now, by: 60)) { context in
             UpdateObserver(model: model.update) { ready in
-                NoCodeObserver(folders: model.folders, presenter: model.presenter) { noCode in
+                NoCodeObserver(folders: model.folders, presenter: model.presenter) { noCode, codeFolders in
                     PanelView(
                         presenter: model.presenter, model: model.panel, now: context.date,
                         scanNow: model.scanNow,
@@ -118,6 +118,7 @@ struct PopoverContent: View {
                         chromeAccess: model.chromeAccess,
                         update: ready, installUpdate: model.update.update,
                         panelOpen: { AppDelegate.notifier?.panelOpen = $0 }, noCodeFolders: noCode,
+                        codeFolders: codeFolders,
                         // The reasons of the last scan, which the scheduler
                         // keeps in the app's defaults (R592), for the status
                         // view.
@@ -312,31 +313,34 @@ private final class WelcomeFrontView: NSView {
 
 /// NoCodeObserver gives its content whether the panel's list ends with the
 /// quiet row "Flare checks no code yet." (showsNoCodeRow, welcome
-/// design section 8). It observes the folders, and the presenter for the
-/// scan state, because AppModel does not publish their changes for this
-/// view. With no folders model (no engine in the bundle), the row never
-/// shows.
+/// design section 8), and the number of code folders for the "Checked"
+/// lines of the all clear list, nil before a read of the settings that
+/// worked, so that no line rests on a list that Flare does not know. It
+/// observes the folders, and the presenter for the scan state, because
+/// AppModel does not publish their changes for this view. With no folders model (no engine in the bundle), the row never
+/// shows and the count is nil.
 struct NoCodeObserver<Content: View>: View {
     let folders: FoldersModel?
     let presenter: Presenter
-    @ViewBuilder let content: (Bool) -> Content
+    @ViewBuilder let content: (Bool, Int?) -> Content
 
     var body: some View {
         if let folders {
             Observing(folders: folders, presenter: presenter, content: content)
         } else {
-            content(false)
+            content(false, nil)
         }
     }
 
     private struct Observing: View {
         @ObservedObject var folders: FoldersModel
         @ObservedObject var presenter: Presenter
-        let content: (Bool) -> Content
+        let content: (Bool, Int?) -> Content
 
         var body: some View {
             content(
-                showsNoCodeRow(state: presenter.screen.state, hasRead: folders.hasRead, folders: folders.folders))
+                showsNoCodeRow(state: presenter.screen.state, hasRead: folders.hasRead, folders: folders.folders),
+                folders.hasRead ? folders.folders.count : nil)
         }
     }
 }

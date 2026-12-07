@@ -242,8 +242,8 @@ enum PanelList: Equatable {
     /// The dim rows of the first scan (prototype `#first`), which stand for
     /// the list that the running scan will give.
     case placeholder
-    /// The all clear list: "Fixed lately", "Ignored N" and the no-code row
-    /// (M11, B12).
+    /// The all clear list: "Checked", "Fixed lately", "Ignored N" and the
+    /// no-code row (M11, B12).
     case allClear
     /// The tabs, the progress line and the rows of the shown tab.
     case updates
@@ -259,7 +259,7 @@ enum PanelList: Equatable {
 /// the all clear state a held result that draws its row (`rows`, the rows
 /// that the list draws, `panelGroups`) keeps the tabs, so the row of a fixed
 /// update stays at its place until the result goes (R800); after that the
-/// list shows "Fixed lately".
+/// list shows the all clear list.
 func panelList(mode: PanelModel.Mode, screen: Screen, notice: Bool, rows: [Thing.ID]) -> PanelList {
     if mode == .ignored { return .ignored }
     if notice { return .none }
