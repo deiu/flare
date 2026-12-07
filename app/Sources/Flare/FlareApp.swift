@@ -317,8 +317,9 @@ private final class WelcomeFrontView: NSView {
 /// lines of the all clear list, nil before a read of the settings that
 /// worked, so that no line rests on a list that Flare does not know. It
 /// observes the folders, and the presenter for the scan state, because
-/// AppModel does not publish their changes for this view. With no folders model (no engine in the bundle), the row never
-/// shows and the count is nil.
+/// AppModel does not publish their changes for this view. With no folders
+/// model (no engine in the bundle), the row never shows and the count is
+/// nil.
 struct NoCodeObserver<Content: View>: View {
     let folders: FoldersModel?
     let presenter: Presenter
