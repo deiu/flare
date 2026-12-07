@@ -464,6 +464,11 @@ func makeThing(id string, fs []finding.Finding, now time.Time) Thing {
 	// a malicious package must be removed and a flaw with no fix cannot be
 	// updated away, so then that finding's action comes first and the
 	// combined action follows it (controller ruling on the plan, Task 1).
+	// Homebrew is the one exception: when the most urgent finding has an
+	// unknown fix, the person cannot act on it now, while brew upgrade fixes
+	// the others at once, so the upgrade leads and the advisory follows
+	// (design 2026-12-07, goal 3). A repo keeps the rule, because its
+	// combined action is a plan of steps, not one command.
 	var combined *finding.Action
 	switch kind {
 	case KindHomebrew:
@@ -478,7 +483,7 @@ func makeThing(id string, fs []finding.Finding, now time.Time) Thing {
 		}
 	}
 	t.Actions = []finding.Action{}
-	if combined != nil && hasFix(top.Action) {
+	if combined != nil && (hasFix(top.Action) || kind == KindHomebrew && top.Action.Type == finding.ActionCheckAdvisory) {
 		t.Action = *combined
 	}
 	for _, a := range []*finding.Action{&t.Action, combined} {

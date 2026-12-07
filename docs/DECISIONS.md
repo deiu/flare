@@ -65,6 +65,7 @@ This file holds only the high-level decisions and the state of the work. The ful
 - A certain critical flaw of a dev dependency is High, with no alert (2026-11-12).
 - A host browser (Arc, Zen) matches through the browser engine that it ships, and its findings stay "not sure" (2026-11-05).
 - A CVE List record with no usable version gets a fixed version from the maker's release dates: Microsoft's `lessThan: "publication"`, and a record of the maker's own CNA one year after its date. Such a match is always "not sure" (owner, 2026-12-07).
+- Record values that are not versions of the installed line make no finding: a date bound for a product whose version does not start with a year, and a listed Git name that is not the installed version as text. The rules are generic, never a fix per app (owner, 2026-12-07).
 - Stored data has a bound. The marks of the person survive every cleanup (2026-11-05).
 - Harness layer 3 (the owner's Mac and repos) stays on each Mac. The owner checks only the "Flare only, certain" differences (2026-11-04).
 

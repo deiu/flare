@@ -271,7 +271,7 @@ func TestAllHomebrewIsOneThingWithOneCommand(t *testing.T) {
 	}
 }
 
-func TestARepoOrHomebrewTakesTheActionOfAMostUrgentFindingWithNoFix(t *testing.T) {
+func TestTheMainActionOfARepoOrHomebrewWhoseMostUrgentFindingHasNoFix(t *testing.T) {
 	const repo = "/r/app"
 	bump := action(finding.ActionBumpDependency)
 	noFix := action(finding.ActionRemoveOrMitigate)
@@ -296,12 +296,13 @@ func TestARepoOrHomebrewTakesTheActionOfAMostUrgentFindingWithNoFix(t *testing.T
 			fnd(brew(inventory.KindFormula, "jq"), "CVE-1", feed.SeverityCritical, noFix),
 			fnd(brew(inventory.KindFormula, "openssl@3"), "CVE-2", feed.SeverityHigh, upgrade),
 		}, finding.ActionRemoveOrMitigate, finding.ActionBrewUpgrade, EffortNoFix},
-		// An unknown fix has no version to upgrade to either, so it stays out
-		// of brew upgrade and its advisory action comes first.
+		// An unknown fix stays out of brew upgrade, but the upgrade fixes
+		// another urgent finding now, so it leads and the advisory follows
+		// (design 2026-12-07, goal 3).
 		{"Homebrew whose most urgent finding has an unknown fix", []finding.Finding{
-			fnd(brew(inventory.KindFormula, "jq"), "CVE-1", feed.SeverityCritical, action(finding.ActionCheckAdvisory)),
-			fnd(brew(inventory.KindFormula, "openssl@3"), "CVE-2", feed.SeverityHigh, upgrade),
-		}, finding.ActionCheckAdvisory, finding.ActionBrewUpgrade, EffortCheckAdvisory},
+			fnd(brew(inventory.KindFormula, "sqlite"), "CVE-1", feed.SeverityCritical, action(finding.ActionCheckAdvisory)),
+			fnd(brew(inventory.KindFormula, "python@3.14"), "CVE-2", feed.SeverityHigh, upgrade),
+		}, finding.ActionBrewUpgrade, finding.ActionCheckAdvisory, EffortOneCommand},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -315,6 +316,12 @@ func TestARepoOrHomebrewTakesTheActionOfAMostUrgentFindingWithNoFix(t *testing.T
 			}
 			if th.Effort.Code != tt.wantEffort {
 				t.Errorf("effort = %q, want %q", th.Effort.Code, tt.wantEffort)
+			}
+			// The upgrade names only the products that it fixes.
+			for _, a := range th.Actions {
+				if a.Type == finding.ActionBrewUpgrade && a.Command != "brew upgrade "+tt.fs[1].Component.Name {
+					t.Errorf("command = %q, want brew upgrade %s", a.Command, tt.fs[1].Component.Name)
+				}
 			}
 		})
 	}
