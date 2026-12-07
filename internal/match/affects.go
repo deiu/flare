@@ -114,6 +114,19 @@ func inRange(ecosystem string, r feed.Range, installed string) (bool, error) {
 	if len(r.Events) == 0 {
 		return false, fmt.Errorf("range has no events: %w", version.ErrNotComparable)
 	}
+	// A date in any event says that the range counts another version line
+	// of the product, such as a CLI build or a fix on the maker's servers,
+	// when the installed version does not start with a year. The range then
+	// says nothing about installed, so it is a miss before any compare: read
+	// as a version, the date would be far above installed and look like a
+	// hit or a doubt (design 2026-12-07, goal 1).
+	for _, e := range r.Events {
+		for _, v := range []string{e.Introduced, e.Fixed, e.LastAffected, e.Limit} {
+			if dateOfOtherLine(v, installed) {
+				return false, nil
+			}
+		}
+	}
 	for _, e := range r.Events {
 		if _, err := eventVersion(e); err != nil {
 			return false, err

@@ -249,3 +249,34 @@ func TestAValueThatIsNotESRAndADigitStaysUnreadable(t *testing.T) {
 		})
 	}
 }
+
+// A range with a calendar date in an event is about another version line of
+// the product, such as the CLI build or the server fix of Cursor, when the
+// installed version does not start with a year (design 2026-12-07, goal 1).
+// A product with calendar versions still compares the date as a version.
+func TestADateBoundIsAnotherVersionLine(t *testing.T) {
+	tests := []struct {
+		name      string
+		a         feed.Affected
+		installed string
+		want      bool
+	}{
+		{"a dated build with a suffix is not a fix of Cursor 3.31.15", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed("2025.09.17-25b418f"))}}, "3.31.15", false},
+		{"a month, day and year is not a fix of Cursor 3.31.15", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed("03/31/2026"))}}, "3.31.15", false},
+		{"a range that mixes a version and a date is a miss", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("1.2.0"), fixed("2025.09.17"))}}, "3.31.15", false},
+		{"a calendar version below a date bound is affected", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed("2024.11.05"))}}, "2024.3.1", true},
+		{"a calendar version above a date bound is not affected", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed("2024.1.1"))}}, "2024.3.1", false},
+		{"a version bound still compares", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed("3.40.0"))}}, "3.31.15", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Affects("Flare:macapp", tt.a, tt.installed)
+			if err != nil {
+				t.Fatalf("Affects returned an error: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("Affects = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

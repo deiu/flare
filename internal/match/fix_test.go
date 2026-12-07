@@ -36,6 +36,9 @@ func TestChooseFix(t *testing.T) {
 		{"installed that does not compare", "Flare:macapp", "1.0 (beta)", []string{"2.0"}, Fix{NoFix: true}},
 		{"installed major unknown, fix above it is kept", "Go:stdlib", "1", []string{"1.22.5"}, Fix{Version: "1.22.5"}},
 		{"the fix of an ESR range has no prefix", "Flare:macapp", "68.5", []string{"74", "ESR68.6"}, Fix{Version: "68.6"}},
+		{"a date is not a fix of a version that does not start with a year", "Flare:macapp", "3.31.15", []string{"2025.09.17", "3.40.0"}, Fix{Version: "3.40.0"}},
+		{"only a date is no fix of a version that does not start with a year", "Flare:macapp", "3.31.15", []string{"2025.09.17-25b418f", "2025.09.17"}, Fix{NoFix: true}},
+		{"a date is a fix of a calendar version", "Flare:macapp", "2024.3.1", []string{"2024.11.05"}, Fix{Version: "2024.11.05"}},
 		{"installed major unknown, nothing above it", "Go:stdlib", "1", []string{"0.9"}, Fix{NoFix: true}},
 	}
 	for _, tt := range tests {

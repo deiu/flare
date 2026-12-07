@@ -105,6 +105,11 @@ func ChooseFix(ecosystem, installed string, fixed []string) Fix {
 		// here, and the fix that is named has no prefix (the same rule as the
 		// range check).
 		f = eventValue(f)
+		// A date is the fix of another version line when installed does not
+		// start with a year (design 2026-12-07), so it is never named here.
+		if dateOfOtherLine(f, installed) {
+			continue
+		}
 		c, err := version.Compare(ecosystem, f, installed)
 		if err == nil && c > 0 {
 			above = append(above, f)
