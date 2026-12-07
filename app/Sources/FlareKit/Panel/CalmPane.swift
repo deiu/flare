@@ -223,8 +223,9 @@ struct NeedsUpdatePane: View {
 
 /// AllClearPane is the all clear block (`allClearWords`): today's words,
 /// which never say "up to date" while the person ignores updates (R549),
-/// and speak of the Mac only with no code folder (R746). The big mark is
-/// the prototype's; "Ignored N" and the no-code row are in the list (B12).
+/// and speak of the Mac only with no code folder (R746). Above them is the
+/// illustration, or the prototype's big mark while updates are ignored
+/// (`allClearShowsArt`); "Ignored N" and the no-code row are in the list (B12).
 struct AllClearPane: View {
     let ignoredCount: Int
     let noCodeFolders: Bool
@@ -232,7 +233,13 @@ struct AllClearPane: View {
     var body: some View {
         let words = allClearWords(ignoredCount: ignoredCount, noCodeFolders: noCodeFolders)
         RestBlock(title: words.title, line: words.line) {
-            PanelMark(lit: false, size: 64, outline: true)
+            if allClearShowsArt(ignoredCount: ignoredCount) {
+                // 340 points fill most of the pane's width and keep the
+                // words in view in the shortest panel (`panelMinHeight`).
+                AllClearArt().frame(width: 340)
+            } else {
+                PanelMark(lit: false, size: 64, outline: true)
+            }
         }
     }
 }

@@ -29,7 +29,7 @@ Names are relative to `app/Sources/FlareKit/` unless they say otherwise. No guid
 | `Tell/` | Notifications: the gate (`Teller`), the daily summary, where a click goes. |
 | `Check/`, `Ignore/`, `Places/`, `Update/` | "Check again", Ignore and Undo, open and copy, and the update model. |
 | `app/Tests/FlareKitTests/` | The tests (Swift Testing). |
-| `app/Resources/` | The app icon, the `.dmg` layout and the Desktop Extension. |
+| `app/Resources/` | The app icon, the `.dmg` layout, the Desktop Extension and the art of the panel (`art/`). |
 
 ## How the app is built
 
@@ -49,6 +49,7 @@ Names are relative to `app/Sources/FlareKit/` unless they say otherwise. No guid
 - **Text draws with no font smoothing.** macOS reads the setting one time in a process, so `drawTextWithoutSmoothing` runs first in `main` and in a constructor of the test bundle.
 - **Updates are on only in a release build** (an https feed URL and a public key in the bundle).
 - **Never edit `Views/MenuGlyphData.swift` by hand.** `scripts/extract-icons.py` writes it.
+- **Never edit `Views/AllClearArtData.swift` by hand.** `scripts/embed-art.py` writes it from `app/Resources/art/all-clear.svg`. The app replaces the style block of the drawing with the colors of `Theme.allClearArt` for the scheme of the view, because NSImage picks `prefers-color-scheme` by the appearance of the Mac.
 
 ## Tests
 

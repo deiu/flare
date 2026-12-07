@@ -77,6 +77,15 @@ func allClearWords(ignoredCount: Int, noCodeFolders: Bool) -> (title: String, li
     return ("Nothing to do", "Your Mac and code are up to date as far as Flare can see.")
 }
 
+/// allClearShowsArt says whether the all clear block shows the illustration
+/// (a shield with a check mark over a laptop) in place of the plain mark.
+/// It shows only when the person ignores nothing: with ignored updates the
+/// title is "Nothing to fix" (`allClearWords`), and a check mark on a shield
+/// would claim more than Flare knows (DESIGN principle 3).
+func allClearShowsArt(ignoredCount: Int) -> Bool {
+    ignoredCount == 0
+}
+
 /// showsNoCodeRow says whether the list column ends with the quiet row (B12).
 /// It shows only in the states that list results (all clear and the tabs),
 /// and only after a read of the settings that worked found no

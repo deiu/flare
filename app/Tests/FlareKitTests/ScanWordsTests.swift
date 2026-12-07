@@ -108,6 +108,18 @@ func theAllClearWordsSpeakOfCodeOnlyWhileFlareChecksCode(
     #expect(words.line == line, "\(row)")
 }
 
+// The illustration of the all clear block shows a shield with a check mark,
+// so it shows only when nothing is ignored; with ignored updates the title
+// is "Nothing to fix" and the plain mark stays (DESIGN principle 3).
+@Test(arguments: [
+    ("nothing ignored", 0, true),
+    ("one ignored", 1, false),
+    ("many ignored", 12, false),
+] as [(String, Int, Bool)])
+func theAllClearArtShowsOnlyWithNothingIgnored(row: String, ignored: Int, art: Bool) {
+    #expect(allClearShowsArt(ignoredCount: ignored) == art, "\(row)")
+}
+
 // "Fixed lately" in the all clear list (M11): each thing that a scan found
 // done once, by its newest row, newest first, with "Fixed <when>" only when
 // the time is the time of the fix; a row of a dry scan that no scan recorded

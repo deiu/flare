@@ -419,7 +419,8 @@ private func ignoredItems(_ count: Int) -> [[String: Any]] {
     }
 }
 
-// All clear: today's words (M21), with "Ignored N" in the list and no "up
+// All clear: the illustration over today's words (M21), also in the
+// shortest panel, with "Ignored N" in the list and no "up
 // to date" while the person ignores updates (R549), the words of the Mac
 // alone and the no-code row with no code folder (R746, B12), and "Fixed
 // lately" with the things that a scan found done (M11). "Checked" leads
@@ -430,6 +431,10 @@ private func ignoredItems(_ count: Int) -> [[String: Any]] {
     let (clear, now) = shown(try statusOutput([]))
     #expect(clear.screen.state == .allClear)
     try await renderPanel(panel(clear, now: now, codeFolders: 3), name: "all-clear")
+    // The illustration and the words fit in the shortest panel too.
+    try await renderPanel(
+        panel(clear, now: now, codeFolders: 3), name: "all-clear-short",
+        size: CGSize(width: Theme.panelWidth, height: Theme.panelMinHeight))
 
     let (ignored, ignoredNow) = shown(try statusOutput([], extra: ["ignored": ignoredItems(2)]))
     try await renderPanel(panel(ignored, now: ignoredNow, codeFolders: 3), name: "all-clear-ignored")

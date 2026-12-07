@@ -116,6 +116,58 @@ enum Theme {
         ("tileExtension", tileExtension), ("tilePackage", tilePackage), ("tileFolder", tileFolder),
     ]
 
+    // MARK: The all clear art
+
+    /// ArtPaint says whether a role of the art colors the inside of its
+    /// shapes (`fill`) or their outline (`stroke`), as the drawing uses it.
+    enum ArtPaint: String {
+        case fill, stroke
+    }
+
+    /// ArtRole is the color of one role class of the all clear art
+    /// (`app/Resources/art/all-clear.svg`) in each scheme: a token and the
+    /// opacity at which the shapes of the role show it.
+    struct ArtRole {
+        let name: String
+        let paint: ArtPaint
+        let dark: (token: Color, opacity: Double)
+        let light: (token: Color, opacity: Double)
+    }
+
+    // The art takes its colors from the tokens, so it changes with them.
+    // The light forms are quieter than the dark ones, because the light
+    // ground is near white and a full gray there is loud; `surface` is the
+    // white of the light ground, and on the dark ground it is the light
+    // `t1`, so the laptop and the shield show as light shapes on both.
+    static let allClearArt: [ArtRole] = [
+        ArtRole(name: "disc", paint: .fill, dark: (t3, 0.30), light: (t4, 0.12)),
+        ArtRole(name: "surface", paint: .fill, dark: (t1, 1), light: (ink2, 1)),
+        ArtRole(name: "shade", paint: .fill, dark: (t3, 0.16), light: (t4, 0.10)),
+        ArtRole(name: "tile", paint: .fill, dark: (t3, 0.24), light: (t4, 0.16)),
+        ArtRole(name: "bar", paint: .fill, dark: (t3, 0.30), light: (t4, 0.20)),
+        ArtRole(name: "glyph", paint: .fill, dark: (t4, 1), light: (t4, 1)),
+        ArtRole(name: "glyph-line", paint: .stroke, dark: (t4, 1), light: (t4, 1)),
+        ArtRole(name: "line", paint: .stroke, dark: (t4, 1), light: (t4, 1)),
+        ArtRole(name: "deco", paint: .stroke, dark: (t3, 1), light: (t4, 0.55)),
+        ArtRole(name: "deco-fill", paint: .fill, dark: (t3, 1), light: (t4, 0.40)),
+        ArtRole(name: "spark", paint: .stroke, dark: (ok, 1), light: (ok, 0.60)),
+    ]
+
+    /// hex gives the form of `color` in `scheme` as `#RRGGBB`, with no
+    /// alpha, for a drawing that takes its colors as text. It resolves the
+    /// color as SwiftUI draws it, which waits for the main thread
+    /// (ThemeTests), so it runs on the main actor.
+    @MainActor
+    static func hex(_ color: Color, _ scheme: ColorScheme) -> String {
+        var environment = EnvironmentValues()
+        environment.colorScheme = scheme
+        let resolved = color.resolve(in: environment)
+        let srgb = NSColor(cgColor: resolved.cgColor)?.usingColorSpace(.sRGB) ?? .black
+        let parts = [srgb.redComponent, srgb.greenComponent, srgb.blueComponent]
+            .map { Int((min(max($0, 0), 1) * 255).rounded()) }
+        return "#" + parts.map { String(format: "%02X", $0) }.joined()
+    }
+
     /// alpha makes a pair of white at `dark` on the dark ground and black at
     /// `light` on the light one, as the prototype writes its lines and fills.
     private static func alpha(dark: CGFloat, light: CGFloat) -> Color {
