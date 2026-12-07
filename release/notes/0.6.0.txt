@@ -1,0 +1,5 @@
+Flare shows fewer false findings for old CVEs that give no version.
+For such a CVE, Flare can work out the fixed version from the dates of the maker's releases. The details of the finding say when Flare did this.
+When the most urgent Homebrew problem has no known fix, the Homebrew card now shows the upgrade command first. The card says that this command does not fix that problem.
+Settings shows a new data source: the Visual Studio Code releases.
+Bug fixes

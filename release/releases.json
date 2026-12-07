@@ -238,5 +238,26 @@
     "notes": [
       "This version has no change in the app. It tests the update from 0.5.0."
     ]
+  },
+  {
+    "version": "0.6.0",
+    "build": 1127,
+    "commit": "v0.5.1-19-g4575d84b",
+    "date": "2026-12-07T20:21:31.506676Z",
+    "length": 18155564,
+    "sha256": "378e9a527d1026ce3c77e3bcaaa7f016c2d77e24fbb07057b1cc6bb293f6596b",
+    "ed_signature": "mxcyKiFGfO8kARh/rx9jktlHtLaprOXckb7xWqv4/R/Sv8HwO49s3Fp9AvcTtJ/G9NecOqwk60SOdVs1H3exDg==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "Flare shows fewer false findings for old CVEs that give no version.",
+      "For such a CVE, Flare can work out the fixed version from the dates of the maker's releases. The details of the finding say when Flare did this.",
+      "When the most urgent Homebrew problem has no known fix, the Homebrew card now shows the upgrade command first. The card says that this command does not fix that problem.",
+      "Settings shows a new data source: the Visual Studio Code releases.",
+      "Bug fixes"
+    ]
   }
 ]
