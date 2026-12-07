@@ -221,12 +221,15 @@ func TestDoubtAtSaysWhenARecordMayAffectAVersionWithoutProof(t *testing.T) {
 		Ranges: []feed.Range{rng("SEMVER", intro("0"), fixed("not-a-version"))}}}}
 	inverted := feed.Record{ID: "I-1", Kind: feed.KindVuln, Affected: []feed.Affected{{Ecosystem: "npm", Package: "lodash",
 		Ranges: []feed.Range{rng("SEMVER", intro("4.17.30"), fixed("4.17.10"))}}}}
+	gitName := lodashRecord("G-1", [2]string{"4.17.0", "4.17.21"})
+	gitName.Affected[0].Versions = []string{"ciflow/slow/a837609"}
 	tests := []struct {
 		name string
 		rec  feed.Record
 		want bool
 	}{
 		{"a record with a confidence hint that affects the version", hinted, true},
+		{"a listed Git name beside a range that misses is no doubt", gitName, false},
 		{"a record with a confidence hint that does not affect the version", hintedMiss, false},
 		{"an entry with no range and no versions", noRange, true},
 		{"a range that cannot compare the version", notComparable, true},

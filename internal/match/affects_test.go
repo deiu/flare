@@ -280,3 +280,40 @@ func TestADateBoundIsAnotherVersionLine(t *testing.T) {
 		})
 	}
 }
+
+// A listed value that is not a version, such as the Git names that PyPI
+// records of torch carry, is the installed version only as text (design
+// 2026-12-07, goal 2). It never turns the answer of the ranges into a doubt.
+func TestAListedValueThatIsNotAVersionMatchesOnlyAsText(t *testing.T) {
+	gitNames := []string{"ciflow/slow/a837609", "v1.13.0"}
+	tests := []struct {
+		name      string
+		eco       string
+		a         feed.Affected
+		installed string
+		want      bool
+	}{
+		{"a Git name beside a range that misses is a miss", "PyPI", feed.Affected{
+			Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed("2.2.0"))}, Versions: gitNames,
+		}, "2.14.1", false},
+		{"a Git name beside a range that hits is a hit", "PyPI", feed.Affected{
+			Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed("3.0.0"))}, Versions: gitNames,
+		}, "2.14.1", true},
+		{"a listed name alone is a miss", "PyPI", feed.Affected{Versions: []string{"trunk"}}, "2.14.1", false},
+		// PyPI reads "v2.14.1" as a version, so the text rule is shown in
+		// Debian, whose versions never start with a letter.
+		{"a v name that does not compare equals the installed version as text", "Debian:12", feed.Affected{Versions: []string{"v2.14.1"}}, "2.14.1", true},
+		{"a v name that does not compare and differs as text is a miss", "Debian:12", feed.Affected{Versions: []string{"v2.14.2"}}, "2.14.1", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Affects(tt.eco, tt.a, tt.installed)
+			if err != nil {
+				t.Fatalf("Affects returned an error: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("Affects = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

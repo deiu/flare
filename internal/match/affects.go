@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/version"
@@ -32,8 +33,10 @@ var ErrRangeInverted = errors.New("range closes below the version where it opens
 // ignored. When that leaves nothing to evaluate for an entry that had ranges,
 // the result is an error, not "every version".
 //
-// A version that cannot be ordered, in the installed value or in the record,
-// is an error wrapping version.ErrNotComparable. A match found elsewhere in the
+// A version that cannot be ordered, in the installed value or in a range of
+// the record, is an error wrapping version.ErrNotComparable. A listed value
+// that cannot be ordered is not: it is a hit only when it is the installed
+// version as text, a leading "v" removed from both, and else it is skipped. A match found elsewhere in the
 // entry still wins over such an error, because the match is proven.
 //
 // In an inverted range only the pairs that close above where they open are
@@ -65,7 +68,15 @@ func Affects(ecosystem string, a feed.Affected, installed string) (bool, error) 
 		}
 		c, err := version.Compare(ecosystem, installed, v)
 		if err != nil {
-			note(err)
+			// A listed value that is not a version of the ecosystem, such
+			// as the Git name "ciflow/slow/a837609" in a PyPI record of
+			// torch, can be the installed version only as the same text.
+			// installed compares, so two different strings are two
+			// different versions: the value proves no hit and no doubt,
+			// and the ranges give the answer (design 2026-12-07, goal 2).
+			if strings.TrimPrefix(v, "v") == strings.TrimPrefix(installed, "v") {
+				return true, nil
+			}
 			continue
 		}
 		if c == 0 {
