@@ -47,7 +47,7 @@ var sentences = map[string]string{
 	hintMappingNotExact:              "Flare is not sure that this report is about this exact software. It has not confirmed the link.",
 	hintNoVersionRange:               "The report does not say which versions are affected. Flare cannot tell if this version is.",
 	hintPartialRange:                 "The report gives only some of the affected versions. This version may be affected or not.",
-	hintFixedFromDate:                "Flare worked out the fixed version from the date of the advisory and the maker's releases. It may be a little higher than the real one.",
+	hintFixedFromDate:                "Flare worked out the fixed version from the date of the advisory and the maker's releases. It may be higher than the real one.",
 
 	// Reasons of the "not checked" list.
 	inventory.ReasonNotInMapping:           "Flare does not know which vulnerability reports apply to this item, so it did not check it.",

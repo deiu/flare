@@ -38,7 +38,11 @@ func (r *run) fetchReleaseDates(ctx context.Context, rules map[string]mapping.Da
 			err = fmt.Errorf("no published release")
 		}
 		if err != nil {
-			r.warn(fmt.Sprintf("release dates of %s (%s): %v; keeping the stored list of %d releases", id, rules[id].GitHubRepo, err, len(old[id])))
+			kept := "no list is stored, so its records wait"
+			if n := len(old[id]); n > 0 {
+				kept = fmt.Sprintf("keeping the stored list of %d releases", n)
+			}
+			r.warn(fmt.Sprintf("release dates of %s (%s): %v; %s", id, rules[id].GitHubRepo, err, kept))
 			if len(old[id]) > 0 {
 				out[id] = old[id]
 			}

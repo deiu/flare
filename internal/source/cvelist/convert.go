@@ -246,6 +246,10 @@ type hit struct {
 	pubRule  bool
 	fromDate bool // a range of the hit ends at a bound from release dates
 	waiting  bool // a date rule applied, but no release gave a bound yet
+	// namesVersion is true when a matched entry names any version, affected
+	// or not, even one that the converter cannot read. Only a record that
+	// names none may get the maker's date bound (goal 2).
+	namesVersion bool
 }
 
 // dateContext is what the date rules need from the record and the mapping.
@@ -286,13 +290,16 @@ func newHit(p feed.Product, dc dateContext) *hit {
 	return h
 }
 
-// makerBound gives a product with no range and no version a bound from the
+// makerBound gives a product whose entries name no version a bound from the
 // dates when the record comes from the maker's own CNA (design 2026-12-07,
 // goal 2, and docs/conventions/hide-only-on-evidence.md): the first release
 // at least makerMargin after the date of the record. A record of another
-// CNA, or one that gives the product any range or version, keeps its data.
+// CNA, or one that names the product any version, keeps its data. That holds
+// also for a version the converter cannot read (">= 1.40.0", "1.x", two
+// "before" bounds): the record still says which versions have the flaw, and
+// a date bound below them would hide it.
 func (h *hit) makerBound(dc dateContext) {
-	if len(h.ranges) > 0 || len(h.versions) > 0 || !dc.cutOK {
+	if len(h.ranges) > 0 || len(h.versions) > 0 || h.namesVersion || !dc.cutOK {
 		return
 	}
 	rule, ok := dc.m.DateRule(h.product.ID)
@@ -504,6 +511,9 @@ func (h *hit) addEntry(a affectedEntry, label string, warnings *[]string) {
 		h.affected = true
 	}
 	for _, v := range a.Versions {
+		if !namesNoVersion(v) {
+			h.namesVersion = true
+		}
 		if v.Status != "affected" {
 			continue
 		}
@@ -714,8 +724,11 @@ func (h *hit) addPublication(v versionEntry, introduced string) {
 var boundText = regexp.MustCompile(`(?i)^(?:before|prior to)\s+(\d+(?:\.\d+)*)$`)
 
 // allVersionsText is a whole version text "All versions prior to [words] V"
-// or "All versions before [words] V": the same bound as "prior to V".
-var allVersionsText = regexp.MustCompile(`(?i)^all\s+versions\s+(?:before|prior\s+to)\s+(?:\S+\s+)*?(\d+(?:\.\d+)*)$`)
+// or "All versions before [words] V": the same bound as "prior to V". The
+// words may hold no digit, so that a number among them is never the bound:
+// in "All versions prior to 12.1 Update 1" the last number is not a version,
+// and "before 9.0.55 and 10.0.2" names two lines.
+var allVersionsText = regexp.MustCompile(`(?i)^all\s+versions\s+(?:before|prior\s+to)\s+(?:[^\s\d]+\s+)*?(\d+(?:\.\d+)*)$`)
 
 // andEarlierText is a whole version text "V and earlier" or "V and prior":
 // V is the last affected version, so the range ends with last_affected V.
@@ -760,6 +773,19 @@ func unusable(v versionEntry, version string) string {
 		return "unusable version"
 	}
 	return ""
+}
+
+// namesNoVersion reports whether a version entry gives no version at all:
+// only placeholders ("unspecified", "n/a", "*", "-", "0"), no git range and
+// no changes. CVE-2024-43488 writes "-". Goal 2 of the design of 2026-12-07
+// needs every entry of a product to be like this.
+func namesNoVersion(v versionEntry) bool {
+	none := func(s string) bool {
+		s = strings.TrimSpace(s)
+		return isPlaceholder(s, true) || s == "-"
+	}
+	return none(v.Version) && none(v.LessThan) && none(v.LessThanOrEqual) &&
+		!strings.EqualFold(v.VersionType, "git") && len(v.Changes) == 0
 }
 
 // isPlaceholder reports whether s says "no version given". With zeroCounts a

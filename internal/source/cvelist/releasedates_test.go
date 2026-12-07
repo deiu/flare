@@ -43,6 +43,16 @@ func TestBoundAfterIsTheFirstReleaseAboveEverythingBeforeTheCut(t *testing.T) {
 				{Version: "1.31.2", Date: day(time.February, 1)},
 			},
 			cut: cut(time.January, 15), want: "1.31.2", wantOK: true},
+		// A tag that cannot be a bound still says what came out before the
+		// cut: without it, the late patch 1.30.3 would make 1.31.0 look fixed.
+		{name: "a v tag before the cut still raises the floor",
+			rels: []Release{
+				{Version: "1.30.0", Date: day(time.January, 1)},
+				{Version: "v1.31.0", Date: day(time.February, 1)},
+				{Version: "1.30.3", Date: day(time.February, 10)},
+				{Version: "1.32.0", Date: day(time.March, 1)},
+			},
+			cut: cut(time.February, 5), want: "1.32.0", wantOK: true},
 		{name: "an empty list gives no bound", cut: cut(time.January, 1)},
 	}
 	for _, c := range cases {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/mapping"
@@ -637,6 +638,12 @@ func TestAUpperBoundInWordsGivesARange(t *testing.T) {
 		"milestone and version":        {chromeCNA("", `{"version":"before M12","status":"affected"},{"version":"before 13.0.1","status":"affected"}`), "", ""},
 		"wildcard":                     {chromeCNA("", `{"version":"before 3.x","status":"affected"}`), "", ""},
 		"bound only in the text":       {withText("Flaw in Chrome before 3.1.2.", `{"version":"n/a","status":"affected"}`), "", ""},
+		"all versions prior to":        {chromeCNA("", `{"version":"All versions prior to Chrome 54","status":"affected"}`), "54", "ECOSYSTEM"},
+		// A number among the words is not the bound: "Update 1" is not
+		// version 1, and "and 10.0.2" names a second line.
+		"all versions, update number": {chromeCNA("", `{"version":"All versions prior to 12.1 Update 1","status":"affected"}`), "", ""},
+		"all versions, build number":  {chromeCNA("", `{"version":"All versions prior to version 1.14 Build 20230219","status":"affected"}`), "", ""},
+		"all versions, two lines":     {chromeCNA("", `{"version":"All versions before 9.0.55 and 10.0.2","status":"affected"}`), "", ""},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -654,6 +661,58 @@ func TestAUpperBoundInWordsGivesARange(t *testing.T) {
 			want := []feed.Range{{Type: c.typ, Events: []feed.Event{{Introduced: "0"}, {Fixed: c.want}}}}
 			if !reflect.DeepEqual(aff.Ranges, want) || slices.Contains(rec.ConfidenceHints, "no_version_range") || slices.Contains(rec.ConfidenceHints, "partial_version_range") {
 				t.Errorf("ranges %+v hints %v", aff.Ranges, rec.ConfidenceHints)
+			}
+		})
+	}
+}
+
+// TestTheMakerDateBoundIsOnlyForARecordThatNamesNoVersion covers goal 2 of the
+// design of 2026-12-07: a date bound replaces only a record of the maker that
+// names no version. A record that names versions the converter cannot read
+// (an open range, a wildcard, two bounds, a git range, changes, an
+// unaffected version) says more than "no version", and a date bound would
+// hide the versions it names as affected.
+func TestTheMakerDateBoundIsOnlyForARecordThatNamesNoVersion(t *testing.T) {
+	dates := ReleaseDates{"vscode": {
+		{Version: "1.39.2", Date: time.Date(2019, time.October, 24, 12, 0, 0, 0, time.UTC)},
+		{Version: "1.45.0", Date: time.Date(2020, time.June, 5, 12, 0, 0, 0, time.UTC)},
+		{Version: "1.50.1", Date: time.Date(2020, time.October, 15, 6, 0, 0, 0, time.UTC)},
+	}}
+	doc := func(versions string) []byte {
+		return []byte(`{"cveMetadata":{"cveId":"CVE-2099-0002","state":"PUBLISHED","assignerShortName":"microsoft","datePublished":"2019-03-06T00:00:00.000Z"},` +
+			`"containers":{"cna":{"affected":[{"vendor":"Microsoft","product":"Visual Studio Code","versions":[` + versions + `]}]}}}`)
+	}
+	cases := map[string]struct {
+		versions string
+		bound    bool
+	}{
+		"unspecified":                       {`{"version":"unspecified","status":"affected"}`, true},
+		"a dash":                            {`{"version":"-","status":"affected"}`, true},
+		"an open range":                     {`{"version":">= 1.40.0","status":"affected"}`, false},
+		"a wildcard":                        {`{"version":"1.x","status":"affected"}`, false},
+		"a bound that is not a version":     {`{"version":"1.40.0","lessThan":"1.47.x","status":"affected"}`, false},
+		"a git range":                       {`{"version":"unspecified","lessThan":"1.47.0","versionType":"git","status":"affected"}`, false},
+		"two different bounds":              {`{"version":"before 1.47.0","status":"affected"},{"version":"before 1.46.0","status":"affected"}`, false},
+		"changes":                           {`{"version":"1.40.0","changes":[{"at":"1.46.0","status":"unaffected"}],"status":"affected"}`, false},
+		"a real range beside a placeholder": {`{"version":"1.0.0","lessThan":"1.40.0","status":"affected"},{"version":"unspecified","status":"affected"}`, false},
+		"an unaffected version":             {`{"version":"unspecified","status":"affected"},{"version":"1.47.0","status":"unaffected"}`, false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			res, err := Convert(doc(c.versions), testMapping(t), dates)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec, aff := oneAffected(t, res, "flare-macapp")
+			got := slices.Contains(rec.ConfidenceHints, hintFixedFromDate)
+			if got != c.bound {
+				t.Fatalf("date bound %v, want %v: ranges %+v hints %v", got, c.bound, aff.Ranges, rec.ConfidenceHints)
+			}
+			if c.bound {
+				want := []feed.Range{{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: "0"}, {Fixed: "1.45.0"}}}}
+				if !reflect.DeepEqual(aff.Ranges, want) {
+					t.Errorf("ranges %+v, want %+v", aff.Ranges, want)
+				}
 			}
 		})
 	}

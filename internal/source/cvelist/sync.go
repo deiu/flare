@@ -420,6 +420,11 @@ func (r *run) incremental(ctx context.Context, st store.State, old extra, releas
 
 // sameDates reports whether two release lists hold the same releases.
 func sameDates(a, b ReleaseDates) bool {
+	// A stored state with no lists reads back as nil, and a run with none
+	// has an empty map: both mean "no dates".
+	if len(a) == 0 && len(b) == 0 {
+		return true
+	}
 	ja, errA := json.Marshal(a)
 	jb, errB := json.Marshal(b)
 	return errA == nil && errB == nil && string(ja) == string(jb)

@@ -2,6 +2,7 @@ package cvelist
 
 import (
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/deiu/flare/internal/version"
@@ -41,16 +42,23 @@ func boundAfter(ecosystem string, rels []Release, cut time.Time) (string, bool) 
 	}
 	var after []string
 	for _, r := range rels {
+		if r.Date.Before(cut) {
+			// Any tag that compares raises the floor, also one that may not
+			// be a bound ("v1.31.0"): it still says that 1.31.0 came out
+			// before the cut. Leaving it out could only lower the bound.
+			v := strings.TrimPrefix(strings.TrimPrefix(r.Version, "v"), "V")
+			if _, err := version.Compare(ecosystem, v, v); err != nil {
+				continue
+			}
+			if before == "" || higher(v, before) {
+				before = v
+			}
+			continue
+		}
 		if !plainRelease.MatchString(r.Version) {
 			continue
 		}
 		if _, err := version.Compare(ecosystem, r.Version, r.Version); err != nil {
-			continue
-		}
-		if r.Date.Before(cut) {
-			if before == "" || higher(r.Version, before) {
-				before = r.Version
-			}
 			continue
 		}
 		after = append(after, r.Version)
