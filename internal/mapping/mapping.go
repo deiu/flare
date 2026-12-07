@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -50,6 +51,8 @@ type fileProduct struct {
 	Exposed       string              `yaml:"exposed"`
 	SelfUpdates   bool                `yaml:"self_updates"`
 	Engine        string              `yaml:"engine"`
+	Releases      string              `yaml:"releases"`
+	CNA           string              `yaml:"cna"`
 }
 
 type fileVendorProduct struct {
@@ -68,6 +71,46 @@ type Mapping struct {
 	hash     string
 	byVP     map[string]int // first product index per vendor/product key
 	cpes     []cpePrefix    // in file order
+	dates    map[string]DateRule
+}
+
+// DateRule says where the pipeline finds the release dates of a product and
+// which CNA is the maker's own. It stays out of feed.Product, so that the
+// mapping shard that the engine reads does not change: only the CVE List
+// converter uses it, to give a record a fixed version from the dates.
+type DateRule struct {
+	// GitHubRepo is the owner/repo whose published releases give the
+	// versions and their dates.
+	GitHubRepo string
+	// CNA is the CVE List short name of the maker's CNA, or "" when the
+	// rule for records with no version must not apply.
+	CNA string
+}
+
+// releasesKey is the only release source the pipeline can read now; the
+// prefix leaves room for other kinds without a change of the key.
+var releasesKey = regexp.MustCompile(`^github:([A-Za-z0-9-]+/[A-Za-z0-9._-]+)$`)
+
+// cnaKey is a CVE List short name as the records write it in
+// assignerShortName, in lower case so that one spelling is kept.
+var cnaKey = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]*$`)
+
+// dateRule checks the releases and cna keys of one entry.
+func dateRule(fp fileProduct) (DateRule, bool, error) {
+	if fp.Releases == "" {
+		if fp.CNA != "" {
+			return DateRule{}, false, fmt.Errorf("%s: cna needs releases", fp.ID)
+		}
+		return DateRule{}, false, nil
+	}
+	m := releasesKey.FindStringSubmatch(fp.Releases)
+	if m == nil {
+		return DateRule{}, false, fmt.Errorf("%s: releases %q must have the form github:<owner>/<repo>", fp.ID, fp.Releases)
+	}
+	if fp.CNA != "" && !cnaKey.MatchString(fp.CNA) {
+		return DateRule{}, false, fmt.Errorf("%s: cna %q must be a lower-case CVE List short name", fp.ID, fp.CNA)
+	}
+	return DateRule{GitHubRepo: m[1], CNA: fp.CNA}, true, nil
 }
 
 // Load reads and validates the mapping file at path.
@@ -93,7 +136,7 @@ func Parse(raw []byte, name string) (*Mapping, error) {
 		return nil, fmt.Errorf("mapping: %s has no products", name)
 	}
 	sum := sha256.Sum256(raw)
-	m := &Mapping{hash: hex.EncodeToString(sum[:]), byVP: map[string]int{}}
+	m := &Mapping{hash: hex.EncodeToString(sum[:]), byVP: map[string]int{}, dates: map[string]DateRule{}}
 	seen := map[string]bool{}
 	for i, fp := range doc.Products {
 		p := convert(fp)
@@ -104,6 +147,13 @@ func Parse(raw []byte, name string) (*Mapping, error) {
 			return nil, fmt.Errorf("mapping: duplicate id %q", p.ID)
 		}
 		seen[p.ID] = true
+		rule, ok, err := dateRule(fp)
+		if err != nil {
+			return nil, fmt.Errorf("mapping: product %d: %w", i+1, err)
+		}
+		if ok {
+			m.dates[p.ID] = rule
+		}
 		m.products = append(m.products, p)
 		for _, vp := range p.CVEProducts {
 			key := vpKey(vp.Vendor, vp.Product)
@@ -245,6 +295,22 @@ func vpKey(vendor, product string) string {
 // Products returns the products in file order.
 func (m *Mapping) Products() []feed.Product {
 	return append([]feed.Product(nil), m.products...)
+}
+
+// DateRule returns the date rule of the product, and false when the product
+// has no releases key.
+func (m *Mapping) DateRule(productID string) (DateRule, bool) {
+	r, ok := m.dates[productID]
+	return r, ok
+}
+
+// DateRules returns the date rule of every product that has one, by product ID.
+func (m *Mapping) DateRules() map[string]DateRule {
+	out := make(map[string]DateRule, len(m.dates))
+	for id, r := range m.dates {
+		out[id] = r
+	}
+	return out
 }
 
 // Hash returns the hex SHA-256 of the mapping file.

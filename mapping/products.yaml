@@ -30,6 +30,13 @@
 #                  scan then also checks the browser engine version against the records of
 #                  Chrome (chromium) or Firefox (gecko, release channel), always
 #                  "not sure". An entry with an engine needs no cve_products or cpes.
+#   releases       github:<owner>/<repo>: the published releases that give the dates of
+#                  the product's versions. Only the pipeline reads it: a CVE List record
+#                  with lessThan "publication" gets the first release on or after the
+#                  date of the record as its fixed version.
+#   cna            The CVE List short name of the maker's CNA (needs releases). A record
+#                  of that CNA that names no version gets the first release at least a
+#                  year after its date as its fixed version.
 #
 # To add a product: run `flare-pipeline mapping-candidates --query <name>`,
 # then copy the vendor and product strings it prints into a new entry.
@@ -94,6 +101,8 @@ products:
     exact: true
     exposed: internet_content
     self_updates: true
+    releases: github:microsoft/vscode
+    cna: microsoft
 
   - id: cursor
     kind: macapp

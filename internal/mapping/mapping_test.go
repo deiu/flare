@@ -447,3 +447,65 @@ func TestMappingRejectsFormulasOnAnEntryThatIsNotAFormula(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestParseReadsTheDateRuleOfAProduct(t *testing.T) {
+	entry := func(kind, keys string) string {
+		return `products:
+  - id: p
+    kind: ` + kind + `
+    name: P
+    cve_products: [{vendor: V, product: P}]
+    version_scheme: dotted
+` + keys
+	}
+	cases := []struct {
+		name    string
+		yaml    string
+		wantErr bool
+		want    DateRule
+		found   bool
+	}{
+		{name: "github releases and a CNA give the rule",
+			yaml:  entry("macapp", "    releases: github:microsoft/vscode\n    cna: microsoft\n"),
+			want:  DateRule{GitHubRepo: "microsoft/vscode", CNA: "microsoft"},
+			found: true},
+		{name: "github releases with no CNA give a rule with no CNA",
+			yaml:  entry("macapp", "    releases: github:microsoft/vscode\n"),
+			want:  DateRule{GitHubRepo: "microsoft/vscode"},
+			found: true},
+		{name: "no keys give no rule", yaml: entry("macapp", "")},
+		{name: "a source other than github is refused",
+			yaml: entry("macapp", "    releases: gitlab:x/y\n"), wantErr: true},
+		{name: "a github source with no repo is refused",
+			yaml: entry("macapp", "    releases: github:bad\n"), wantErr: true},
+		{name: "a CNA with no releases is refused",
+			yaml: entry("macapp", "    cna: microsoft\n"), wantErr: true},
+		{name: "a CNA in upper case is refused",
+			yaml: entry("macapp", "    releases: github:microsoft/vscode\n    cna: Microsoft\n"), wantErr: true},
+		{name: "a browser extension may have releases",
+			yaml:  entry("browser_extension", "    releases: github:x/y.z\n"),
+			want:  DateRule{GitHubRepo: "x/y.z"},
+			found: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m, err := Parse([]byte(c.yaml), "test")
+			if c.wantErr {
+				if err == nil {
+					t.Fatal("want an error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := m.DateRule("p")
+			if ok != c.found || got != c.want {
+				t.Fatalf("DateRule = %+v, %v; want %+v, %v", got, ok, c.want, c.found)
+			}
+			if _, ok := m.DateRules()["p"]; ok != c.found {
+				t.Fatalf("DateRules has p = %v, want %v", ok, c.found)
+			}
+		})
+	}
+}
