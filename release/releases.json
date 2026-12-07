@@ -259,5 +259,23 @@
       "Settings shows a new data source: the Visual Studio Code releases.",
       "Bug fixes"
     ]
+  },
+  {
+    "version": "0.6.1",
+    "build": 1134,
+    "commit": "v0.6.0-7-gf09848c8",
+    "date": "2026-12-07T22:41:56.025691Z",
+    "length": 18176451,
+    "sha256": "dfe23f9d41eab93f49c66ce6afceca0ff16490cc9aba4765b12ab6402603807c",
+    "ed_signature": "zgxlIwytISDxI47Vd/dUWcy42QviHJf65Wi+RTX+7UgCzwHCEyh7e3wdTOBqyLNULRBhVZJUjGc2TnjcevUcBA==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "With no update to show, the panel shows an illustration, and the list shows what Flare checked: your Mac, your code and Docker, each with the time of its last check.",
+      "An empty tab now says that it has no updates. It no longer says that updates were fixed or ignored."
+    ]
   }
 ]

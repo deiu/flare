@@ -1,0 +1,2 @@
+With no update to show, the panel shows an illustration, and the list shows what Flare checked: your Mac, your code and Docker, each with the time of its last check.
+An empty tab now says that it has no updates. It no longer says that updates were fixed or ignored.
