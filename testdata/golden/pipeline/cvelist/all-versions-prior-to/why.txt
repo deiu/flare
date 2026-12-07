@@ -1,0 +1,2 @@
+A Mozilla entry with the whole version text "All versions prior to Firefox 54" counts as "prior to 54": firefox gets the range 0 to fixed 54, read from the version field only, never from the description (R649, design 2026-12-07 goal 3).
+source: the CVE List record CVE-2017-7774, https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/2017/7xxx/CVE-2017-7774.json, copied 2026-12-07

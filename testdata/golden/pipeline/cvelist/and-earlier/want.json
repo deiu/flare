@@ -1,0 +1,55 @@
+{
+  "CVE": "CVE-2011-2668",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2011-2668",
+    "CNA": {
+      "level": ""
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": {
+    "flare-macapp": {
+      "id": "CVE-2011-2668",
+      "modified": "2024-08-06T23:08:23.794Z",
+      "kind": "vuln",
+      "summary": "Mozilla Firefox through 1.5.0.3 has a vulnerability in processing the content-length header",
+      "severity": {
+        "level": "unknown"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:macapp",
+          "package": "firefox",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "last_affected": "1.5.0.3"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "remove_or_mitigate"
+          }
+        }
+      ],
+      "confidence_hints": [
+        "mapping_not_exact"
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2011-2668",
+        "http://jvn.jp/en/jp/JVN36721438/index.html"
+      ]
+    }
+  },
+  "Warnings": null,
+  "PlatformSkipped": 0
+}

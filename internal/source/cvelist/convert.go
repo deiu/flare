@@ -507,6 +507,12 @@ func (h *hit) addVersion(v versionEntry) string {
 		// "before 54.0.2840.59" and "prior to 73.0.3683.75" are an upper
 		// bound in words (ruling R649). finishBefore makes the range.
 		m := boundText.FindStringSubmatch(version)
+		if m == nil {
+			// Mozilla writes "All versions prior to Firefox 54". The words
+			// before the version name the product of the entry, which the
+			// entry already names, so they are not checked.
+			m = allVersionsText.FindStringSubmatch(version)
+		}
 		if m == nil && h.product.ID == "chrome" {
 			// A Chrome milestone is the major version, so "before Blink
 			// M12" is the bound 12, and "fixed 12" is at or below every
@@ -524,6 +530,16 @@ func (h *hit) addVersion(v versionEntry) string {
 			}
 			h.beforeN++
 			h.before = appendUnique(h.before, m[1])
+			return ""
+		}
+	}
+	if lt == "" && lte == "" {
+		// "1.5.0.3 and earlier" names the last affected version in words.
+		if m := andEarlierText.FindStringSubmatch(version); m != nil && !badVersion(m[1]) {
+			if reason := unusable(v, ""); reason != "" {
+				return reason
+			}
+			h.ranges = append(h.ranges, feed.Range{Type: rangeType(v), Events: []feed.Event{{Introduced: "0"}, {LastAffected: m[1]}}})
 			return ""
 		}
 	}
@@ -567,6 +583,14 @@ func (h *hit) addVersion(v versionEntry) string {
 
 // boundText is a whole version text that only gives an upper bound in words.
 var boundText = regexp.MustCompile(`(?i)^(?:before|prior to)\s+(\d+(?:\.\d+)*)$`)
+
+// allVersionsText is a whole version text "All versions prior to [words] V"
+// or "All versions before [words] V": the same bound as "prior to V".
+var allVersionsText = regexp.MustCompile(`(?i)^all\s+versions\s+(?:before|prior\s+to)\s+(?:\S+\s+)*?(\d+(?:\.\d+)*)$`)
+
+// andEarlierText is a whole version text "V and earlier" or "V and prior":
+// V is the last affected version, so the range ends with last_affected V.
+var andEarlierText = regexp.MustCompile(`(?i)^(\S+)\s+and\s+(?:earlier|prior)$`)
 
 // milestoneText is a whole version text that bounds Chrome by a milestone.
 var milestoneText = regexp.MustCompile(`(?i)^(?:before|prior to)\s+(?:blink\s+)?m(\d+)$`)

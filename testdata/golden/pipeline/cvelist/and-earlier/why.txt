@@ -1,0 +1,2 @@
+A JPCERT entry with the whole version text "1.5.0.3 and earlier" gives firefox the range 0 to last_affected 1.5.0.3 (design 2026-12-07 goal 3).
+source: the CVE List record CVE-2011-2668, https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/2011/2xxx/CVE-2011-2668.json, copied 2026-12-07

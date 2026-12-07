@@ -1,0 +1,58 @@
+{
+  "CVE": "CVE-2017-7774",
+  "Rejected": false,
+  "Severity": {
+    "CVE": "CVE-2017-7774",
+    "CNA": {
+      "level": ""
+    },
+    "ADP": {
+      "level": ""
+    }
+  },
+  "Records": {
+    "flare-macapp": {
+      "id": "CVE-2017-7774",
+      "modified": "2024-08-05T16:12:28.373Z",
+      "kind": "vuln",
+      "summary": "Out-of-bounds read in Graphite2 Library in Firefox before 54 in graphite2::Silf::readGraphite function.",
+      "severity": {
+        "level": "unknown"
+      },
+      "affected": [
+        {
+          "ecosystem": "Flare:macapp",
+          "package": "firefox",
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "54"
+                }
+              ]
+            }
+          ],
+          "action": {
+            "type": "update_app",
+            "fixed_versions": [
+              "54"
+            ]
+          }
+        }
+      ],
+      "confidence_hints": [
+        "mapping_not_exact"
+      ],
+      "refs": [
+        "https://www.cve.org/CVERecord?id=CVE-2017-7774",
+        "https://www.mozilla.org/en-US/security/advisories/mfsa2017-15/"
+      ]
+    }
+  },
+  "Warnings": null,
+  "PlatformSkipped": 0
+}
