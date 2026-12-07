@@ -307,10 +307,10 @@ func FactsOf(f Finding) Facts {
 // versions, the installed version cannot be compared or an inverted range
 // leaves the match in doubt, "no fixed version above the installed one"
 // proves nothing: a Microsoft record whose bound was the word "publication"
-// has no range at all when the pipeline had no release dates for it, and saying "no fix exists" for it would send the
-// person to remove a product that an update fixes. Any other doubt (a
-// vendor build, a mapping that is not exact) still has a usable range, so
-// its "no fix" stands.
+// has no range at all when the pipeline had no release dates for it, and
+// saying "no fix exists" for it would send the person to remove a product
+// that an update fixes. Any other doubt (a vendor build, a mapping that is
+// not exact) still has a usable range, so its "no fix" stands.
 //
 // The reason no_version_range counts only when the matched entry has no
 // range and no versions: the converters set that hint on the whole record

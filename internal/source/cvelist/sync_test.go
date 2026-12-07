@@ -106,6 +106,7 @@ type fakeCVE struct {
 
 type ghRelease struct {
 	Tag        string `json:"tag_name"`
+	Created    string `json:"created_at,omitempty"`
 	Published  string `json:"published_at"`
 	Draft      bool   `json:"draft"`
 	Prerelease bool   `json:"prerelease"`
@@ -906,6 +907,26 @@ func TestAWaitingRecordGetsItsBoundWhenANewReleaseComes(t *testing.T) {
 	if _, ok := h.storedExtra().Waiting[vscodeCVE]; ok {
 		t.Fatalf("%s still waits after it got its bound", vscodeCVE)
 	}
+}
+
+// TestAReleaseIsDatedByItsCommitNotByItsLatePublication: GitHub published the
+// releases 1.39.0 to 1.39.2 of VS Code on 2019-10-24, up to 16 days after
+// they came out. A date that is too late moves a release that shipped before
+// the advisory, without the fix, to after it, where it can become the bound
+// and look fixed. The date of the release's commit is never later than the
+// release, so the bound can only be too high, never too low.
+func TestAReleaseIsDatedByItsCommitNotByItsLatePublication(t *testing.T) {
+	h := newHarness(t)
+	h.f.ghRels = []ghRelease{
+		vscode1551,
+		// Its commit is from before the advisory day of vscodeCVE
+		// (2021-04-13), its publication from that day.
+		{Tag: "1.55.2", Created: "2021-04-12T21:00:00Z", Published: "2021-04-13T17:06:06Z"},
+		{Tag: "1.56.0", Created: "2021-05-05T20:00:00Z", Published: "2021-05-06T08:00:00Z"},
+	}
+	h.f.add(baseRelease(t, day1, "1400", map[string][]byte{vscodeCVE: vscodePublication(vscodeCVE)}, nil))
+	h.sync()
+	eq(t, h.fixedOf(vscodeCVE), []string{"1.56.0"})
 }
 
 func TestTheGitHubTokenGoesOnlyToTheGitHubAPIForReleaseDates(t *testing.T) {

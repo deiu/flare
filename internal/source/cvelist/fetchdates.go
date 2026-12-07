@@ -55,7 +55,12 @@ func (r *run) fetchReleaseDates(ctx context.Context, rules map[string]mapping.Da
 
 // listRepoReleases pages through the published releases of one GitHub repo.
 // Drafts and pre-releases are not releases a person installs, so they are
-// skipped. The tag is the version and published_at the date.
+// skipped. The tag is the version. The date is created_at, the date of the
+// release's commit, when it is the earlier one: GitHub published VS Code
+// 1.39.0 to 1.39.2 on 2019-10-24, up to 16 days late, and a late date can move
+// a release that shipped without a fix to after the advisory, where it
+// becomes the bound and looks fixed. A commit is never later than its
+// release, so an early date can only raise the bound.
 func (r *run) listRepoReleases(ctx context.Context, repo string) ([]Release, error) {
 	hdr := http.Header{"Accept": {"application/vnd.github+json"}}
 	// The token goes to the GitHub API only, as in listReleases.
@@ -73,6 +78,7 @@ func (r *run) listRepoReleases(ctx context.Context, repo string) ([]Release, err
 		}
 		var items []struct {
 			Tag        string `json:"tag_name"`
+			Created    string `json:"created_at"`
 			Published  string `json:"published_at"`
 			Draft      bool   `json:"draft"`
 			Prerelease bool   `json:"prerelease"`
@@ -89,6 +95,9 @@ func (r *run) listRepoReleases(ctx context.Context, repo string) ([]Release, err
 			t, err := time.Parse(time.RFC3339, it.Published)
 			if err != nil {
 				continue
+			}
+			if c, cerr := time.Parse(time.RFC3339, it.Created); cerr == nil && c.Before(t) {
+				t = c
 			}
 			out = append(out, Release{Version: it.Tag, Date: t.UTC()})
 		}
