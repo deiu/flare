@@ -152,8 +152,8 @@ func TestCacheStampsClearOnlyTheCachesTheyCover(t *testing.T) {
 		name        string
 		before, now stamps
 		legacy      string // the cache version that an engine before the build stamp writes after before
-		keepCheap   bool // the matches and the lock file input
-		keepSlow    bool // the image input and the Go call result
+		keepCheap   bool   // the matches and the lock file input
+		keepSlow    bool   // the image input and the Go call result
 	}{
 		{"the same build and version keep everything", stamps{3, "a"}, stamps{3, "a"}, "", true, true},
 		{"a new build clears the matches and the inputs that are not images", stamps{3, "a"}, stamps{3, "b"}, "", false, true},
