@@ -45,7 +45,7 @@ func joinAnd(names []string) string {
 // for (R726, R727). comps are the raw components of the scan and skipped the
 // not checked inputs, which together say which names a lock file lists. It
 // changes no title, key, confidence, tier or alert, so the stored matches
-// keep their meaning and the cache version stays.
+// keep their meaning.
 func ApplyRecordNotes(fs []Finding, comps []inventory.Component, skipped []inventory.NotChecked) {
 	listed := lockNames(comps, skipped)
 	for i := range fs {

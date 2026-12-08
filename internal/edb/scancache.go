@@ -232,33 +232,96 @@ func dropMatches(tx *sql.Tx, ch Changes) error {
 	return nil
 }
 
-// UseCacheVersion makes the caches belong to cache version v. When the
-// stored version is another one, or none, it deletes the stored inputs,
-// matches and Go call results, because a build with other rules would make
-// other rows from the same input. Feed data and findings stay: they do not
-// depend on the rules of the build.
-func (d *DB) UseCacheVersion(v int) error {
+// UseCacheStamps makes the caches belong to the slow cache version slow and
+// the engine build build. It runs in one transaction.
+//
+// When the stored version is another one, or none, it deletes the stored
+// inputs, matches and Go call results, because a build with other rules
+// would make other rows from the same input. Else, when the stored build is
+// another one, or none, or build is empty, it deletes the matches and every
+// input whose kind is not slowKind. Those rows are cheap to make again, and
+// any change of the code can change them. The inputs of slowKind and the Go
+// call results are slow to make again, so only the hand-raised version
+// clears them.
+//
+// An empty build means that the engine could not read its own executable.
+// The stored build is then deleted, so that no later scan can take the
+// caches as made by its own build.
+//
+// The slow version is stored under 'slow_version'. The key 'version' is the
+// one that engines before the build stamp read as their only cache version,
+// and it holds legacyVersionMark. When it holds a number, an older engine
+// wrote the caches last: a database that this code never opened, an mcp
+// process that started before an update, or a downgrade. That number is
+// then the slow version of the rows, and their build is unknown.
+//
+// Feed data and findings stay: they do not depend on the rules of the build.
+func (d *DB) UseCacheStamps(slow int, build, slowKind string) error {
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	var stored string
-	err = tx.QueryRow(`SELECT value FROM cache_meta WHERE key = 'version'`).Scan(&stored)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	legacy, err := cacheMeta(tx, "version")
+	if err != nil {
 		return err
 	}
-	want := strconv.Itoa(v)
-	if err == nil && stored == want {
-		return nil
+	storedSlow, err := cacheMeta(tx, "slow_version")
+	if err != nil {
+		return err
 	}
-	for _, table := range []string{"inputs", "matches", "gocalls"} {
-		if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
+	storedBuild, err := cacheMeta(tx, "build")
+	if err != nil {
+		return err
+	}
+	if legacy != "" && legacy != legacyVersionMark {
+		storedSlow, storedBuild = legacy, ""
+	}
+	wantSlow := strconv.Itoa(slow)
+	switch {
+	case storedSlow != wantSlow:
+		for _, table := range []string{"inputs", "matches", "gocalls"} {
+			if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
+				return err
+			}
+		}
+	case build == "" || storedBuild != build:
+		if _, err := tx.Exec(`DELETE FROM matches`); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(`DELETE FROM inputs WHERE kind != ?`, slowKind); err != nil {
+			return err
+		}
+	default:
+		return nil
 	}
-	if _, err := tx.Exec(`INSERT OR REPLACE INTO cache_meta (key, value) VALUES ('version', ?)`, want); err != nil {
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO cache_meta (key, value) VALUES ('slow_version', ?), ('version', ?)`, wantSlow, legacyVersionMark); err != nil {
+		return err
+	}
+	if build == "" {
+		_, err = tx.Exec(`DELETE FROM cache_meta WHERE key = 'build'`)
+	} else {
+		_, err = tx.Exec(`INSERT OR REPLACE INTO cache_meta (key, value) VALUES ('build', ?)`, build)
+	}
+	if err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// legacyVersionMark is what UseCacheStamps writes to the key 'version'. No
+// older engine had it as its cache version, so an older engine that opens
+// the database deletes its caches and writes its own number back, and the
+// next scan of this code sees that number.
+const legacyVersionMark = "slow_version"
+
+// cacheMeta returns the value of key in cache_meta, or "" when none is
+// stored.
+func cacheMeta(tx *sql.Tx, key string) (string, error) {
+	var v string
+	err := tx.QueryRow(`SELECT value FROM cache_meta WHERE key = ?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
 }

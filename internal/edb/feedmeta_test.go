@@ -33,7 +33,7 @@ func TestResetFeedClearsTheMoveTheKeyAndTheValidators(t *testing.T) {
 	if err := d.SetFeedFilters("1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.SaveThings([]ThingRow{{ID: "t", Place: "mac", Paths: map[string][]string{}, Body: []byte(`{}`), SeenAt: at, Filters: "1"}}, nil, nil, 1, nil); err != nil {
+	if err := d.SaveThings([]ThingRow{{ID: "t", Place: "mac", Paths: map[string][]string{}, Body: []byte(`{}`), SeenAt: at, Filters: "1"}}, nil, nil, "1", nil); err != nil {
 		t.Fatal(err)
 	}
 

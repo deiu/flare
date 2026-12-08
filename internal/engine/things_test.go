@@ -3,6 +3,7 @@ package engine
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -210,30 +211,45 @@ func TestARemovedAppIsDoneWithAFrozenFeedButNotWithNoSync(t *testing.T) {
 // row. A dry scan comes first, as the app's scans can, because it already
 // drops the caches of the old rules and must not use up the rule change.
 func TestAThingThatLeavesAfterARuleChangeIsNotDone(t *testing.T) {
+	// edit changes the database of the first scan, as another build would
+	// have left it.
+	edit := func(query string, args ...any) func(*testing.T, *sql.DB) {
+		return func(t *testing.T, db *sql.DB) {
+			if _, err := db.Exec(query, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	tests := []struct {
-		name  string
-		query string
-		args  []any
+		name     string
+		edit     func(*testing.T, *sql.DB)
+		first    string // the build stamp of the first scan
+		build    string // the build stamp of the later scans
+		wantDone bool
 	}{
-		{"the things of an older build", `UPDATE cache_meta SET value = ? WHERE key = 'things_rules'`, []any{cacheVersion - 1}},
-		{"the things of a build before the rules version was stored", `DELETE FROM cache_meta WHERE key = 'things_rules'`, nil},
+		{"the same build and slow version count the thing done", nil, testBuild, testBuild, true},
+		{"the things of another build", nil, testBuild, "another build", false},
+		{"the things of another slow version", edit(`UPDATE cache_meta SET value = ? WHERE key = 'things_rules'`, fmt.Sprintf("%d:%s", slowCacheVersion-1, testBuild)), testBuild, testBuild, false},
+		{"the things of a build that stored only the cache version", edit(`UPDATE cache_meta SET value = ? WHERE key = 'things_rules'`, slowCacheVersion), testBuild, testBuild, false},
+		{"the things of a build before the rules version was stored", edit(`DELETE FROM cache_meta WHERE key = 'things_rules'`), testBuild, testBuild, false},
+		// Two builds that cannot read their executables may differ.
+		{"an engine that cannot read its executable", nil, "", "", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			o := thingOptions(t, AreaMac)
 			app := writeChrome(t, o.Root, "100.0.4896.60")
+			useBuildStamp(t, tc.first)
 			mustRun(t, at(o, 0))
-			db, err := sql.Open("sqlite", filepath.Join(o.DataDir, "engine.db"))
-			if err != nil {
-				t.Fatal(err)
+			if tc.edit != nil {
+				db, err := sql.Open("sqlite", filepath.Join(o.DataDir, "engine.db"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				tc.edit(t, db)
+				db.Close()
 			}
-			if _, err := db.Exec(`UPDATE cache_meta SET value = ? WHERE key = 'version'`, cacheVersion-1); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := db.Exec(tc.query, tc.args...); err != nil {
-				t.Fatal(err)
-			}
-			db.Close()
+			useBuildStamp(t, tc.build)
 			// The app stands in for findings that the new rules no longer
 			// give: either way the thing is gone from the scan.
 			if err := os.RemoveAll(app); err != nil {
@@ -241,15 +257,19 @@ func TestAThingThatLeavesAfterARuleChangeIsNotDone(t *testing.T) {
 			}
 			dry := at(o, 1)
 			dry.NoNotifyState = true
-			if _, done, _ := outThings(t, mustRun(t, dry)); len(done) != 0 {
+			if _, done, _ := outThings(t, mustRun(t, dry)); !tc.wantDone && len(done) != 0 {
 				t.Errorf("done of the dry scan = %+v, want none", done)
 			}
 			list, done, _ := outThings(t, mustRun(t, at(o, 2)))
-			if len(list) != 0 || len(done) != 0 {
-				t.Errorf("things %+v and done %+v, want neither: the rules changed, nothing was fixed", list, done)
+			if len(list) != 0 {
+				t.Errorf("things %+v, want none: the app is gone", list)
 			}
-			if rows, doneRows := thingState(t, o); len(rows) != 0 || len(doneRows) != 0 {
-				t.Errorf("%d stored things and %d done rows, want the row dropped with no done row", len(rows), len(doneRows))
+			rows, doneRows := thingState(t, o)
+			if len(rows) != 0 {
+				t.Errorf("%d stored things, want the row dropped", len(rows))
+			}
+			if got := len(done) == 1 && len(doneRows) == 1; got != tc.wantDone {
+				t.Errorf("done %+v and %d done rows, want a done thing = %v", done, len(doneRows), tc.wantDone)
 			}
 		})
 	}
@@ -553,8 +573,8 @@ func TestAnImageWithANewFirstTagIsNotDone(t *testing.T) {
 	before := thingOfKind(t, mustThings(t, mustRun(t, at(o, 0))), things.KindDockerEntry)
 
 	// The image gets a tag that sorts first. The scan cache keeps the old
-	// ref until the image is read again, which a new engine build does when
-	// it drops the cache (cacheVersion); the test drops it by hand.
+	// ref until the image is read again, which happens when a new slow cache
+	// version drops the cache (slowCacheVersion); the test drops it by hand.
 	f.images[0].Tags = []string{"web:1", "app:1"}
 	db, err := sql.Open("sqlite", filepath.Join(o.DataDir, "engine.db"))
 	if err != nil {
@@ -620,7 +640,7 @@ func TestAThingWhoseFindingsFellToHiddenLeavesWithNoDone(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 11, 4, 13, 0, 0, 0, time.UTC)
-	if err := db.SaveThings([]edb.ThingRow{{ID: stored.ID, Place: stored.Place, Body: body, SeenAt: now}}, nil, nil, cacheVersion, nil); err != nil {
+	if err := db.SaveThings([]edb.ThingRow{{ID: stored.ID, Place: stored.Place, Body: body, SeenAt: now}}, nil, nil, thingsStamp(), nil); err != nil {
 		t.Fatal(err)
 	}
 	hidden := []finding.Finding{{Key: key, Tier: finding.Hidden}}
@@ -1040,7 +1060,7 @@ func storedBeforeTheGroups(t *testing.T) idChange {
 		old("repo|"+o.Home, things.PlaceCode, AreaCode, filepath.Join(project, "package-lock.json"), "|"+o.Home+":dev/proj/package-lock.json|"),
 		old("runtime|goroot|stdlib|1.22", things.PlaceMac, AreaMac, toolchain, "|stdlib|"),
 	}
-	if err := withDB(o, func(db *edb.DB) error { return db.SaveThings(rows, newIDs[1:], nil, cacheVersion, nil) }); err != nil {
+	if err := withDB(o, func(db *edb.DB) error { return db.SaveThings(rows, newIDs[1:], nil, thingsStamp(), nil) }); err != nil {
 		t.Fatal(err)
 	}
 	return idChange{o: o, out: out, rows: rows, newIDs: newIDs}

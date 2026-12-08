@@ -72,14 +72,19 @@ missing part.
   for the owner's live check. Show the owner the line; the release goes on
   only when the owner says that the check has no open point, and the line is
   removed first.
-- The caches: run `git diff --stat v<last>..HEAD -- internal/match
-  internal/inventory internal/things ':!*_test.go' ':!*.md'` (`<last>` is the last
-  tag, as in step 2), and `git diff v<last>..HEAD -- internal/engine/engine.go
-  | grep '^[-+]const cacheVersion'`. When the first lists a file and the
-  second prints nothing, stop and show the owner the commits of those files:
-  a rule change that `cacheVersion` does not redo leaves the old findings on
-  every Mac that updates. The release goes on only when the owner says that
-  no change needs it, or after a commit that raises it.
+- The slow caches: run `git diff --stat v<last>..HEAD -- internal/inventory/docker
+  internal/gocall internal/engine/gocalls.go internal/edb/gocalls.go
+  internal/feed/leftout.go internal/inventory/inventory.go
+  ':!*_test.go' ':!*.md'` (`<last>` is the last tag, as in step 2),
+  `git diff v<last>..HEAD -- go.mod | grep -E '^[-+].*(osv-scalibr|golang.org/x/vuln) '`,
+  and `git diff v<last>..HEAD -- internal/engine/engine.go
+  | grep '^[-+]const slowCacheVersion'`. When one of the first two prints a
+  line and the third prints nothing, stop and show the owner those commits:
+  a change of what the image scan fills or of the Go call results that
+  `slowCacheVersion` does not redo leaves the old image inputs and Go call
+  results on every Mac that updates. The release goes on only when the owner
+  says that no change needs it, or after a commit that raises it. Other rule
+  changes need no check: a new build redoes the other caches by itself.
 - `make release-tool`, then `bin/flare-release check` (config, key file and
   its mode, the record; it sends no request).
 - `uv --version` works and `uv python find '>=3.10' --no-python-downloads`

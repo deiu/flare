@@ -7,7 +7,7 @@ It holds the feed data, the stored findings, the things of the last scan, the do
 - Records are stored zstd-compressed in feed form; `decodeRecord` expands a compact record, so every reader sees the full one.
 - `signal_parts` join in this order: distro parts first, the general parts last, so a frozen distro part never overrides a current general one. Among distro parts, the shard with the higher stored seq wins.
 - A package or distro shard that no scan needed for 30 days and no stored input needs is dropped. A done row goes after 7 days; a Tomorrow row 7 days after its end once its thing has no row.
-- Each `things` row keeps `filters` (emptied by `ResetFeed`) and `worktrees` of the last scan that checked it; `things_rules` in `cache_meta` names the rules that made them.
+- Each `things` row keeps `filters` (emptied by `ResetFeed`) and `worktrees` of the last scan that checked it; `things_rules` in `cache_meta` (`<slow version>:<build stamp>`) names the rules that made them. `cache_meta` also holds `slow_version`, `build` and `version`, the key of engines before the build stamp; `UseCacheStamps` says what each clears.
 - `thing_marks`: only the owner makes them. `ThingMarks` leaves out a bad row and returns an error for it. The harness reads `marks` and reviews, never `thing_marks`.
 - `docker_files`: a `folder` row of an older build is skipped and proves nothing.
 - Settings: `scan_worktrees` is off when there is no row.

@@ -16,11 +16,11 @@ import (
 //
 // It runs on every scan, outside the scan and match caches, as
 // applyGoRequires does: the move depends on the other findings of the folder,
-// and no stored match or thing holds it, so cacheVersion does not change. A
-// holder whose records cannot be read, or give none, is still moved, with the
-// words of R645 that say that Flare did not check the version, and so is one
-// whose version a record may affect without proof; one whose version has a
-// record that affects it with proof is not moved.
+// and no stored match or thing holds it. A holder whose records cannot be
+// read, or give none, is still moved, with the words of R645 that say that
+// Flare did not check the version, and so is one whose version a record may
+// affect without proof; one whose version has a record that affects it with
+// proof is not moved.
 func applyLockstep(recs recordSource, fs []finding.Finding) {
 	lifts := things.LockstepLifts(fs)
 	for i := range lifts {

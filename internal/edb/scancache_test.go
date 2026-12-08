@@ -141,27 +141,45 @@ func TestOpenReplacesTheOldInputsTable(t *testing.T) {
 	}
 }
 
-func TestCacheVersionChangeClearsOnlyTheCaches(t *testing.T) {
+func TestCacheStampsClearOnlyTheCachesTheyCover(t *testing.T) {
+	// stamps is a slow version and a build stamp. A zero version stores
+	// nothing before the caches are written, as in a new database.
+	type stamps struct {
+		slow  int
+		build string
+	}
 	tests := []struct {
-		name   string
-		before int // the version stored before the caches are written; 0 is none
-		now    int
-		kept   bool
+		name        string
+		before, now stamps
+		legacy      string // the cache version that an engine before the build stamp writes after before
+		keepCheap   bool // the matches and the lock file input
+		keepSlow    bool // the image input and the Go call result
 	}{
-		{"the same version keeps the caches", 3, 3, true},
-		{"another version clears them", 3, 4, false},
-		{"no stored version clears them", 0, 3, false},
+		{"the same build and version keep everything", stamps{3, "a"}, stamps{3, "a"}, "", true, true},
+		{"a new build clears the matches and the inputs that are not images", stamps{3, "a"}, stamps{3, "b"}, "", false, true},
+		{"a new slow version clears every cache", stamps{3, "a"}, stamps{4, "a"}, "", false, false},
+		{"no stored stamp clears every cache", stamps{}, stamps{3, "a"}, "", false, false},
+		{"a database of a build before the build stamp keeps only the slow caches", stamps{}, stamps{34, "a"}, "34", false, true},
+		{"an older engine that wrote after this build clears the cheap caches", stamps{34, "a"}, stamps{34, "a"}, "34", false, true},
+		{"an older engine of another slow version clears every cache", stamps{34, "a"}, stamps{34, "a"}, "33", false, false},
+		{"an unreadable executable clears the cheap caches", stamps{3, ""}, stamps{3, ""}, "", false, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			d := openTemp(t)
-			if tc.before != 0 {
-				if err := d.UseCacheVersion(tc.before); err != nil {
+			if tc.before.slow != 0 {
+				if err := d.UseCacheStamps(tc.before.slow, tc.before.build, "image"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.legacy != "" {
+				if _, err := d.db.Exec(`INSERT OR REPLACE INTO cache_meta (key, value) VALUES ('version', ?)`, tc.legacy); err != nil {
 					t.Fatal(err)
 				}
 			}
 			apply(t, d, "npm", true, 1, put(rec("A", "npm", "lodash", "0", "1")))
-			if err := d.SaveInputs([]inventory.Input{{Kind: "lockfile", Path: "/a", Fingerprint: "1"}}, nil); err != nil {
+			ins := []inventory.Input{{Kind: "lockfile", Path: "/a", Fingerprint: "1"}, {Kind: "image", Path: "sha256:a", Fingerprint: "1"}}
+			if err := d.SaveInputs(ins, nil); err != nil {
 				t.Fatal(err)
 			}
 			if err := d.SaveMatches([]StoredMatches{{Component: "c", Area: "code", Ecosystem: "npm", Name: "lodash", JSON: []byte(`[]`)}}, nil, nil); err != nil {
@@ -174,17 +192,20 @@ func TestCacheVersionChangeClearsOnlyTheCaches(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if err := d.UseCacheVersion(tc.now); err != nil {
+			if err := d.UseCacheStamps(tc.now.slow, tc.now.build, "image"); err != nil {
 				t.Fatal(err)
 			}
-			if _, ok, err := d.Input("lockfile", "/a"); err != nil || ok != tc.kept {
-				t.Errorf("input kept = %v (%v), want %v", ok, err, tc.kept)
+			if _, ok, err := d.Input("lockfile", "/a"); err != nil || ok != tc.keepCheap {
+				t.Errorf("lock file input kept = %v (%v), want %v", ok, err, tc.keepCheap)
 			}
-			if _, ok, err := d.Matches("c"); err != nil || ok != tc.kept {
-				t.Errorf("matches kept = %v (%v), want %v", ok, err, tc.kept)
+			if _, ok, err := d.Matches("c"); err != nil || ok != tc.keepCheap {
+				t.Errorf("matches kept = %v (%v), want %v", ok, err, tc.keepCheap)
 			}
-			if _, ok, err := d.GoCalls("/a/go.mod"); err != nil || ok != tc.kept {
-				t.Errorf("Go call result kept = %v (%v), want %v", ok, err, tc.kept)
+			if _, ok, err := d.Input("image", "sha256:a"); err != nil || ok != tc.keepSlow {
+				t.Errorf("image input kept = %v (%v), want %v", ok, err, tc.keepSlow)
+			}
+			if _, ok, err := d.GoCalls("/a/go.mod"); err != nil || ok != tc.keepSlow {
+				t.Errorf("Go call result kept = %v (%v), want %v", ok, err, tc.keepSlow)
 			}
 			// Feed data and findings are not caches: they always stay.
 			if got, _ := d.RecordsFor("npm", "lodash"); len(got) != 1 {
@@ -194,6 +215,29 @@ func TestCacheVersionChangeClearsOnlyTheCaches(t *testing.T) {
 				t.Errorf("findings = %v, want the stored finding", seen)
 			}
 		})
+	}
+}
+
+// TestAFailedReadOfTheExecutableLeavesNoBuildStamp checks that a scan whose
+// engine could not read its executable leaves no build stamp. Else a later
+// build could find the stamp of the build before the failed scan, take the
+// caches as its own and keep rows that an unknown build made.
+func TestAFailedReadOfTheExecutableLeavesNoBuildStamp(t *testing.T) {
+	d := openTemp(t)
+	if err := d.UseCacheStamps(3, "a", "image"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.UseCacheStamps(3, "", "image"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SaveMatches([]StoredMatches{{Component: "c", Area: "code", Ecosystem: "npm", Name: "lodash", JSON: []byte(`[]`)}}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.UseCacheStamps(3, "a", "image"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := d.Matches("c"); err != nil || ok {
+		t.Errorf("matches kept = %v (%v), want them cleared: the build that made them is not known", ok, err)
 	}
 }
 

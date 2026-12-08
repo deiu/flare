@@ -323,24 +323,44 @@ func TestDamagedCacheRowIsAMiss(t *testing.T) {
 	}
 }
 
-// TestRunWithAnotherCacheVersionStartsOver checks that a database stored by
-// a build with other match or scan rules is not reused (ruling R25).
-func TestRunWithAnotherCacheVersionStartsOver(t *testing.T) {
-	repoA, repoB := twoRepos(t)
-	o := codeOptions(t, builtFeed(t, "seq1"), repoA, repoB)
-	runJSON(t, o)
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(o.DataDir, "engine.db"))
-	if err != nil {
-		t.Fatal(err)
+// TestRunWithOtherCacheStampsStartsOver checks that a database stored by
+// another build, or with another slow cache version, is not reused (ruling
+// R25), and that the same stamps reuse it. The lock file inputs are cheap
+// caches, so both stamps clear them.
+func TestRunWithOtherCacheStampsStartsOver(t *testing.T) {
+	tests := []struct {
+		name      string
+		build     string
+		slow      int
+		startOver bool
+	}{
+		{"the same build and slow version reuse the caches", testBuild, slowCacheVersion, false},
+		{"another build starts over", "another build", slowCacheVersion, true},
+		{"another slow version starts over", testBuild, slowCacheVersion - 1, true},
 	}
-	if _, err := db.Exec(`UPDATE cache_meta SET value = ?`, cacheVersion-1); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repoA, repoB := twoRepos(t)
+			o := codeOptions(t, builtFeed(t, "seq1"), repoA, repoB)
+			runJSON(t, o)
+			db, err := sql.Open("sqlite", "file:"+filepath.Join(o.DataDir, "engine.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(`UPDATE cache_meta SET value = ? WHERE key = 'slow_version'`, tc.slow); err != nil {
+				t.Fatal(err)
+			}
+			db.Close()
+			useBuildStamp(t, tc.build)
 
-	_, st, _ := runJSON(t, o)
-	if st.Matched != 4 || st.InputsCached != 0 {
-		t.Errorf("stats = %+v, want every component matched and no input from the cache", st)
+			_, st, _ := runJSON(t, o)
+			if tc.startOver && (st.Matched != 4 || st.InputsCached != 0) {
+				t.Errorf("stats = %+v, want every component matched and no input from the cache", st)
+			}
+			if !tc.startOver && (st.Matched != 0 || st.InputsCached == 0) {
+				t.Errorf("stats = %+v, want no component matched and the inputs from the cache", st)
+			}
+		})
 	}
 }
 

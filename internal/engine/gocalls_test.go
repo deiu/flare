@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -24,6 +25,7 @@ func TestMain(m *testing.M) {
 	// The tests mean the development fallback or a test host, never the URL in
 	// the committed trust.json.
 	feedtrust.SetURLForTests("")
+	buildStamp = func() string { return testBuild }
 	os.Exit(gocall.MainForTests(m))
 }
 
@@ -152,26 +154,37 @@ func TestGoCallResultIsReusedUntilSomethingItDependsOnChanges(t *testing.T) {
 	}{
 		{"the first scan runs the check", func(*testing.T) {}, 1},
 		{"a scan with no change uses the stored result", func(*testing.T) {}, 1},
+		{"a new engine build uses the stored result", func(t *testing.T) { useBuildStamp(t, "another build") }, 1},
+		{"a new slow cache version runs it again", func(t *testing.T) {
+			db, err := sql.Open("sqlite", filepath.Join(o.DataDir, "engine.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if _, err := db.Exec(`UPDATE cache_meta SET value = ? WHERE key = 'slow_version'`, slowCacheVersion-1); err != nil {
+				t.Fatal(err)
+			}
+		}, 2},
 		{"a new go.sum runs it again", func(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "go.sum"), []byte("example.com/vulnlib v1.0.0/go.mod h1:x=\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-		}, 2},
+		}, 3},
 		{"a changed record runs it again", func(t *testing.T) {
 			o.FeedURL = builtFeed(t, "seq1", seqFolder(t, "go", vulnlibMoreSymbols))
-		}, 3},
+		}, 4},
 		{"another go command runs it again", func(t *testing.T) {
 			later := time.Now().Add(time.Hour)
 			if err := os.Chtimes(f.goBin, later, later); err != nil {
 				t.Fatal(err)
 			}
-		}, 4},
+		}, 5},
 		{"a not called answer six days old is used", func(*testing.T) {
 			o.Now = func() time.Time { return testNow.Add(6 * 24 * time.Hour) }
-		}, 4},
+		}, 5},
 		{"a not called answer eight days old is checked again", func(*testing.T) {
 			o.Now = func() time.Time { return testNow.Add(8 * 24 * time.Hour) }
-		}, 5},
+		}, 6},
 	}
 	for _, s := range steps {
 		s.change(t)

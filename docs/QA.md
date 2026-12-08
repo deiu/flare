@@ -100,7 +100,7 @@ What to look at:
 
 - Every `notify` finding: is it real, and is it urgent? A wrong `notify` is the worst error.
 - The not-checked list: every app, extension, lock file or image that Flare could not check must be there, with a reason.
-- The second scan must reuse almost everything (the text output shows the counts). The first scan after this build reads every input again, because the cache version changed.
+- The second scan must reuse almost everything (the text output shows the counts). The first scan after a new build reads every input except the images again and matches every component again, because the build stamp changed.
 - The `missing` list names feed shards that do not exist (for example Cargo, Ruby or Ubuntu data). That is a known gap of the feed, not a broken scan. The `stale` list names shards that exist but could not be updated; that is a problem to look at.
 
 The scan does not record notifications as sent unless `--notify` is given. Leave it out during QA.

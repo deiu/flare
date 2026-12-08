@@ -1394,8 +1394,8 @@ func TestRunDropsOnlyTheShardsThatThisScanKnowsAreUnused(t *testing.T) {
 					return err
 				}
 				if tc.stored != "" {
-					// A scan clears the inputs of another cache version.
-					if err := db.UseCacheVersion(cacheVersion); err != nil {
+					// A scan clears the inputs of other cache stamps.
+					if err := db.UseCacheStamps(slowCacheVersion, buildStamp(), docker.KindImage); err != nil {
 						return err
 					}
 					in := inventory.Input{Kind: lockfiles.KindLockfile, Path: tc.stored, Fingerprint: "1", Components: []inventory.Component{
@@ -1621,7 +1621,7 @@ func TestRunCleansUpUnlessAChosenCodeFolderIsNotRead(t *testing.T) {
 			tc.lose(t, root)
 			// A done row older than the 7 days that Cleanup keeps it.
 			if err := withDB(o, func(db *edb.DB) error {
-				return db.SaveThings(nil, nil, []edb.DoneRow{{ID: "old", Body: []byte(`{}`), When: "today", DoneAt: testNow.Add(-8 * 24 * time.Hour)}}, cacheVersion, nil)
+				return db.SaveThings(nil, nil, []edb.DoneRow{{ID: "old", Body: []byte(`{}`), When: "today", DoneAt: testNow.Add(-8 * 24 * time.Hour)}}, thingsStamp(), nil)
 			}); err != nil {
 				t.Fatal(err)
 			}

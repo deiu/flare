@@ -48,52 +48,20 @@ var ErrFeedRefused = errors.New("engine: the feed was refused")
 var ErrBadOptions = errors.New("engine: bad options")
 
 // allAreas is every scan area. An empty Options.Areas means all of them.
-// cacheVersion is the version of the rules that made the stored inputs and
-// matches (ruling R25). A database with another version loses both caches
-// when a scan opens it, so a new build never reuses rows that old rules made.
-// Raise it with any change to the match rules (internal/match), the version
-// compare (internal/version), edb.NormalizeName, Resolve, or how a scanner
-// fills the fields of a Component or computes a fingerprint. Version 24: the
-// image scan lists the packages whose source the feed leaves out instead of
-// giving them as components (ruling R523), so every image is read again.
-// Version 25: the output lists the ignored things. The stored things and the
-// saved output come from the rules of the build that made them, so an older
-// one has no ignored list and the bump makes the next scan build both again;
-// the version also stamps the stored things, so the first recording scan
-// records no done rows (ruling R541). Version 26: the components carry the
-// Docker use and the base images their stage, and the things come from new
-// rules (R553, R566), so the first recording scan records no done rows
-// (R471). Version 27: a match keeps the clean fix target that the match step
-// worked out from every record of the package (R614), so a stored row of an
-// older build has no target and its finding would keep the lowest fix.
-// Version 28: a pnpm package carries its chain, its parents and whether an
-// importer lists its name (agent dry run 3, P3), so every pnpm lock file is
-// read again. Version 29: a pnpm package carries the override that the
-// "overrides" map of its lock file gives it, and a fix that the override keeps
-// out has no command and a note (harness dry run 2, P2), so every pnpm lock
-// file is read again and the stored findings get the new actions. Version 30:
-// a component of a lock file in a linked Git worktree carries its branch, and
-// a pnpm package says when the lock file shows it only as an auto-installed
-// peer (agent dry run 2, P6 and P13), so the lock files are read again.
-// Version 31: the code scan skips linked Git worktrees unless the setting is
-// on (R659). The stored things of older builds were made with worktrees
-// read, and a database with no stamp of the setting reads as off, so the bump
-// makes the first recording scan record no done rows for the worktree
-// findings that leave (R661). Version 32: an image that Docker records as
-// built here is read as built also when it has a registry digest (a
-// containerd image store), so the Docker entry IDs of such images change
-// (docker|built|... in place of docker|image|...) and the stored things come
-// from other rules (R471). The App Store receipt of R737 needs no bump: an
-// app with a receipt gets a new part in its fingerprint, so its stored input
-// is read again, an app with none keeps a stored input that is still true,
-// componentID leaves the flag out, and no thing ID or finding key changes.
-// Version 33: a range value "ESR68.6" is read as 68.6, so the Firefox matches
-// (also of Gecko engines) are made again. Version 34: a date in a range of a
-// Mac app is the fix of another version line, a listed value that is not a
-// version matches only as text, and a fix that is only such a date is unknown
-// (2026-12-07), so the matches of unchanged Mac apps (Cursor) and their things
-// are made again.
-const cacheVersion = 34
+// slowCacheVersion is the version of the scan caches that are slow to make
+// again: the inputs of Docker images and the Go call results (ruling R25).
+// A database with another version loses every scan cache when a scan opens
+// it (edb.UseCacheStamps). Raise it when a change of internal/inventory/docker
+// changes what the image scan fills in a Component from an image, also
+// through the code that it uses: feed.LeftOutSource (internal/feed/leftout.go),
+// the JSON form of inventory.Component (internal/inventory/inventory.go),
+// and the osv-scalibr module in go.mod, whose extractors read the package
+// lists. Raise it also when a change of the Go call check (internal/gocall,
+// gocalls.go, the golang.org/x/vuln module) changes its results. Any other
+// rule change needs nothing: a new build has a new
+// build stamp (buildStamp), so its first scan makes the matches, the other
+// inputs and the things again.
+const slowCacheVersion = 34
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
@@ -331,7 +299,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 			return finding.Output{}, Stats{}, err
 		}
 	}
-	if err := db.UseCacheVersion(cacheVersion); err != nil {
+	if err := db.UseCacheStamps(slowCacheVersion, buildStamp(), docker.KindImage); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
 	// Engine design 12.3: a scan given no folders reads the folders the owner
@@ -604,7 +572,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// A record title that names a bundled package or only another OS gets a
 	// note (R726, R727). Only the raw scan says which names a lock file
 	// lists, so the note is made on every scan and is never in a stored
-	// match; it changes no tier, so cacheVersion stays.
+	// match.
 	finding.ApplyRecordNotes(fs, comps, out.NotChecked)
 	// App updates get their steps from the apps shard, and the brew command
 	// from a cask folder of this Mac, before the findings are stored, so the
@@ -612,7 +580,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// (spec 5.3 and 5.4, R511). The cask tokens come from the raw scan,
 	// because Resolve drops the cask component of an app in /Applications
 	// (R510). With no apps shard the built-in defaults apply. The stored
-	// matches hold no action, so cacheVersion does not change (R512).
+	// matches hold no action (R512).
 	// Guidance that cannot be read never stops the scan or its coverage,
 	// as a missing apps shard does not (R508): the built-in defaults apply
 	// and one line says why.
@@ -971,7 +939,7 @@ type storedMatch struct {
 	Confidence string        `json:"confidence"`
 	Reasons    []string      `json:"reasons"`
 	// Target is the clean fix target of the match (R614). A row of an older
-	// build has none; the cache version makes such a row be matched again.
+	// build has none; a new build matches every component again.
 	Target *match.Target `json:"target,omitempty"`
 }
 

@@ -41,7 +41,7 @@ import (
 //     is, and the stored thing stays in the list with the reason, so a thing
 //     that Flare did not look at again never shows as done;
 //   - the stored things were made by the rules of another build (their
-//     cache version, edb.ThingsRules, is not cacheVersion), or the row was
+//     stamp, edb.ThingsRules, is not thingsStamp), or the row was
 //     last checked with another filter set (its stamp, edb.ThingRow.Filters,
 //     is not the edb.FeedFilters of the synced manifest): the row is dropped
 //     with no done row, because the thing may have left only because the
@@ -109,7 +109,10 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	rulesChanged := rules != cacheVersion
+	stamp := thingsStamp()
+	// An unknown build (stamp "") may have other rules than any stored
+	// stamp, so its things count as made by other rules.
+	rulesChanged := stamp == "" || rules != stamp
 	// The setting of this scan, as the row stamp has it (ruling R661).
 	worktreeStamp := "off"
 	if worktrees {
@@ -223,7 +226,7 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 		return nil, nil, nil, err
 	}
 	if save {
-		if err := db.SaveThings(put, drop, doneRows, cacheVersion, carry); err != nil {
+		if err := db.SaveThings(put, drop, doneRows, stamp, carry); err != nil {
 			return nil, nil, nil, err
 		}
 	}

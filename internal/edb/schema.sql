@@ -103,10 +103,12 @@ CREATE TABLE IF NOT EXISTS gocalls (
     json        TEXT NOT NULL
 ) WITHOUT ROWID;
 
--- The version of the rules that made the inputs, matches and gocalls rows
--- (key 'version'). UseCacheVersion deletes these caches when it changes.
--- The key 'things_rules' is the version of the rules that made the stored
--- things; SaveThings writes it (ruling R471).
+-- The stamps of the rules that made the inputs, matches and gocalls rows:
+-- 'slow_version' (the hand-raised version of the image inputs and the Go
+-- call results) and 'build' (the engine build). 'version' is the key of
+-- engines before the build stamp. UseCacheStamps says what each clears.
+-- The key 'things_rules' ('<slow version>:<build>') names the rules that
+-- made the stored things; SaveThings writes it (ruling R471).
 CREATE TABLE IF NOT EXISTS cache_meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -251,7 +253,7 @@ CREATE TABLE IF NOT EXISTS thing_marks (
 -- (R573). A scan with Docker off, or one that cannot read a folder, still
 -- knows what the files said, so the use that they gave holds; an image is
 -- unused only when the scan itself read every file that could use it. It is a cache of facts
--- that the scans write, not of the rules, so a new cacheVersion keeps it.
+-- that the scans write, not of the rules, so new cache stamps keep it.
 -- The table has no schema version of its own, as app_guides (R509).
 CREATE TABLE IF NOT EXISTS docker_files (
     path    TEXT PRIMARY KEY,
