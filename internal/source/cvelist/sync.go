@@ -76,8 +76,10 @@ func (*cveSource) Name() string { return sourceName }
 // Version 4 adds the Chrome milestone bound "before Blink M<N>" (ruling R708).
 // Version 5 reads "All versions prior to V" and "V and earlier", and gives
 // a fixed version from the maker's release dates to lessThan "publication"
-// and to the maker's records with no version (design 2026-12-07).
-const converterVersion = 5
+// and to the maker's records with no version (design 2026-12-07). Version 6
+// takes the ranges of the CISA ADP entries for a product whose CNA entries
+// give no version (fillFromCISA).
+const converterVersion = 6
 
 // extra is the JSON kept in State.Extra.
 type extra struct {

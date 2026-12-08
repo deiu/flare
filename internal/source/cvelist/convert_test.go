@@ -11,6 +11,7 @@ import (
 
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/mapping"
+	mappingdata "github.com/deiu/flare/mapping"
 )
 
 func testMapping(t *testing.T) *mapping.Mapping {
@@ -713,6 +714,118 @@ func TestTheMakerDateBoundIsOnlyForARecordThatNamesNoVersion(t *testing.T) {
 				if !reflect.DeepEqual(aff.Ranges, want) {
 					t.Errorf("ranges %+v, want %+v", aff.Ranges, want)
 				}
+			}
+		})
+	}
+}
+
+// TestCISARangesFillAProductOnlyWhenTheCNAGivesNoVersion covers fillFromCISA:
+// the CISA ADP ranges fill a product that the CNA matched with no version,
+// the CNA wins when it gives a range or any data the converter reads, a lone
+// CISA version is not used, another ADP provider is not read, a CISA entry of
+// another platform or of another product is not used, the CISA range comes
+// before the maker's date rule, and an ADP entry never adds a product. It
+// uses the repository mapping, because the test mapping matches the MITRE
+// "n/a" pair.
+func TestCISARangesFillAProductOnlyWhenTheCNAGivesNoVersion(t *testing.T) {
+	m, err := mapping.Parse(mappingdata.Products, "embedded products.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := func(introduced, fixed string) feed.Range {
+		return feed.Range{Type: "ECOSYSTEM", Events: []feed.Event{{Introduced: introduced}, {Fixed: fixed}}}
+	}
+	cisaITerm := `{"vendor":"iterm2","product":"iterm2","cpes":["cpe:2.3:a:iterm2:iterm2:*:*:*:*:*:*:*:*"],
+	 "versions":[{"version":"0","lessThan":"3.5","status":"affected","versionType":"custom"}]}`
+	chromeNoVersion := chromeCNA("", `{"version":"n/a","status":"affected"}`)
+	chromeRange := `{"vendor":"google","product":"chrome","versions":[{"version":"0","lessThan":"120","status":"affected"}]}`
+	// A maker's record with no version and a release a year later: the
+	// date rule would give 0 to 1.45.0, and the CISA range comes first.
+	vscodeDates := ReleaseDates{"vscode": {
+		{Version: "1.39.2", Date: time.Date(2019, time.October, 24, 12, 0, 0, 0, time.UTC)},
+		{Version: "1.45.0", Date: time.Date(2020, time.June, 5, 12, 0, 0, 0, time.UTC)},
+	}}
+	vscodeDoc := []byte(`{"cveMetadata":{"cveId":"CVE-2099-0004","state":"PUBLISHED","assignerShortName":"microsoft","datePublished":"2019-03-06T00:00:00.000Z"},` +
+		`"containers":{"cna":{"affected":[{"vendor":"Microsoft","product":"Visual Studio Code","versions":[{"version":"unspecified","status":"affected"}]}]},` +
+		`"adp":[{"providerMetadata":{"shortName":"CISA-ADP"},"affected":[{"vendor":"Microsoft","product":"Visual Studio Code","versions":[{"version":"0","lessThan":"1.32.0","status":"affected"}]}]}]}}`)
+	chromeWindows := `{"vendor":"google","product":"chrome","platforms":["Windows"],"versions":[{"version":"0","lessThan":"120","status":"affected"}]}`
+	chromeWindowsCPE := `{"vendor":"google","product":"chrome","cpes":["cpe:2.3:a:google:chrome:*:*:*:*:*:windows:*:*"],"versions":[{"version":"0","lessThan":"120","status":"affected"}]}`
+	vscodeNoVersion := `{"affected":[{"vendor":"Microsoft","product":"Visual Studio Code","versions":[{"version":"unspecified","status":"affected"}]}]}`
+	chromeLone := `{"vendor":"google","product":"chrome","versions":[{"version":"119.0.1","status":"affected"}]}`
+	// Two different "before" bounds of the CNA give no range on purpose
+	// (ruling R649); CISA's two ranges must not take their place.
+	vscodeTwoBefore := []byte(`{"cveMetadata":{"cveId":"CVE-2099-0005","state":"PUBLISHED","assignerShortName":"mitre","datePublished":"2023-03-06T00:00:00.000Z"},` +
+		`"containers":{"cna":{"affected":[{"vendor":"Microsoft","product":"Visual Studio Code","versions":[{"version":"before 1.80.1","status":"affected"},{"version":"before 1.79.5","status":"affected"}]}]},` +
+		`"adp":[{"providerMetadata":{"shortName":"CISA-ADP"},"affected":[{"vendor":"Microsoft","product":"Visual Studio Code","versions":[{"version":"0","lessThan":"1.80.1","status":"affected"},{"version":"0","lessThan":"1.79.5","status":"affected"}]}]}]}}`)
+	// The CNA says that 120 and later are safe, in a form the converter does
+	// not read; CISA's narrower range must not hide 110 to 119.
+	chromeUnaffected := `{"affected":[{"vendor":"google","product":"chrome","defaultStatus":"affected","versions":[{"version":"120","lessThan":"*","status":"unaffected"}]}]}`
+	cases := map[string]struct {
+		doc      []byte
+		dates    ReleaseDates
+		package_ string
+		want     []feed.Range // nil: the product has no range
+		hint     string       // a hint the record must have, or ""
+	}{
+		"MITRE n/a, CISA gives a range with a start": {fixture(t, "CVE-2024-38396.json"), nil, "iterm2", []feed.Range{r("3.5.0", "3.5.2")}, ""},
+		"MITRE n/a, CISA gives a range from 0":       {fixture(t, "CVE-2023-46321.json"), nil, "iterm2", []feed.Range{r("0", "3.5")}, ""},
+		// The Rooms and VDI entries of CISA map to no product, and the two
+		// mapped CPE names give one range.
+		"Zoom see references, CISA gives a range": {fixture(t, "CVE-2024-39818.json"), nil, "zoom", []feed.Range{r("0", "6.0.0")}, ""},
+		// The CNA gives Firefox 124.0.1 and CISA 124.
+		"the CNA range wins": {fixture(t, "CVE-2024-29944.json"), nil, "firefox", []feed.Range{r("0", "124.0.1")}, ""},
+		// CISA lists the fixed 3.5.2 as the only affected version.
+		"a lone CISA version is not used": {fixture(t, "CVE-2024-38395.json"), nil, "iterm2", nil, hintNoVersionRange},
+		"another ADP provider gives no version": {
+			cveDoc(chromeNoVersion, `{"providerMetadata":{"shortName":"CVE"},"affected":[`+chromeRange+`]}`), nil, "chrome", nil, hintNoVersionRange,
+		},
+		"CISA gives a range to a product of the CNA": {
+			cveDoc(chromeNoVersion, `{"providerMetadata":{"shortName":"CISA-ADP"},"affected":[`+chromeRange+`]}`), nil, "chrome", []feed.Range{r("0", "120")}, "",
+		},
+		"CISA comes before the maker's date rule": {vscodeDoc, vscodeDates, "vscode", []feed.Range{r("0", "1.32.0")}, ""},
+		"a CISA entry of another platform gives no version": {
+			cveDoc(chromeNoVersion, `{"providerMetadata":{"shortName":"CISA-ADP"},"affected":[`+chromeWindows+`]}`), nil, "chrome", nil, hintNoVersionRange,
+		},
+		"a CISA entry of another platform by its CPE gives no version": {
+			cveDoc(chromeNoVersion, `{"providerMetadata":{"shortName":"CISA-ADP"},"affected":[`+chromeWindowsCPE+`]}`), nil, "chrome", nil, hintNoVersionRange,
+		},
+		// iTerm2 maps to a product, but the CNA named only VS Code.
+		"a CISA entry of another product neither fills nor adds a product": {
+			cveDoc(vscodeNoVersion, `{"providerMetadata":{"shortName":"CISA-ADP"},"affected":[`+cisaITerm+`]}`), nil, "vscode", nil, hintNoVersionRange,
+		},
+		"two before bounds of the CNA keep their doubt": {vscodeTwoBefore, nil, "vscode", nil, hintNoVersionRange},
+		"an unaffected version of the CNA keeps its doubt": {
+			cveDoc(chromeUnaffected, `{"providerMetadata":{"shortName":"CISA-ADP"},"affected":[{"vendor":"google","product":"chrome","versions":[{"version":"0","lessThan":"110","status":"affected"}]}]}`), nil, "chrome", nil, hintNoVersionRange,
+		},
+		"a lone CISA version beside a CISA range leaves a part missing": {
+			cveDoc(chromeNoVersion, `{"providerMetadata":{"shortName":"CISA-ADP"},"affected":[`+chromeRange+`,`+chromeLone+`]}`), nil, "chrome", []feed.Range{r("0", "120")}, hintPartialRange,
+		},
+	}
+	// absent names, per case, a package that the record must not have.
+	absent := map[string]string{"a CISA entry of another product neither fills nor adds a product": "iterm2"}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			res, err := Convert(c.doc, m, c.dates)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := res.Records["flare-macapp"]
+			if p := absent[name]; p != "" && slices.ContainsFunc(rec.Affected, func(a feed.Affected) bool { return a.Package == p }) {
+				t.Fatalf("want no %s, got %+v", p, rec.Affected)
+			}
+			i := slices.IndexFunc(rec.Affected, func(a feed.Affected) bool { return a.Package == c.package_ })
+			if i < 0 {
+				t.Fatalf("no %s in %+v", c.package_, res.Records)
+			}
+			aff := rec.Affected[i]
+			if !reflect.DeepEqual(aff.Ranges, c.want) || len(aff.Versions) != 0 {
+				t.Errorf("affected %+v, want ranges %+v", aff, c.want)
+			}
+			if c.hint != "" && !slices.Contains(rec.ConfidenceHints, c.hint) {
+				t.Errorf("hints %v, want %s", rec.ConfidenceHints, c.hint)
+			}
+			if c.want != nil && c.hint == "" && (slices.Contains(rec.ConfidenceHints, hintNoVersionRange) || slices.Contains(rec.ConfidenceHints, hintPartialRange) || slices.Contains(rec.ConfidenceHints, hintFixedFromDate)) {
+				t.Errorf("hints %v: a published range needs no doubt", rec.ConfidenceHints)
 			}
 		})
 	}

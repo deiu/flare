@@ -208,9 +208,10 @@ name). A CVE that no record in the feed names has no EPSS or severity row.
 ### CVE List
 
 - Flare takes: the CVE records of Mac apps, runtimes and browser extensions
-  that the Flare mapping names, with the CVSS scores of the CNA. Flare works
-  out some fixed versions from the date of a record and the maker's release
-  dates.
+  that the Flare mapping names, with the CVSS scores of the CNA and of CISA.
+  When the CNA gives no version for a product, Flare takes the version
+  ranges that CISA adds to the record. Flare works out some fixed versions
+  from the date of a record and the maker's release dates.
 - License: CVE Program Terms of Use, https://www.cve.org/Legal/TermsOfUse
 - Copyright: Copyright © 1999-2026, The MITRE Corporation
 - The license text of the CVE Program Terms of Use:

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -250,6 +251,10 @@ type hit struct {
 	// or not, even one that the converter cannot read. Only a record that
 	// names none may get the maker's date bound (goal 2).
 	namesVersion bool
+	// unaffectedSaid is true when a matched entry lists a version as
+	// unaffected. The converter does not read such entries, but they are the
+	// CNA's own data on which versions are safe, so CISA does not fill in.
+	unaffectedSaid bool
 }
 
 // dateContext is what the date rules need from the record and the mapping.
@@ -324,7 +329,9 @@ func (h *hit) makerBound(dc dateContext) {
 // CPEs are used only when it does not match. They come from the ADP entries
 // that name the same vendor and product, or from all ADP entries when the CNA
 // lists a single entry. A product is kept only if a matched entry has an
-// affected version or defaultStatus "affected".
+// affected version or defaultStatus "affected". A kept product whose CNA
+// entries gave no version gets the versions of the CISA ADP entries
+// (fillFromCISA).
 func matchProducts(rec cveRecord, m *mapping.Mapping, dc dateContext, id string, warnings *[]string, platformSkipped *int) []*hit {
 	var adpEntries []affectedEntry
 	for _, adp := range rec.Containers.ADP {
@@ -360,14 +367,116 @@ func matchProducts(rec cveRecord, m *mapping.Mapping, dc dateContext, id string,
 		label := fmt.Sprintf("%s %s/%s", id, a.Vendor, a.Product)
 		h.addEntry(a, label, warnings)
 	}
+	cisa := cisaEntries(rec)
 	kept := hits[:0]
 	for _, h := range hits {
 		h.finishBefore()
 		if h.affected {
+			h.fillFromCISA(cisa, m, desc, id, warnings)
 			kept = append(kept, h)
 		}
 	}
 	return kept
+}
+
+// cisaEntries returns the affected entries of the CISA ADP containers. Only
+// CISA's analysts add version ranges that Flare trusts: the same provider
+// that the severity reads. Other ADP containers ("CVE" holds references) are
+// left out.
+func cisaEntries(rec cveRecord) []affectedEntry {
+	var out []affectedEntry
+	for _, adp := range rec.Containers.ADP {
+		if strings.EqualFold(adp.ProviderMetadata.ShortName, adpShortName) {
+			out = append(out, adp.Affected...)
+		}
+	}
+	return out
+}
+
+// fillFromCISA gives a product the version ranges of the CISA ADP entries
+// when the CNA entries of the product gave no range and no version. Many
+// records of MITRE and of makers such as Zoom write only "n/a" or "see
+// references", and CISA adds the real range in its own container
+// (CVE-2024-38396 for iTerm2). The CNA wins: a CNA range, even a narrow one,
+// is never replaced, because CISA's copies hold errors (CVE-2024-29944 gives
+// Firefox 124 for the CNA's 124.0.1, CVE-2024-3173 starts Chrome at
+// "20.0.6099.62"). This runs before makerBound, so the maker's date rule
+// acts only when neither part gives a version. A CISA range is a published
+// range in the record, so it gets no hint of doubt (ruling R842); the
+// cost is that a CISA bound that is too low hides a real flaw that showed
+// before as not sure.
+//
+// The gate is not makerBound's namesVersion: a CNA text that the converter
+// cannot read at all ("see references", "Fixed in OpenSSL 3.0.5 (Affected
+// 3.0.0-3.0.4)") says nothing that Flare can use, and CISA's range is the
+// same data in a form that Flare reads (CVE-2022-2097). But any CNA data that
+// the converter does read keeps CISA out, also when it gives no range.
+//
+// Only ranges count. A lone CISA version is often the fixed version that
+// CISA copied as affected: CVE-2024-38395 lists iTerm2 3.5.2 as affected for
+// "before 3.5.2", which would make the fixed version a certain match. Such an
+// entry counts as skipped, and with no CISA range the product keeps its doubt.
+//
+// An ADP entry only fills a product that a CNA entry already matched: it never
+// adds a product, because the CNA decides what the record is about. An entry
+// belongs to the product when the mapping gives it the same product ID, and it
+// passes the same platform filter and the same version rules as a CNA entry,
+// plus cpesNotMac, because CISA names the platform only in its CPEs.
+func (h *hit) fillFromCISA(entries []affectedEntry, m *mapping.Mapping, desc, id string, warnings *[]string) {
+	// The CNA wins whenever it said something that the converter reads: a
+	// range, a version, "before V" texts (two different ones give no range
+	// on purpose, ruling R649, and keep their doubt), a "publication" bound
+	// that waits for a release, or a version it lists as unaffected.
+	if len(h.ranges) > 0 || len(h.versions) > 0 || h.beforeN > 0 || h.waiting || h.unaffectedSaid {
+		return
+	}
+	// The CISA entries collect in a hit of their own, so that a "before V"
+	// text of theirs is not mixed with the unreadable ones of the CNA.
+	c := &hit{product: h.product, pubRule: h.pubRule, pubBound: h.pubBound}
+	for _, e := range entries {
+		p, ok := m.Match(e.Vendor, e.Product, e.CPEs)
+		if !ok || p.ID != h.product.ID || notMac(e, desc) || cpesNotMac(e.CPEs) {
+			continue
+		}
+		c.addEntry(e, fmt.Sprintf("%s CISA-ADP %s/%s", id, e.Vendor, e.Product), warnings)
+	}
+	c.finishBefore()
+	if len(c.ranges) == 0 {
+		return
+	}
+	// CISA often lists one range under two CPE names of the same app (Zoom's
+	// workplace_desktop and workplace_app); one copy is enough.
+	for _, r := range c.ranges {
+		if !slices.ContainsFunc(h.ranges, func(o feed.Range) bool {
+			return o.Type == r.Type && slices.Equal(o.Events, r.Events)
+		}) {
+			h.ranges = append(h.ranges, r)
+		}
+	}
+	h.fixed = c.fixed
+	h.fromDate = h.fromDate || c.fromDate
+	h.waiting = h.waiting || c.waiting
+	// The CNA entries said nothing that could be read, so only the CISA
+	// entries that gave no range count as a missing part: the skipped ones
+	// and the lone versions.
+	h.skipped = c.skipped + len(c.versions)
+}
+
+// cpesNotMac reports whether every CPE of an entry names a target software
+// (the eleventh field) that is another operating system. CISA writes the
+// platform there and not in platforms ("...:workplace_desktop:*:*:*:*:*:windows:*:*").
+// A CPE with no target, with "*" or "-", or with macOS keeps the entry.
+func cpesNotMac(cpes []string) bool {
+	if len(cpes) == 0 {
+		return false
+	}
+	for _, c := range cpes {
+		f := strings.Split(c, ":")
+		if len(f) < 11 || macPlatform.MatchString(f[10]) || !osPlatform.MatchString(f[10]) {
+			return false
+		}
+	}
+	return true
 }
 
 // otherOS lists the non-Mac operating systems that the description rules look for.
@@ -513,6 +622,9 @@ func (h *hit) addEntry(a affectedEntry, label string, warnings *[]string) {
 	for _, v := range a.Versions {
 		if !namesNoVersion(v) {
 			h.namesVersion = true
+		}
+		if v.Status == "unaffected" && !namesNoVersion(v) {
+			h.unaffectedSaid = true
 		}
 		if v.Status != "affected" {
 			continue
