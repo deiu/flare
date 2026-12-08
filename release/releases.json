@@ -311,5 +311,22 @@
     "notes": [
       "Bug fixes: after each update, Flare checks your apps and code again with the rules of the new version. Before, an update could keep old findings."
     ]
+  },
+  {
+    "version": "0.6.4",
+    "build": 1144,
+    "commit": "v0.6.3-4-gfe0c7208",
+    "date": "2026-12-08T13:24:40.64175Z",
+    "length": 18184079,
+    "sha256": "79fb1eea84095024fe7caa92ac41404d73b1d0e90b0baa2fab0c06a3b867dad8",
+    "ed_signature": "0Pe1zB7TfJQ3Y1QgQoSv3Gf7xybnsoj/4x6bBets+iBy6J2J/dyn8ja3f0UoCacASHnZz4JTPkUbcV4ToW2PDA==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "Bug fixes: Flare now knows that a beta or a release candidate comes before its release. An app that has the release no longer shows a \"not sure\" finding for a flaw that the beta fixed."
+    ]
   }
 ]

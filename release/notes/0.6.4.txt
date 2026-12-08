@@ -1,0 +1,1 @@
+Bug fixes: Flare now knows that a beta or a release candidate comes before its release. An app that has the release no longer shows a "not sure" finding for a flaw that the beta fixed.
