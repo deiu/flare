@@ -294,5 +294,22 @@
     "notes": [
       "Bug fixes: after this update, Flare checks your Mac apps again with the rules of 0.6.1. Old findings that these rules remove no longer show."
     ]
+  },
+  {
+    "version": "0.6.3",
+    "build": 1140,
+    "commit": "v0.6.2-3-gc5b4452a",
+    "date": "2026-12-08T09:38:13.666178Z",
+    "length": 18182327,
+    "sha256": "d413ee91bb5f7ab83f20b4e42fb161ea9369a6a2bfd699a17798313617e4a1ea",
+    "ed_signature": "j0JT8EsjSkYIyopgfk6FLAyiJ3FQVuoUk5M8MAzfQCIFhTaVRu6/C78tNgdfr3CB6vuaT83ghj8CgowkxPD4Ag==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "Bug fixes: after each update, Flare checks your apps and code again with the rules of the new version. Before, an update could keep old findings."
+    ]
   }
 ]

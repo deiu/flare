@@ -1,0 +1,1 @@
+Bug fixes: after each update, Flare checks your apps and code again with the rules of the new version. Before, an update could keep old findings.
