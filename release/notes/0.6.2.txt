@@ -1,0 +1,1 @@
+Bug fixes: after this update, Flare checks your Mac apps again with the rules of 0.6.1. Old findings that these rules remove no longer show.
