@@ -88,8 +88,12 @@ var ErrBadOptions = errors.New("engine: bad options")
 // is read again, an app with none keeps a stored input that is still true,
 // componentID leaves the flag out, and no thing ID or finding key changes.
 // Version 33: a range value "ESR68.6" is read as 68.6, so the Firefox matches
-// (also of Gecko engines) are made again.
-const cacheVersion = 33
+// (also of Gecko engines) are made again. Version 34: a date in a range of a
+// Mac app is the fix of another version line, a listed value that is not a
+// version matches only as text, and a fix that is only such a date is unknown
+// (2026-12-07), so the matches of unchanged Mac apps (Cursor) and their things
+// are made again.
+const cacheVersion = 34
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}
 
