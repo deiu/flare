@@ -2,6 +2,7 @@
 
 The types of what a scan finds (`inventory.go`): components, the inputs that Flare could not check, `DockerUse`, `BaseImageInfo`, and the scan cache contract (`Input`, `Cache`). Each scanner is a sub-package with its own `AGENTS.md`.
 
+- The engine keeps what a scanner read from an input until the input changes. A change of what a scanner reads from an input that did not change also raises `cacheVersion` in `internal/engine/engine.go`, with a line in its comment.
 - `Reasons` lists every not checked reason code; a test ties it to the constants. Add a new reason there.
 - Never part of the finding key: `Component.Docker` (also out of `componentID`), `BaseImageInfo.Stage` and `Ref`, `Location.Group`, `Location.Branch`, `Location.Detached`, `DockerUse.TaggedAt` and `DockerUse.Release` (the last two are set after the input cache).
 - `ManagerGoToolchain` is shared by the runtime scan, `internal/finding` and `internal/things`.
