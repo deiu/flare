@@ -247,13 +247,18 @@ func splitRevision(v string) (string, uint64) {
 // counts as zero, so "3.12" equals "3.12.0".
 //
 // The last part may carry a short suffix after its number: letters ("1.1.1zg",
-// "1.19.9b") or a hyphen and a word ("3.0.0-beta1"), as OpenSSL letter
-// releases, Zen builds and prereleases write it (ruling R65). The numbers
-// decide when they differ, whatever the suffixes: 3.6.4 is above 1.1.1zg.
-// When the numbers are equal, only the same suffix is equal; any other pair
-// ("1.1.1za" and "1.1.1zg", "3.0.0-beta1" and "3.0.0") is not comparable,
-// because the schemes order a suffix in different ways (a letter release
-// comes after the release, a prerelease before it).
+// "1.19.9b"), a pre-release word ("3.7.7beta2"), or a hyphen and a word
+// ("3.0.0-beta1"), as OpenSSL letter releases, Zen builds and prereleases
+// write it (rulings R65 and R841). The numbers decide when they differ,
+// whatever the suffixes: 3.6.4 is above 1.1.1zg. When the numbers are equal, a version
+// with no suffix is above one with a pre-release suffix (3.7.7 is above
+// 3.7.7beta2), and two pre-release suffixes order as compareSuffixes says.
+// Any other pair of different suffixes ("1.1.1za" and "1.1.1zg", "1.1.1" and
+// "1.1.1zg", "1.19.9b" and "1.19.9", "beta1" and "b") is not comparable,
+// because the schemes order a single letter in different ways: an OpenSSL
+// letter release comes after the release, while a Zen "b" or a short "a" or
+// "b" may mean alpha or beta. A whole pre-release word can only mean a
+// version before the release, so it alone is ordered.
 func compareDotted(a, b string) (int, error) {
 	pa, sa, err := dottedParts(a)
 	if err != nil {
@@ -278,15 +283,77 @@ func compareDotted(a, b string) (int, error) {
 			return 1, nil
 		}
 	}
-	if sa != sb {
-		return 0, fmt.Errorf("versions %q and %q differ only in a suffix: %w", a, b, ErrNotComparable)
+	if sa == sb {
+		return 0, nil
 	}
-	return 0, nil
+	if c, ok := compareSuffixes(sa, sb); ok {
+		return c, nil
+	}
+	return 0, fmt.Errorf("versions %q and %q differ only in a suffix: %w", a, b, ErrNotComparable)
+}
+
+// preRelease is a pre-release suffix of a last part: an optional hyphen, a
+// pre-release word and optional digits, in any case ("beta2", "-RC3",
+// "alpha").
+var preRelease = regexp.MustCompile(`(?i)^-?(alpha|beta|rc|preview|pre)([0-9]*)$`)
+
+// preReleaseRank orders the words that every scheme orders the same way.
+// "pre" and "preview" have no place in it: they mean a version before the
+// release, but not where they stand against an alpha, a beta or an rc, so
+// they order only against the same word.
+var preReleaseRank = map[string]int{"alpha": 0, "beta": 1, "rc": 2}
+
+// compareSuffixes orders two different suffixes of versions whose numbers are
+// equal. ok is false when the pair has no order.
+func compareSuffixes(sa, sb string) (c int, ok bool) {
+	wa, na, preA := splitPreRelease(sa)
+	wb, nb, preB := splitPreRelease(sb)
+	switch {
+	case sa == "" && preB:
+		return 1, true
+	case preA && sb == "":
+		return -1, true
+	case !preA || !preB:
+		return 0, false
+	}
+	if wa != wb {
+		ra, okA := preReleaseRank[wa]
+		rb, okB := preReleaseRank[wb]
+		if !okA || !okB {
+			return 0, false
+		}
+		return sign(ra - rb), true
+	}
+	switch {
+	case na < nb:
+		return -1, true
+	case na > nb:
+		return 1, true
+	}
+	return 0, true
+}
+
+// splitPreRelease returns the word in lower case and the number of a
+// pre-release suffix, with no number counting as 0, so "beta" is below
+// "beta2" and "-beta1" equals "beta1". ok is false for any other suffix.
+func splitPreRelease(s string) (word string, n uint64, ok bool) {
+	m := preRelease.FindStringSubmatch(s)
+	if m == nil {
+		return "", 0, false
+	}
+	if m[2] != "" {
+		var err error
+		if n, err = strconv.ParseUint(m[2], 10, 64); err != nil {
+			return "", 0, false
+		}
+	}
+	return strings.ToLower(m[1]), n, true
 }
 
 // lastPart is the last part of a dotted version: a number and an optional
 // suffix of letters and digits that starts with a letter, or with a hyphen
-// and a letter.
+// and a letter. compareDotted orders a suffix only when it is a pre-release
+// word ("beta2", "-rc1") against no suffix or another such word.
 var lastPart = regexp.MustCompile(`^([0-9]+)((?:-?[A-Za-z])[A-Za-z0-9]*)?$`)
 
 // buildNumber is a build number in parentheses at the end of a version, after

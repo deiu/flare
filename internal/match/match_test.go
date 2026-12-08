@@ -351,7 +351,7 @@ func TestAMappedFormulaIsNotSure(t *testing.T) {
 // records of the live check (C1): openssl 3.6.4 and CVE-2026-28387, whose
 // 1.1.1 line ends at a letter release, Zen 1.14.11b below a fix of 1.19.9b,
 // and a 1.1.1 letter release that only the suffix can place.
-func TestMatchRecordReadsTheNumericPartBeforeALetterSuffix(t *testing.T) {
+func TestMatchRecordReadsASuffixOnTheLastPart(t *testing.T) {
 	openssl := feed.Record{ID: "CVE-2026-28387", Affected: []feed.Affected{{
 		Ecosystem: feed.EcoMacApp, Package: "openssl", Ranges: []feed.Range{
 			rng("SEMVER", intro("3.6.0"), fixed("3.6.2")),
@@ -365,6 +365,14 @@ func TestMatchRecordReadsTheNumericPartBeforeALetterSuffix(t *testing.T) {
 	zen := feed.Record{ID: "CVE-2026-41431", Affected: []feed.Affected{{
 		Ecosystem: feed.EcoMacApp, Package: "zen", Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed("1.19.9b"))},
 	}}}
+	// A whole pre-release word is below its release, so a fix in a beta
+	// holds for the release (CVE-2026-123014 of iTerm2).
+	iterm := feed.Record{ID: "CVE-2026-123014", Affected: []feed.Affected{{
+		Ecosystem: feed.EcoMacApp, Package: "iterm2", Ranges: []feed.Range{rng("ECOSYSTEM", intro("0"), fixed("3.7.7beta2"))},
+	}}}
+	itermApp := func(v string) inventory.Component {
+		return inventory.Component{Kind: inventory.KindApp, Ecosystem: feed.EcoMacApp, Name: "iterm2", Version: v}
+	}
 	formula := func(v string) inventory.Component {
 		return inventory.Component{Kind: inventory.KindFormula, Ecosystem: feed.EcoMacApp, Name: "openssl", Version: v}
 	}
@@ -380,6 +388,8 @@ func TestMatchRecordReadsTheNumericPartBeforeALetterSuffix(t *testing.T) {
 		{"Zen 1.14.11b is below the fix 1.19.9b", app, zen, true, nil},
 		{"openssl 1.1.1za stays not comparable", formula("1.1.1za"), openssl, true,
 			[]string{ReasonVersionNotComparable, ReasonHomebrewVsUpstream}},
+		{"iTerm2 3.7.7 is above the fix 3.7.7beta2", itermApp("3.7.7"), iterm, false, nil},
+		{"iTerm2 3.7.6 is below the fix 3.7.7beta2", itermApp("3.7.6"), iterm, true, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -1464,7 +1464,7 @@ func Group(fs []Finding) []ActionGroup {
 	// A line whose fixes cannot all be compared with each other would keep
 	// the first fix as the highest (higherFix), and the action could name a
 	// lower fix than one of its flaws needs: "1.1.1za" and "1.1.1zg", or
-	// "3.0.0-beta1" and "3.0.0". An app version has no major, so every fix
+	// "1.1.1" and "1.1.1zg". An app version has no major, so every fix
 	// of one app is one line. Such a line is split by fix version, so that
 	// no two fixes are joined on a guess (ruling R473).
 	lineFixes := map[groupKey][]Finding{}

@@ -78,7 +78,7 @@ func TestAffects(t *testing.T) {
 		{"a version above a range whose bounds differ only in a suffix", "Flare:macapp", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("1.1.1"), fixed("1.1.1zg"))}}, "3.6.4", false, nil},
 		{"a version below a range whose bounds differ only in a suffix", "Flare:macapp", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("1.1.1"), fixed("1.1.1zg"))}}, "1.1.0", false, nil},
 		{"three events with a pair that cannot be ordered stay not comparable", "Flare:macapp", feed.Affected{Ranges: []feed.Range{
-			rng("ECOSYSTEM", intro("1.0"), intro("2.0.0"), fixed("2.0.0-rc1")),
+			rng("ECOSYSTEM", intro("1.0"), intro("2.0.0"), fixed("2.0.0b")),
 		}}, "3.0.0", false, version.ErrNotComparable},
 		{"a version inside the numeric part of such a range", "Flare:macapp", feed.Affected{Ranges: []feed.Range{rng("ECOSYSTEM", intro("1.1.1"), fixed("1.1.1zg"))}}, "1.1.1za", false, version.ErrNotComparable},
 		{"event version that does not compare, one event", "npm", feed.Affected{Ranges: []feed.Range{rng("SEMVER", intro("latest"))}}, "1.0.0", false, version.ErrNotComparable},

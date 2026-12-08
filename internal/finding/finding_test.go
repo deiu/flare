@@ -557,10 +557,10 @@ func TestGroupMakesOneActionPerPackageLine(t *testing.T) {
 			app("1.1.0", "CVE-2026-1", "1.1.1za"),
 			app("1.1.0", "CVE-2026-2", "1.1.1zg"),
 		}, map[string][]string{"1.1.1za": {"CVE-2026-1"}, "1.1.1zg": {"CVE-2026-2"}}},
-		{"a beta fix and the release fix stay two actions", []match.Match{
-			app("2.9", "CVE-2026-1", "3.0.0-beta1"),
-			app("2.9", "CVE-2026-2", "3.0.0"),
-		}, map[string][]string{"3.0.0-beta1": {"CVE-2026-1"}, "3.0.0": {"CVE-2026-2"}}},
+		{"a letter fix and the release fix stay two actions", []match.Match{
+			app("1.1.0", "CVE-2026-1", "1.1.1zg"),
+			app("1.1.0", "CVE-2026-2", "1.1.1"),
+		}, map[string][]string{"1.1.1zg": {"CVE-2026-1"}, "1.1.1": {"CVE-2026-2"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
