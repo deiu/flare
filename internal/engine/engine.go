@@ -57,10 +57,12 @@ var ErrBadOptions = errors.New("engine: bad options")
 // the JSON form of inventory.Component (internal/inventory/inventory.go),
 // and the osv-scalibr module in go.mod, whose extractors read the package
 // lists. Raise it also when a change of the Go call check (internal/gocall,
-// gocalls.go, the golang.org/x/vuln module) changes its results. Any other
-// rule change needs nothing: a new build has a new
-// build stamp (buildStamp), so its first scan makes the matches, the other
-// inputs and the things again.
+// gocalls.go, the golang.org/x/vuln module) changes its results.
+// TestTheStoredImageInputsChangeOnlyWithTheSlowCacheVersion fails when the
+// stored image inputs of its test images change and this number does not;
+// nothing checks the Go call results. Any other rule change needs nothing:
+// a new build has a new build stamp (buildStamp), so its first scan makes the
+// matches, the other inputs and the things again.
 const slowCacheVersion = 34
 
 var allAreas = []string{AreaMac, AreaCode, AreaDocker}

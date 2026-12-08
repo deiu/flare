@@ -83,8 +83,12 @@ missing part.
   a change of what the image scan fills or of the Go call results that
   `slowCacheVersion` does not redo leaves the old image inputs and Go call
   results on every Mac that updates. The release goes on only when the owner
-  says that no change needs it, or after a commit that raises it. Other rule
-  changes need no check: a new build redoes the other caches by itself.
+  says that no change needs it, or after a commit that raises it. `go test`
+  already fails on a change of the stored image inputs of its test images,
+  also from an osv-scalibr bump, but not on an image kind that the test
+  images do not hold, nor on a Go call result (`golang.org/x/vuln`
+  included), so this check stays. Other rule changes need no check: a new
+  build redoes the other caches by itself.
 - `make release-tool`, then `bin/flare-release check` (config, key file and
   its mode, the record; it sends no request).
 - `uv --version` works and `uv python find '>=3.10' --no-python-downloads`

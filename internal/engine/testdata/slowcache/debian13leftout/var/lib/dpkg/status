@@ -1,0 +1,59 @@
+Package: intel-microcode
+Status: install ok installed
+Priority: optional
+Section: misc
+Architecture: amd64
+Version: 3.20250512.1
+Description: intel-microcode
+
+Package: amd64-microcode
+Status: install ok installed
+Priority: optional
+Section: misc
+Architecture: amd64
+Version: 3.20250311.1
+Description: amd64-microcode
+
+Package: firmware-misc-nonfree
+Status: install ok installed
+Priority: optional
+Section: misc
+Architecture: amd64
+Source: firmware-nonfree
+Version: 20250410-2
+Description: firmware-misc-nonfree
+
+Package: zfs-dkms
+Status: install ok installed
+Priority: optional
+Section: misc
+Architecture: amd64
+Source: zfs-linux
+Version: 2.3.2-2
+Description: zfs-dkms
+
+Package: nvidia-open-kernel-dkms
+Status: install ok installed
+Priority: optional
+Section: misc
+Architecture: amd64
+Source: nvidia-open-gpu-kernel-modules
+Version: 535.247.01-1
+Description: nvidia-open-kernel-dkms
+
+Package: curl
+Status: install ok installed
+Priority: optional
+Section: misc
+Architecture: amd64
+Version: 8.14.1-2
+Description: curl
+
+Package: linux-image-6.12.38-amd64-unsigned
+Status: install ok installed
+Priority: optional
+Section: misc
+Architecture: amd64
+Source: linux-6.12
+Version: 6.12.38-1
+Description: linux-image-6.12.38-amd64-unsigned

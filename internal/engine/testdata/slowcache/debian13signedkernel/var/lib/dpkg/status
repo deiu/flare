@@ -1,0 +1,16 @@
+Package: linux-image-6.12.48+deb13-amd64
+Status: install ok installed
+Priority: optional
+Section: kernel
+Architecture: amd64
+Source: linux-signed-amd64 (6.12.48+1)
+Version: 6.12.48-1
+Description: Linux 6.12 for 64-bit PCs (signed)
+
+Package: openssl
+Status: install ok installed
+Priority: optional
+Section: utils
+Architecture: amd64
+Version: 3.5.4-1~deb13u1
+Description: Secure Sockets Layer toolkit - cryptographic utility

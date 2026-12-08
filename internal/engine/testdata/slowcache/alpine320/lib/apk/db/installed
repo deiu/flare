@@ -1,0 +1,31 @@
+C:Q1examplechecksum1=
+P:libcrypto3
+V:3.3.0-r2
+A:aarch64
+S:1700000
+I:4000000
+T:Crypto library from openssl
+L:Apache-2.0
+o:openssl
+m:Natanael Copa <ncopa@alpinelinux.org>
+
+C:Q1examplechecksum2=
+P:libssl3
+V:3.3.0-r2
+A:aarch64
+S:300000
+I:600000
+T:SSL shared libraries
+L:Apache-2.0
+o:openssl
+m:Natanael Copa <ncopa@alpinelinux.org>
+
+C:Q1examplechecksum3=
+P:musl
+V:1.2.5-r0
+A:aarch64
+S:400000
+I:700000
+T:the musl c library (libc) implementation
+L:MIT
+

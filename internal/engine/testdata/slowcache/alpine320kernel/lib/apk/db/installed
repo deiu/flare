@@ -1,0 +1,19 @@
+C:Q1examplechecksum4=
+P:linux-lts
+V:6.6.58-r0
+A:aarch64
+S:30000000
+I:90000000
+T:Linux lts kernel
+L:GPL-2.0-only
+o:linux-lts
+m:Natanael Copa <ncopa@alpinelinux.org>
+
+C:Q1examplechecksum3=
+P:musl
+V:1.2.5-r0
+A:aarch64
+S:400000
+I:700000
+T:the musl c library (libc) implementation
+L:MIT

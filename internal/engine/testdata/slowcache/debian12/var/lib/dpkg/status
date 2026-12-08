@@ -1,0 +1,35 @@
+Package: libssl3
+Status: install ok installed
+Priority: optional
+Section: libs
+Architecture: arm64
+Multi-Arch: same
+Source: openssl
+Version: 3.0.11-1~deb12u2
+Description: Secure Sockets Layer toolkit - shared libraries
+
+Package: openssl
+Status: install ok installed
+Priority: optional
+Section: utils
+Architecture: arm64
+Version: 3.0.11-1~deb12u2
+Description: Secure Sockets Layer toolkit - cryptographic utility
+
+Package: libc6
+Status: install ok installed
+Priority: optional
+Section: libs
+Architecture: arm64
+Source: glibc
+Version: 2.36-9+deb12u3
+Description: GNU C Library: Shared libraries
+
+Package: libzstd1
+Status: install ok installed
+Priority: optional
+Section: libs
+Architecture: arm64
+Source: libzstd (1.5.4+dfsg2-5)
+Version: 1.5.4+dfsg2-5+b1
+Description: fast lossless compression algorithm

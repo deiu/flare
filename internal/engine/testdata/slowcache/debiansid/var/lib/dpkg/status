@@ -1,0 +1,4 @@
+Package: openssl
+Status: install ok installed
+Architecture: arm64
+Version: 3.3.2-1
