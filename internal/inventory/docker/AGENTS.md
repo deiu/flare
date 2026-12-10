@@ -19,7 +19,7 @@ Talks to the Docker API over the local socket only, and only when Docker already
 ## Proof that nothing uses an image
 
 - A chosen folder is not read in full (`Result.Read`) when a file names a use that Flare cannot read: a reference with a variable anywhere, `extends`, or `include`.
-- It gives no proof (`Result.Skipped`) when a folder that the walk skips by name holds a Dockerfile or Compose file.
+- It gives no proof (`Result.Skipped`) when a folder that the walk skips by name holds a Dockerfile or Compose file, or holds an excluded folder, and when the walk met an excluded folder (also inside a skipped worktree). An excluded folder is never listed or read.
 - In a skipped worktree the files are read for use only (`FileUse.Worktree`): no component, no input, and a worktree ref only raises the use state. A file there that cannot be read in full still blocks the proof.
 - `UseOf` (`use.go`) gives one `inventory.DockerUse` per image: used, build stage only or unused, only on proof. It builds the `image_not_pulled` entries from the real files only. The repo of a built image is set only on evidence. `NormalizeRef` is the one form of a reference.
 

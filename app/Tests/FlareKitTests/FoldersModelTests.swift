@@ -32,6 +32,9 @@ final class FakeSettingsRunner: SettingsRunning {
         var scanWorktrees = false
         var worktreesResult: CommandResult = .done
         var worktreesCalls: [Bool] = []
+        var excluded: [String] = []
+        var excludeResult: CommandResult = .done
+        var excludeSets: [[String]] = []
     }
 
     private let state: Mutex<State>
@@ -131,6 +134,23 @@ final class FakeSettingsRunner: SettingsRunning {
     /// Each worktree change, in order: true for on, false for off.
     var worktreesCalls: [Bool] { state.withLock { $0.worktreesCalls } }
 
+    /// The excluded folders that the engine holds now (R843). A test sets
+    /// them to stand in for a change made in a terminal.
+    var excluded: [String] {
+        get { state.withLock { $0.excluded } }
+        set { state.withLock { $0.excluded = newValue } }
+    }
+
+    /// How a change of the excluded folders ends; `done` until a test sets
+    /// another.
+    var excludeResult: CommandResult {
+        get { state.withLock { $0.excludeResult } }
+        set { state.withLock { $0.excludeResult = newValue } }
+    }
+
+    /// The list of each change of the excluded folders, in order.
+    var excludeSets: [[String]] { state.withLock { $0.excludeSets } }
+
     func settings() async -> Result<EngineSettings, CommandError> {
         let (result, gate) = state.withLock { s in
             s.reads += 1
@@ -140,7 +160,7 @@ final class FakeSettingsRunner: SettingsRunning {
                 .success(
                     EngineSettings(
                         agentAccess: s.access, agentAccessSince: s.accessSince, folders: s.stored,
-                        scanWorktrees: s.scanWorktrees)),
+                        scanWorktrees: s.scanWorktrees, excludedFolders: s.excluded)),
                 s.readGate
             )
         }
@@ -187,6 +207,20 @@ final class FakeSettingsRunner: SettingsRunning {
                 if let error = s.readErrorAfterChange { s.readError = error }
             }
             return s.worktreesResult
+        }
+    }
+
+    /// setExcluded stores the excluded folders as the engine does when the
+    /// change ends `done`. It waits for `gate` as a folder change does.
+    func setExcluded(_ folders: [String]) async -> CommandResult {
+        if let gate { await gate.wait() }
+        return state.withLock { s in
+            s.excludeSets.append(folders)
+            if s.excludeResult == .done {
+                s.excluded = folders
+                if let error = s.readErrorAfterChange { s.readError = error }
+            }
+            return s.excludeResult
         }
     }
 
@@ -517,7 +551,7 @@ func aWorktreeChangeShowsWhatTheEngineStores(
     #expect(model.scanWorktrees == shown, "\(name)")
     #expect(model.problem == problem, "\(name)")
     if problem != nil {
-        #expect(model.problemAtSwitch, "\(name)")
+        #expect(model.problemPlace == .worktrees, "\(name)")
     }
     #expect(scans.count == wantScans, "\(name)")
     #expect(runner.sets.isEmpty, "\(name)")
@@ -537,12 +571,20 @@ func aWorktreeChangeShowsWhatTheEngineStores(
     await model.load()
     await model.setWorktrees(true)
     #expect(model.problem == .locked)
-    #expect(model.problemAtSwitch)
+    #expect(model.problemPlace == .worktrees)
     await model.remove("/Users/me/dev")
     #expect(model.problem == .locked)
-    #expect(!model.problemAtSwitch)
+    #expect(model.problemPlace == .folders)
     await model.setWorktrees(true)
-    #expect(model.problemAtSwitch)
+    #expect(model.problemPlace == .worktrees)
+    // A change of the excluded folders that fails shows at their list.
+    runner.excludeResult = .locked
+    runner.excluded = ["/Users/me/dev/gen"]
+    await model.removeExcluded("/Users/me/dev/gen")
+    #expect(model.problem == .locked)
+    #expect(model.problemPlace == .excluded)
+    await model.remove("/Users/me/dev")
+    #expect(model.problemPlace == .folders)
 }
 
 // The welcome window adds the rows that the person confirmed with
@@ -613,21 +655,29 @@ func aConfirmedAddSaysHowItEnded(
 // each time it shows. The reason of a change that the engine refused or
 // that failed must stay until the person acts again, or it is gone before
 // the person opens the tab (welcome design, section 7). A lock is over
-// once a read works, so a read clears it. A switch problem stays at the
-// switch.
+// once a read works, so a read clears it. A problem stays at the control
+// that made it: the code folders, the excluded folders or the switch.
 @MainActor
-@Test(arguments: [false, true])
-func aLoadKeepsTheReasonOfARefusedChange(atSwitch: Bool) async {
+@Test(arguments: [FoldersPlace.folders, .excluded, .worktrees])
+func aLoadKeepsTheReasonOfARefusedChange(place: FoldersPlace) async {
     let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
     runner.setResult = .refused("this build of Flare is not signed")
     runner.worktreesResult = .refused("this build of Flare is not signed")
+    runner.excludeResult = .refused("this build of Flare is not signed")
     let engine = "/Applications/Flare.app/Contents/MacOS/flare-engine"
-    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(), engine: URL(filePath: engine), scanNow: {})
+    let model = FoldersModel(
+        runner: runner, picker: FakeFolderPicker([folderURL("/Users/me/dev/gen")]), engine: URL(filePath: engine),
+        scanNow: {})
     let refusal: FoldersProblem
-    if atSwitch {
+    switch place {
+    case .worktrees:
         await model.setWorktrees(true)
         refusal = .refused(reason: "this build of Flare is not signed", command: "'\(engine)' worktrees on")
-    } else {
+    case .excluded:
+        await model.addExcluded()
+        refusal = .refused(
+            reason: "this build of Flare is not signed", command: "'\(engine)' folders exclude '/Users/me/dev/gen'")
+    case .folders:
         #expect(
             await model.addConfirmed(["/Users/me/work"])
                 == .problem(
@@ -639,7 +689,7 @@ func aLoadKeepsTheReasonOfARefusedChange(atSwitch: Bool) async {
     }
     await model.load()
     #expect(model.problem == refusal)
-    #expect(model.problemAtSwitch == atSwitch)
+    #expect(model.problemPlace == place)
 }
 
 // A read that fails between two good reads does not take the place of
@@ -684,4 +734,97 @@ func aLoadKeepsTheReasonOfARefusedChange(atSwitch: Bool) async {
     runner.readError = nil
     await model.load()
     #expect(model.problem == nil)
+}
+
+// The excluded folders (R843): the plus adds the folders of the open panel
+// to the stored list when each lies strictly inside a stored code folder and
+// is no code folder and holds none,
+// starting from a fresh read, then reads again and asks for a scan. Any
+// other choice changes nothing and says why in one sentence. A cancel, or a
+// folder that is excluded already, sends nothing and starts no scan.
+@MainActor
+@Test(arguments: [
+    ("inside a code folder", ["/Users/me/dev/gen"], [["/Users/me/dev/old", "/Users/me/dev/gen"]],
+     FoldersProblem?.none, 1),
+    ("deep inside", ["/Users/me/work/a/b"], [["/Users/me/dev/old", "/Users/me/work/a/b"]], nil, 1),
+    ("a code folder itself", ["/Users/me/dev"], [], .notInsideCodeFolder, 0),
+    ("a code folder inside another one", ["/Users/me/dev/app"], [], .notInsideCodeFolder, 0),
+    ("a folder that holds a code folder", ["/Users/me/dev/sub"], [], .notInsideCodeFolder, 0),
+    ("a folder with the same start", ["/Users/me/dev2/gen"], [], .notInsideCodeFolder, 0),
+    ("outside", ["/Users/me/Documents"], [], .notInsideCodeFolder, 0),
+    ("one of two outside", ["/Users/me/dev/gen", "/tmp/x"], [], .notInsideCodeFolder, 0),
+    ("excluded already", ["/Users/me/dev/old"], [], nil, 0),
+    ("a cancel", [], [], nil, 0),
+] as [(String, [String], [[String]], FoldersProblem?, Int)])
+func anExcludedFolderMustBeInsideACodeFolder(
+    name: String, chosen: [String], wantSets: [[String]], problem: FoldersProblem?, wantScans: Int
+) async {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    runner.excluded = ["/Users/me/dev/old"]
+    let scans = ScanCount()
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(chosen.map(folderURL))) { scans.count += 1 }
+    await model.load()
+    // A terminal adds a code folder after the tab read: the check reads the
+    // stored list again.
+    runner.stored = ["/Users/me/dev", "/Users/me/work", "/Users/me/dev/app", "/Users/me/dev/sub/web"]
+    await model.addExcluded()
+    #expect(runner.excludeSets == wantSets, "\(name)")
+    #expect(model.problem == problem, "\(name)")
+    if problem != nil {
+        #expect(model.problemPlace == .excluded, "\(name)")
+    }
+    #expect(model.excluded == (wantSets.last ?? ["/Users/me/dev/old"]), "\(name)")
+    #expect(scans.count == wantScans, "\(name)")
+    #expect(runner.sets.isEmpty, "\(name)")
+}
+
+// The inside check of an excluded folder resolves links on both sides, as
+// the engine does: a code folder stored as a link accepts a folder that the
+// open panel gives in its resolved form, and the other way round.
+@MainActor
+@Test func theExcludedFolderCheckResolvesLinks() throws {
+    let base = URL(filePath: NSTemporaryDirectory()).appending(path: "flare-exclude-\(UUID().uuidString)")
+    let real = base.appending(path: "real")
+    try FileManager.default.createDirectory(at: real.appending(path: "gen"), withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: base) }
+    let link = base.appending(path: "link")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+    #expect(FoldersModel.canExclude(real.appending(path: "gen").path, codeFolders: [link.path]))
+    #expect(FoldersModel.canExclude(link.appending(path: "gen").path, codeFolders: [real.path]))
+    #expect(!FoldersModel.canExclude(link.path, codeFolders: [real.path]))
+}
+
+// The minus takes the selected folder out of the list that the engine
+// stores now, with no dialog, then asks for a scan. A refused change gives
+// the terminal command with the whole list; a list that the terminal form
+// cannot carry gets none, as for the code folders.
+@MainActor
+@Test func removingAnExcludedFolderStoresTheRest() async {
+    let engine = "/Applications/Flare.app/Contents/MacOS/flare-engine"
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev"])
+    runner.excluded = ["/Users/me/dev/a", "/Users/me/dev/b"]
+    let scans = ScanCount()
+    let model = FoldersModel(runner: runner, picker: FakeFolderPicker(), engine: URL(filePath: engine)) {
+        scans.count += 1
+    }
+    await model.load()
+    // A terminal added one since the read; the remove keeps it.
+    runner.excluded = ["/Users/me/dev/a", "/Users/me/dev/b", "/Users/me/dev/c"]
+    await model.removeExcluded("/Users/me/dev/a")
+    #expect(runner.excludeSets == [["/Users/me/dev/b", "/Users/me/dev/c"]])
+    #expect(model.excluded == ["/Users/me/dev/b", "/Users/me/dev/c"])
+    #expect(scans.count == 1)
+
+    runner.excludeResult = .refused("this build of Flare is not signed")
+    await model.removeExcluded("/Users/me/dev/b")
+    #expect(
+        model.problem
+            == .refused(reason: "this build of Flare is not signed", command: "'\(engine)' folders exclude '/Users/me/dev/c'"))
+    #expect(model.problemPlace == .excluded)
+    #expect(model.excluded == ["/Users/me/dev/b", "/Users/me/dev/c"])
+    #expect(scans.count == 1)
+
+    runner.excluded = ["/Users/me/dev/b", "/Users/me/dev/a,c"]
+    await model.removeExcluded("/Users/me/dev/b")
+    #expect(model.problem == .refused(reason: "this build of Flare is not signed", command: nil))
 }

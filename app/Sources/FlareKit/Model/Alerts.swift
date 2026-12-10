@@ -146,12 +146,17 @@ public struct EngineSettings: Decodable, Sendable, Equatable {
     /// when it reads only the main checkout of each repo and lists the
     /// worktrees as not checked (R660).
     public let scanWorktrees: Bool
+    /// The folders inside the code folders that no scan reads (R843), as
+    /// the engine stores them: absolute paths, in the order that the person
+    /// added them.
+    public let excludedFolders: [String]
 
     enum CodingKeys: String, CodingKey {
         case folders
         case agentAccess = "agent_access"
         case agentAccessSince = "agent_access_since"
         case scanWorktrees = "scan_worktrees"
+        case excludedFolders = "excluded_folders"
     }
 }
 
@@ -173,6 +178,10 @@ extension EngineSettings {
         // the default of the setting, off. A change sends the state that the
         // person chose, never one derived from this value.
         scanWorktrees = try c.decodeIfPresent(Bool.self, forKey: .scanWorktrees) ?? false
+        // The engine always writes the list. Only an engine of a build
+        // before R843 leaves it out, which happens only in development, and
+        // then it reads as no excluded folder.
+        excludedFolders = try c.decodeIfPresent([String].self, forKey: .excludedFolders) ?? []
     }
 }
 

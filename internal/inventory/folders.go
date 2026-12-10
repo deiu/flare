@@ -64,6 +64,16 @@ type Folders struct {
 	// a chosen folder itself. The code scan and the Dockerfile scan list
 	// each as not checked.
 	Worktrees []string
+	// excluded holds the folders that the person excluded (Exclude, ruling
+	// R843), resolved; excludes holds them and their copies under
+	// dataVolume, which the walk skips.
+	excluded, excludes []string
+	// Excluded holds, in the Folders that a walk returns, each excluded
+	// folder that the walk met and did not enter, in walk order, in its
+	// resolved form (links resolved, never the copy under dataVolume), which
+	// can differ from the form of the setting. The code scan and the Dockerfile scan list
+	// each as not checked.
+	Excluded []string
 }
 
 // Home returns the home folder that SkipHomeData was given, absolute and
@@ -216,9 +226,10 @@ func (f Folders) Walk(skip map[string]bool, fn func(path string, d fs.DirEntry) 
 // the person chooses it. The Dockerfile scan lists the names in those
 // folders (FindName), because a Dockerfile there may use an image.
 func (f Folders) WalkNoting(skip map[string]bool, fn func(path string, d fs.DirEntry) error, skipped func(dir string)) (Folders, error) {
-	walked, err := walk(f.Resolved, skip, f.skipPaths, f.skipWorktrees, fn, skipped)
+	walked, err := walk(f.Resolved, skip, f.skipPaths, f.excludes, f.skipWorktrees, fn, skipped)
 	var out Folders
 	out.Worktrees = walked.Worktrees
+	out.Excluded = walked.Excluded
 	for i, p := range walked.notRead {
 		if !slices.Contains(f.notRead, p) {
 			out.notReadAt(p, walked.causes[i])
@@ -245,6 +256,107 @@ func WorktreeNotChecked(worktrees []string, kind Kind) []NotChecked {
 		out = append(out, NotChecked{Kind: kind, Name: filepath.Base(p), Location: p, Reason: ReasonLinkedWorktree})
 	}
 	return out
+}
+
+// Exclude returns f with its walk told not to enter the folders that the
+// person excluded in Settings (ruling R843). Each folder is made absolute and
+// resolved like the chosen folders, because the walk compares the paths that
+// it gives, which are resolved; a folder that cannot be resolved (it is gone)
+// is kept as written, and the walk cannot meet it. Each one is also skipped
+// under dataVolume, because a walk of / comes to it there a second time. A
+// chosen folder is still read in full from its own root, also when it is an
+// excluded folder or lies inside one: the walk checks the roots first.
+func (f Folders) Exclude(folders []string) Folders {
+	out := f
+	out.excluded, out.excludes = nil, nil
+	for _, p := range folders {
+		p = resolveForWalk(p)
+		if slices.Contains(out.excluded, p) {
+			continue
+		}
+		out.excluded = append(out.excluded, p)
+		out.excludes = append(out.excludes, p)
+		if !strings.HasPrefix(p, dataVolume+string(filepath.Separator)) {
+			out.excludes = append(out.excludes, filepath.Join(dataVolume, p))
+		}
+	}
+	return out
+}
+
+// ExcludePaths returns the excluded folders that Exclude was given, resolved,
+// in their order, without the copies under dataVolume: the app's file watch
+// reads paths with no such prefix (R588). It is nil before Exclude.
+func (f Folders) ExcludePaths() []string {
+	return slices.Clone(f.excluded)
+}
+
+// InExcluded says whether the walk left path out because the person
+// excluded a folder that holds it: the deepest excluded folder that holds
+// path (or is it) is deeper than every chosen folder that holds it. A chosen
+// folder inside an excluded one is read from its own root, so a path there
+// is not excluded; on a tie the chosen folder wins, as in the walk. A path
+// that no chosen folder holds is not excluded either: the walk never came to
+// it, so the exclusion did not leave it out.
+func (f Folders) InExcluded(path string) bool {
+	depth := -1
+	for _, e := range f.excludes {
+		if underAnyFolder(path, []string{e}) && len(e) > depth {
+			depth = len(e)
+		}
+	}
+	if depth < 0 {
+		return false
+	}
+	held := false
+	for _, r := range f.Resolved {
+		if !underAnyFolder(path, []string{r}) {
+			continue
+		}
+		if len(r) >= depth {
+			return false
+		}
+		held = true
+	}
+	return held
+}
+
+// HoldsExcluded says whether dir is an excluded folder or holds one. The
+// Dockerfile scan asks it before it lists the names in a folder that the
+// walk skips by name, because Flare must not look inside an excluded folder
+// in any way.
+func (f Folders) HoldsExcluded(dir string) bool {
+	return slices.ContainsFunc(f.excludes, func(e string) bool { return underAnyFolder(e, []string{dir}) })
+}
+
+// Within returns the folders of a walk of root alone, with the exclusions of
+// f. The Dockerfile scan reads a skipped worktree this way, and an excluded
+// folder inside it must stay unread there too.
+func (f Folders) Within(root string) Folders {
+	return Folders{Resolved: []string{root}, excluded: f.excluded, excludes: f.excludes}
+}
+
+// ExcludedNotChecked returns the not checked entries of the excluded folders
+// that the walk did not enter, with kind as their kind. Each folder is listed
+// once, whatever the number of walks that met it.
+func ExcludedNotChecked(excluded []string, kind Kind) []NotChecked {
+	var out []NotChecked
+	for _, p := range slices.Compact(slices.Sorted(slices.Values(excluded))) {
+		out = append(out, NotChecked{Kind: kind, Name: filepath.Base(p), Location: p, Reason: ReasonExcludedFolder})
+	}
+	return out
+}
+
+// resolveForWalk makes a folder absolute and resolves its links, as the
+// walk gives paths, or keeps it absolute and clean when it cannot be
+// resolved.
+func resolveForWalk(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return filepath.Clean(p)
 }
 
 // homeData names the folders in the home that hold app data (Library) and

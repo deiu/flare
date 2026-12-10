@@ -1032,6 +1032,14 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 	// too, so that a scan of the docker area alone lists them. The engine
 	// keeps one entry for each folder, as the entries have the same kind.
 	res.NotChecked = append(res.NotChecked, inventory.WorktreeNotChecked(unread.Worktrees, inventory.KindPackage)...)
+	// An excluded folder is listed here too, with the kind of the lock file
+	// scan, so that the engine keeps one entry for it (ruling R843). Flare
+	// did not look inside it, so a file there may use an image: the folder
+	// itself goes to Skipped, which blocks the proof that an image is unused
+	// for the chosen folder that holds it. It never goes to skipped, whose
+	// folders FindName lists.
+	res.NotChecked = append(res.NotChecked, inventory.ExcludedNotChecked(unread.Excluded, inventory.KindPackage)...)
+	excluded := slices.Clone(unread.Excluded)
 	res.Errors = append(res.Errors, unread.Errors...)
 	res.Unread = unread
 	if err != nil {
@@ -1057,7 +1065,9 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 		}
 		// The path is one that the walk gave, so it is already resolved; a
 		// second resolve could follow a link that appeared during the scan.
-		wf := inventory.Folders{Resolved: []string{wt}}
+		// The walk keeps the exclusions: an excluded folder inside a skipped
+		// worktree is not read for use either, and it blocks the proof.
+		wf := folders.Within(wt)
 		wu, werr := wf.WalkNoting(nil, func(path string, d fs.DirEntry) error {
 			// A path under a chosen folder is read in full from that
 			// folder's own walk, so the use-only read leaves it alone.
@@ -1074,6 +1084,7 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 				skipped = append(skipped, dir)
 			}
 		})
+		excluded = append(excluded, wu.Excluded...)
 		if werr != nil || len(unreadFolders(wu)) > 0 {
 			skipped = append(skipped, wt)
 			continue
@@ -1236,7 +1247,7 @@ func ScanDockerfiles(folders inventory.Folders) (Result, error) {
 		}
 	}
 	res.Read = readInFull(resolved, broken, unread)
-	res.Skipped = unreadInSkipped(resolved, skipped, broken, unread)
+	res.Skipped = append(unreadInSkipped(resolved, skipped, broken, unread, folders), excluded...)
 	return res, nil
 }
 
@@ -1270,7 +1281,11 @@ func uniquePaths(paths []string) []string {
 // its answer would change nothing, and node_modules can hold many files.
 // The listing adds no error line and no not checked entry, because a
 // skipped folder is no problem to fix.
-func unreadInSkipped(chosen, skipped, broken []string, unread inventory.Folders) []string {
+//
+// A skipped folder that is an excluded folder or holds one (ruling R843) is
+// not listed: Flare must not look inside an excluded folder, so the folder
+// itself is given and blocks the proof.
+func unreadInSkipped(chosen, skipped, broken []string, unread, folders inventory.Folders) []string {
 	isFile := func(name string) bool { return isDockerfile(name) || isComposeFile(name) }
 	var out []string
 	for _, dir := range skipped {
@@ -1281,6 +1296,10 @@ func unreadInSkipped(chosen, skipped, broken []string, unread inventory.Folders)
 			}
 		}
 		if len(readInFull(holding, slices.Concat(broken, out), unread)) == 0 {
+			continue
+		}
+		if folders.HoldsExcluded(dir) {
+			out = append(out, dir)
 			continue
 		}
 		p, err := inventory.FindName(dir, isFile)

@@ -4,7 +4,8 @@ import SwiftUI
 // Task 16; rulings R191, R195 and R199), a form of groups
 // (R699): the folders whose lock files Flare reads, as a list with a plus
 // (the macOS open panel) and a minus (the selected folder) under it, the
-// standard empty view with no folder, and the next group with the switch
+// standard empty view with no folder, the group of the excluded folders
+// with its own plus and minus (R843), and the last group with the switch
 // "Scan Git worktrees" (R660). The model decides what each action runs;
 // this view only shows it.
 
@@ -13,6 +14,8 @@ struct FoldersTab: View {
     @ObservedObject var model: FoldersModel
     /// The folder that the minus removes, or nil.
     @State private var selected: String?
+    /// The excluded folder that the minus of its list removes, or nil.
+    @State private var selectedExcluded: String?
 
     /// Makes the tab with `selected` as the selected folder (a render test
     /// shows the selection; the app starts with none).
@@ -38,9 +41,10 @@ struct FoldersTab: View {
                     listBar
                 }
                 // A folder problem stays at the end of the list, under the
-                // plus that made it, and a problem of the switch under the
-                // switch (R660).
-                if let problem = model.problem, !model.problemAtSwitch {
+                // plus that made it, a problem of the excluded folders at
+                // the end of their list, and a problem of the switch under
+                // the switch (R660, R843).
+                if let problem = model.problem, model.problemPlace == .folders {
                     ProblemLine(problem: problem)
                         .settingsScrollTarget("problem-list")
                 }
@@ -50,9 +54,17 @@ struct FoldersTab: View {
                 // says what the folders are for.
                 FormFooter("Flare reads the lock files in these folders to check your dependencies.")
             }
+            // With no code folder nothing can be excluded, so the group
+            // shows only when there is a code folder, a stored exclusion or
+            // a problem of the excluded folders to show.
+            if !model.folders.isEmpty || !model.excluded.isEmpty
+                || (model.problem != nil && model.problemPlace == .excluded)
+            {
+                excludedGroup
+            }
             SettingsGroup {
                 WorktreesRow(model: model)
-                if let problem = model.problem, model.problemAtSwitch {
+                if let problem = model.problem, model.problemPlace == .worktrees {
                     ProblemLine(problem: problem)
                         .settingsScrollTarget("problem-switch")
                 }
@@ -62,6 +74,30 @@ struct FoldersTab: View {
         // reads them each time it shows. On macOS 15 the window follows the
         // pane when the list arrives or grows (R676).
         .task { await model.load() }
+    }
+
+    /// excludedGroup is the list of the excluded folders (R843), with its
+    /// plus and minus, between the code folders and the switch.
+    private var excludedGroup: some View {
+        SettingsGroup {
+            ForEach(model.excluded, id: \.self) { folder in
+                FolderRow(folder: folder, selected: selectedExcluded == folder) {
+                    selectedExcluded = folder
+                }
+            }
+            // With no excluded folder the group holds only the plus and the
+            // minus: the pane keeps one main button, the one of the empty
+            // code folder list.
+            excludedBar
+            if let problem = model.problem, model.problemPlace == .excluded {
+                ProblemLine(problem: problem)
+                    .settingsScrollTarget("problem-excluded")
+            }
+        } header: {
+            FormHeader("Excluded folders")
+        } footer: {
+            FormFooter("Flare does not scan these folders or anything in them.")
+        }
     }
 
     /// emptyView is the standard empty view of a list with no folder, with
@@ -107,6 +143,27 @@ struct FoldersTab: View {
         }
     }
 
+    /// excludedBar is the plus and the minus under the excluded folders
+    /// (R843). The plus opens the open panel; the model accepts only a
+    /// folder inside a code folder. Removing needs no dialog, because Flare
+    /// then reads the folder again as part of the code folder.
+    private var excludedBar: some View {
+        HStack(spacing: 4) {
+            ListBarButton(symbol: "plus", help: "Exclude a folder", enabled: !model.busy) {
+                Task { await model.addExcluded() }
+            }
+            ListBarButton(
+                symbol: "minus", help: "Stop excluding the selected folder",
+                enabled: !model.busy && removableExcluded != nil
+            ) {
+                guard let folder = removableExcluded else { return }
+                selectedExcluded = nil
+                Task { await model.removeExcluded(folder) }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
     /// Content is what the group of the folders shows.
     enum Content: Equatable {
         /// The rows of the folders, with the plus and the minus under them.
@@ -127,13 +184,24 @@ struct FoldersTab: View {
     /// scrolls to, or nil.
     private var problemShown: String? {
         guard model.problem != nil else { return nil }
-        return model.problemAtSwitch ? "problem-switch" : "problem-list"
+        switch model.problemPlace {
+        case .folders: return "problem-list"
+        case .excluded: return "problem-excluded"
+        case .worktrees: return "problem-switch"
+        }
     }
 
     /// removable is the selected folder while it is still in the list.
     private var removable: String? {
         guard let selected, model.folders.contains(selected) else { return nil }
         return selected
+    }
+
+    /// removableExcluded is the selected excluded folder while it is still
+    /// in its list.
+    private var removableExcluded: String? {
+        guard let selectedExcluded, model.excluded.contains(selectedExcluded) else { return nil }
+        return selectedExcluded
     }
 }
 

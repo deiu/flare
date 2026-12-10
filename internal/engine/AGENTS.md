@@ -14,7 +14,7 @@
 A recording scan (`--notify`) and a `KeepState` scan save. A scan with neither (an agent, the harness, `flare_scan`) is dry and writes no state.
 
 - A dry scan gives each done thing its own time with `not_recorded`. Only a saving scan writes the done row, and its time then stays.
-- No done row for a thing that leaves while the stored things come from other rules, another filter set or (for that row) another `scan_worktrees`, nor while its own finding keys are still there, hidden ones too (a hidden finding of another key does not block it).
+- No done row for a thing that leaves while the stored things come from other rules, another filter set or (for that row) another `scan_worktrees`, nor while its own finding keys are still there, hidden ones too (a hidden finding of another key does not block it), nor, for a repo or a Docker entry, when its location or a path of it is in an excluded folder below a chosen folder (`InExcluded`).
 - A thing whose stored row has another non-empty `version` gets `updated_from` and `updated_at` (this scan); with the same version it keeps those of the row (`carryUpdate`). A dry scan shows them and stores nothing.
 - Image flaw first sights: a saving scan writes the time of this scan, never an older `first_seen`, and drops rows only when the images were covered and no shard that an image reads had a gap. A dry scan writes none.
 
@@ -30,7 +30,7 @@ A recording scan (`--notify`) and a `KeepState` scan save. A scan with neither (
 - `applyParentRanges` (`pnpmranges.go`): the range that each parent of an indirect pnpm package declares under `node_modules/.pnpm`.
 - `applyGoRequires` (`gorequires.go`): reads the go.mod of each Go fix target from the module cache (`GOMODCACHE`, else `<home>/go/pkg/mod`) and raises the target of a module that a require line needs, after `match.ProvenAt` (a malicious record stops it). A file that is missing, over 1 MiB or not regular changes nothing. It follows the matches, not the shown findings (R641).
 - A malicious npm package gets the "not installed" steps when its `node_modules` folder does not exist.
-- The finding post-passes (`ApplyRecordNotes` to `ApplyPullAdvice`) take the raw components, so hidden findings count. `codeReadInFull` is true only when the code area had no error line and no not checked go.mod, worktree, gone, unreadable or cloud folder.
+- The finding post-passes (`ApplyRecordNotes` to `ApplyPullAdvice`) take the raw components, so hidden findings count. `codeReadInFull` is true only when the code area had no error line and no not checked go.mod, worktree, excluded, gone, unreadable or cloud folder.
 
 ## Docker images group (`docker.go`)
 

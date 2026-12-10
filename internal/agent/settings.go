@@ -152,6 +152,40 @@ func SetFolders(o engine.Options, folders []string) error {
 	})
 }
 
+// SetExcludedFolders stores the folders inside the code folders that no scan
+// reads (ruling R843), each as an absolute path, in the order given. Only a
+// folder that is not stored yet must exist and be a folder, as for the code
+// folders (ruling R254): a stored excluded folder that is gone stays until
+// the person removes it, and it blocks no later change.
+func SetExcludedFolders(o engine.Options, folders []string) error {
+	abs := make([]string, 0, len(folders))
+	for _, f := range folders {
+		a, err := filepath.Abs(f)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(abs, a) {
+			abs = append(abs, a)
+		}
+	}
+	return writeSettings(o, func(s *edb.Settings) error {
+		for _, a := range abs {
+			if slices.Contains(s.ExcludedFolders, a) {
+				continue
+			}
+			info, err := os.Stat(a)
+			if err != nil {
+				return fmt.Errorf("%w: folder %s: %w", engine.ErrBadOptions, a, err)
+			}
+			if !info.IsDir() {
+				return fmt.Errorf("%w: %s is not a folder", engine.ErrBadOptions, a)
+			}
+		}
+		s.ExcludedFolders = abs
+		return nil
+	})
+}
+
 // writeSettings changes the stored settings under engine.lock, because only
 // one engine process may write the database.
 func writeSettings(o engine.Options, change func(*edb.Settings) error) error {

@@ -11,7 +11,7 @@ The command that the app, an agent (`mcp`) and a person in a terminal run. The s
 
 ## Subcommands
 
-- `sync`, `scan`, `mcp`, `mark`, `tomorrow` (puts one thing aside until a time, or `--clear`s it; no MCP tool), `summary` (`--record` records a due one), `folders set|show`, and `gocall` (the child process of the Go call check, not for people).
+- `sync`, `scan`, `mcp`, `mark`, `tomorrow` (puts one thing aside until a time, or `--clear`s it; no MCP tool), `summary` (`--record` records a due one), `folders set|exclude|show`, and `gocall` (the child process of the Go call check, not for people).
 - Read-only, no lock, and no file made with no database: `last` (the saved output, for the app at launch; exit 6 when no scan has finished), `settings` (JSON for the app; the defaults with no database), `watchlist --format json` (the app keeps no copy of the lists), `feed-check`.
 - `feed-check`: one `GET manifest.json` with the stored validator; writes nothing. Exit 0 for a verified newer seq of the stored feed, or any verified manifest while no feed is stored (with no database: 0 and no request); 8 for a 304 or a seq that is not higher; 4 for a bad signature or another key; 1 for another failure.
 - `agent enable|disable|setup [--format text|json]`: the JSON gives the three setup texts apart, for the app's Agent Access tab.
@@ -23,8 +23,8 @@ The command that the app, an agent (`mcp`) and a person in a terminal run. The s
 
 - `mark --thing <id> --reason <text>` ignores a whole thing of the last saved scan; `--remove` shows it again. With `--app`, `--remove` also removes the agent's marks. `--app` works only with `--thing`.
 - An ignore names the finding keys that the person saw with a repeated `--seen <key>` (required with `--app`; a usage error with `--remove` or `--key`). Exit 7: the saved thing holds a key that was not seen, and nothing was written.
-- `mark`, `tomorrow`, `agent enable`, `folders set` and `worktrees` need a typed `yes` in a terminal. `tomorrow --app` skips it, for the Flare app only. `agent enable --app`, `folders set --app -- <folder> …`, `worktrees on|off --app` and `mark --app --thing` skip it only when the parent process is the `Flare` binary next to the engine, with the app's identifier and signed by the engine's own team (`internal/agent/app.go`); else exit 5. So an ad hoc build such as `bin/flare-engine` refuses them.
-- `folders set --app`: each argument is one folder, never split at commas; no folder clears the list.
+- `mark`, `tomorrow`, `agent enable`, `folders set`, `folders exclude` and `worktrees` need a typed `yes` in a terminal. `tomorrow --app` skips it, for the Flare app only. `agent enable --app`, `folders set --app -- <folder> …`, `folders exclude --app -- <folder> …`, `worktrees on|off --app` and `mark --app --thing` skip it only when the parent process is the `Flare` binary next to the engine, with the app's identifier and signed by the engine's own team (`internal/agent/app.go`); else exit 5. So an ad hoc build such as `bin/flare-engine` refuses them.
+- `folders set --app` and `folders exclude --app`: each argument is one folder, never split at commas; no folder clears the list. `folders exclude` stores the excluded folders (`excluded_folders`); the engine does not check that they lie in a code folder, the app does.
 
 ## Recording scans
 

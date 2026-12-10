@@ -531,6 +531,10 @@ const (
 	// worktrees" is off (the default, ruling R659). A flaw on a branch
 	// reaches the main tree only through a merge, and Flare sees it then.
 	ReasonLinkedWorktree = "linked_worktree"
+	// ReasonExcludedFolder marks a folder below a chosen code folder that
+	// the person excluded in Settings, so the walk did not enter it (ruling
+	// R843). Like a skipped worktree, its stored findings leave the scan.
+	ReasonExcludedFolder = "excluded_folder"
 	// ReasonBrowserDataNotReadable marks the data folder of a browser, or
 	// the extensions folder of one of its profiles, that Flare has no
 	// permission to list (ruling R709). Since macOS 27.2 the Chrome folder
@@ -551,5 +555,5 @@ var Reasons = []string{
 	ReasonGoCallMemoryLimit, ReasonGoModulesNotDownloaded, ReasonNoCodeFolders, ReasonFolderNotFound,
 	ReasonFolderNotReadable, ReasonCloudFolderNotWalked, ReasonScanBudget,
 	ReasonKernelHeaders, ReasonSourceLeftOut, ReasonImageNotPulled, ReasonLinkedWorktree,
-	ReasonBrowserDataNotReadable,
+	ReasonBrowserDataNotReadable, ReasonExcludedFolder,
 }

@@ -62,7 +62,7 @@ func watchlistCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(watch.Build(*home, *root, *dataDir, st.Folders)); err != nil {
+	if err := enc.Encode(watch.Build(*home, *root, *dataDir, st.Folders, st.ExcludedFolders)); err != nil {
 		fmt.Fprintf(stderr, "flare-engine watchlist: %v\n", err)
 		return exitFatal
 	}

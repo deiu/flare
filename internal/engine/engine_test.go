@@ -2004,6 +2004,7 @@ func TestTheToolchainActionComesFromTheScanOfThisMac(t *testing.T) {
 		mac      = "the code folders are not read"
 		worktree = "a linked worktree is not read"
 		broken   = "a go.mod cannot be read"
+		excluded = "a folder is excluded"
 	)
 	first := map[string]string{}
 	for _, tt := range []struct {
@@ -2012,13 +2013,15 @@ func TestTheToolchainActionComesFromTheScanOfThisMac(t *testing.T) {
 		areas    []string
 		worktree bool // a linked worktree of app, which the walk skips (R659)
 		broken   bool // a second go.mod that the scan cannot read
+		excluded bool // a folder with a go.mod that the person excluded (R843)
 		named    bool
 	}{
-		{asks, "module example.com/app\n\ngo 1.22.0\n\ntoolchain go1.22.1\n", []string{AreaCode, AreaMac}, false, false, true},
-		{other, "module example.com/app\n\ngo 1.23.0\n", []string{AreaCode, AreaMac}, false, false, false},
-		{mac, "module example.com/app\n\ngo 1.22.0\n\ntoolchain go1.22.1\n", []string{AreaMac}, false, false, false},
-		{worktree, "module example.com/app\n\ngo 1.23.0\n", []string{AreaCode, AreaMac}, true, false, false},
-		{broken, "module example.com/app\n\ngo 1.23.0\n", []string{AreaCode, AreaMac}, false, true, false},
+		{asks, "module example.com/app\n\ngo 1.22.0\n\ntoolchain go1.22.1\n", []string{AreaCode, AreaMac}, false, false, false, true},
+		{other, "module example.com/app\n\ngo 1.23.0\n", []string{AreaCode, AreaMac}, false, false, false, false},
+		{mac, "module example.com/app\n\ngo 1.22.0\n\ntoolchain go1.22.1\n", []string{AreaMac}, false, false, false, false},
+		{worktree, "module example.com/app\n\ngo 1.23.0\n", []string{AreaCode, AreaMac}, true, false, false, false},
+		{broken, "module example.com/app\n\ngo 1.23.0\n", []string{AreaCode, AreaMac}, false, true, false, false},
+		{excluded, "module example.com/app\n\ngo 1.23.0\n", []string{AreaCode, AreaMac}, false, false, true, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			o := codeOptions(t, builtFeed(t, "seq1"))
@@ -2058,6 +2061,22 @@ func TestTheToolchainActionComesFromTheScanOfThisMac(t *testing.T) {
 				}
 			}
 			o.Folders = []string{repo}
+			if tt.excluded {
+				// The go.mod in the excluded folder asks for the toolchain,
+				// but Flare did not read it, so it cannot say that none does.
+				dir := filepath.Join(repo, "gen")
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/gen\n\ntoolchain go1.22.1\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := withDB(o, func(db *edb.DB) error {
+					return db.SaveSettings(edb.Settings{ExcludedFolders: []string{dir}})
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			toolchain := filepath.Join(o.Home, "go", "pkg", "mod", "golang.org", "toolchain@v0.0.1-go1.22.1.darwin-arm64")
 			writeFakeGo(t, toolchain, "go1.22.1")
 
@@ -2094,6 +2113,10 @@ func TestTheToolchainActionComesFromTheScanOfThisMac(t *testing.T) {
 	if first[worktree] != first[mac] {
 		t.Errorf("first step with a skipped worktree = %q, want the one of a scan that did not read the code folders, %q", first[worktree], first[mac])
 	}
+	// The same holds for a folder that the person excluded (R843).
+	if first[excluded] != first[mac] {
+		t.Errorf("first step with an excluded folder = %q, want the one of a scan that did not read the code folders, %q", first[excluded], first[mac])
+	}
 	// The same holds for a go.mod that the scan could not read.
 	if first[broken] != first[mac] {
 		t.Errorf("first step with a go.mod that cannot be read = %q, want the one of a scan that did not read the code folders, %q", first[broken], first[mac])
@@ -2119,6 +2142,7 @@ func TestCodeIsReadInFullOnlyWhenEveryGoModWasRead(t *testing.T) {
 		{"the code area did not run", map[string]bool{AreaMac: true}, nil, false},
 		{"the code area had an error line", map[string]bool{AreaCode: false, AreaMac: true}, nil, false},
 		{"a linked worktree was skipped", ok, entry("wt", inventory.ReasonLinkedWorktree), false},
+		{"a folder was excluded", ok, entry("gen", inventory.ReasonExcludedFolder), false},
 		{"a chosen folder is gone", ok, entry("x", inventory.ReasonFolderNotFound), false},
 		{"a folder cannot be read", ok, entry("x", inventory.ReasonFolderNotReadable), false},
 		{"a cloud folder was not walked", ok, entry("x", inventory.ReasonCloudFolderNotWalked), false},

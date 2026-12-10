@@ -248,6 +248,8 @@ func (s *scanner) scan(ctx context.Context, folders inventory.Folders, cache inv
 	// Dockerfile scan, so that each area alone lists it. The engine keeps one
 	// entry for each folder, so the person sees it once (ruling R659).
 	res.NotChecked = append(res.NotChecked, inventory.WorktreeNotChecked(unread.Worktrees, inventory.KindPackage)...)
+	// An excluded folder is listed the same way (ruling R843).
+	res.NotChecked = append(res.NotChecked, inventory.ExcludedNotChecked(unread.Excluded, inventory.KindPackage)...)
 	res.Errors = append(res.Errors, unread.Errors...)
 	res.Unread = unread
 	return res, err

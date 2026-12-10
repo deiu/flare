@@ -203,6 +203,38 @@ func theFoldersTabRenders(stored: [String], refused: Bool, worktrees: Bool, swit
     #expect(size.width == paneWidth)
 }
 
+// The group of the excluded folders (R843) sits between the code folders
+// and the switch, with its own plus and minus and its footer. With two
+// excluded folders it shows their rows; with none it shows only the plus and
+// the minus, so the pane keeps one main button. A refused change of the
+// excluded folders shows its reason and terminal command at the end of their
+// list. The last row draws the fit case of R660 with the new group: three
+// folders, a refused folder change with its command, and the switch.
+@MainActor
+@Test(arguments: [
+    (["/Users/me/dev/node-app/generated", "/Users/me/work/old-vendor"], false, false, "settings-folders-excluded"),
+    ([], true, false, "settings-folders-excluded-refused"),
+    ([], false, true, "settings-folders-fit"),
+] as [([String], Bool, Bool, String)])
+func theExcludedFoldersRender(excluded: [String], excludeRefused: Bool, folderRefused: Bool, name: String) async throws {
+    let runner = FakeSettingsRunner(stored: ["/Users/me/dev", "/Users/me/work", "/Users/me/Documents/Projects"])
+    runner.excluded = excluded
+    let model = FoldersModel(
+        runner: runner, picker: FakeFolderPicker([URL(filePath: "/Users/me/dev/gen", directoryHint: .isDirectory)]),
+        engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"), scanNow: {})
+    await model.load()
+    if excludeRefused {
+        runner.excludeResult = .refused("this build of Flare is not signed")
+        await model.addExcluded()
+    }
+    if folderRefused {
+        runner.setResult = .refused("this build of Flare is not signed")
+        _ = await model.addConfirmed(["/Users/me/new"])
+    }
+    let size = try renderSettings(FoldersTab(model: model).tint(Theme.accent), name: name)
+    #expect(size.width == paneWidth)
+}
+
 // Code Folders with no folder shows the standard empty view with "Add
 // Folder…" (R699), and a list with a folder shows the rows and the plus and
 // minus. Before its first read ends the tab does not show the empty view:

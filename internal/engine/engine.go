@@ -373,6 +373,10 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if !settings.ScanWorktrees {
 		folders = folders.SkipWorktrees()
 	}
+	// The excluded folders are read from the settings at the start of each
+	// scan too, also a scan given its own folders, so that no scan reads a
+	// folder that the person excluded (ruling R843).
+	folders = folders.Exclude(settings.ExcludedFolders)
 	chosen := folders
 	if !ownFolders {
 		chosen = inventory.ResolveFolders(settings.Folders)
@@ -700,9 +704,10 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 			out.Errors = append(out.Errors, fmt.Sprintf("the first sight of the image flaws was not saved: %v", err))
 		}
 	}
-	// The code area and the docker area both list a skipped worktree, so
-	// that each alone does; the person sees it once (ruling R659).
-	out.NotChecked = dedupeWorktrees(out.NotChecked)
+	// The code area and the docker area both list a skipped worktree and
+	// an excluded folder, so that each alone does; the person sees it once
+	// (rulings R659 and R843).
+	out.NotChecked = dedupeSkippedFolders(out.NotChecked)
 	// The things come after the marks, because a marked finding makes no
 	// thing and its thing is never done, and before the notifications. The
 	// not checked list is complete here (the Go call entries and the
@@ -722,7 +727,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// records (R718, R719). The plan reads the shown findings, so the pass
 	// runs after the marks, on the findings that the things read.
 	applyLockstep(db, active)
-	list, done, carry, err := thingStep(db, active, marked, checked, owner.All(), settings.ScanWorktrees, saves, out.Generated)
+	list, done, carry, err := thingStep(db, active, marked, checked, owner.All(), folders.InExcluded, settings.ScanWorktrees, saves, out.Generated)
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
@@ -1746,16 +1751,16 @@ func storeFindings(db *edb.DB, fs []finding.Finding, covered func(key, area, pat
 // so the answer is false when the code area did not run or gave any error
 // line (clean: a go.mod or a folder that could not be read or parsed), when a
 // go.mod is listed as not checked (too large, declined, a link), and when a
-// linked worktree that the walk skipped (R659), a chosen folder that is gone
-// or cannot be read (R290, R292) or a cloud folder that the walk does not
-// enter (R293) can hold one.
+// linked worktree that the walk skipped (R659), a folder that the person
+// excluded (R843), a chosen folder that is gone or cannot be read (R290,
+// R292) or a cloud folder that the walk does not enter (R293) can hold one.
 func codeReadInFull(clean map[string]bool, notChecked []inventory.NotChecked) bool {
 	if !clean[AreaCode] {
 		return false
 	}
 	return !slices.ContainsFunc(notChecked, func(e inventory.NotChecked) bool {
 		switch e.Reason {
-		case inventory.ReasonLinkedWorktree, inventory.ReasonFolderNotFound,
+		case inventory.ReasonLinkedWorktree, inventory.ReasonExcludedFolder, inventory.ReasonFolderNotFound,
 			inventory.ReasonFolderNotReadable, inventory.ReasonCloudFolderNotWalked:
 			return true
 		}
@@ -1763,16 +1768,17 @@ func codeReadInFull(clean map[string]bool, notChecked []inventory.NotChecked) bo
 	})
 }
 
-// dedupeWorktrees keeps the first linked_worktree entry of each folder and
-// every other entry as it is.
-func dedupeWorktrees(list []inventory.NotChecked) []inventory.NotChecked {
+// dedupeSkippedFolders keeps the first linked_worktree entry and the first
+// excluded_folder entry of each folder, and every other entry as it is.
+func dedupeSkippedFolders(list []inventory.NotChecked) []inventory.NotChecked {
 	seen := map[string]bool{}
 	return slices.DeleteFunc(list, func(e inventory.NotChecked) bool {
-		if e.Reason != inventory.ReasonLinkedWorktree {
+		if e.Reason != inventory.ReasonLinkedWorktree && e.Reason != inventory.ReasonExcludedFolder {
 			return false
 		}
-		dup := seen[e.Location]
-		seen[e.Location] = true
+		key := e.Reason + "|" + e.Location
+		dup := seen[key]
+		seen[key] = true
 		return dup
 	})
 }

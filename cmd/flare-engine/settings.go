@@ -14,8 +14,9 @@ import (
 
 const settingsUsage = `usage: flare-engine settings [--format json] [--data DIR]
 
-Prints the agent access, the time it was turned on, the code folders and
-whether the scan reads linked Git worktrees (scan_worktrees), as JSON for the Flare app. It only reads: it works while a scan runs, and with
+Prints the agent access, the time it was turned on, the code folders, the
+folders inside them that no scan reads (excluded_folders) and whether the
+scan reads linked Git worktrees (scan_worktrees), as JSON for the Flare app. It only reads: it works while a scan runs, and with
 no database it prints the defaults and makes no file.`
 
 // settingsJSON is the shape that the app decodes (ruling R192). Since is nil
@@ -28,6 +29,8 @@ type settingsJSON struct {
 	// ScanWorktrees is always present: false (the default) when the code
 	// scan skips linked Git worktrees (ruling R659).
 	ScanWorktrees bool `json:"scan_worktrees"`
+	// ExcludedFolders is never nil, like Folders (ruling R843).
+	ExcludedFolders []string `json:"excluded_folders"`
 }
 
 // settingsCmd runs `flare-engine settings`: it prints the stored settings
@@ -78,9 +81,12 @@ func settingsCmd(args []string, stdout, stderr io.Writer) int {
 		// on the other commands: this Flare cannot know what it holds.
 		return exitFatal
 	}
-	out := settingsJSON{AgentAccess: st.AgentAccess, Folders: st.Folders, ScanWorktrees: st.ScanWorktrees}
+	out := settingsJSON{AgentAccess: st.AgentAccess, Folders: st.Folders, ScanWorktrees: st.ScanWorktrees, ExcludedFolders: st.ExcludedFolders}
 	if out.Folders == nil {
 		out.Folders = []string{}
+	}
+	if out.ExcludedFolders == nil {
+		out.ExcludedFolders = []string{}
 	}
 	if st.AgentAccess && !st.AgentAccessSince.IsZero() {
 		since := st.AgentAccessSince.UTC()

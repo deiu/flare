@@ -10,5 +10,5 @@ It holds the feed data, the stored findings, the things of the last scan, the do
 - Each `things` row keeps `filters` (emptied by `ResetFeed`) and `worktrees` of the last scan that checked it; `things_rules` in `cache_meta` (`<slow version>:<build stamp>`) names the rules that made them. `cache_meta` also holds `slow_version`, `build` and `version`, the key of engines before the build stamp; `UseCacheStamps` says what each clears.
 - `thing_marks`: only the owner makes them. `ThingMarks` leaves out a bad row and returns an error for it. The harness reads `marks` and reviews, never `thing_marks`.
 - `docker_files`: a `folder` row of an older build is skipped and proves nothing.
-- Settings: `scan_worktrees` is off when there is no row.
+- Settings: `scan_worktrees` is off and `excluded_folders` is empty when there is no row.
 - `feed_meta` (`feedmeta.go`) is cleared by one `ResetFeed`.

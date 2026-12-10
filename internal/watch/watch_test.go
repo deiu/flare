@@ -34,7 +34,7 @@ func real(t *testing.T, dir string) string {
 func TestBuildListsOnlyFoldersThatExist(t *testing.T) {
 	root, home := t.TempDir(), t.TempDir()
 	mkdirs(t, root, "Applications", "opt/homebrew/Cellar")
-	got := Build(home, root, filepath.Join(t.TempDir(), "engine"), nil)
+	got := Build(home, root, filepath.Join(t.TempDir(), "engine"), nil, nil)
 	r := real(t, root)
 	want := []string{filepath.Join(r, "Applications"), filepath.Join(r, "opt/homebrew/Cellar")}
 	if !slices.Equal(got.AppFolders, want) {
@@ -81,7 +81,7 @@ func TestExcludeHoldsOnlyFoldersInsideACodeFolder(t *testing.T) {
 				mkdirs(t, home, "Library/CloudStorage/Drive")
 			}
 			data := filepath.Join(home, "Library/Application Support/Flare/engine")
-			got := Build(home, t.TempDir(), data, []string{filepath.Join(home, tt.chosen)})
+			got := Build(home, t.TempDir(), data, []string{filepath.Join(home, tt.chosen)}, nil)
 			var want []string
 			for _, w := range tt.want {
 				if w == "data" {
@@ -97,6 +97,32 @@ func TestExcludeHoldsOnlyFoldersInsideACodeFolder(t *testing.T) {
 				t.Errorf("data folder = %q, want %q", got.DataFolder, data)
 			}
 		})
+	}
+}
+
+// TestTheExcludedFoldersComeAfterTheOtherExclusions checks ruling R843: an
+// excluded folder strictly below a code folder is in exclude, resolved, after
+// the data folder, Library and .Trash, so the first 8 that FSEvents takes
+// still hold those. An excluded folder that is no folder below a code
+// folder, or that is a code folder itself, is left out.
+func TestTheExcludedFoldersComeAfterTheOtherExclusions(t *testing.T) {
+	home := real(t, t.TempDir())
+	mkdirs(t, home, "work/app/gen", "other", "Library/Application Support/Flare/engine")
+	// A link to the excluded folder is stored as the person chose it; the
+	// list gives the resolved path, which the walk compares.
+	if err := os.Symlink(filepath.Join(home, "work/app/gen"), filepath.Join(home, "gen-link")); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(home, "Library/Application Support/Flare/engine")
+	got := Build(home, t.TempDir(), data, []string{home, filepath.Join(home, "work/app")},
+		[]string{filepath.Join(home, "gen-link"), filepath.Join(home, "work/app")})
+	want := []string{data, filepath.Join(home, "Library"), filepath.Join(home, ".Trash"), filepath.Join(home, "work/app/gen")}
+	if !slices.Equal(got.Exclude, want) {
+		t.Errorf("exclude = %v, want %v", got.Exclude, want)
+	}
+	got = Build(home, t.TempDir(), data, []string{filepath.Join(home, "work")}, []string{filepath.Join(home, "other")})
+	if len(got.Exclude) != 0 {
+		t.Errorf("exclude = %v, want none for a folder outside the code folders", got.Exclude)
 	}
 }
 
@@ -120,7 +146,7 @@ func TestTheAppFixturesHoldTheNamesOfThisEngine(t *testing.T) {
 	if err := dec.Decode(&fixture); err != nil {
 		t.Fatalf("watchlist.json: %v", err)
 	}
-	engineList := Build(t.TempDir(), t.TempDir(), t.TempDir(), nil)
+	engineList := Build(t.TempDir(), t.TempDir(), t.TempDir(), nil, nil)
 	if !slices.Equal(fixture.SkipNames, engineList.SkipNames) {
 		t.Errorf("fixture skip_names = %v, the engine's = %v", fixture.SkipNames, engineList.SkipNames)
 	}

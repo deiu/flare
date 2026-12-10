@@ -21,8 +21,9 @@ import (
 // an image. files and read are the result of the Dockerfile walk: the use
 // that each Dockerfile and Compose file gave, and the chosen folders that it
 // read in full (R573). skipped is the files with a Dockerfile or Compose
-// name that the walk did not read, because their folder is skipped by name
-// (docker.Result.Skipped): a chosen folder that holds one proves nothing.
+// name that the walk did not read, because their folder is skipped by name,
+// and the excluded folders that it did not enter (docker.Result.Skipped): a
+// chosen folder that holds one proves nothing.
 // walked is the folders that the walk was given.
 type dockerRaw struct {
 	answered   bool

@@ -460,6 +460,9 @@ public protocol SettingsRunning: Sendable {
     /// setFolders stores `folders` as the whole list of code folders, with
     /// `folders set --app -- <each folder>`.
     func setFolders(_ folders: [String]) async -> CommandResult
+    /// setExcluded stores `folders` as the whole list of excluded folders,
+    /// with `folders exclude --app -- <each folder>` (R843).
+    func setExcluded(_ folders: [String]) async -> CommandResult
     /// agent turns agent access on with `agent enable --app`, or off with
     /// `agent disable` (Task 17). The caller turns it on only after the
     /// person confirmed the warning in the app (ruling R191).
@@ -513,6 +516,17 @@ extension EngineRunner: SettingsRunning {
     public func setFolders(_ folders: [String]) async -> CommandResult {
         let end = await run(Self.setFoldersArguments + folders, timeout: Self.settingsTimeout, what: "change")
         return commandResult(end, what: "the folders")
+    }
+
+    /// The start of every change of the excluded folders (R843), with the
+    /// same rules as `setFoldersArguments`: `--app` skips the typed yes, and
+    /// after `--` each argument is one folder; no argument stores the empty
+    /// list.
+    static let setExcludedArguments = ["folders", "exclude", "--app", "--"]
+
+    public func setExcluded(_ folders: [String]) async -> CommandResult {
+        let end = await run(Self.setExcludedArguments + folders, timeout: Self.settingsTimeout, what: "change")
+        return commandResult(end, what: "the excluded folders")
     }
 
     /// The command that turns agent access on. `--app` skips the engine's

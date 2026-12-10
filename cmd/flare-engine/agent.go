@@ -166,11 +166,12 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-const foldersUsage = "usage: flare-engine folders <set a,b|show> [--data DIR]\n       flare-engine folders set --app [--data DIR] -- [folder ...]  (the Flare app only)"
+const foldersUsage = "usage: flare-engine folders <set a,b|exclude a,b|show> [--data DIR]\n       flare-engine folders set --app [--data DIR] -- [folder ...]  (the Flare app only)\n       flare-engine folders exclude --app [--data DIR] -- [folder ...]  (the Flare app only)"
 
 // foldersCmd runs `flare-engine folders`: it stores the code folders that a
 // scan given none reads, so a scan that the agent starts covers the same code
-// (engine design 12.3), or shows them.
+// (engine design 12.3), or the folders inside them that no scan reads (ruling
+// R843), or shows both.
 func foldersCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, foldersUsage)
@@ -178,7 +179,8 @@ func foldersCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	set := flag.NewFlagSet("folders "+args[0], flag.ContinueOnError)
 	app := new(bool)
-	if args[0] == "set" {
+	change := args[0] == "set" || args[0] == "exclude"
+	if change {
 		app = set.Bool("app", false, "skip the typed yes, and take each argument as one folder; works only when the Flare app starts the engine")
 	}
 	dataDir, code := dataFlags(set, args[1:], stderr)
@@ -188,7 +190,8 @@ func foldersCmd(args []string, stdout, stderr io.Writer) int {
 	o := engine.DefaultOptions()
 	o.DataDir = dataDir
 	switch {
-	case args[0] == "set" && (*app || set.NArg() == 1):
+	case change && (*app || set.NArg() == 1):
+		cmd := "folders " + args[0]
 		var folders []string
 		if *app {
 			// Ruling R190: the app passes each folder as its own argument
@@ -198,24 +201,34 @@ func foldersCmd(args []string, stdout, stderr io.Writer) int {
 			// The parent check goes first, so every --app from a shell
 			// exits 5, whatever its arguments.
 			if err := fromApp(); err != nil {
-				return confirmCode(stderr, "folders set", err)
+				return confirmCode(stderr, cmd, err)
 			}
 			folders = set.Args()
 			if slices.Contains(folders, "") {
-				fmt.Fprintln(stderr, "flare-engine folders set: an empty folder name")
+				fmt.Fprintf(stderr, "flare-engine %s: an empty folder name\n", cmd)
 				return exitUsage
 			}
 		} else {
 			// Engine design 12.5 and 12.6: the folders decide what the
 			// owner's and the agent's scans read, so changing them acts for
-			// the owner and a person confirms it.
+			// the owner and a person confirms it. The excluded folders
+			// narrow what the scans read, and an agent could hide a folder
+			// from the owner's scans with them, so they need the same yes.
 			folders = splitList(set.Arg(0))
-			if err := confirm(stderr, fmt.Sprintf("Scan these folders for code: %v? Type yes: ", folders)); err != nil {
-				return confirmCode(stderr, "folders set", err)
+			prompt := fmt.Sprintf("Scan these folders for code: %v? Type yes: ", folders)
+			if args[0] == "exclude" {
+				prompt = fmt.Sprintf("Never read these folders inside your code folders: %v? Type yes: ", folders)
+			}
+			if err := confirm(stderr, prompt); err != nil {
+				return confirmCode(stderr, cmd, err)
 			}
 		}
-		if err := agent.SetFolders(o, folders); err != nil {
-			return writeCode(stderr, "folders set", err)
+		save := agent.SetFolders
+		if args[0] == "exclude" {
+			save = agent.SetExcludedFolders
+		}
+		if err := save(o, folders); err != nil {
+			return writeCode(stderr, cmd, err)
 		}
 		fallthrough
 	case args[0] == "show" && set.NArg() == 0:
@@ -228,6 +241,14 @@ func foldersCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, "no folders selected")
 		}
 		for _, f := range st.Folders {
+			fmt.Fprintln(stdout, f)
+		}
+		// The excluded folders follow under their own line, and only when
+		// there are some, so the output of a person with none is as before.
+		if len(st.ExcludedFolders) > 0 {
+			fmt.Fprintln(stdout, "excluded:")
+		}
+		for _, f := range st.ExcludedFolders {
 			fmt.Fprintln(stdout, f)
 		}
 		return exitOK

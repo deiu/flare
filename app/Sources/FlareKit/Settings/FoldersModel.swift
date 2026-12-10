@@ -37,6 +37,10 @@ public enum FoldersProblem: Sendable, Equatable {
     case refused(reason: String, command: String?)
     /// The engine failed, with its last line.
     case failed(String)
+    /// The person chose an excluded folder that is not strictly inside a
+    /// code folder, or that is a code folder or holds one (R843); nothing
+    /// changed.
+    case notInsideCodeFolder
 
     /// The sentence that the tab shows.
     public var sentence: String {
@@ -46,6 +50,7 @@ public enum FoldersProblem: Sendable, Equatable {
             // A reason that ends a sentence of its own gets no second stop.
             "Flare could not confirm this change: \(reason)" + (reason.hasSuffix(".") ? "" : ".")
         case .failed(let line): line
+        case .notInsideCodeFolder: "Choose a folder inside a code folder. It must not be a code folder or hold one."
         }
     }
 }
@@ -66,9 +71,20 @@ public enum FoldersAddResult: Equatable, Sendable {
     case problem(FoldersProblem)
 }
 
+/// FoldersPlace is the control of the Code folders tab that an action used,
+/// so the tab shows a problem next to it (R660, R843).
+public enum FoldersPlace: Sendable, Equatable {
+    /// The list of the code folders.
+    case folders
+    /// The list of the excluded folders.
+    case excluded
+    /// The switch "Scan Git worktrees".
+    case worktrees
+}
+
 /// FoldersModel is the Code folders tab: the stored folders, the add and
-/// remove actions, and the switch that says whether the code scan reads
-/// linked Git worktrees (R660).
+/// remove actions, the excluded folders (R843), and the switch that says
+/// whether the code scan reads linked Git worktrees (R660).
 @MainActor
 public final class FoldersModel: ObservableObject {
     /// The folders as the engine stores them, in their order.
@@ -81,23 +97,28 @@ public final class FoldersModel: ObservableObject {
     /// engine stores it (R660). The switch shows only this value, so it
     /// never shows a state that the engine did not store.
     @Published public private(set) var scanWorktrees = false
+    /// The folders inside the code folders that no scan reads, as the
+    /// engine stores them, in their order (R843).
+    @Published public private(set) var excluded: [String] = []
     /// Why the last action changed nothing, or nil.
     @Published public private(set) var problem: FoldersProblem? {
         // Each problem notes the action that set it, so the tab can show
         // it next to the control that the person used (R660), and whether
         // a load set it, which a later load may clear.
         didSet {
-            problemAtSwitch = inSwitchChange
+            problemPlace = acting
             problemFromLoad = inLoad
         }
     }
-    /// True when the worktree switch set `problem`. The switch sits under
-    /// the scrolling folder list, so the tab shows its problem under the
+    /// The control whose action set `problem`. The tab shows a problem of
+    /// the code folders at the end of their list, one of the excluded
+    /// folders at the end of theirs, and one of the switch under the
     /// switch, where a list of many folders cannot push it out of sight.
-    @Published public private(set) var problemAtSwitch = false
-    /// True while setWorktrees runs, so the didSet of `problem` can tell
-    /// a problem of the switch from one of the folders.
-    private var inSwitchChange = false
+    @Published public private(set) var problemPlace: FoldersPlace = .folders
+    /// The control of the action that runs, so the didSet of `problem` can
+    /// tell where a problem belongs. A load and a folder change use the
+    /// code folders.
+    private var acting: FoldersPlace = .folders
     /// True while load shows its read, so the didSet of `problem` can tell
     /// a problem of a read from one of an action of the person.
     private var inLoad = false
@@ -162,7 +183,7 @@ public final class FoldersModel: ObservableObject {
         let shown = show(result)
         inLoad = false
         // Only a change of the value is assigned: the didSet would move a
-        // problem of the switch to the list.
+        // problem of the switch or of the excluded folders to the list.
         if shown != nil, problem == .locked || problemFromLoad {
             problem = nil
         }
@@ -206,7 +227,7 @@ public final class FoldersModel: ObservableObject {
     /// stores the result. The panel and the welcome share it, so both
     /// change the folders in one way.
     private func merge(_ chosen: [String]) async -> FoldersAddResult {
-        guard let stored = await read() else {
+        guard let stored = await read()?.folders else {
             // read showed why; a lock is `locked`, so the welcome tries again.
             return problem == .locked ? .locked : .problem(problem ?? .failed("Flare could not read the folders"))
         }
@@ -235,10 +256,62 @@ public final class FoldersModel: ObservableObject {
         busy = true
         actions += 1
         defer { busy = false }
-        guard let stored = await read() else { return }
+        guard let stored = await read()?.folders else { return }
         let list = stored.filter { $0 != folder }
         guard list != stored else { return }
         _ = await change(to: list)
+    }
+
+    /// addExcluded opens the open panel and adds the chosen folders to the
+    /// stored excluded folders (R843). The choice in the panel is the
+    /// confirmation, as for a code folder (ruling R191). Each chosen folder
+    /// must lie strictly inside one of the code folders that the engine
+    /// stores now; when one does not, nothing changes and the tab says so.
+    public func addExcluded() async {
+        guard !busy else { return }
+        busy = true
+        actions += 1
+        acting = .excluded
+        defer {
+            busy = false
+            acting = .folders
+        }
+        let chosen = await picker.pickFolders().map(Self.path(of:))
+        guard !chosen.isEmpty else { return }
+        // The check and the list start from a fresh read, as a folder change
+        // does: a terminal may have changed the folders since.
+        guard let stored = await read() else { return }
+        guard chosen.allSatisfy({ Self.canExclude($0, codeFolders: stored.folders) }) else {
+            problem = .notInsideCodeFolder
+            return
+        }
+        var list = stored.excludedFolders
+        for folder in chosen where !list.contains(folder) {
+            list.append(folder)
+        }
+        guard list != stored.excludedFolders else {
+            problem = nil
+            return
+        }
+        await changeExcluded(to: list)
+    }
+
+    /// removeExcluded takes `folder` out of the excluded folders. It needs
+    /// no dialog: it widens what Flare reads back to the code folders that
+    /// the person chose.
+    public func removeExcluded(_ folder: String) async {
+        guard !busy else { return }
+        busy = true
+        actions += 1
+        acting = .excluded
+        defer {
+            busy = false
+            acting = .folders
+        }
+        guard let stored = await read()?.excludedFolders else { return }
+        let list = stored.filter { $0 != folder }
+        guard list != stored else { return }
+        await changeExcluded(to: list)
     }
 
     /// setWorktrees turns the scan of linked Git worktrees on or off (R660)
@@ -251,10 +324,10 @@ public final class FoldersModel: ObservableObject {
         guard !busy else { return }
         busy = true
         actions += 1
-        inSwitchChange = true
+        acting = .worktrees
         defer {
             busy = false
-            inSwitchChange = false
+            acting = .folders
         }
         switch await runner.worktrees(on) {
         case .done:
@@ -289,22 +362,23 @@ public final class FoldersModel: ObservableObject {
     /// read and not from the list on screen: a terminal may have changed the
     /// folders since, and a list that the app failed to read must never be
     /// sent as the whole list.
-    private func read() async -> [String]? {
+    private func read() async -> EngineSettings? {
         show(await runner.settings())
     }
 
-    /// show shows the folders of a settings read and gives them, or shows
-    /// why the read gave none and gives nil.
-    private func show(_ result: Result<EngineSettings, CommandError>) -> [String]? {
+    /// show shows the folders of a settings read and gives the settings, or
+    /// shows why the read gave none and gives nil.
+    private func show(_ result: Result<EngineSettings, CommandError>) -> EngineSettings? {
         switch result {
         case .success(let settings):
             folders = settings.folders
+            excluded = settings.excludedFolders
             scanWorktrees = settings.scanWorktrees
             // Only a read that works says that the list is empty. After a
             // failed read the list is unknown, so the tab must not offer
             // "Add Folder…" as if the person had no folder.
             hasRead = true
-            return settings.folders
+            return settings
         case .failure(.locked):
             problem = .locked
         case .failure(.failed(let line)):
@@ -344,6 +418,30 @@ public final class FoldersModel: ObservableObject {
         return problem
     }
 
+    /// changeExcluded stores `list` as the whole list of excluded folders,
+    /// with the same ends as a change of the code folders: after a change
+    /// that the engine stores, a read and a scan (ruling R195), because the
+    /// scans stop or start reading those folders.
+    private func changeExcluded(to list: [String]) async {
+        switch await runner.setExcluded(list) {
+        case .done:
+            problem = nil
+            excluded = list
+            if case .success(let settings) = await runner.settings() {
+                excluded = settings.excludedFolders
+            }
+            scanNow()
+        case .locked:
+            problem = .locked
+        case .refused(let reason):
+            problem = .refused(reason: reason, command: terminalCommand(list, verb: "exclude"))
+        case .failed(let line):
+            problem = .failed(line)
+        case .changed:
+            problem = .failed("Flare could not change the excluded folders (exit 7)")
+        }
+    }
+
     /// terminalCommand gives the command that stores `list` from a terminal,
     /// where the person types yes. That form takes one argument and splits
     /// it at commas, without the spaces around each part, so a list with a
@@ -357,7 +455,10 @@ public final class FoldersModel: ObservableObject {
     /// would run that command when the person pastes. Quotes do not stop
     /// this, because the line editor reads the keys before the shell parses
     /// the line.
-    private func terminalCommand(_ list: [String]) -> String? {
+    ///
+    /// `verb` is `set` for the code folders and `exclude` for the excluded
+    /// folders, which follow the same rules.
+    private func terminalCommand(_ list: [String], verb: String = "set") -> String? {
         guard let engine else { return nil }
         let enginePath = engine.path(percentEncoded: false)
         let carried = list.allSatisfy { folder in
@@ -365,7 +466,7 @@ public final class FoldersModel: ObservableObject {
         }
         guard carried, !([enginePath] + list).contains(where: Self.hasControl) else { return nil }
         let quote = Copied.shellQuote
-        return "\(quote(enginePath)) folders set \(quote(list.joined(separator: ",")))"
+        return "\(quote(enginePath)) folders \(verb) \(quote(list.joined(separator: ",")))"
     }
 
     /// worktreesCommand gives the command that sets the worktree setting
@@ -385,6 +486,27 @@ public final class FoldersModel: ObservableObject {
     /// tabs and the plan view keep one rule (rulings R247 and R291).
     static func hasControl(_ text: String) -> Bool {
         Copied.holdsControl(text)
+    }
+
+    /// canExclude says whether `path` can be an excluded folder: it lies
+    /// strictly inside one of `codeFolders`, and it is no code folder and
+    /// holds none. The walk reads a code folder in full from its own root,
+    /// so an exclusion at or above one would leave it read while the tab
+    /// says that Flare does not scan it. The compare is by whole path parts
+    /// (/a/dev2 is not inside /a/dev) after links are resolved on both
+    /// sides, because the engine resolves them before the walk, and the
+    /// open panel can give the resolved form of a stored link.
+    static func canExclude(_ path: String, codeFolders: [String]) -> Bool {
+        let parts = components(path)
+        let codes = codeFolders.map(components)
+        let inside = codes.contains { parts.count > $0.count && Array(parts.prefix($0.count)) == $0 }
+        let holds = codes.contains { $0.count >= parts.count && Array($0.prefix(parts.count)) == parts }
+        return inside && !holds
+    }
+
+    /// components gives the parts of `path` with its links resolved.
+    private static func components(_ path: String) -> [String] {
+        URL(filePath: path).standardizedFileURL.resolvingSymlinksInPath().pathComponents
     }
 
     /// path gives the path of a chosen folder as the engine stores it: the

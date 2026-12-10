@@ -23,6 +23,10 @@ type Settings struct {
 	// a chosen folder. It is off by default: a flaw on a branch reaches the
 	// main tree only through a merge, and Flare sees it then (ruling R659).
 	ScanWorktrees bool
+	// ExcludedFolders are folders inside the code folders that no scan
+	// reads (ruling R843): absolute paths, in the order that the person
+	// added them.
+	ExcludedFolders []string
 }
 
 // Setting keys in the settings table.
@@ -31,6 +35,7 @@ const (
 	settingAgentAccessSince = "agent_access_since"
 	settingFolders          = "folders"
 	settingScanWorktrees    = "scan_worktrees"
+	settingExcludedFolders  = "excluded_folders"
 )
 
 // Settings returns the stored settings. A key with no row keeps its default,
@@ -67,6 +72,12 @@ func (d *DB) Settings() (Settings, error) {
 			if err := json.Unmarshal([]byte(v), &s.Folders); err != nil {
 				return Settings{}, fmt.Errorf("edb: setting %s cannot be read: %w", k, err)
 			}
+		case settingExcludedFolders:
+			// A list that cannot be read is an error, as for the folders: a
+			// scan that read it as empty would read every excluded folder.
+			if err := json.Unmarshal([]byte(v), &s.ExcludedFolders); err != nil {
+				return Settings{}, fmt.Errorf("edb: setting %s cannot be read: %w", k, err)
+			}
 		}
 	}
 	return s, rows.Err()
@@ -94,12 +105,20 @@ func (d *DB) SaveSettings(s Settings) error {
 	if s.ScanWorktrees {
 		worktrees = "on"
 	}
+	excluded := s.ExcludedFolders
+	if excluded == nil {
+		excluded = []string{}
+	}
+	excludedBody, err := json.Marshal(excluded)
+	if err != nil {
+		return err
+	}
 	tx, err := d.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for k, v := range map[string]string{settingAgentAccess: access, settingAgentAccessSince: since, settingFolders: string(body), settingScanWorktrees: worktrees} {
+	for k, v := range map[string]string{settingAgentAccess: access, settingAgentAccessSince: since, settingFolders: string(body), settingScanWorktrees: worktrees, settingExcludedFolders: string(excludedBody)} {
 		if _, err := tx.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)
 			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, k, v); err != nil {
 			return err

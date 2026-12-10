@@ -19,6 +19,7 @@ The types of what a scan finds (`inventory.go`): components, the inputs that Fla
 - The walker never follows a link, walks each chosen folder once and never enters a chosen folder from another one, so each file reaches the scanners once.
 - `SkipDirNames` is shared with the watch list.
 - `Folders.SkipWorktrees` (unless `scan_worktrees` is on): no entry into a linked worktree below a chosen folder; each one is listed as not checked, and the engine keeps one entry for each folder. A chosen folder that is a worktree is read from its own root and never listed.
+- `Folders.Exclude` (the `excluded_folders` setting, every scan): no entry into an excluded folder below a chosen folder, checked before the name skip and the worktree check, also under `/System/Volumes/Data`; each one met is in `Excluded` and listed as not checked. A chosen folder at or inside one is read from its own root. `InExcluded` lets the deepest folder win, as `Covers` does.
 - `Folders.SkipHomeData`: the walk does not enter `<home>/Library` or `<home>/.Trash`, and lists the cloud folders as not checked.
 - `Folders.WalkNoting` also gives each folder that it skips by name; `FindName` lists such a folder by file name only, never reading a file or following a link. This feeds the proof that nothing uses an image.
 

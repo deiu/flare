@@ -141,9 +141,9 @@ func mergeArea(saved, check finding.Output, area string) (finding.Output, error)
 			nc = append(nc, e)
 		}
 	}
-	// The code area and the Docker area both list a skipped worktree, as in
-	// Run (ruling R659).
-	nc = dedupeWorktrees(nc)
+	// The code area and the Docker area both list a skipped worktree and an
+	// excluded folder, as in Run (rulings R659 and R843).
+	nc = dedupeSkippedFolders(nc)
 	// Order keeps the things that no finding ranks in their given order.
 	// Run gives them by ID, because thingStep reads the stored things
 	// sorted, but Flatten gives the Docker entries in the order of the

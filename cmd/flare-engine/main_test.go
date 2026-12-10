@@ -770,6 +770,7 @@ func TestTheAppPathIsRefusedOutsideTheApp(t *testing.T) {
 	withTerminal(t, true, "yes\n")
 	for _, args := range [][]string{
 		{"folders", "set", "--app", "--data", data, "--", folder},
+		{"folders", "exclude", "--app", "--data", data, "--", folder},
 		{"agent", "enable", "--app", "--data", data},
 		{"mark", "--app", "--thing", "x", "--reason", "r", "--data", data},
 		{"mark", "--app", "--thing", "x", "--remove", "--data", data},
@@ -779,7 +780,7 @@ func TestTheAppPathIsRefusedOutsideTheApp(t *testing.T) {
 		}
 	}
 	st := loadSettings(t, data)
-	if st.AgentAccess || len(st.Folders) != 0 {
+	if st.AgentAccess || len(st.Folders) != 0 || len(st.ExcludedFolders) != 0 {
 		t.Errorf("settings = %+v, want access off and no folders", st)
 	}
 }

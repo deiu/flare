@@ -294,6 +294,8 @@ func aLockedSummaryIsLockedAndOtherEndsFail(
     let runner = try fakeRunner(["FAKE_ARGS_FILE": argsFile.path, "FAKE_OUTPUT": outputFile.path])
     let settings = try await runner.settings().get()
     #expect(settings.folders == ["/Users/me/dev"])
+    // An engine before R843 gives no excluded folders, which read as none.
+    #expect(settings.excludedFolders.isEmpty)
     let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
     #expect(args == ["settings", "--format", "json"])
 }
@@ -314,6 +316,21 @@ func aFolderWithACommaIsPassedWhole(folders: [String]) async throws {
     #expect(await runner.setFolders(folders) == .done)
     let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
     #expect(args == ["folders", "set", "--app", "--"] + folders)
+}
+
+// The excluded folders go the same way with `folders exclude --app --`
+// (R843): one argument per folder, and no folder clears the list.
+@Test(.timeLimit(.minutes(1)), arguments: [
+    ["/Users/me/dev/gen", "/Users/me/dev/a,b", "-rf now"],
+    [],
+])
+func anExcludedFolderIsPassedWhole(folders: [String]) async throws {
+    let folder = try scratchFolder()
+    let argsFile = folder.appending(path: "args")
+    let runner = try fakeRunner(["FAKE_ARGS_FILE": argsFile.path])
+    #expect(await runner.setExcluded(folders) == .done)
+    let args = try String(contentsOf: argsFile, encoding: .utf8).split(separator: "\n").map(String.init)
+    #expect(args == ["folders", "exclude", "--app", "--"] + folders)
 }
 
 // The switch "Scan Git worktrees" runs `worktrees on --app` or `worktrees

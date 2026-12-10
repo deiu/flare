@@ -60,8 +60,9 @@ type Result struct {
 	// Dockerfile walk read, and Read the chosen folders that it read in full
 	// (ruling R573): the files that it met there are understood, so their
 	// stored rows can be replaced. Skipped holds each file with a Dockerfile
-	// or Compose name in a folder that the walk skips by name, or such a
-	// folder that cannot be listed in full: a chosen folder that holds one
+	// or Compose name in a folder that the walk skips by name, such a folder
+	// that cannot be listed in full, and each excluded folder that the walk
+	// did not enter (ruling R843): a chosen folder that holds one
 	// is in Read when the walk understood the rest, but it gives no proof
 	// that no other file there uses an image.
 	Files   []FileUse

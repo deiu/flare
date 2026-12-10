@@ -29,7 +29,8 @@ type List struct {
 	// Exclude are the paths inside a code folder that the walk does not
 	// enter and that the engine itself writes to, in the order that the app
 	// gives to FSEvents (which takes only the first 8): the engine data
-	// folder, home/Library, home/.Trash, then the cloud folders.
+	// folder, home/Library, home/.Trash, the cloud folders, then the
+	// folders that the person excluded (ruling R843).
 	Exclude []string `json:"exclude"`
 	// SkipNames are the folder names that the walk skips at any depth.
 	SkipNames []string `json:"skip_names"`
@@ -43,8 +44,9 @@ type List struct {
 
 // Build makes the list for a Mac with this home folder and filesystem root
 // (both are set only by tests), the engine data folder dataDir and the
-// stored code folders. It reads folder names and nothing inside any file.
-func Build(home, root, dataDir string, folders []string) List {
+// stored code folders and excluded folders. It reads folder names and
+// nothing inside any file.
+func Build(home, root, dataDir string, folders, excluded []string) List {
 	l := List{
 		AppFolders:  []string{},
 		CodeFolders: []string{},
@@ -66,13 +68,19 @@ func Build(home, root, dataDir string, folders []string) List {
 		}
 	}
 
-	resolved := inventory.ResolveFolders(folders).SkipHomeData(home)
+	resolved := inventory.ResolveFolders(folders).SkipHomeData(home).Exclude(excluded)
 	l.CodeFolders = append(l.CodeFolders, resolved.Resolved...)
 	// A path counts as excluded only inside a code folder, and not as the
 	// code folder itself: a chosen folder inside Library or in a cloud
 	// folder is read on purpose, and its parent is no exclusion (R293).
-	for _, p := range append([]string{l.DataFolder}, resolved.SkipPaths()...) {
-		if p != "" && insideOne(p, l.CodeFolders) && !slices.Contains(l.Exclude, p) {
+	// The person's excluded folders come last, so that the first 8, which
+	// FSEvents takes, still hold the data folder and Library (R586, R843);
+	// the app's classify applies them all. They are resolved as the walk
+	// compares them.
+	// An excluded folder that is a code folder too is read from its own
+	// root, so it is no exclusion either.
+	for _, p := range slices.Concat([]string{l.DataFolder}, resolved.SkipPaths(), resolved.ExcludePaths()) {
+		if p != "" && insideOne(p, l.CodeFolders) && !slices.Contains(l.CodeFolders, p) && !slices.Contains(l.Exclude, p) {
 			l.Exclude = append(l.Exclude, p)
 		}
 	}

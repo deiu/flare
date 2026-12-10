@@ -53,7 +53,7 @@ func SkipDirNames() []string {
 // data), so nothing in it is installed and it is skipped with no word. When
 // no root could be read, the error is ErrNoFolder, as in ResolveFolders.
 func Walk(roots []string, skip map[string]bool, fn func(path string, d fs.DirEntry) error) (Folders, error) {
-	return walk(roots, skip, nil, false, fn, nil)
+	return walk(roots, skip, nil, nil, false, fn, nil)
 }
 
 // walk is Walk that also skips the folders at the exact paths in skipPaths
@@ -73,7 +73,16 @@ func Walk(roots []string, skip map[string]bool, fn func(path string, d fs.DirEnt
 // Each other skipped worktree is in the Worktrees of the Folders that walk
 // returns. It is not given to skipped, because the Dockerfile scan reads its
 // Dockerfiles for the use of images itself.
-func walk(roots []string, skip map[string]bool, skipPaths []string, noWorktrees bool, fn func(path string, d fs.DirEntry) error, skipped func(dir string)) (Folders, error) {
+//
+// The walk does not enter a folder at an exact path in excludes, which the
+// person excluded (Folders.Exclude, ruling R843), when it comes to it from a
+// parent. Each one goes to the Excluded of the Folders that walk returns, in
+// the form that the person's setting names (without the dataVolume prefix
+// of a copy), and never to skipped: Flare must not look inside it in any
+// way, so the Dockerfile scan must not list its names. This check comes
+// before the skip by name and the worktree check, so an excluded folder
+// named build, or one that is a worktree, is listed as excluded.
+func walk(roots []string, skip map[string]bool, skipPaths, excludes []string, noWorktrees bool, fn func(path string, d fs.DirEntry) error, skipped func(dir string)) (Folders, error) {
 	var unread Folders
 	anyRead := false
 	// Each distinct root is walked once, and the walk of one root does not
@@ -113,6 +122,14 @@ func walk(roots []string, skip map[string]bool, skipPaths []string, noWorktrees 
 				// its name or place, and the outer walk must not report it
 				// as skipped (the Docker proof reads that report, R573).
 				if slices.Contains(roots, path) {
+					return fs.SkipDir
+				}
+				if slices.Contains(excludes, path) {
+					shown := path
+					if plain := strings.TrimPrefix(path, dataVolume); plain != path && slices.Contains(excludes, plain) {
+						shown = plain
+					}
+					unread.Excluded = append(unread.Excluded, shown)
 					return fs.SkipDir
 				}
 				if slices.Contains(skipPaths, path) {

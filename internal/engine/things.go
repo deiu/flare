@@ -100,7 +100,7 @@ import (
 // the new data. The stamp is per row and not one for the table, so that a
 // thing that is never checked again (an image while Docker stays off) does
 // not keep every other thing from being done.
-func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things.Thing) (bool, string), ownerFolders []string, worktrees, save bool, now time.Time) (list []things.Thing, done []things.Done, carry map[string]string, err error) {
+func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things.Thing) (bool, string), ownerFolders []string, excluded func(path string) bool, worktrees, save bool, now time.Time) (list []things.Thing, done []things.Done, carry map[string]string, err error) {
 	stored, unreadable, err := db.Things()
 	if err != nil {
 		return nil, nil, nil, err
@@ -193,6 +193,13 @@ func thingStep(db *edb.DB, active, marked []finding.Finding, checked func(things
 			drop = append(drop, id)
 			carryMark(carry, built, id, t.FindingKeys)
 		case t.Place == things.PlaceCode && !placeUnderAny(t, ownerFolders):
+			drop = append(drop, id)
+		case placeExcluded(t, excluded):
+			// The person excluded a folder of its place, so its findings
+			// there left with no fix, like those of a folder that the
+			// person removed: no done row (ruling R843). A thing with a
+			// path outside the excluded folder gets none either, because
+			// its findings there may have left with the exclusion too.
 			drop = append(drop, id)
 		default:
 			if ok, reason := checked(t); !ok {
@@ -352,6 +359,32 @@ func placeUnderAny(t things.Thing, folders []string) bool {
 	for _, ps := range t.Paths {
 		for _, p := range ps {
 			if filepath.IsAbs(p) && underAny(p, folders) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// placeExcluded says whether the location of t, or one of its absolute
+// paths, lies in a folder that the person excluded (ruling R843). Only a
+// thing that the code walk finds can leave with an exclusion: a repo, or a
+// Docker entry of a Dockerfile. An app, a runtime or an extension in an
+// excluded folder is still read by its own scan, so its fix must still give
+// a done row.
+func placeExcluded(t things.Thing, excluded func(path string) bool) bool {
+	if excluded == nil {
+		return false
+	}
+	if t.Place != things.PlaceCode && t.Kind != things.KindDockerEntry && t.Kind != things.KindDocker {
+		return false
+	}
+	if t.Location != "" && excluded(t.Location) {
+		return true
+	}
+	for _, ps := range t.Paths {
+		for _, p := range ps {
+			if filepath.IsAbs(p) && excluded(p) {
 				return true
 			}
 		}

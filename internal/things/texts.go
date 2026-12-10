@@ -71,6 +71,7 @@ var sentences = map[string]string{
 	inventory.ReasonBrowserDataNotReadable: "Flare has no permission to read the Chrome data folder or the extensions folder of a Chrome profile, so Flare did not check the Chrome extensions there. Give Flare Full Disk Access in System Settings, Privacy & Security, or check the permissions of the folder, then scan again. Flare keeps its last problems until it can read the folder.",
 	inventory.ReasonCloudFolderNotWalked:   "This is a cloud folder. Flare does not look inside cloud folders on its own, because that can download files. Add the folders with your code to Flare's code folders to check them.",
 	inventory.ReasonLinkedWorktree:         "This is a linked Git worktree. Flare skips worktrees, because a flaw on a branch reaches your main folder only through a merge, and Flare sees it then. Turn on \"Scan Git worktrees\" in the Settings of Flare to check them.",
+	inventory.ReasonExcludedFolder:         "You excluded this folder in the Settings of Flare, so Flare did not scan it or anything in it. Remove it from the excluded folders to check it.",
 	inventory.ReasonScanBudget:             "The scan ran out of time before it reached this image. The next scan will read it.",
 	inventory.ReasonKernelHeaders:          "Kernel headers: a container uses the host's kernel. Flare did not check these packages of the image, because the headers hold no running code.",
 	inventory.ReasonImageNotPulled:         "Image not pulled: Flare has no package data for this image. Pull it with docker pull, and the next scan checks it.",
