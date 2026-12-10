@@ -12,8 +12,6 @@
   --soft: #c3c9d4;
   --muted: #9aa3b2;
   --accent: #c4b5fd;
-  --accent-bright: #d8cdfe;
-  --on-accent: #0f1115;
   /* The ember of the app icon. Only the lights of the page use it: the
      light of the icon and the light of the agent part. */
   --ember: #ff8a32;
@@ -67,9 +65,10 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
    with the fact before it, so that it is never alone on a line. */
 .fine span { white-space: nowrap; }
 /* The privacy promise of the hero stands on its own line under the facts,
-   in the accent color, so that it reads as a promise and not as one more
-   fact. It may wrap on a narrow screen. */
-.fine .pledge { display: block; white-space: normal; color: var(--accent); font-weight: 500; }
+   in the white of the words and with more weight than the gray facts, so
+   that it reads as a promise and not as one more fact (owner, 2026-12-10).
+   It may wrap on a narrow screen. */
+.fine .pledge { display: block; white-space: normal; color: var(--text); font-weight: 500; }
 
 .wrap { max-width: calc(var(--page) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
 
@@ -100,7 +99,7 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
    to hit with a finger. */
 .bar nav a { padding: 8px 0; color: var(--muted); font-size: 0.9375rem; }
 .bar nav a:hover { color: var(--text); }
-.bar nav a.button, .bar nav a.button:hover { color: var(--on-accent); }
+.bar nav a.button, .bar nav a.button:hover { color: #0f1115; }
 
 /* The script marks the page while it is at its top and while a large
    download button shows. The bar is then clear, so that the light of the
@@ -111,19 +110,26 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
   background-color: transparent; border-bottom-color: transparent;
   -webkit-backdrop-filter: none; backdrop-filter: none;
 }
-.js.cta .bar nav a.button { background-color: rgb(196 181 253 / 0.14); color: var(--accent); box-shadow: none; }
-.js.cta .bar nav a.button:hover { background-color: rgb(196 181 253 / 0.22); }
+.js.cta .bar nav a.button { background-color: rgb(255 255 255 / 0.05); color: var(--soft); box-shadow: none; }
+.js.cta .bar nav a.button:hover { background-color: rgb(255 255 255 / 0.09); color: var(--text); }
 
-/* Buttons */
+/* Buttons. A download button is a light key with the Apple logo, the
+   inverse of the dark ground, with no edge (owner, 2026-12-10). A black
+   shadow does not show on the dark ground, so its shadow is a soft light
+   glow, kept tight, because the hero and the last part clip at their
+   edges. The lavender stays for links and focus. */
 .button {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-height: 52px; padding: 0 26px; border-radius: 12px;
-  background-color: var(--accent); color: var(--on-accent);
-  font-weight: 600; font-size: 1.0625rem; letter-spacing: -0.01em;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35);
+  display: inline-flex; align-items: center; justify-content: center; gap: 12px;
+  min-height: 60px; padding: 0 30px; border-radius: 16px;
+  background-color: #f2f3f6; color: #0f1115;
+  font-weight: 500; font-size: 1.25rem; letter-spacing: -0.01em;
+  box-shadow: 0 2px 6px rgb(242 243 246 / 0.14), 0 6px 16px -4px rgb(242 243 246 / 0.32);
 }
-.button:hover { background-color: var(--accent-bright); }
-.button.small { min-height: 32px; padding: 0 14px; border-radius: 8px; font-size: 0.875rem; letter-spacing: 0; }
+.button:hover { background-color: #ffffff; box-shadow: 0 2px 6px rgb(242 243 246 / 0.18), 0 6px 18px -4px rgb(242 243 246 / 0.4); }
+/* The logo sits a little above the middle of the words, as the logo of a
+   Mac key does. */
+.button .glyph { width: 22px; height: 22px; flex: none; margin-top: -3px; }
+.button.small { min-height: 32px; padding: 0 14px; border-radius: 8px; font-size: 0.875rem; letter-spacing: 0; box-shadow: none; }
 
 /* The hero. It starts under the bar, so that the light is not cut where the
    bar ends, and it clips the light, so that the page never gets wider. */
@@ -339,7 +345,7 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
   html { scroll-behavior: smooth; }
 
   a, .faq summary::after {
-    transition: color 0.2s ease, background-color 0.2s ease, text-decoration-color 0.2s ease, background-size 0.25s var(--ease), transform 0.1s ease;
+    transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, text-decoration-color 0.2s ease, background-size 0.25s var(--ease), transform 0.1s ease;
   }
   .bar { transition: background-color 0.3s ease, border-color 0.3s ease; }
   .button:active { transform: scale(0.98); }
