@@ -328,5 +328,23 @@
     "notes": [
       "Bug fixes: Flare now knows that a beta or a release candidate comes before its release. An app that has the release no longer shows a \"not sure\" finding for a flaw that the beta fixed."
     ]
+  },
+  {
+    "version": "0.6.5",
+    "build": 1149,
+    "commit": "v0.6.4-5-g7d4c1903",
+    "date": "2026-12-10T17:00:30.55838Z",
+    "length": 18201847,
+    "sha256": "febf11ff3e7986fd90737b69aca8c3f6230cac6f1869481f7a2ad2ffaf6459d3",
+    "ed_signature": "ZDg4YQDPucFsgpvVxM+bJM2p1Fm0PvXBYW0D8ag0FQQ7uC4rjmL0w472gZwxsfbI9Plt0/3mjn/oLCRWOHJkDA==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "You can now exclude folders inside your code folders, in Settings, Code Folders. Flare does not scan an excluded folder, and lists it as not checked.",
+      "A critical flaw now shows in red, the same color as a flaw used in real attacks."
+    ]
   }
 ]

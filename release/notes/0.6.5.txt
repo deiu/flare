@@ -1,0 +1,2 @@
+You can now exclude folders inside your code folders, in Settings, Code Folders. Flare does not scan an excluded folder, and lists it as not checked.
+A critical flaw now shows in red, the same color as a flaw used in real attacks.
