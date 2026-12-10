@@ -39,8 +39,9 @@ struct FlareButtonStyle: ButtonStyle {
     }
 
     /// opacity gives how much of the button shows: a pressed one a little
-    /// less, a disabled one half.
-    static func opacity(isEnabled: Bool, isPressed: Bool) -> Double {
+    /// less, a disabled one half. It reads no state, so it is nonisolated:
+    /// the switch look (`SwitchLook.of`) calls it outside the main actor.
+    nonisolated static func opacity(isEnabled: Bool, isPressed: Bool) -> Double {
         if !isEnabled { return 0.5 }
         return isPressed ? 0.75 : 1
     }
