@@ -243,11 +243,13 @@ func theHeldWindowsComeToTheFrontAndTheDockIconGoesAfter(_ row: FrontCase) async
             }
         case .backToMenuBar:
             let looks = system.looks
-            var atCall: [Bool] = []
+            // The open runs after the call returns, so it reads the changes
+            // at the return through a box and not through a captured var.
+            let atCall = ActivationAtCall()
             let task = front.endPanelWindow(thenOpen: {
-                opens.append((system.looks - looks, atCall, system.regular))
+                opens.append((system.looks - looks, atCall.regular, system.regular))
             })
-            atCall = system.regular
+            atCall.regular = system.regular
             NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: windows[3])
             windows[3].shows = false
             await task.value
@@ -264,4 +266,11 @@ func theHeldWindowsComeToTheFrontAndTheDockIconGoesAfter(_ row: FrontCase) async
         #expect(open.atCall == row.regular)
         #expect(open.atOpen == row.regular)
     }
+}
+
+/// ActivationAtCall holds the activation changes at the return of a call,
+/// which the open of the panel reads later.
+@MainActor
+private final class ActivationAtCall {
+    var regular: [Bool] = []
 }
