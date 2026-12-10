@@ -48,16 +48,18 @@ enum Theme {
     static let accentTint = tint(dark: (0xC4B5FD, 0.15), light: (0x5B3FC4, 0.12))
     static let accentLine = tint(dark: (0xC4B5FD, 0.32), light: (0x5B3FC4, 0.30))
     // Flare light: the ember of the lit mark, a signal, and the warm glow of
-    // the corner of the list, which shows always; red for an attack, apricot
-    // for a critical flaw.
+    // the corner of the list, which shows always; red for an attack and for
+    // a critical flaw. Both must take the person's attention, so they share
+    // one red on purpose (owner, 2026-12-10); the words and the glyph of the
+    // reason tell them apart.
     static let ember = pair(dark: 0xFF8A32, light: 0xE2640C)
     static let emberGlow = tint(dark: (0xFF8A32, 0.16), light: (0xE2640C, 0.13))
     static let attack = pair(dark: 0xF7867A, light: 0xA82818)
     static let attackTint = tint(dark: (0xF7867A, 0.09), light: (0xA82818, 0.06))
     static let attackLine = tint(dark: (0xF7867A, 0.24), light: (0xA82818, 0.20))
-    static let critical = pair(dark: 0xF0C6A0, light: 0x8A4A08)
-    static let criticalTint = tint(dark: (0xF0C6A0, 0.08), light: (0x8A4A08, 0.06))
-    static let criticalLine = tint(dark: (0xF0C6A0, 0.20), light: (0x8A4A08, 0.18))
+    static let critical = attack
+    static let criticalTint = attackTint
+    static let criticalLine = attackLine
     static let calmTint = alpha(dark: 0.04, light: 0.035)
     // Green for fixed and healthy, ochre for a late scan.
     static let ok = pair(dark: 0x86D3A0, light: 0x186B3A)

@@ -11,8 +11,9 @@ import Foundation
 enum PanelTone: Equatable {
     /// Red: used in real attacks, or a malicious package.
     case attack
-    /// Apricot: a critical flaw, also one only in dev dependencies, which
-    /// is a critical flaw heading and apricot today (B6, R802).
+    /// Red too: a critical flaw, also one only in dev dependencies, which
+    /// is a critical flaw heading (B6, R802). It has the red of an attack,
+    /// because both must take the person's attention (owner, 2026-12-10).
     case critical
     /// No color: every other reason, a thing in doubt, and a code that this
     /// app does not know.
@@ -27,8 +28,8 @@ func panelTone(of thing: Thing) -> PanelTone {
 }
 
 /// panelTone gives the tone of a reason code, or of `not_sure`, for a
-/// heading that has only the code: red only for an attack, apricot only for
-/// a critical flaw, and calm for every other code, a doubt too, so that a
+/// heading that has only the code: red only for an attack and for a critical
+/// flaw, and calm for every other code, a doubt too, so that a
 /// color always means one thing (R690, O7).
 func panelTone(code: String) -> PanelTone {
     switch code {
@@ -1005,9 +1006,9 @@ func flawTags(_ flaw: Flaw) -> [FlawTag] {
 enum FlawMark: Equatable {
     /// Red: used in real attacks, or a malicious package.
     case attack
-    /// Apricot: a critical flaw.
+    /// Red too: a critical flaw.
     case critical
-    /// A paler apricot: a high flaw.
+    /// The critical red mixed with gray: a high flaw.
     case high
     /// Quiet: a medium or a low flaw.
     case quiet

@@ -47,7 +47,7 @@ private func dockerGroupThing() throws -> [String: Any] {
 }
 
 /// groupThings is an Urgent tab with a heading in each tone: two threats in
-/// red (with the Docker group), a calm one, two apricot ones, the "Not sure"
+/// red (with the Docker group), a calm one, two critical ones (red too), the "Not sure"
 /// group and a reason that this app does not know.
 private func groupThings() throws -> [[String: Any]] {
     [
@@ -102,7 +102,7 @@ func siteListPanel() throws -> PanelView {
 }
 
 // Every heading tone, the Docker row and the "Not sure" group: red for the
-// threats, apricot for the critical flaws, calm for the rest (O7, B6).
+// threats, red for the critical flaws too, calm for the rest (O7, B6).
 @MainActor
 @Test func theGroupsOfTheListRender() async throws {
     let (presenter, now) = shown(try listOutput(try groupThings()))

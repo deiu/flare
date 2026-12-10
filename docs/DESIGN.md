@@ -29,7 +29,7 @@ Flare tells a developer what to fix first on this Mac, why, and how much work it
 - **Two schemes, one set of tokens.** Each token of `Theme.swift` has a dark form and a light form. A view never holds a color value of its own.
 - **Grounds and text:** four ink levels for the grounds (`ink0` to `ink3`) and four text levels (`t1` to `t4`). `t4` is for marks and lines only, never for words.
 - **One accent:** lavender (`accent`), for the main button, links and focus.
-- **Color carries meaning, so it is rare.** Warm red (`attack`) only for a proven threat: a flaw used in real attacks, or a malicious package. Apricot (`critical`) for a critical flaw. Green (`ok`) for fixed. Yellow (`aging`) for a warning about Flare itself. The ember light of the corner is the mark of the app, not a state.
+- **Color carries meaning, so it is rare.** Warm red only for what must take the person's attention: a proven threat (`attack`: a flaw used in real attacks, or a malicious package) and a critical flaw (`critical`, the same red; owner, 2026-12-10). The words and the glyph of the reason tell them apart. Green (`ok`) for fixed. Yellow (`aging`) for a warning about Flare itself. The ember light of the corner is the mark of the app, not a state.
 - **Contrast is tested.** Words keep 4.5 to 1 and marks 3 to 1 on each ground where they show, in both schemes (`ThemeTests`).
 - **Icons are real.** A row shows the icon of the app from this Mac. A thing with no icon gets a pastel glyph tile of its kind.
 - **Text draws with no font smoothing**, as the prototype does, so the type is not heavy.
