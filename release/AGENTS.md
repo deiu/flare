@@ -9,7 +9,7 @@ The release files in Git. The owner's `/release` (`docs/RELEASES.md`) is the onl
 
 ## `site/`: the homepage
 
-- Plain HTML and CSS with one small script, `motion.js`. Cloudflare Pages deploys it on every push to `main` (project `flare`, `https://flarescan.dev`). Some of its words are the owner's exact words; the rest is a draft for the owner.
+- Plain HTML and CSS with one small script, `motion.js`. Cloudflare Pages deploys it on every push to `main` (project `flarescan`, `https://flarescan.dev`). Some of its words are the owner's exact words; the rest is a draft for the owner.
 - `sources.html` is made by `flare-release sources` (`NoticePage`); do not edit it by hand.
 - `_headers` holds a Content-Security-Policy with `default-src 'self'`. The JSON-LD block of `index.html` is data, so the CSP does not block it.
 - `404.html` is what Pages serves for an unknown address, at any depth: every link in it starts with `/`, it has no script, it has `noindex`, and it is not in the sitemap.
