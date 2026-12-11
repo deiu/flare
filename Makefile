@@ -49,7 +49,7 @@ pipeline:
 # The run lock stops it when the launchd job runs.
 feed: pipeline
 	@if [ ! -f pipeline.local.yaml ]; then \
-		echo "error: pipeline.local.yaml is missing (see deploy/README.md)" >&2; \
+		echo "error: pipeline.local.yaml is missing (see README.md, \"Run your own feed\")" >&2; \
 		exit 1; \
 	fi
 	bin/flare-pipeline run --config pipeline.local.yaml $(if $(filter 1,$(FULL)),--full)
@@ -127,7 +127,7 @@ notarize:
 	scripts/build-app.sh --notarize
 
 # A copy over the old app makes macOS stop the engine with SIGKILL "Code
-# Signature Invalid" (README.md, section 2, "Install"), because macOS keeps
+# Signature Invalid" (README.md, "Build from source"), because macOS keeps
 # the signature of each file in memory. So the old app goes first and ditto
 # writes new files. The checks of build/Flare.app come before killall and
 # rm, so that a missing build, or a part build that scripts/build-app.sh left

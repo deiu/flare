@@ -25,7 +25,7 @@ Run `make check` before you open a pull request. It runs the Go tests with the r
 
 A test that downloads a source runs only with `FLARE_LIVE=1`. Run it only for the source that you changed.
 
-Do not run `make feed`, `flare-pipeline run` or the Docker service with a key that a release build trusts. Your own feed needs your own key (`README.md`, section 1).
+Do not run `make feed`, `flare-pipeline run` or the Docker service with a key that a release build trusts. Your own feed needs your own key (`README.md`, "Run your own feed").
 
 ## Pull requests
 
