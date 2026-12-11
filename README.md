@@ -256,3 +256,7 @@ make test-swift
 ```
 
 `AGENTS.md` is the guide for work on this repo: the index of the sub-systems, the rules and the checks. Each sub-system folder has its own `AGENTS.md` with its details. `docs/DECISIONS.md` says where the work is and which decisions wait for the owner. `docs/QA.md` has the owner's live checks.
+
+## License
+
+Flare is under the MIT License (`LICENSE`). `CONTRIBUTING.md` says how to help, and `SECURITY.md` says how to report a vulnerability. The data of the feed keeps the license of each source (section 1, "Data sources and licenses").

@@ -269,6 +269,10 @@ fi
 mkdir -p "$app/Contents/Resources"
 cp app/Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 
+# The MIT License asks that its notice go with every copy, and the signed
+# app is a copy. It goes in before the signing, so the signature covers it.
+cp LICENSE "$app/Contents/Resources/LICENSE"
+
 # The Claude Desktop Extension (build/Flare.mcpb) goes into the app as well,
 # so that the app can offer it to Claude Desktop. It also goes in before the
 # signing, so the signature covers it. It carries the version of this build.

@@ -9,7 +9,7 @@ The rules for AI-assisted work on this repo, for every harness. Flare tells a de
 - `docs/DESIGN.md`: the design philosophy: what the product promises, and how the app looks, moves and speaks.
 - `docs/DECISIONS.md`: where the work is, the owner's decisions that hold, and what waits for the owner. High level only.
 - `docs/conventions/`: how code, tests and docs are written, one rule per file ("Conventions" below).
-- `README.md`: getting started for people. `docs/RELEASES.md`: how a release is made. `deploy/README.md`: how the owner runs the pipeline. `docs/QA.md`: the owner's live checks. `TODO.md`: the work that is left.
+- `README.md`: getting started for people. `LICENSE` (MIT), `CONTRIBUTING.md` and `SECURITY.md`: for outside contributors. `docs/RELEASES.md`: how a release is made. `deploy/README.md`: how the owner runs the pipeline. `docs/QA.md`: the owner's live checks. `TODO.md`: the work that is left.
 - Dated records, never rewritten and never read whole: `docs/superpowers/` (specs, plans, reports, and `rulings.md`, which is 1 MB: search it with `grep`), and `docs/design/`.
 
 ## Sub-systems

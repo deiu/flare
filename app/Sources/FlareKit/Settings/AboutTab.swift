@@ -4,8 +4,9 @@ import SwiftUI
 // The About tab of Settings (owner request of 2026-11-11), a
 // form of groups (R699): the app name and its version, the group "Updates" of
 // a release build (R678), and how to reach the author. It runs no engine
-// command, so it shows in every build. It says nothing about a license,
-// because the owner has not chosen one yet.
+// command, so it shows in every build. It does not show the license:
+// scripts/build-app.sh puts the MIT notice into the bundle, which is what the
+// license asks, and the form stays short.
 
 /// UpdatesGroup is the group "Updates" of the About form: the button that
 /// checks now and the switch of the hourly probe (R678, R791). It observes the

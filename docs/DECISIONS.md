@@ -37,6 +37,7 @@ This file holds only the high-level decisions and the state of the work. The ful
 - The feed carries no data that a person cannot act on. The pipeline filters it, from a fact of the source record and never from a guess (2026-11-09).
 - The guidance of an app (update steps, description, links) is data in the feed, so a change needs no new build (2026-11-09).
 - The app runs on macOS 15 and later (2026-11-09). A release is for Apple silicon only until an Intel build exists.
+- Flare is open source under the MIT License, in the repo `deiu/flare-app` (2026-12-11). The name, the icon, the feed key and the update key stay the owner's.
 
 ### What leaves the Mac, and safety
 
