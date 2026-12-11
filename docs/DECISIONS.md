@@ -5,7 +5,7 @@ This file holds only the high-level decisions and the state of the work. The ful
 ## 1. Where the work is
 
 - **Pipeline (Go):** built, with a golden set, a publish check and a round trip test through the engine.
-- **Feed hosting:** built and live. The feed workflow (`.github/workflows/feed.yml`) is the one writer of the public feed since the handover of 2026-11-10. It runs two times a day and uploads to the R2 bucket behind `https://feed.flarescan.dev/`. The Docker feed service of the second Mac is stopped and is the fallback (`deploy/ci/README.md`). Owner's checks that are left: `docs/QA.md` sections 4f (part B), 4i and 4n.
+- **Feed hosting:** built and live. The feed workflow (`.github/workflows/feed.yml`) is the one writer of the public feed since the handover of 2026-11-10. It runs two times a day and uploads to the R2 bucket behind `https://feed.flarescan.dev/`. The Docker feed service on the owner's Mac is stopped and is the fallback (`deploy/ci/README.md`). Owner's checks that are left: `docs/QA.md` sections 4f (part B), 4i and 4n.
 - **Engine (Go):** built: sync, scan, match, alerts, the fix plan of a repo, the Docker images group, the MCP server for agents. Harness layers 2 and 3 passed with no open difference on 2026-11-05. Owner's checks that are left: `docs/QA.md` sections 3 (steps 7 and 8) and 4.
 - **App (Swift):** the two-part panel replaces the popover since 2026-11-29, and its three stages are built. Settings shows in the pane of the panel (section 3). The owner did the live checks of the panel (`docs/QA.md` sections 4bt to 4bz) and said on 2026-12-02 that they have no open point, so `main` is for a release. Older sections of `docs/QA.md` (4b to 4bs) name the popover, the card or the detail view: read such a step as a check of the same data in the pane.
 - **Releases:** built. Flare 0.1.0 and 0.1.1 are live, and the update from 0.1.0 to 0.1.1 proved the updater (2026-11-18). The homepage is live at `https://flarescan.dev`. Not started: the Intel build.
@@ -20,7 +20,7 @@ This file holds only the high-level decisions and the state of the work. The ful
 3. Test: `make check` (`AGENTS.md`, "Verification").
 4. Build: `go build -o bin/flare-pipeline ./cmd/flare-pipeline`. For the app: `make app`.
 5. Only for pipeline work: make the git-ignored `pipeline.local.yaml` with `osv_ecosystems: [npm, PyPI, Go, VSCode, Debian, Alpine]`.
-6. Signing key. The key of the public feed is in the GitHub Secrets of the feed workflow and in `~/Library/Application Support/flare-pipeline/` on the second Mac, nowhere else. Copy `feed.key` and `feed.key.pub` only through a safe channel, and only when this Mac must become the writer. Never put the key in Git. A new key from `bin/flare-pipeline keygen` signs a feed that no app accepts: a build trusts only the keys in `internal/feedtrust/trust.json`.
+6. Signing key. The key of the public feed is in the GitHub Secrets of the feed workflow and in `~/Library/Application Support/flare-pipeline/` on the owner's Mac, nowhere else. Copy `feed.key` and `feed.key.pub` only through a safe channel, and only when this Mac must become the writer. Never put the key in Git. A new key from `bin/flare-pipeline keygen` signs a feed that no app accepts: a build trusts only the keys in `internal/feedtrust/trust.json`.
 7. First run, only for pipeline work: `bin/flare-pipeline run --config pipeline.local.yaml --full`. Read the Landmines of `AGENTS.md` first.
 
 `pipeline.db`, the feed folder and the cache are local data. A new Mac makes them with its first full run. Never copy them between Macs, and never start a second writer of one feed: to move the writer, stop the old writer first (`deploy/ci/README.md`). The owner installs and starts the launchd job and the Docker services, never an agent.
@@ -52,7 +52,7 @@ This file holds only the high-level decisions and the state of the work. The ful
 ### The feed and its hosting
 
 - The feed is static signed files (a manifest and shards) on Cloudflare R2 behind its CDN (2026-11-07), at `feed.flarescan.dev` (2026-11-09).
-- 2026-11-09: the public feed is a new feed with a new signing key, made on the second Mac. The other Mac keeps the key of its own Docker feed, which `trust.json` also trusts, until the owner shares the new key with it.
+- 2026-11-09: the public feed is a new feed with a new signing key, made on the second Mac. The key of the old Docker feed stays in `trust.json`.
 - 2026-11-09: CI is the writer of the public feed, so that the feed does not depend on one Mac. The signing key, the R2 token and the NVD key are GitHub Secrets; the owner accepts that a workflow change could use the key. Docker stays as the fallback.
 - A publish that loses many records of a shard is refused (2026-11-05). A loss that OSV marks as withdrawn passes by itself (2026-11-24). The owner accepts another loss for one run by hand; a scheduled run never does.
 
@@ -112,7 +112,6 @@ This file holds only the high-level decisions and the state of the work. The ful
 - **EPSS percentile at 2 decimals** (my call): accept or reject.
 - **A KEV flaw whose only doubt is the Homebrew build** stays "not sure", High, with no alert. The agent recommends to keep the rule.
 - **Engine texts that still say "today"** next to Urgent, High and Low: the owner chooses the words.
-- **The key on the other Mac:** when it takes the new key, set `legacy_signals: false` in its configs too. Only one writer may upload to the bucket. The upload refuses a second writer only at a lower or equal seq, so that Mac must start from a new empty volume (`make docker-start NEW_FEED=1`).
 
 ## 5. Known gaps
 
