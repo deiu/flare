@@ -39,11 +39,9 @@ func TestTier(t *testing.T) {
 		{"not sure unknown", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityUnknown}, Hidden},
 		{"not sure medium EOL", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityMedium, EOL: true}, Hidden},
 		{"empty confidence is doubt", Facts{Class: "tool", Severity: feed.SeverityCritical, Exposed: true}, Top},
-		// Ruling R452, a builder ruling that changes the tier table of the
-		// engine design, section 3.3, which the owner approved, and that waits
-		// for the owner's approval: the row "not_sure high or critical gives
-		// top" now excludes an unknown fix. Such a finding is listed, never
-		// hidden, and a lower severity stays hidden as before.
+		// Ruling R452, which the owner approved: the row "not_sure high or
+		// critical gives top" excludes an unknown fix. Such a finding is
+		// listed, never hidden, and a lower severity stays hidden as before.
 		{"not sure critical with an unknown fix is listed", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityCritical, FixUnknown: true}, List},
 		{"not sure high KEV with an unknown fix is listed", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityHigh, KEV: true, FixUnknown: true}, List},
 		{"not sure medium with an unknown fix stays hidden", Facts{Confidence: "not_sure", Class: "tool", Severity: feed.SeverityMedium, FixUnknown: true}, Hidden},
