@@ -10,7 +10,7 @@ A dry run of Flare in Claude Desktop (2026-11-09) showed hundreds of findings th
 
 A research pass over the pipeline data of seq 2 (2026-11-09, the cache and `pipeline.db`) measured what can go. Today every Mac downloads about 2.75 MB of shared shards (`epss` 691 KB, `severity` 520 KB), plus the shards of the ecosystems it uses (npm 6.7 MB, PyPI 3.5 MB, about 5.4 MB per Debian release).
 
-The engine already skips the kernel headers of an image and lists them as not checked (commit c98e8cd, R517). That stays.
+The engine already skips the kernel headers of an image and lists them as not checked (commit 5176e93, R517). That stays.
 
 ## 2. Goals, non-goals, anti-goals
 

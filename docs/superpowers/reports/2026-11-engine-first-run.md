@@ -7,7 +7,7 @@ State: steps 1 to 5 and part of step 7 are done. Step 6 (owner checkpoint), step
 ## Setup
 
 - Mac: Apple silicon, macOS 26.6.2 (Darwin 25.6.0).
-- Builds: commits `b03cddb`, `2b23f01` and `8cdfbd9` on `main`.
+- Builds: commits `a13620d`, `7576d6c` and `b876e2f` on `main`.
 - Go 1.26.3 for the build. The `go` on PATH for the scans is Go 1.25.0 (`/usr/local/go`).
 - Reference tools: npm 11.19.1, osv-scanner 2.7.0 (installed for the QA), govulncheck v1.9.0 (installed for the QA), `brew vulns`, Docker Scout 1.24.0.
 - Docker 29.7.2 with the containerd image store.
@@ -20,7 +20,7 @@ State: steps 1 to 5 and part of step 7 are done. Step 6 (owner checkpoint), step
 | Incremental (`run`) | seq 4, 46 shards, no failed source | 59 s | 108 MB |
 | Full (`run --full`) | seq 5, 1,011 Go records parsed again | 66 s | 349 MB |
 
-The full run was necessary. The Go imports and symbols came into the feed with commit 6dc1e1a, and an incremental run does not parse the old Go records again. Without them, the Go call check checked no module. `docs/QA.md` section 2.3 now says this.
+The full run was necessary. The Go imports and symbols came into the feed with commit fad0999, and an incremental run does not parse the old Go records again. Without them, the Go call check checked no module. `docs/QA.md` section 2.3 now says this.
 
 ## Step 1: build
 
@@ -143,7 +143,7 @@ Items 5, 6, 7, 10 and 11 were not seen in this run.
 
 ## Correction
 
-The first version of this report (commit 69d38b6) said "three times" for the image removal and "4 versions" for the Go toolchains. The right numbers are four and ten.
+The first version of this report (commit adc5be3) said "three times" for the image removal and "4 versions" for the Go toolchains. The right numbers are four and ten.
 
 ## Decisions for the owner
 

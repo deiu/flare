@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- **This plan starts after the final review of the app guidance** (design section 3). Before Task 1, check with `git log --oneline` that commit `d9195f2` ("Fix the findings of the final review of the app guidance") is on `main`. If it is not, stop and tell the controller.
+- **This plan starts after the final review of the app guidance** (design section 3). Before Task 1, check with `git log --oneline` that commit `f1ebe32` ("Fix the findings of the final review of the app guidance") is on `main`. If it is not, stop and tell the controller.
 - Read `AGENTS.md` and every file in `docs/conventions/` before you write code, tests or docs. This plan touches most: `hide-only-on-evidence.md`, `doubt-means-not-sure.md`, `tests-earn-their-place.md`, `prove-each-new-test.md`, `tests-check-meaning-not-words.md`, `tests-sit-beside-the-code.md`, `comments-explain-why.md`, `one-change-at-a-time.md`, `docs-in-simple-english.md`, `inventory-stays-on-the-mac.md`.
 - **Hide only on evidence.** Every filter reads a fact of the source record (ecosystem, source package name, Debian `urgency`, the Alpine fix event). No filter guesses. A real flaw with no fix stays.
 - **B changes bytes, never results.** After B, the engine gives the same findings, keys, confidence, reasons, tiers and actions for the records that stay. Task 9's proof test must stay green through Tasks 10 and 11.

@@ -30,7 +30,7 @@
 
 ## Shared files (another stream works at the same time)
 
-The R309 Health light is on `main` (commit 94a2f58), so Task 11 builds on it. Another stream may still change `docs/DECISIONS.md`, `docs/QA.md` and `docs/superpowers/rulings.md`. Every task rebases on `main` right before its commit.
+The R309 Health light is on `main` (commit 5408c87), so Task 11 builds on it. Another stream may still change `docs/DECISIONS.md`, `docs/QA.md` and `docs/superpowers/rulings.md`. Every task rebases on `main` right before its commit.
 
 ## Review Focus
 

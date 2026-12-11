@@ -15,7 +15,7 @@ The owner's last scan (2026-11-06) shows why a list of commands is not enough:
 - 344 need a new major version. 565 are in dev dependencies only.
 - One repo has 24 lock files. "Monorepo" has 193 actions.
 
-A fix of the commands is on `main` (commits 0b2ea1d, d767d2e, e965a62; rulings R148 to R150): the tool comes from the lock file, an indirect package gets a refresh and never a new direct entry, and each action names its folder. This design builds on that fix.
+A fix of the commands is on `main` (commits 12fa48c, be64eb6, de3cf11; rulings R148 to R150): the tool comes from the lock file, an indirect package gets a refresh and never a new direct entry, and each action names its folder. This design builds on that fix.
 
 ## 2. Goals, non-goals and anti-goals
 

@@ -10,7 +10,7 @@
 
 **Tech Stack:** Go (the engine commands, `net/http/httptest`, the Docker Engine API over the local Unix socket), Swift 6.1 and SwiftUI (macOS 15 and later), CoreServices FSEvents, Swift Testing.
 
-**Precondition:** the plan was checked against `main` at `b250110`. The tree must have no open change in a file that a task commits before that task starts.
+**Precondition:** the plan was checked against `main` at `f07c3ed`. The tree must have no open change in a file that a task commits before that task starts.
 
 **Spec:** `docs/superpowers/specs/2026-11-10-event-scans-design.md` (approved by the owner on 2026-11-10). It is the authority; read it with this plan. Also read the app stages design `docs/superpowers/specs/2026-11-05-app-stages-design.md` section 4 (the schedule that this replaces), the popover redesign spec section 4.3 (pending ignores), and rulings R73, R136, R180, R186, R214, R218, R293, R297, R309, R316, R355, R394, R434, R547 and R559 in `docs/superpowers/rulings.md`.
 

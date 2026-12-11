@@ -61,7 +61,7 @@ bin/flare-pipeline run --config pipeline.local.yaml
 
 This publishes the owner's real local feed. It takes a few minutes. If it fails with "this run would be seq N", read `deploy/README.md`.
 
-The first time after the build that keeps Go imports and symbols in the feed (commit 6dc1e1a), use `run --full` instead (`deploy/README.md`). An incremental run does not parse the old Go records again, so they stay without import paths, and the Go call check then checks no module: every critical Go finding stays at `notify`. Check it after the next engine sync: `sqlite3 ~/Library/Application\ Support/Flare/engine/engine.db "select count(*) from records where id like 'GO-%' and json like '%\"imports\"%'"` must not be 0. The full run on 2026-11-04 was done for this reason.
+The first time after the build that keeps Go imports and symbols in the feed (commit fad0999), use `run --full` instead (`deploy/README.md`). An incremental run does not parse the old Go records again, so they stay without import paths, and the Go call check then checks no module: every critical Go finding stays at `notify`. Check it after the next engine sync: `sqlite3 ~/Library/Application\ Support/Flare/engine/engine.db "select count(*) from records where id like 'GO-%' and json like '%\"imports\"%'"` must not be 0. The full run on 2026-11-04 was done for this reason.
 
 ## 3. Steps
 

@@ -1,6 +1,6 @@
 # Flare panel rebuild: state inventory
 
-Made on 2026-11-28 from the working tree at commit `17fa96c`. Read-only: no repo file was changed.
+Made on 2026-11-28 from the working tree at commit `078b568`. Read-only: no repo file was changed.
 
 How the facts were made:
 

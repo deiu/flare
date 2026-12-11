@@ -2,7 +2,7 @@
 
 ## Setup
 
-- Binary: `go build -o bin/flare-pipeline ./cmd/flare-pipeline` on branch `feature/pipeline` (commit 0a95eac).
+- Binary: `go build -o bin/flare-pipeline ./cmd/flare-pipeline` on branch `feature/pipeline` (commit e275e75).
 - Mac: Apple silicon, macOS 26 (Darwin 25.6.0).
 - Config: `pipeline.local.yaml` (not committed) with `osv_ecosystems: [npm, PyPI, Go, Debian, Alpine]`. All other keys use the defaults.
 - Key: `bin/flare-pipeline keygen --config pipeline.local.yaml`.

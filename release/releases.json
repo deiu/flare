@@ -2,7 +2,7 @@
   {
     "version": "0.1.0",
     "build": 918,
-    "commit": "23a7b1d",
+    "commit": "7337639",
     "date": "2026-11-18T12:57:35.014672Z",
     "length": 16768147,
     "sha256": "7f6d29f3481cd3295014df029328091bf27cc5fb72382f9f586ea3545dca0e66",
@@ -26,7 +26,7 @@
   {
     "version": "0.1.1",
     "build": 919,
-    "commit": "v0.1.0-1-gd9d8533",
+    "commit": "v0.1.0-1-gd4ac77d",
     "date": "2026-11-18T13:12:22.019274Z",
     "length": 16768165,
     "sha256": "732bb8f369e4f69c13cc23c537bf377c8ea042be0ee5da6032fc9b70dfe4624d",
@@ -43,7 +43,7 @@
   {
     "version": "0.2.0",
     "build": 954,
-    "commit": "v0.1.1-35-gbddc1e7",
+    "commit": "v0.1.1-35-gf6f01ee",
     "date": "2026-11-19T13:21:10.251309Z",
     "length": 17341942,
     "sha256": "318f951e2b4418bf28065581b2428586412852ba8dc4a2ef5bd9c8abc14f0111",
@@ -65,7 +65,7 @@
   {
     "version": "0.3.0",
     "build": 968,
-    "commit": "v0.2.0-14-g5d34069",
+    "commit": "v0.2.0-14-g369edc6",
     "date": "2026-11-19T23:31:38.1564Z",
     "length": 17358554,
     "sha256": "4cc98aad1225e2126f951a518d7d45eb8eb586b71a67d1748b593d7bb8628368",
@@ -85,7 +85,7 @@
   {
     "version": "0.4.0",
     "build": 1007,
-    "commit": "v0.3.0-39-g51d20d7",
+    "commit": "v0.3.0-39-g6015296",
     "date": "2026-11-25T08:13:20.374857Z",
     "length": 17534556,
     "sha256": "e822f493632ef2cbab54f7a7b7dcfbf33ad15803244b01ff74d9e9ff100f6c16",
@@ -110,7 +110,7 @@
   {
     "version": "0.4.1",
     "build": 1011,
-    "commit": "v0.4.0-4-gae4e810",
+    "commit": "v0.4.0-4-gcf0ca98",
     "date": "2026-11-25T09:44:21.618704Z",
     "length": 17539592,
     "sha256": "bec6153176693340e1a0dfe06dbd968d878e1dab107bc04227b7ea28d6e8ba70",
@@ -127,7 +127,7 @@
   {
     "version": "0.4.2",
     "build": 1013,
-    "commit": "v0.4.1-2-g92f1d87",
+    "commit": "v0.4.1-2-gb345557",
     "date": "2026-11-25T12:49:45.317394Z",
     "length": 17539455,
     "sha256": "434316d5c107a7d741041e290d8c37be513e567a2b9693fac7ffc01ff0a40fe7",
@@ -144,7 +144,7 @@
   {
     "version": "0.4.3",
     "build": 1034,
-    "commit": "v0.4.2-21-g311ed2e",
+    "commit": "v0.4.2-21-g0708d16",
     "date": "2026-11-25T22:39:14.645168Z",
     "length": 17578557,
     "sha256": "9844dcb913126681f72751de39b5ed6a8dc9693f2093f3ab6baf4c66a6a6f98c",
@@ -165,7 +165,7 @@
   {
     "version": "0.4.4",
     "build": 1050,
-    "commit": "v0.4.3-16-g297a632",
+    "commit": "v0.4.3-16-ge6b6ba3",
     "date": "2026-11-26T15:35:30.644057Z",
     "length": 17613106,
     "sha256": "2c89e138119b4e87584c7b754783fc792431b292661a70bee6487a225d6aa2ea",
@@ -183,7 +183,7 @@
   {
     "version": "0.4.5",
     "build": 1054,
-    "commit": "v0.4.4-4-gac2f50d",
+    "commit": "v0.4.4-4-g865a123",
     "date": "2026-11-28T09:44:33.158382Z",
     "length": 17583471,
     "sha256": "1a8019b4bacd21d8006d9178afbbfdd05808a900183a6af3b2cb8cc6d6615cef",
@@ -200,7 +200,7 @@
   {
     "version": "0.5.0",
     "build": 1106,
-    "commit": "v0.4.5-52-ge4a873f7",
+    "commit": "v0.4.5-52-g6d00f2bb",
     "date": "2026-12-02T14:04:11.021209Z",
     "length": 18150439,
     "sha256": "f2e6c37e3bda303f537bb87392fec81c93d64b3db1522600ad762b83ffdce0de",
@@ -225,7 +225,7 @@
   {
     "version": "0.5.1",
     "build": 1108,
-    "commit": "v0.5.0-2-g784b2cf5",
+    "commit": "v0.5.0-2-gc43f5f9c",
     "date": "2026-12-02T14:31:35.955473Z",
     "length": 18150434,
     "sha256": "df970ede05e7f23b6d327f014ceea5a23894c14ab04af483ddf5164d3c49726e",
@@ -242,7 +242,7 @@
   {
     "version": "0.6.0",
     "build": 1127,
-    "commit": "v0.5.1-19-g4575d84b",
+    "commit": "v0.5.1-19-gd85499c5",
     "date": "2026-12-07T20:21:31.506676Z",
     "length": 18155564,
     "sha256": "378e9a527d1026ce3c77e3bcaaa7f016c2d77e24fbb07057b1cc6bb293f6596b",
@@ -263,7 +263,7 @@
   {
     "version": "0.6.1",
     "build": 1134,
-    "commit": "v0.6.0-7-gf09848c8",
+    "commit": "v0.6.0-7-g9d5dea1c",
     "date": "2026-12-07T22:41:56.025691Z",
     "length": 18176451,
     "sha256": "dfe23f9d41eab93f49c66ce6afceca0ff16490cc9aba4765b12ab6402603807c",
@@ -281,7 +281,7 @@
   {
     "version": "0.6.2",
     "build": 1137,
-    "commit": "v0.6.1-3-g6b4b6f5e",
+    "commit": "v0.6.1-3-g93ea1d37",
     "date": "2026-12-08T08:28:59.998818Z",
     "length": 18176533,
     "sha256": "e5bd03e7e581becd8cc95bc84bccba6dd210453adfa904817dc9f72dc686639a",
@@ -298,7 +298,7 @@
   {
     "version": "0.6.3",
     "build": 1140,
-    "commit": "v0.6.2-3-gc5b4452a",
+    "commit": "v0.6.2-3-g7cfb8fb4",
     "date": "2026-12-08T09:38:13.666178Z",
     "length": 18182327,
     "sha256": "d413ee91bb5f7ab83f20b4e42fb161ea9369a6a2bfd699a17798313617e4a1ea",
@@ -315,7 +315,7 @@
   {
     "version": "0.6.4",
     "build": 1144,
-    "commit": "v0.6.3-4-gfe0c7208",
+    "commit": "v0.6.3-4-g8cbbd3d7",
     "date": "2026-12-08T13:24:40.64175Z",
     "length": 18184079,
     "sha256": "79fb1eea84095024fe7caa92ac41404d73b1d0e90b0baa2fab0c06a3b867dad8",
@@ -332,7 +332,7 @@
   {
     "version": "0.6.5",
     "build": 1149,
-    "commit": "v0.6.4-5-g7d4c1903",
+    "commit": "v0.6.4-5-g4e4d9d49",
     "date": "2026-12-10T17:00:30.55838Z",
     "length": 18201847,
     "sha256": "febf11ff3e7986fd90737b69aca8c3f6230cac6f1869481f7a2ad2ffaf6459d3",

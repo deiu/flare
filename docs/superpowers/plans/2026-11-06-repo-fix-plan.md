@@ -116,7 +116,7 @@ Rules:
 
 ## Task 3: The editor list and the copied lines
 
-The owner changed this task on 2026-11-06 (spec section 4.0): no editor, terminal or agent catalog. Commit 989286e (the catalog design) is replaced.
+The owner changed this task on 2026-11-06 (spec section 4.0): no editor, terminal or agent catalog. Commit 583d802 (the catalog design) is replaced.
 
 **Files:**
 - Replace: `app/Sources/FlareKit/Places/Places.swift`, `app/Sources/FlareKit/Places/PlaceEnvironment.swift`, `app/Sources/FlareKit/Places/Opener.swift`, `app/Tests/FlareKitTests/PlacesTests.swift` (delete what the new design does not use).
@@ -157,7 +157,7 @@ public enum Opener {
 }
 ```
 
-Keep the three `PromptPlan*` protocols of 989286e (`PromptPlanFolder`: `folder`, `steps`; `PromptPlanStep`: `title`, `commands`, `packages`; `PromptPlanPackage`: `name`, `from`, `to`) for Task 2's conformance.
+Keep the three `PromptPlan*` protocols of 583d802 (`PromptPlanFolder`: `folder`, `steps`; `PromptPlanStep`: `title`, `commands`, `packages`; `PromptPlanPackage`: `name`, `from`, `to`) for Task 2's conformance.
 
 Rules (spec section 4.0):
 - Editor order: the choice remembered for this repo, then the last choice overall, then the default app of the manifest file, then the default app of the folder, then the rest of the apps that open the folder in name order. Leave out Finder and any app whose bundle ID is `com.apple.finder`. A remembered app that is no longer in the list is skipped. One entry per bundle ID.

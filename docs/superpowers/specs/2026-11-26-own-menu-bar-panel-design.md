@@ -10,7 +10,7 @@ On macOS 27, a click on a Flare notification did not open the popover
 popover from code with a click on its status button (R183). No macOS
 version has a public call that opens a `MenuBarExtra` window from code, so
 that method was never supported. macOS 27 changed how the menu bar opens a
-window-style status item, and the click stopped working. Commit d3ed00a
+window-style status item, and the click stopped working. Commit 9eef669
 (R792) replaced the click with a private AppKit call. The owner checked it
 live ("works"), but does not want a private call: "either the issue is on
 macOS' side, or we implemented the support in a non-standard way and we need

@@ -10,7 +10,7 @@
 
 **Tech Stack:** Go (the engine, `internal/inventory/docker`, `internal/finding`, `internal/things`, `internal/edb`), Swift 6.1 and Swift Testing (one words file of the app).
 
-**Precondition:** the plan was checked against `main` at `311bb73`. The tree must have no open change in a file that a task commits before that task starts.
+**Precondition:** the plan was checked against `main` at `dcae2bd`. The tree must have no open change in a file that a task commits before that task starts.
 
 **Spec:** `docs/superpowers/specs/2026-11-16-docker-pull-advice-design.md` (approved by the owner on 2026-11-16). It is the authority; read it with this plan. Also read rulings R437, R454, R457, R471, R553 to R577 (the Docker images group, above all R555, R558, R562, R563 and R575), R582 and R674 in `docs/superpowers/rulings.md`.
 
@@ -162,7 +162,7 @@ Model: Opus. Conventions: `hide-only-on-evidence.md`, `doubt-means-not-sure.md`,
   - The existing `TestEveryTableOfTheEngineDatabaseHasAClass` of `internal/dryrun` fails until the table is named.
 - [ ] **Step 2: Run** `go test ./internal/edb/ ./internal/dryrun/ ./internal/engine/ -run 'ImageFlaws|EveryTableOfTheEngineDatabase|OutOfSupportTag|PullAfter|PullThatBrings|RunningImageUnderAttack|UnreadableTagTime|FirstSightOf|ChecksKeepAndUse'`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Write the comment above the new calls in `Run` with R687 and R688: why the pass runs before `storeFindings` (the stored JSON and `FactsOf` of marks and sent rows must see the rule), and why the write comes after it (`FirstSeen`).
-- [ ] **Step 4: Run** the tests, then the three verification commands. Expected: PASS, with `TestGolden` and the app's Docker fixture unchanged: no fake image of the golden cases or of `groupMac` has a tag time, and their tags (`api:1`, `web:1`, `worker:1`, `db:1`, `old:1`, `spare:1`) map to no release, so neither rule applies (checked at `311bb73`; `node:16-alpine` there is only a FROM line). If a later test adds such an image, run `scripts/app-fixture.sh` and commit the fixture with this task.
+- [ ] **Step 4: Run** the tests, then the three verification commands. Expected: PASS, with `TestGolden` and the app's Docker fixture unchanged: no fake image of the golden cases or of `groupMac` has a tag time, and their tags (`api:1`, `web:1`, `worker:1`, `db:1`, `old:1`, `spare:1`) map to no release, so neither rule applies (checked at `dcae2bd`; `node:16-alpine` there is only a FROM line). If a later test adds such an image, run `scripts/app-fixture.sh` and commit the fixture with this task.
 - [ ] **Step 5: Commit** the seven files: "Store when Flare first showed each image flaw and apply the pull advice in each scan".
 
 ### Task 5: The short words of the two efforts

@@ -8,7 +8,7 @@ Plan: `docs/superpowers/plans/2026-11-10-feed-noise-filters.md`. Rulings R519 to
 - "Sample" is `testdata/golden/pipeline/sample/` (184 records). "Cache" is the pipeline's OSV cache of 2026-11-09 (541,864 records, the sum of the Task 1 cache counts: 183,590 + 91,793 + 230,549 + 26,201 + 9,731).
 - Sizes are zstd bytes of one shard snapshot, as the feed ships it. Each task is measured after the one before it. The numbers are from the "Measured:" lines of the commits of Tasks 1, 3, 8, 10 and 11.
 
-## Task 1: the baseline (`a67e0c5`)
+## Task 1: the baseline (`90611a5`)
 
 | Shard | Sample records | Sample zstd | Cache records | Cache zstd |
 |---|---|---|---|---|
@@ -19,9 +19,9 @@ Plan: `docs/superpowers/plans/2026-11-10-feed-noise-filters.md`. Rulings R519 to
 | pypi | 23 | 4,547 | 26,201 | 3,328,202 |
 | go | 11 | 1,828 | 9,731 | 1,363,256 |
 
-Measured (from the Before row of `6f9dc2f`): debian (all releases) cache 183,590 records, 16,859,984 B; alpine (all releases) cache 91,793 records, 8,309,729 B.
+Measured (from the Before row of `46a3402`): debian (all releases) cache 183,590 records, 16,859,984 B; alpine (all releases) cache 91,793 records, 8,309,729 B.
 
-## Task 3: the filters (`6f9dc2f`, `a5bd01d`)
+## Task 3: the filters (`46a3402`, `1569972`)
 
 | Step | Debian cache records | Debian cache zstd | Alpine cache records | Alpine cache zstd |
 |---|---|---|---|---|
@@ -34,7 +34,7 @@ Measured: debian-12 54,738 to 35,195 records and 5,255,263 to 3,349,728 B; debia
 
 What the numbers do not show: the sample is picked by shape, so its percentages are larger than the cache's. The Alpine kernels and `0-r0` filters save little in bytes; they remove false findings.
 
-## Task 8: the split signal shards (`620960f`)
+## Task 8: the split signal shards (`4a2198b`)
 
 Measured: CVE homes over the OSV cache (58,953 CVEs; OSV records only, so the distro counts are an upper bound): general 18,151, Debian 31,168, Alpine 1,464, Debian and Alpine 8,170. Over the sample: general 26, Debian 61, Alpine 13.
 
@@ -43,9 +43,9 @@ Measured: CVE homes over the OSV cache (58,953 CVEs; OSV records only, so the di
 | epss | 180 | 167 (`epss`) and 92 (`epss-alpine`) |
 | severity | 183 | 177 (`severity`) and 102 (`severity-alpine`) |
 
-What the numbers do not show: the real `epss` and `severity` shards were not measured, because the signals source needs the CVE facts of a full run, which is the owner's live run. The gain is that a Mac with no Debian image never downloads the large `-debian` pair. The task before it (`c5475b1`, a CVE that only KEV names gets no `epss` or `severity` row) is not measurable offline; it is bounded by about 1,500 rows in each shard.
+What the numbers do not show: the real `epss` and `severity` shards were not measured, because the signals source needs the CVE facts of a full run, which is the owner's live run. The gain is that a Mac with no Debian image never downloads the large `-debian` pair. The task before it (`e926832`, a CVE that only KEV names gets no `epss` or `severity` row) is not measurable offline; it is bounded by about 1,500 rows in each shard.
 
-## Task 10: the version trim (`6515fd3`)
+## Task 10: the version trim (`642a899`)
 
 | Shard | Versions before | Versions after | Zstd before | Zstd after |
 |---|---|---|---|---|
@@ -60,9 +60,9 @@ What the numbers do not show: the real `epss` and `severity` shards were not mea
 
 Measured: cache debian-12 versions 2,343,288 to 0 and 3,349,728 to 3,007,335 B; cache pypi versions 1,411,582 to 16,617 and 3,328,202 to 2,304,774 B (31 % less).
 
-What the numbers do not show: Homebrew records are left as they are (`a39cc4b`), and Ubuntu and the other ecosystems keep their versions where the compare cannot prove a range. The Go and crates.io shards were not measured after this step.
+What the numbers do not show: Homebrew records are left as they are (`704ea64`), and Ubuntu and the other ecosystems keep their versions where the compare cannot prove a range. The Go and crates.io shards were not measured after this step.
 
-## Task 11: the compact malicious form (`e4c71cb`)
+## Task 11: the compact malicious form (`a65f5dd`)
 
 | Shard | Sample zstd before | Sample zstd after | Cache zstd before | Cache zstd after |
 |---|---|---|---|---|

@@ -10,7 +10,7 @@
 
 **Tech Stack:** Go (SQLite through `internal/edb`, `gopkg.in/yaml.v3` for Compose files, the Docker Engine API over the local socket), Swift 6.1 and SwiftUI (macOS 15 and later), Swift Testing.
 
-**Precondition:** the plan was checked against `main` at `6c98002` (the last fix wave of the popover redesign, with `mark --thing ... --seen <key>` and exit 7, commits `67fe2d2` and `2ed2b7f`). The tree must have no open change in a file that a task commits before that task starts. The pre-flight report is `.superpowers/sdd/2026-11-10-docker-group/preflight.md`.
+**Precondition:** the plan was checked against `main` at `2e5641d` (the last fix wave of the popover redesign, with `mark --thing ... --seen <key>` and exit 7, commits `732d8ec` and `35891c7`). The tree must have no open change in a file that a task commits before that task starts. The pre-flight report is `.superpowers/sdd/2026-11-10-docker-group/preflight.md`.
 
 **Spec:** `docs/superpowers/specs/2026-11-10-docker-group-design.md` (approved by the owner on 2026-11-10, with section 6, points 1 to 9; the owner chose layout A). It is the authority; read it with this plan. Also read `docs/superpowers/specs/2026-11-10-popover-redesign-design.md` sections 3 and 4 (the popover that holds the group, and Ignore), and rulings R436, R437, R457, R458, R471, R474, R521, R534 to R552 (with their build changes in `TODO.md` section 1.3) in `docs/superpowers/rulings.md`.
 

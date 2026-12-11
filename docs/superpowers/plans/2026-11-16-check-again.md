@@ -10,7 +10,7 @@
 
 **Tech Stack:** Go (the engine, `internal/things`, `internal/agent`), Swift 6.1 and SwiftUI (macOS 15 and later), Swift Testing.
 
-**Precondition:** the plan was checked against `main` at `d0242c6`. The tree must have no open change in a file that a task commits before that task starts.
+**Precondition:** the plan was checked against `main` at `63d5284`. The tree must have no open change in a file that a task commits before that task starts.
 
 **Spec:** `docs/superpowers/specs/2026-11-16-check-again-design.md` (approved by the owner on 2026-11-16). It is the authority; read it with this plan. Also read engine design `docs/superpowers/specs/2026-11-04-flare-engine-design.md` section 12.4, and rulings R42, R73, R189, R466, R474, R476, R538, R547, R568, R571, R577, R591, R592, R593, R669 and R670 in `docs/superpowers/rulings.md`.
 
