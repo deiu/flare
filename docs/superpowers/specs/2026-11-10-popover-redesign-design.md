@@ -64,7 +64,7 @@ What made the stage 1 popover cluttered (from the owner's screenshot of 2026-11-
 │ └───────────────────────────────────────┘ │
 │ Then                                      │
 │ [icon] golang:1.25              ⚡ Rebuild │
-│ [icon] seedling-file-scanner     ⚡ Rebuild │
+│ [icon] file-scanner             ⚡ Rebuild │
 │ [icon] node 26                ⚡ A few min │
 │ 5 more after these ›                      │
 └───────────────────────────────────────────┘

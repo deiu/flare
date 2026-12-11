@@ -32,10 +32,9 @@ mkdir -p ~/Library/Application\ Support/flare-pipeline
 cp pipeline.example.yaml ~/Library/Application\ Support/flare-pipeline/pipeline.yaml
 ```
 
-The signing key signs the feed. The app trusts only the public keys in `internal/feedtrust/trust.json`, which has the owner's keys. Choose one:
+The signing key signs the feed. The app trusts only the public keys in `internal/feedtrust/trust.json`, which has the owner's keys. Only the owner has their private keys, so a feed that you publish needs a key of your own. Never put `feed.key` in Git.
 
-- **Use the owner's feed on a second Mac:** copy `feed.key` and `feed.key.pub` from `~/Library/Application Support/flare-pipeline/` on the Mac that publishes the owner's public feed through a safe channel. Never put `feed.key` in Git.
-- **Start your own feed:** run `bin/flare-pipeline keygen --config ~/Library/Application\ Support/flare-pipeline/pipeline.yaml`, then put the content of `feed.key.pub` in the `keys` list of `internal/feedtrust/trust.json` before you build the app.
+To start your own feed, run `bin/flare-pipeline keygen --config ~/Library/Application\ Support/flare-pipeline/pipeline.yaml`, then put the content of `feed.key.pub` in the `keys` list of `internal/feedtrust/trust.json` before you build the app.
 
 For `make feed`, make a file `pipeline.local.yaml` in the repo folder. Git ignores it. It can set only the sources that you want, for example:
 
@@ -90,7 +89,7 @@ curl -I http://127.0.0.1:8787/manifest.json
 
 Then build the app with this address: `FLARE_FEED_URL=http://127.0.0.1:8787/ make app`, or put the address in `feed-url.local`. A build with no address reads the public feed of `trust.json`, not this service.
 
-The owner plans to move the writer of the public feed to a GitHub workflow; the Docker service is then the fallback (`deploy/ci/README.md`). Run the Docker service or the launchd job, never both, and do not run `make feed` while the service runs: two writers make two different feeds, and nothing warns you. `deploy/docker/README.md` step 4 shows how to rename the old database on the Mac, so that a launchd run or `make feed` stops at once. `deploy/docker/README.md` says how to change the port, the sources (a config folder of your own, `FLARE_PIPELINE_CONFIG_DIR`) and the NVD key (`.env`).
+The feed workflow (`.github/workflows/feed.yml`, `deploy/ci/README.md`) is the one writer of the public feed. The Docker service is the fallback of the public feed, and it is stopped. For a feed of your own, use the Docker service or the launchd job. Run the Docker service or the launchd job, never both, and do not run `make feed` while the service runs: two writers make two different feeds, and nothing warns you. `deploy/docker/README.md` step 4 shows how to rename the old database on the Mac, so that a launchd run or `make feed` stops at once. `deploy/docker/README.md` says how to change the port, the sources (a config folder of your own, `FLARE_PIPELINE_CONFIG_DIR`) and the NVD key (`.env`).
 
 ### Publish the feed every hour with launchd
 

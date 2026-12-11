@@ -80,7 +80,7 @@ An image that Docker says was built locally (no registry digest) is linked to a 
 7. **Shipped stages.** A stage is shipped unless Flare proves it is only a build stage: a later stage copies from it, it is not the last stage, and no Compose `build.target` and no other evidence names it as the target. A stage whose role is not proven counts as shipped.
 8. **Commands for built images.** For a running container of an image built on this Mac, the command is the rebuild in its repo (or `docker build --pull` with no folder), never `docker pull`, which could fetch an unrelated image of the same name.
 
-9. **No fix yet, once per package** **(owner, 2026-11-10, "yes")**. Findings with no fix are not listed per image. The group has one entry per package (for example "glibc: no fix yet, in node:22-bookworm-slim, postgres:15, redis:7 and seedling-kb-sync:dev") with what the person can do (wait, or change the base image), never urgent (`list` tier at most). It owns those findings for the count rule of point 4. Findings with a fix stay with their Dockerfile line or container.
+9. **No fix yet, once per package** **(owner, 2026-11-10, "yes")**. Findings with no fix are not listed per image. The group has one entry per package (for example "glibc: no fix yet, in node:22-bookworm-slim, postgres:15, redis:7 and kb-sync:dev") with what the person can do (wait, or change the base image), never urgent (`list` tier at most). It owns those findings for the count rule of point 4. Findings with a fix stay with their Dockerfile line or container.
 
 ## 5. Left to the builder
 
