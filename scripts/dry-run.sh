@@ -2,7 +2,7 @@
 # One dry run of an agent that fixes the urgent findings with the Flare MCP
 # tools, on copies. Only the owner starts it: it starts a real agent session
 # and the engine of this checkout reads the real engine database (to make the
-# copy). See docs/superpowers/plans/2026-11-11-dry-run-harness.md.
+# copy). internal/dryrun/AGENTS.md describes the run folder.
 #
 #   scripts/dry-run.sh [--prepare-only] [--self-test | --no-self-test] [prepare options]
 #

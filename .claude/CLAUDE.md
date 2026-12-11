@@ -25,7 +25,7 @@ asks for.
   from, the conventions that the task touches (name the files), the root
   `AGENTS.md` and the `AGENTS.md` of each folder that the task touches, and
   the verification commands. Do not tell an agent to read every convention, a
-  whole plan or `docs/superpowers/rulings.md`.
+  whole plan or the local `docs/superpowers/rulings.md`.
 - **An agent ends with its report.** It leaves no script and no background
   process running, and it runs tests under a time limit. When an agent has
   sent nothing for 30 minutes, the main session checks it; it does not wait

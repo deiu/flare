@@ -1,16 +1,15 @@
 import AppKit
 import SwiftUI
 
-// The look of Flare: the tokens, the type and the sizes of the prototype of
-// the two-part panel that the owner approved on 2026-11-28
-// (docs/design/ui/mockups-2026-11-28/style.css). The panel, Settings, the
-// welcome window, the drag helper and the shared pieces of Views/ draw with
-// it, so one window never has a color that another lacks. Every view takes
-// its colors from here and never from the system palette, so a render test
-// gives the same picture on every Mac. Each color is a pair (R706): the dark form
-// is the `:root` value of style.css and the light form the `.scheme-light`
-// value, and SwiftUI picks one by the color scheme of the view, which follows
-// the appearance of its window, so no view picks a color by appearance.
+// The look of Flare: the tokens, the type and the sizes of the prototype of the
+// two-part panel that the owner approved on 2026-11-28. The panel, Settings,
+// the welcome window, the drag helper and the shared pieces of Views/ draw with
+// it, so one window never has a color that another lacks. Every view takes its
+// colors from here and never from the system palette, so a render test gives
+// the same picture on every Mac. Each color is a pair (R706): the dark form is
+// the `:root` value of style.css and the light form the `.scheme-light` value,
+// and SwiftUI picks one by the color scheme of the view, which follows the
+// appearance of its window, so no view picks a color by appearance.
 
 /// Theme holds the colors, fonts and sizes of the two-part panel.
 enum Theme {

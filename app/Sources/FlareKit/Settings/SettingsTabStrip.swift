@@ -1,14 +1,14 @@
 import SwiftUI
 
-// The tab strip of Settings at the top of the pane, after the prototype that the owner
-// approved on 2026-11-28 (docs/design/ui/mockups-2026-11-28/style.css,
-// `.win-tabs`): a strip on the ground of the list column (`ink0`) with a
-// hairline under it, and each tab a small pill with its glyph before its
-// name. It is drawn, and is not the macOS toolbar tabs, because those draw a
-// large glyph over each name and turn gray in a window that is not key,
-// which is not the look that the owner approved (the owner's words of 2026-12-01).
-// The rule of the tabs is `settingsTabItems`, and the look of one tab is
-// `SettingsTabLook`; the view only draws them.
+// The tab strip of Settings at the top of the pane, after the prototype that
+// the owner approved on 2026-11-28 (its CSS class `.win-tabs`): a strip on the
+// ground of the list column (`ink0`) with a hairline under it, and each tab a
+// small pill with its glyph before its name. It is drawn, and is not the macOS
+// toolbar tabs, because those draw a large glyph over each name and turn gray
+// in a window that is not key, which is not the look that the owner approved
+// (the owner's words of 2026-12-01). The rule of the tabs is
+// `settingsTabItems`, and the look of one tab is `SettingsTabLook`; the view
+// only draws them.
 
 /// SettingsTabItem is one tab of the strip: which tab it is, its name, the
 /// SF Symbol before the name and whether it is the selected tab.

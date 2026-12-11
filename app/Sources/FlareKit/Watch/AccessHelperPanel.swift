@@ -357,7 +357,7 @@ private final class HelperIconView: NSView, NSDraggingSource {
         // Flare.app; move, delete, generic and link are never offered.
         // Nobody has checked what a drop on the Finder, the Trash or the
         // Dock does, or whether the Full Disk Access list takes a copy-only
-        // drop; `docs/QA.md` section 4bl checks it (R770).
+        // drop; the owner's live check covers it (R770).
         .copy
     }
 

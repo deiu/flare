@@ -2,14 +2,14 @@ import AppKit
 import SwiftUI
 
 // The drawn controls of Settings and the welcome window, after the Settings
-// window of the prototype that the owner approved on 2026-11-28
-// (docs/design/ui/mockups-2026-11-28/style.css: `.switch`, `.seg`,
-// `.field`): the switch, the segments, the quiet time field and the label of
-// a menu button. The macOS controls have the look of macOS, and in a window
-// that is not key they turn gray; these draw with Theme only, so they look
-// the same in every window state. Each rule of their look is a function
-// (`SwitchLook`, `SegmentWords`, `TimeField.digits`): FormControlsTests holds
-// the table of the switch, and ThemeTests reads each color for its contrast.
+// window of the prototype that the owner approved on 2026-11-28 (its CSS
+// classes `.switch`, `.seg` and `.field`): the switch, the segments, the quiet
+// time field and the label of a menu button. The macOS controls have the look
+// of macOS, and in a window that is not key they turn gray; these draw with
+// Theme only, so they look the same in every window state. Each rule of their
+// look is a function (`SwitchLook`, `SegmentWords`, `TimeField.digits`):
+// FormControlsTests holds the table of the switch, and ThemeTests reads each
+// color for its contrast.
 
 // MARK: The name of a row
 

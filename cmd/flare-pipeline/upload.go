@@ -202,8 +202,7 @@ func uploadCheckCmd(configPath string, timeout time.Duration, stdout, stderr io.
 }
 
 // printCurlLines prints the three checks of the public side that the owner
-// runs by hand (the plan of phases 2 and 3 copies them into docs/QA.md). It prints nothing without a public
-// URL.
+// runs by hand. It prints nothing without a public URL.
 func printCurlLines(w io.Writer, publicURL, sample string) {
 	if publicURL == "" {
 		return

@@ -2,10 +2,9 @@ import AppKit
 import SwiftUI
 
 // The two-part panel of the menu bar icon (plan of the two-part panel; the
-// prototype of 2026-11-28 in docs/design/ui/mockups-2026-11-28/). The list
-// of updates is on the left and the fix of the selected update on the right;
-// nothing ever replaces the list. It is the content of Flare's panel
-// (`PopoverContent` in FlareApp.swift).
+// prototype of 2026-11-28). The list of updates is on the left and the fix of
+// the selected update on the right; nothing ever replaces the list. It is the
+// content of Flare's panel (`PopoverContent` in FlareApp.swift).
 
 /// PanelView is everything that the menu bar icon opens in the two-part
 /// panel.

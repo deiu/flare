@@ -8,9 +8,8 @@ import os
 
 // The render tests of the Settings tabs (app stages 3 and 4 plan, Tasks 14
 // to 18), each tab alone at the width of the pane of the panel (R838). As in
-// RenderTests.swift, they write PNG files for a person to read next to the
-// Settings window of the prototype
-// (`docs/design/ui/mockups-2026-11-28/index.html`), and assert only sizes.
+// RenderTests.swift, they write PNG files for a person to read, and assert
+// only sizes.
 // The time field holds a native picker and each tab a native scroll view, and
 // ImageRenderer draws a native control as a placeholder, so these tests draw
 // through an NSHostingView that sits in no window: AppKit draws it, and no

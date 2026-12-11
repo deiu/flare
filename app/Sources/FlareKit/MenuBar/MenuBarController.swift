@@ -363,8 +363,7 @@ public final class MenuBarController: NSObject {
         // click on a notification selected another row (M15). The layout of
         // `holdContent` applies the updates that wait now, so that the first
         // frame can show that row and not the one before it. No test can
-        // show that frame; the owner checks it live (`docs/QA.md` section
-        // 4bt, item 62).
+        // show that frame; the owner checks it live.
         panel.holdContent(host, contentRect: NSRect(origin: origin, size: size))
         lastIcon = icon
         // The panel does not activate Flare by itself, and keys such as ⌘R

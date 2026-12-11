@@ -8,8 +8,7 @@ import Testing
 // Settings in the pane of the panel (ruling R838): the tab strip at the top
 // of the pane, the selected tab under it in the room that is left, and the
 // bar with "Done". Each picture is drawn at the size of the panel, in both
-// schemes, to read next to the prototype's Settings window
-// (`docs/design/ui/mockups-2026-11-28/index.html`) and `docs/DESIGN.md`.
+// schemes, to read next to `docs/DESIGN.md`.
 
 /// SettingsRig is a panel with Settings open on a tab, with every tab and its
 /// models read from a fake engine.

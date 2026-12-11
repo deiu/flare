@@ -6,11 +6,10 @@ The rules for AI-assisted work on this repo, for every harness. Flare tells a de
 
 - This file: the map, the landmines, verification and the working agreements. It is the bare minimum; every session reads it in full.
 - One `AGENTS.md` in each sub-system folder ("Sub-systems" below), with a one-line `CLAUDE.md` (`@AGENTS.md`) beside it. Read only the one of each folder that your task touches.
-- `docs/DESIGN.md`: the design philosophy: what the product promises, and how the app looks, moves and speaks.
-- `docs/DECISIONS.md`: where the work is, the owner's decisions that hold, and what waits for the owner. High level only.
+- `docs/DESIGN.md`: the design philosophy (what the product promises, and how the app looks, moves and speaks) and the owner's product decisions that hold.
 - `docs/conventions/`: how code, tests and docs are written, one rule per file ("Conventions" below).
-- `README.md`: getting started for people. `LICENSE` (MIT), `CONTRIBUTING.md` and `SECURITY.md`: for outside contributors. `docs/RELEASES.md`: how a release is made. `deploy/README.md`: how the owner runs the pipeline. `docs/QA.md`: the owner's live checks. `TODO.md`: the work that is left.
-- Dated records, never rewritten and never read whole: `docs/superpowers/` (specs, plans, reports, and `rulings.md`, which is 1 MB: search it with `grep`), and `docs/design/`.
+- `README.md`: getting started for people. `LICENSE` (MIT), `CONTRIBUTING.md` and `SECURITY.md`: for outside contributors. `docs/RELEASES.md`: how a release is made. `deploy/README.md`: how the owner runs the pipeline.
+- `docs/superpowers/rulings.md`: the agents' rulings. Git ignores it, so it exists only on a Mac where agents wrote rulings. It is large: search it with `grep`, never read it whole.
 
 ## Sub-systems
 
@@ -112,15 +111,15 @@ The review pass before a commit reads the diff against each convention that it t
 - **Commit when the work is checked**: when the findings of the review are fixed and the three layers pass, commit without asking. No AI attribution of any kind in a commit.
 - **Push only when the owner asks.** When SSH fails with "Permission denied (publickey)", push over HTTPS: `git -c credential.helper= -c credential.helper='!gh auth git-credential' push https://github.com/deiu/flare.git main`.
 - **Work without questions where the step is cheap and can be undone.** Ask the owner before anything that reaches an audience, cannot be undone, or is expensive.
-- **Decisions.** A decision of the owner that shapes the product or the process goes to `docs/DECISIONS.md`, in one line, and a change of a design principle to `docs/DESIGN.md`. An agent's own call of that weight goes to `docs/superpowers/rulings.md` (decision, reason, cost if wrong), and is told to the owner. The look, the words or the behavior of one feature or one UI element gets no record: the code, its test and the commit message are the record.
+- **Decisions.** A decision of the owner that shapes the product, or a change of a design principle, goes to `docs/DESIGN.md`. A decision about the process goes to this file, or to `.claude/CLAUDE.md` when it is for Claude only. An agent's own call of that weight goes to the local `docs/superpowers/rulings.md` (decision, reason, cost if wrong; it is not committed), and is told to the owner. The look, the words or the behavior of one feature or one UI element gets no record: the code, its test and the commit message are the record.
 
 ## Keep these docs lean and true
 
-- If your change makes a line false here, in a sub-system `AGENTS.md`, in `docs/DESIGN.md` or in `docs/DECISIONS.md`, fix that line in the same change. Search for the old claim; do not only write the new one.
-- Replace the sentence that is no longer true. Never append a dated entry or a history: these files say what is true now, and the history is `git log`. A decision line of `docs/DECISIONS.md` may keep the date of the decision.
+- If your change makes a line false here, in a sub-system `AGENTS.md` or in `docs/DESIGN.md`, fix that line in the same change. Search for the old claim; do not only write the new one.
+- Replace the sentence that is no longer true. Never append a dated entry or a history: these files say what is true now, and the history is `git log`.
 - Add a line only where it would have saved you time. Every agent pays for every line of these files at its start. A fact that the code, a doc comment or a test already states does not go here.
 - A new sub-system gets its `AGENTS.md`, its one-line `CLAUDE.md` and a line in "Sub-systems"; a removed one loses all three.
-- `node scripts/check-agent-docs.mjs` checks that every path these docs name from the repo root exists, that no guide sits under `app/Sources/`, and that each nested guide has its `CLAUDE.md` and an index line.
+- `node scripts/check-agent-docs.mjs` checks that every path these docs name from the repo root exists (a git-ignored path may be absent), that no guide sits under `app/Sources/`, and that each nested guide has its `CLAUDE.md` and an index line.
 
 ## Harness-specific config
 

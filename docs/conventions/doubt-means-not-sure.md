@@ -23,6 +23,6 @@ requirement: >
   word.
 purpose: >
   The owner's worst outcome is a false alarm that makes someone act with no
-  real threat (engine design, section 1), and the next worst is a real
+  real threat, and the next worst is a real
   problem hidden by a guess.
 ---

@@ -67,13 +67,12 @@ public final class SettingsFront {
     /// True while this front has made Flare a regular app.
     private var regularNow = false
     private let system: any SettingsFrontSystem
-    /// The lines of each step, for the owner's live checks (`docs/QA.md`
-    /// sections 4az and 4bt): each hold, each bring and the state after it,
-    /// and the policy. They are at the level notice, because macOS keeps
-    /// info and debug lines only in memory, and `log show` would miss them
-    /// later. They hold numbers and flags only, and no path or user data.
-    /// The policy lines of every window come from one `setRegular`, so one
-    /// `log show` holds the whole story of the Dock icon.
+    /// The lines of each step, for the owner's live checks: each hold, each
+    /// bring and the state after it, and the policy. They are at the level
+    /// notice, because macOS keeps info and debug lines only in memory, and
+    /// `log show` would miss them later. They hold numbers and flags only, and
+    /// no path or user data. The policy lines of every window come from one
+    /// `setRegular`, so one `log show` holds the whole story of the Dock icon.
     private let log: Logger
 
     /// Makes a front that acts through `system` and writes its lines to
@@ -160,8 +159,8 @@ public final class SettingsFront {
             guard let self else { return }
             await self.system.pause()
             // Whether Flare was still the active app before the open, a hint
-            // for the live check of "Open Flare" (`docs/QA.md` section 4az,
-            // step 8); the popover's keys in that step are the proof.
+            // for the live check of "Open Flare"; the popover's keys in that
+            // check are the proof.
             self.log.notice("popover opens after the welcome: active \(self.system.isActive(), privacy: .public)")
             open()
         }

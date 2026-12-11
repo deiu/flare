@@ -135,7 +135,7 @@ This builds the engine and the app into `build/Flare.app`. It prints the signing
 - `feed: <url> (from FLARE_FEED_URL)`, `(from feed-url.local)` or `(from trust.json)`: the app reads the feed from that address. The script uses `feed_url` of `internal/feedtrust/trust.json` only when the other two give no address. With neither, it prints `feed: https://feed.flarescan.dev/ (from trust.json)`.
 - `feed: development fallback: the local feed folder`: no address was given and `trust.json` has no URL. The app then reads the local feed folder. This does not occur while `trust.json` holds the public feed.
 
-To build in an address, run `FLARE_FEED_URL=https://feed.example.org/ make app`, or put the address on the first line of `feed-url.local` in the repo folder (Git ignores it). `make notarize` needs an `https://` address, a "Developer ID Application" identity of the owner's team and the one-time `xcrun notarytool store-credentials` step of `docs/QA.md` section 4b, step 1. It uploads the app to Apple, so run it only when you mean to.
+To build in an address, run `FLARE_FEED_URL=https://feed.example.org/ make app`, or put the address on the first line of `feed-url.local` in the repo folder (Git ignores it). `make notarize` needs an `https://` address, a "Developer ID Application" identity of the owner's team and the notary credentials, stored once with `xcrun notarytool store-credentials flare-notary --apple-id <apple id> --team-id <team id>`. It uploads the app to Apple, so run it only when you mean to.
 
 A `make app` build can show the empty states of the panel on a Mac that has updates. Quit Flare first, because `open` gives no argument to an app that runs, then run `open /Applications/Flare.app --args -FlarePreview all-clear` (or `all-clear-ignored`, or `empty-tab`). This hides things only from what the app shows, for that launch; a normal launch shows the real results. A notarized or released build does not have it.
 
@@ -255,7 +255,7 @@ make test-go
 make test-swift
 ```
 
-`AGENTS.md` is the guide for work on this repo: the index of the sub-systems, the rules and the checks. Each sub-system folder has its own `AGENTS.md` with its details. `docs/DECISIONS.md` says where the work is and which decisions wait for the owner. `docs/QA.md` has the owner's live checks.
+`AGENTS.md` is the guide for work on this repo: the index of the sub-systems, the rules and the checks. Each sub-system folder has its own `AGENTS.md` with its details. `docs/DESIGN.md` holds the design philosophy and the product decisions that hold.
 
 ## License
 

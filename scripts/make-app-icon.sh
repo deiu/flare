@@ -1,7 +1,6 @@
 #!/bin/bash
-# Makes app/Resources/AppIcon.icns, docs/design/ui/renders/app-icon.png and
-# the two MCP icons in internal/agent/
-# from the master app/Resources/AppIcon-1024.png, which
+# Makes app/Resources/AppIcon.icns, the homepage icon and the two MCP icons
+# in internal/agent/ from the master app/Resources/AppIcon-1024.png, which
 # scripts/extract-icons.py cuts out of the owner's design image (ruling
 # R422). sips scales the master to each size of the iconset; iconutil packs
 # them. Run it only after a new master, and commit both files: a bundle build
@@ -31,7 +30,6 @@ for entry in "${sizes[@]}"; do
 done
 
 iconutil -c icns -o app/Resources/AppIcon.icns "$iconset"
-cp "$master" docs/design/ui/renders/app-icon.png
 
 # The homepage shows the icon at most 256 pixels wide.
 mkdir -p site/images
@@ -45,5 +43,4 @@ sips -z 256 256 "$master" --out internal/agent/icon-256.png >/dev/null
 
 echo "icon: app/Resources/AppIcon.icns"
 echo "mcp icons: internal/agent/icon-64.png internal/agent/icon-256.png"
-echo "render: docs/design/ui/renders/app-icon.png"
 echo "site icon: site/images/icon.png"

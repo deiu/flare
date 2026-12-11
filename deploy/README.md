@@ -145,7 +145,7 @@ To rotate the signing key:
 
 ## Upload the feed to Cloudflare R2
 
-The pipeline can copy the published feed to a Cloudflare R2 bucket after each run. It is off by default. The design is in `docs/superpowers/specs/2026-11-07-feed-hosting-design.md`, sections 5.9 to 5.13.
+The pipeline can copy the published feed to a Cloudflare R2 bucket after each run. It is off by default.
 
 1. Make an R2 bucket and an API token with "Object Read & Write" on that bucket only. Write the two values in a file, for example `~/Library/Application Support/flare-pipeline/r2.credentials`, with these lines, and give it mode 600 (`chmod 600`). The pipeline refuses a file that group or other can read.
 

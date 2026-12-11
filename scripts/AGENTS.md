@@ -34,7 +34,7 @@ Builds `build/Flare.mcpb` (an MCP Bundle) from `app/Resources/mcpb/` (`manifest.
 ## Icons and pictures
 
 - `make-app-icon.sh`: writes every icon file from the master `app/Resources/AppIcon-1024.png`. Run it only after a new master, and commit what it writes.
-- `extract-icons.py`: cuts the master out of the owner's design image `docs/design/ui/renders/icon-design.png` and writes the menu bar glyph masks into `app/Sources/FlareKit/Views/MenuGlyphData.swift`. Its numbers were measured on that image, so run it only for a new design image or a change to the traced glyph, then run `make-app-icon.sh`. Command: `uv run -q --with pillow --with numpy python -I scripts/extract-icons.py docs/design/ui/renders/icon-design.png`.
+- `extract-icons.py`: cuts the master out of the owner's design image `app/Resources/icon-design.png` and writes the menu bar glyph masks into `app/Sources/FlareKit/Views/MenuGlyphData.swift`. Its numbers were measured on that image, so run it only for a new design image or a change to the traced glyph, then run `make-app-icon.sh`. Command: `uv run -q --with pillow --with numpy python -I scripts/extract-icons.py app/Resources/icon-design.png`.
 - `embed-art.py`: writes the text of `app/Resources/art/all-clear.svg`, the all clear illustration that the owner edits, into `app/Sources/FlareKit/Views/AllClearArtData.swift`. Run it after each edit of the file: `python3 -I scripts/embed-art.py`. A test fails while the two differ.
 - `make-share-image.py`: writes only `site/images/share.png` and `site/images/apple-touch-icon.png`, from the colors of `site/style.css`, the master and `site/images/list.png`. Run it after a change to the list picture or the words: `uv run -q --with pillow python -I scripts/make-share-image.py`.
 

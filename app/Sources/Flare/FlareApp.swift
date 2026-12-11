@@ -65,8 +65,7 @@ struct FlareApp: App {
         // item here: it opens Settings in the panel, on the tab that it
         // showed last, as ⌘, in the panel does. The commands sit outside
         // `commandsRemoved()`, which removes only the commands of the scene
-        // that it wraps, so they stay; the live app is the proof (`docs/QA.md`
-        // section 4bz).
+        // that it wraps, so they stay; the live app is the proof.
         .commands {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { model.openSettingsInPanel(tab: nil) }

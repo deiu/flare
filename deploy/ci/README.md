@@ -2,7 +2,7 @@
 
 The workflow `.github/workflows/feed.yml` runs the pipeline on a GitHub runner. After the handover below, it is the one writer of the public feed. The Docker service of `deploy/docker/README.md` is then the fallback. Until the handover, the Docker service stays the writer, and the workflow runs only when you start it.
 
-Spec: `docs/superpowers/specs/2026-11-09-feed-pipeline-in-ci-design.md`. Agents never start the workflow, never set a secret and never touch the bucket `flare-state`. You do every step on this page.
+Agents never start the workflow, never set a secret and never touch the bucket `flare-state`. You do every step on this page.
 
 ## How it works
 
@@ -56,7 +56,7 @@ You accepted that the signing key lives in GitHub Secrets (2026-11-09). Any chan
 
 ## 3. The handover from Docker
 
-Do this only after the first filtered publish of `docs/QA.md` section 4n (the feed noise filters, made by the Docker service with `--accept-drops`), and when a run of the Docker service reports fewer NVD lookups than its limit of 1,000. Then no CVE waits for its first NVD check. The count is `lookups=N` in the log line `msg="nvd sync"` of the run (`docker compose logs pipeline`). The Docker service of this Mac keeps running until you stop it in step 2.
+Do this only after the first filtered publish (the feed noise filters, made by the Docker service with `--accept-drops`), and when a run of the Docker service reports fewer NVD lookups than its limit of 1,000. Then no CVE waits for its first NVD check. The count is `lookups=N` in the log line `msg="nvd sync"` of the run (`docker compose logs pipeline`). The Docker service of this Mac keeps running until you stop it in step 2.
 
 1. **Install the tools** (one time): `brew install awscli zstd` (no harm when `zstd` is there).
 2. **Stop the Docker service after a run has ended.** In the repo folder, run `docker compose logs --tail 20 pipeline` and look for "run ended". Then run `make docker-stop`. The copy must run with the service stopped, so that `pipeline.db`, `-wal` and `-shm` match.
@@ -92,8 +92,6 @@ Do this only after the first filtered publish of `docs/QA.md` section 4n (the fe
 10. **Then Task 5.** After the hand-started run passes and the Actions minutes fit (next section), tell the agent to prepare the commit that adds the schedule (05:17 and 17:17 UTC). You make that commit yourself. Leave the Docker service stopped from then on.
 
 No writer runs between the hand-started run and Task 5: Docker is stopped, the workflow has no schedule, and the feed expires 48 hours after its last publish. Commit Task 5 within about 36 hours of the hand-started run, or start one hand run every 12 hours until then.
-
-`docs/QA.md` section 4i has the checks of this handover as a list.
 
 The first publish that carries the shard `apps` (the app guidance of `mapping/apps.yaml`) needs a pipeline that knows the shard. The workflow builds the pipeline from the commit that it runs, so it needs no rebuild. The Docker service does: before the handover, or before you use the fallback in section 6, run `make docker-rebuild`, or an older Docker pipeline either keeps publishing the stored `apps` rows unchanged or, on a store without them, publishes a manifest without the shard. The feed then loses the app steps with no warning (the shard is too small for the drop check), and engines fall back to the general steps. The app must also be rebuilt and installed (`make app`, `make install`), so that its engine reads the shard.
 

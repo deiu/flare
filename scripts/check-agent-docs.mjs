@@ -29,13 +29,14 @@
 
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-// Living docs only. `docs/superpowers/` holds dated records (specs, plans,
-// rulings, run reports): a plan written on November 3 is supposed to still name
-// the files it planned, so checking it would report history as drift.
+// Living docs only. `docs/superpowers/rulings.md` is a dated record: a ruling
+// written on November 3 is supposed to still name the files it named then, so
+// checking it would report history as drift.
 function livingDocs() {
   const docs = ["README.md", "AGENTS.md", "CLAUDE.md", join(".claude", "CLAUDE.md"), join("deploy", "README.md")];
   for (const f of readdirSync(join(ROOT, "docs"))) {
@@ -256,6 +257,22 @@ function resolvesInRepo(token, bases) {
   return bases.some((b) => existsExact(b ? `${b}/${token}` : token));
 }
 
+// The local records under `docs/superpowers/`, such as `rulings.md`, are
+// git-ignored and exist only on a Mac that made them, so a doc may name them
+// and a fresh clone must still pass. The skip holds only for that folder: a
+// typo of a path under `bin/` or `build/` is ignored by Git too, and must
+// still fail. Git asks only for a name that is not there, so a clean run
+// starts no process. Outside a Git checkout nothing counts as ignored.
+function gitIgnored(token) {
+  if (!token.startsWith("docs/superpowers/")) return false;
+  try {
+    execFileSync("git", ["check-ignore", "-q", "--", token], { cwd: ROOT, stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const failures = [];
 let checked = 0;
 
@@ -268,7 +285,7 @@ for (const doc of livingDocs()) {
   ];
   for (const [token, bases] of checks) {
     checked++;
-    if (resolvesInRepo(token, bases)) continue;
+    if (resolvesInRepo(token, bases) || gitIgnored(token)) continue;
     const line = text.split("\n").findIndex((l) => l.includes(token));
     failures.push({ doc, line: line + 1, token });
   }

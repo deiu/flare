@@ -66,12 +66,6 @@ missing part.
   (the record and the tags would be old, and the bucket would refuse the
   release only after two notarizations).
 - `make check` passes.
-- No line of `TODO.md` and no line of section 1 of `docs/DECISIONS.md` says
-  that `main` is not for a release (search both for "not for a release" and
-  "do not release"). Such a line means that `main` holds a change that waits
-  for the owner's live check. Show the owner the line; the release goes on
-  only when the owner says that the check has no open point, and the line is
-  removed first.
 - The slow caches: run `git diff --stat v<last>..HEAD -- internal/inventory/docker
   internal/gocall internal/engine/gocalls.go internal/edb/gocalls.go
   internal/feed/leftout.go internal/inventory/inventory.go
@@ -197,10 +191,9 @@ finds the new version.
 6. After the first release only: do not tell the owner to create the Pages
    project yet. Tell the owner to install 0.1.0 from
    `https://downloads.flarescan.dev/Flare-0.1.0.dmg`, to run `/release` again
-   for 0.1.1 at once, and to prove the update with "Check for updates" in About
-   (`docs/QA.md` section 4ae, Part B, steps 2 to 7). Only then is the Pages
-   project made (step 11 of Part B). A broken updater in 0.1.0 would have no
-   way out for its users.
+   for 0.1.1 at once, and to prove the update with "Check for updates" in About.
+   Only then is the Pages project made (`docs/RELEASES.md`, section 2, step 6).
+   A broken updater in 0.1.0 would have no way out for its users.
 
 ## Rerun
 

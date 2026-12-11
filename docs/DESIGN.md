@@ -1,6 +1,6 @@
 # Flare: design
 
-The design philosophy of Flare: what the product promises, and how the app looks, moves and speaks. It holds principles, not the detail of each element. The detail is in the code (`app/Sources/FlareKit/Views/Theme.swift` for every color and size), in the render tests, and in the prototype `docs/design/ui/mockups-2026-11-28/` (open `index.html`), which is the reference of the look.
+The design philosophy of Flare: what the product promises, how the app looks, moves and speaks, and the owner's product decisions that hold. It holds principles, not the detail of each element. The detail is in the code (`app/Sources/FlareKit/Views/Theme.swift` for every color and size) and in the render tests.
 
 ## 1. The promise
 
@@ -54,9 +54,30 @@ Little. A turning ring says that a scan or a check runs. The list glides only fr
 - Every action of the panel has a key, and each key is shown in a tooltip or a menu. Escape goes one step back, then closes the panel.
 - VoiceOver reads each control by its role and its state. The drawn controls say what a native control says.
 
-## 8. How to change the design
+## 8. Product decisions
+
+The owner's decisions that hold. A change of one is the owner's decision, as for a principle.
+
+- **Scope.** A native macOS app for developers, on macOS 15 and later. Three scans: the tools on the Mac, the lock-file dependencies of the code folders, and Docker. A release is for Apple silicon only until an Intel build exists.
+- **The success test** is correct findings on the owner's Mac and repos, with no false positives. The worst error is a false alarm that makes someone act now with no real threat.
+- **The feed** is static signed files (a manifest and shards) behind a CDN. It carries no data that a person cannot act on: the pipeline filters it from a fact of the source record, never from a guess. The guidance of an app (update steps, description, links) is data in the feed, so a change needs no new build.
+- **Trust comes from the build.** The engine takes its trusted keys and its feed address from its build, never from the folder of the pipeline. A notarized build uses the owner's personal Developer ID only.
+- **Shards.** The engine downloads only the shards that it needs. The CDN logs can show which shards an IP address downloads; Flare has no accounts. Public words say "no names or versions", never "nothing about your Mac".
+- **Agents.** The person's local agent may read the findings through the MCP server, after a warning. The findings can then go to the model provider of the agent: an accepted exception. A prompt that the person copies or opens in an agent app may hold the findings of one update. The person sends it; the app never does.
+- **Urgency.** A vulnerable package that the code does not call, or a test-only tool, is a real finding with a lower urgency. A certain critical flaw of a dev dependency is High, with no alert. A host browser (Arc, Zen) matches through the browser engine that it ships, and its findings stay "not sure". A match rule is generic, never a fix for one app.
+- **An update is done** only when Flare looked again and did not find it. The person can put a whole update aside with "Ignore". The marks of the person survive every cleanup of stored data.
+- **Alerts.** The first scan never interrupts. Flare alerts once when it has had no new feed or no finished scan for 3 days.
+- **A publish that loses many records of a shard is refused.** A loss that OSV marks as withdrawn passes. The owner accepts another loss for one run, by hand; a scheduled run never does.
+- **Updates of Flare** come through Sparkle, and only a release build checks for them. The app checks every hour with its own probe. A new version gives a normal notification and a sign in the app.
+- **Notifications** all have the macOS style "Persistent", and none plays a sound.
+- **Agent fixes.** A fix that an agent can do has "Open in Claude", with "Copy prompt" in its menu. An app has an open button in its place.
+- **The preview.** A `make app` build can hide findings from the panel for one launch, on the owner's argument `-FlarePreview`, so that the owner can see the empty states. It is the one exception to `docs/conventions/hide-only-on-evidence.md`. A notarized or released build cannot do it, and the preview changes no data.
+- **The homepage** is `site/`, dark only, with no version number.
+- **License.** Flare is open source under the MIT License. The name, the icon, the feed key and the update key stay the owner's.
+
+## 9. How to change the design
 
 - Change a token in `Theme.swift`, not a value in a view.
 - A new look or a new state gets a render test, dark and light. Read the PNG.
-- A change of a principle above is the owner's decision. Write it here in the same change, and replace the sentence that it makes false. Do not add a dated entry: this file says what is true now, and the history is `git log`.
-- Do not record the look or the words of one element here or in `docs/DECISIONS.md`. The code and its test are the record.
+- A change of a principle or a product decision above is the owner's decision. Write it here in the same change, and replace the sentence that it makes false. Do not add a dated entry: this file says what is true now, and the history is `git log`.
+- Do not record the look or the words of one element here. The code and its test are the record.

@@ -248,7 +248,7 @@ private struct SetupRows: View {
 /// ClaudeDesktopRow is the words of the extension and its button. The
 /// button is off with its reason when Claude Desktop or the extension file
 /// is missing. Its words are the owner's, "Connect to Claude Desktop"
-/// (docs/DECISIONS.md, 2026-11-09), where the mockup says "Connect…".
+/// (owner, 2026-11-09), where the mockup says "Connect…".
 private struct ClaudeDesktopRow: View {
     @ObservedObject var model: AgentModel
 

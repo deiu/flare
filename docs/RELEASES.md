@@ -1,9 +1,7 @@
 # Releases: how Flare is released
 
-Spec: `docs/superpowers/specs/2026-11-16-releases-design.md`. Rulings: R677 to
-R683, R741 and R743 in `docs/superpowers/rulings.md`. The owner's live check is
-`docs/QA.md` section 4ae. Each decision has a mark: **(owner)**, **(my call)**
-or **(builder)**.
+Each decision has a mark: **(owner)**, **(my call)** or **(builder)**. A
+number such as R677 names an agent ruling.
 
 ## 1. What a release is
 
@@ -30,8 +28,7 @@ or **(builder)**.
 
 ## 2. The owner's one-time steps
 
-Step by step, with the checks, in `docs/QA.md` section 4ae, Part A **(owner
-does them)**:
+The owner does them once **(owner)**:
 
 1. Make the R2 bucket `flare-downloads`, connect the domain
    `downloads.flarescan.dev`, and make an API token for that bucket only. Put
@@ -39,9 +36,8 @@ does them)**:
    mode 600 (the format of `internal/upload/credentials.go`). The release never
    uses the feed's key file.
 2. Add a Cache Rule for `downloads.flarescan.dev` that respects the cache
-   headers of the bucket (like the rule for `feed.`, `docs/QA.md` section 4f,
-   step 6). Without it the zone's browser cache of 4 hours replaces the short
-   times below.
+   headers of the bucket (like the rule for `feed.`). Without it the zone's
+   browser cache of 4 hours replaces the short times below.
 3. Make the Sparkle key with `generate_keys`, give the public key to the agent
    for `release/config.json`, then export it once with `generate_keys --account
    <account> -x ~/Desktop/flare-sparkle-<account>.key` (never in the repo
@@ -71,11 +67,9 @@ does them)**:
 
 ## 3. The release procedure
 
-Run `/release` in Claude Code. It does the ten steps of spec 6 **(owner)**:
+Run `/release` in Claude Code. It does the steps below **(owner)**:
 
-1. Check this Mac: clean tree, branch `main`, `make check`, no line of
-   `TODO.md` or of section 1 of `docs/DECISIONS.md` that says that `main` is
-   not for a release (a change that waits for the owner's live check), the
+1. Check this Mac: clean tree, branch `main`, `make check`, the
    tools, the identity, the notary profile and the Sparkle key. One line for
    each missing part, then stop.
 2. Read the last tag `v<x.y.z>` and propose the next version. The owner

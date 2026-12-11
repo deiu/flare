@@ -100,7 +100,7 @@ private let states: [IconState] = [.idle, .noResult, .attention(count: 3)]
 // image, drawn under a dark and then a light drawing appearance
 // (performAsCurrentDrawingAppearance), gives a light and then a dark glyph.
 // Whether the real menu bar redraws it with its own appearance is checked
-// by the owner (docs/QA.md, section 4c, step 31).
+// by the owner in the live app.
 @MainActor
 @Test(arguments: [(NSAppearance.Name.darkAqua, true), (.aqua, false)])
 func theAttentionGlyphFollowsTheAppearance(appearance: NSAppearance.Name, light: Bool) throws {

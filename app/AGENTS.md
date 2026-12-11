@@ -58,5 +58,5 @@ Names are relative to `app/Sources/FlareKit/` unless they say otherwise. No guid
 - `HostedPanel` (`PanelTestSupport.swift`) holds a panel view in a window that never shows, for tests that measure a place or compare pixels. `init(openedAsThePanel:)` opens it as the app does.
 - `PanelWalk` (`PanelWalkTests.swift`) plays presses and keys through the real press functions.
 - The fixtures `output.json` and `docker-output.json` come from `scripts/app-fixture.sh`.
-- No test makes the real status item, the real panel or a real dialog. What only the live app shows goes to the owner as a "please verify" list (`docs/QA.md`).
+- No test makes the real status item, the real panel or a real dialog. What only the live app shows goes to the owner as a "please verify" list.
 - A test run can hang. Give it a time limit: `perl -e 'alarm 900; exec @ARGV' swift test`. Use `--filter <name>` while you work, and the whole suite one time before a commit.

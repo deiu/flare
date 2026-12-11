@@ -1,6 +1,6 @@
 # internal/dryrun: the agent dry run
 
-`flare-harness dryrun prepare|finish|clean` (plan `docs/superpowers/plans/2026-11-11-dry-run-harness.md`). It copies the owner's repos and engine database into a run folder, where a real agent then works. Only the owner, or an agent that the owner asked for a run, starts it (root Landmines).
+`flare-harness dryrun prepare|finish|clean`. It copies the owner's repos and engine database into a run folder, where a real agent then works. Only the owner, or an agent that the owner asked for a run, starts it (root Landmines).
 
 ## The run folder
 

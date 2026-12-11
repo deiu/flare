@@ -176,7 +176,7 @@ func tierByRules(f Facts) string {
 	// this version, and the person can only read the advisory. This is
 	// ruling R452, a builder ruling that changes the tier table of the
 	// engine design, section 3.3, which the owner approved. It waits for the
-	// owner's approval (docs/DECISIONS.md, section 4, item 13). It moves such
+	// owner's approval. It moves such
 	// a finding from top to list, never to hidden, so that a doubt is not
 	// lost.
 	if f.Confidence != certain {
