@@ -4,7 +4,7 @@ Each script checks its inputs and says what it refuses; read the script for the 
 
 ## `build-app.sh`: build `build/Flare.app`
 
-- It installs and launches nothing. It puts `build/Flare.mcpb` (from `scripts/build-mcpb.sh`) and `LICENSE` into the bundle before the signing, so the signature covers it.
+- It installs and launches nothing. It puts `build/Flare.mcpb` (from `scripts/build-mcpb.sh`), `LICENSE` and `app/Resources/THIRD_PARTY_NOTICES.txt` into the bundle before the signing, so the signature covers them.
 - Sparkle: `Sparkle.framework` goes into every build. Its inner parts are signed one by one in the order of Sparkle's "Sandboxing and code signing", then the framework, the engine and the app. Never `--deep`.
 - Signing: the first "Apple Development" identity, else ad hoc, always with the hardened runtime. An ad hoc build needs the entitlement `com.apple.security.cs.disable-library-validation` to load Sparkle, and prints `library validation: off`. A build with an identity, or `--notarize`, must never carry it, and the script refuses one that does.
 - Feed URL: `FLARE_FEED_URL`, else the git-ignored `feed-url.local`, embedded with `-ldflags -X` on `internal/feedtrust`. With neither, it only prints and checks `feed_url` of `internal/feedtrust/trust.json`, because the engine reads that file itself. `--notarize` refuses an empty or non-`https://` URL.
@@ -45,3 +45,4 @@ Builds `build/Flare.mcpb` (an MCP Bundle) from `app/Resources/mcpb/` (`manifest.
 - `app-fixture.sh`: writes the app's fixtures from a real `flare-engine scan` of golden layer 1 inputs and the test feed (`scripts/build-test-feed/`), with a temp data folder. `docker-output.json` comes from `TestWriteTheAppDockerFixture` with `FLARE_WRITE_FIXTURE=1`, because the CLI never fakes Docker.
 - `docker-guard.sh`: the checks of `make docker-start` and `make docker-rebuild`; it starts no service. It fails closed on a loaded launchd job (any `launchctl print` code other than 113). `LAUNCHD_DOMAIN` is for a test only. It looks into the volume and checks the config folder only when the volume exists and `NEW_FEED` is not 1.
 - `check-agent-docs.mjs`: the docs gate (root "Verification").
+- `third-party-notices/`: writes `app/Resources/THIRD_PARTY_NOTICES.txt`, the license files of the engine's modules, the Go runtime and Sparkle. Run `go run ./scripts/third-party-notices` after a change of `go.mod` or of the Sparkle pin, after one `swift build`. `scripts/notices_test.go` fails while the module part is not current.
