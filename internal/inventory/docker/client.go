@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -24,6 +25,13 @@ import (
 // ErrNotRunning says that no Docker socket answered. The engine then skips
 // the image scan; it is not an error for the person.
 var ErrNotRunning = errors.New("docker: not running")
+
+// ErrNotInstalled says that no Docker socket answered and that this Mac
+// shows no trace of Docker (installedTraces). A Mac with no Docker has no
+// image to check, so the engine lists nothing for it. It wraps
+// ErrNotRunning, so a caller that only asks whether Docker answers, such as
+// the exit code 9 of docker-events, treats both alike.
+var ErrNotInstalled = fmt.Errorf("%w: no Docker on this Mac", ErrNotRunning)
 
 // pingTimeout bounds the whole Connect call, for every socket together. A
 // Docker Desktop that hangs must not hold the scan (main design 11.1: use the
@@ -119,9 +127,47 @@ type Port struct {
 
 // Connect finds the Docker socket and checks that the daemon answers. home is
 // the person's home folder. It returns an error that wraps ErrNotRunning when
-// no socket answers within pingTimeout.
+// no socket answers within pingTimeout, and ErrNotInstalled when, besides,
+// the Mac shows no trace of Docker.
 func Connect(ctx context.Context, home string) (*Client, error) {
-	return connect(ctx, socketCandidates(os.Getenv("DOCKER_HOST"), home), pingTimeout)
+	host := os.Getenv("DOCKER_HOST")
+	c, err := connect(ctx, socketCandidates(host, home), pingTimeout)
+	if errors.Is(err, ErrNotRunning) && !installed(host, installedTraces(home)) {
+		return nil, ErrNotInstalled
+	}
+	return c, err
+}
+
+// installedTraces lists the files that Docker leaves on a Mac where it is
+// installed, running or not: the sockets (Docker Desktop keeps its socket
+// file after it quits), Docker Desktop in either Applications folder, and
+// the docker command of Homebrew, of Docker Desktop, of OrbStack and of
+// Rancher Desktop. Colima uses the docker command of Homebrew.
+func installedTraces(home string) []string {
+	return append(socketCandidates("", home),
+		"/Applications/Docker.app", filepath.Join(home, "Applications", "Docker.app"),
+		"/usr/local/bin/docker", "/opt/homebrew/bin/docker",
+		filepath.Join(home, ".docker", "bin", "docker"),
+		filepath.Join(home, ".orbstack", "bin", "docker"),
+		filepath.Join(home, ".rd", "bin", "docker"),
+	)
+}
+
+// installed says whether Docker may be on this Mac. Only proof of absence
+// hides the line "Docker was not running", so any trace counts: a
+// DOCKER_HOST of any kind, and a path that exists, a link whose target is
+// gone too. A path that cannot be checked for another reason counts as
+// present.
+func installed(dockerHost string, traces []string) bool {
+	if dockerHost != "" {
+		return true
+	}
+	for _, p := range traces {
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+	}
+	return false
 }
 
 // socketCandidates lists the sockets to try, in order. DOCKER_HOST is honoured

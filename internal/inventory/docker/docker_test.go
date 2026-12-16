@@ -167,6 +167,44 @@ func TestSocketCandidates(t *testing.T) {
 	}
 }
 
+func TestDockerCountsAsInstalledOnAnyTrace(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "docker.sock")
+	app := filepath.Join(dir, "Docker.app")
+	link := filepath.Join(dir, "link.sock")
+	if err := os.WriteFile(sock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(app, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "gone.sock"), link); err != nil {
+		t.Fatal(err)
+	}
+	missing := []string{filepath.Join(dir, "missing.sock"), filepath.Join(dir, "missing", "docker")}
+
+	tests := []struct {
+		name, dockerHost string
+		traces           []string
+		want             bool
+	}{
+		{"no trace", "", missing, false},
+		{"no trace and no candidates", "", nil, false},
+		// A TCP host is never asked, but it says that the person uses Docker.
+		{"any DOCKER_HOST", "tcp://10.0.0.5:2375", missing, true},
+		{"the socket file that Docker Desktop leaves after it quits", "", append(slices.Clone(missing), sock), true},
+		{"Docker.app", "", append(slices.Clone(missing), app), true},
+		{"a link whose target is gone", "", append(slices.Clone(missing), link), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := installed(tt.dockerHost, tt.traces); got != tt.want {
+				t.Fatalf("installed = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestComponentsFromImageFS(t *testing.T) {
 	const digest = "sha256:abc"
 	tests := []struct {

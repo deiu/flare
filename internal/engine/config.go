@@ -98,7 +98,7 @@ type Options struct {
 	// socket of this Mac (docker.Connect); tests and the golden cases give a
 	// fake, so that no test ever reads the images of the Mac it runs on. It
 	// returns an error that wraps docker.ErrNotRunning when Docker is not
-	// running.
+	// running, and docker.ErrNotInstalled when this Mac has no Docker.
 	Docker func(ctx context.Context, home string) (docker.API, error)
 	// LocalGos lists the go commands that the person can type, for the Go
 	// that builds a go.mod (ruling R58). Nil means the Gos of this Mac

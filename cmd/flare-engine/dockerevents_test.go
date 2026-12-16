@@ -58,6 +58,13 @@ func TestDockerEventsExitCodes(t *testing.T) {
 			code: exitDockerOff,
 		},
 		{
+			name: "Docker not installed is 9 too",
+			connect: func(context.Context, string) (eventSource, error) {
+				return nil, docker.ErrNotInstalled
+			},
+			code: exitDockerOff,
+		},
+		{
 			name: "end of file on standard input during the connect is 0, not 9",
 			connect: func(ctx context.Context, _ string) (eventSource, error) {
 				<-ctx.Done()

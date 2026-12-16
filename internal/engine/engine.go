@@ -1256,7 +1256,11 @@ func notAllRead(f inventory.Folders) bool {
 // only when Docker already runs (main design 11.1), and the base images of
 // the Dockerfiles under the selected folders. Docker not running is a normal
 // state, not an error: it gives one not checked entry, and the image part
-// does not count as covered, so the stored image findings stay.
+// does not count as covered, so the stored image findings stay. A Mac with
+// no Docker gives no entry, because it has no image to check, and the line
+// would ask the person to start a Docker that is not there. Its image part
+// does not count as covered either, so a wrong guess that Docker is absent
+// still keeps the stored image findings.
 func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error) {
 	var out areaResult
 	connect := o.Docker
@@ -1265,6 +1269,7 @@ func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 	}
 	api, err := connect(ctx, o.Home)
 	switch {
+	case errors.Is(err, docker.ErrNotInstalled):
 	case errors.Is(err, docker.ErrNotRunning):
 		out.NotChecked = append(out.NotChecked, inventory.NotChecked{
 			Kind: inventory.KindImagePackage, Name: "Docker", Reason: inventory.ReasonDockerNotRunning,

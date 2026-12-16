@@ -277,22 +277,38 @@ func TestStaleShardKeepsOnlyTheFindingsOfItsEcosystem(t *testing.T) {
 	}
 }
 
-func TestDockerNotRunningIsListedAndIsNoError(t *testing.T) {
-	o := codeOptions(t, builtFeed(t, "seq1"))
-	o.Areas = []string{AreaDocker}
-	out, _, err := Run(context.Background(), o)
-	if err != nil {
-		t.Fatal(err)
+func TestDockerOffIsNoErrorAndIsListedOnlyWhenInstalled(t *testing.T) {
+	feed := builtFeed(t, "seq1")
+	tests := []struct {
+		name    string
+		connect error
+		want    string // the not checked reasons, joined
+	}{
+		{"not running", docker.ErrNotRunning, inventory.ReasonDockerNotRunning},
+		// A Mac with no Docker has no image to check, and the line would ask
+		// the person to start a Docker that is not there.
+		{"not installed", docker.ErrNotInstalled, ""},
 	}
-	if len(out.Errors) > 0 {
-		t.Errorf("output errors = %q, want none: Docker not running is a normal state", out.Errors)
-	}
-	var reasons []string
-	for _, nc := range out.NotChecked {
-		reasons = append(reasons, nc.Reason)
-	}
-	if strings.Join(reasons, ",") != inventory.ReasonDockerNotRunning {
-		t.Errorf("not checked reasons = %v, want only %s", reasons, inventory.ReasonDockerNotRunning)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o := codeOptions(t, feed)
+			o.Areas = []string{AreaDocker}
+			o.Docker = func(context.Context, string) (docker.API, error) { return nil, tt.connect }
+			out, _, err := Run(context.Background(), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(out.Errors) > 0 {
+				t.Errorf("output errors = %q, want none: Docker off is a normal state", out.Errors)
+			}
+			var reasons []string
+			for _, nc := range out.NotChecked {
+				reasons = append(reasons, nc.Reason)
+			}
+			if got := strings.Join(reasons, ","); got != tt.want {
+				t.Errorf("not checked reasons = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
