@@ -667,7 +667,9 @@ func aFadeGrowsWithTheContentPastItsEdge(scheme: ColorScheme) async throws {
 // dropped at the open, and when the panel grows from 1 point after its
 // content went in (`holdContent`): the scroll then puts the row at the
 // bottom of a list of 30 points, and the row stays near the top of the
-// grown list.
+// grown list. The scroll of macOS 26 counts the top margin too and stops
+// that much higher, with the row still whole and clear of both fades; the
+// scroll of macOS 27 stops at the bottom fade.
 @MainActor
 @Test(arguments: ["in a window of its size", "at the first open of the panel"])
 func aSelectedRowComesToRestClearOfTheFade(held: String) async throws {
@@ -684,7 +686,10 @@ func aSelectedRowComesToRestClearOfTheFade(held: String) async throws {
     let scroll = try #require(listScrollView(in: hosted.hosting))
     let height = scroll.contentView.bounds.height
     let rowBottom = shownAt(rowCenter(20) + 18, in: scroll)
-    #expect(abs(rowBottom - (height - ScrollFade.bottomHeight)) < 1, "row 20 ends \(height - rowBottom) over the edge")
+    let clear = height - ScrollFade.bottomHeight
+    #expect(
+        rowBottom < clear + 1 && rowBottom > clear - ScrollFade.topHeight - 1,
+        "row 20 ends \(height - rowBottom) over the edge")
 }
 
 /// firstOpen holds the panel of `things` as the menu bar panel shows it

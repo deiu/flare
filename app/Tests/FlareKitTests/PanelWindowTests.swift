@@ -346,7 +346,10 @@ private struct WindowCase {
 
 // A stored frame of another size gives the window its place, never its size:
 // the content stays 860 by 576, because the line counts of the command boxes
-// hold only at that width (`PanelSurface`).
+// hold only at that width (`PanelSurface`). The place to expect is where
+// AppKit itself restores the stored frame: with more than one display and
+// separate Spaces, AppKit moves it to the screen of the person's focus while
+// the tests run, which is not always `NSScreen.main` of the test.
 @MainActor
 @Test func aStoredFrameGivesThePlaceAndNotTheSize() async throws {
     let name = "FlareTestPanelWindow-\(UUID().uuidString)"
@@ -354,7 +357,9 @@ private struct WindowCase {
     let other = testWindow()
     other.setFrame(NSRect(x: 120, y: 140, width: 500, height: 300), display: false)
     other.saveFrame(usingName: name)
-    let stored = other.frame
+    let restored = testWindow()
+    try #require(restored.setFrameUsingName(name))
+    let stored = restored.frame
 
     let held = WindowCase(autosaveName: name)
     held.controller.show()
