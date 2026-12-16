@@ -25,6 +25,23 @@ func theSummaryLineFollowsTheCounts(name: String, summary: DockerSummary, want: 
     #expect(dockerSummaryLine(s, dockerOff: true) == "1 Dockerfile in 1 repo · 2 containers · 2 unused images")
 }
 
+// The state of a container is said in the past when it may be old: with
+// Docker off, and for a container entry that the scan did not check, as
+// after Docker was removed, when no entry says that Docker did not run.
+@Test(arguments: [
+    ("Docker on, every entry checked", false, false, false),
+    ("Docker off", true, false, true),
+    ("a container entry that the scan did not check", false, true, true),
+] as [(String, Bool, Bool, Bool)])
+func aContainerStateThatMayBeOldIsSaidInThePast(row: String, dockerOff: Bool, unchecked: Bool, past: Bool) throws {
+    let output = try dockerFixtureOutput(dockerOff: dockerOff, uncheckedContainers: unchecked)
+    let group = try #require(output.things.first?.docker)
+    #expect(group.containersSeenBefore == past, "\(row)")
+    let web = try #require(group.containers.first { $0.id == "docker|containers|web:1" })
+    let want = past ? "api was running, api-old was stopped" : "api running, api-old stopped"
+    #expect(dockerEntryNotes(web, among: [], dockerOff: group.dockerOff) == [want], "\(row)")
+}
+
 /// dockerFixture gives a presenter that shows the app's Docker fixture.
 @MainActor
 private func dockerFixture() throws -> Presenter {

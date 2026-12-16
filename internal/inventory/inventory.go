@@ -466,8 +466,10 @@ const (
 	// ReasonFormatNotSupported says that the file is a lock file of an
 	// ecosystem in the feed, in a format that Flare does not read (bun).
 	ReasonFormatNotSupported = "format_not_supported"
-	// ReasonDockerNotRunning says that no Docker socket answered, so the
-	// images were not read. Flare never starts Docker to read them.
+	// ReasonDockerNotRunning says that no Docker socket answered on a Mac
+	// where Docker is installed, so the images were not read. A Mac with no
+	// Docker gets no entry (docker.ErrNotInstalled). Flare never starts
+	// Docker to read the images.
 	ReasonDockerNotRunning = "docker_not_running"
 	// ReasonImageTooLarge says that an image is above the size that the scan
 	// exports to temporary disk.

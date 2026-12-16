@@ -151,12 +151,12 @@ func theAllClearArtShowsOnlyWithNothingIgnored(row: String, ignored: Int, art: B
 /// `check` gives the block of a "Check again" of that area, with its errors.
 private func areaOutput(
     failed: [String] = [], notChecked: [String] = [], errors: [String] = [], codeAge: TimeInterval = 0,
-    check: (area: String, errors: [String])? = nil
+    check: (area: String, errors: [String])? = nil, dockerNotInstalled: Bool = false
 ) throws -> ScanOutput {
     let format = ISO8601DateFormatter()
     var body: [String: Any] = [
         "schema": 4, "generated": format.string(from: scan), "things": [[String: Any]](),
-        "failed_areas": failed, "errors": errors,
+        "failed_areas": failed, "errors": errors, "docker_not_installed": dockerNotInstalled,
         "not_checked": notChecked.map { ["kind": "image", "name": "Docker", "location": "", "reason": $0] },
         "area_scans": [
             "mac": format.string(from: scan), "code": format.string(from: scan.addingTimeInterval(codeAge)),
@@ -198,6 +198,13 @@ func checkedNamesOnlyTheAreasThatFlareChecked(
 ) throws {
     let output = try areaOutput(failed: failed, notChecked: notChecked, errors: errors)
     #expect(checkedAreas(output, codeFolders: folders, now: scan).map(\.area) == want, "\(row)")
+}
+
+// A Mac with no Docker gets no entry that Docker did not run, so only the
+// engine's docker_not_installed keeps Docker out of what Flare checked.
+@Test func noDockerOnTheMacLeavesDockerOutOfChecked() throws {
+    let output = try areaOutput(dockerNotInstalled: true)
+    #expect(checkedAreas(output, codeFolders: 2, now: scan).map(\.area) == [.mac, .code])
 }
 
 // A "Check again" of Docker that met an error hides the Docker line, though

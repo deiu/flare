@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -26,8 +27,9 @@ import (
 // the image scan; it is not an error for the person.
 var ErrNotRunning = errors.New("docker: not running")
 
-// ErrNotInstalled says that no Docker socket answered and that this Mac
-// shows no trace of an installed Docker (installedTraces). A Mac with no Docker has no
+// ErrNotInstalled says that nothing listens on a Docker socket
+// (errNothingListens) and that this Mac shows no trace of an installed
+// Docker (installedTraces). A Mac with no Docker has no
 // image to check, so the engine lists nothing for it. It wraps
 // ErrNotRunning, so a caller that only asks whether Docker answers, such as
 // the exit code 9 of docker-events, treats both alike.
@@ -128,30 +130,51 @@ type Port struct {
 // Connect finds the Docker socket and checks that the daemon answers. home is
 // the person's home folder. It returns an error that wraps ErrNotRunning when
 // no socket answers within pingTimeout, and ErrNotInstalled when, besides,
-// the Mac shows no trace of Docker.
+// nothing listens on any socket and the Mac shows no trace of Docker.
 func Connect(ctx context.Context, home string) (*Client, error) {
 	host := os.Getenv("DOCKER_HOST")
 	c, err := connect(ctx, socketCandidates(host, home), pingTimeout)
-	if errors.Is(err, ErrNotRunning) && !installed(host, installedTraces("/", home)) {
+	if errors.Is(err, errNothingListens) && !installed(host, installedTraces("/", home)) {
 		return nil, ErrNotInstalled
 	}
 	return c, err
 }
 
+// errNothingListens says that no socket exists, or that each one refused the
+// connection, as the socket file that a quit or removed Docker Desktop
+// leaves does. A socket that took the connection and then hung, failed or
+// refused access has something behind it, so it is never proof that Docker
+// is absent.
+var errNothingListens = errors.New("nothing listens on a Docker socket")
+
 // installedTraces lists the files of a Docker that is installed, running or
-// not: Docker Desktop in either Applications folder, and the docker command
-// of Homebrew, of Docker Desktop, of OrbStack and of Rancher Desktop. Colima
-// uses the docker command of Homebrew. root is "/" outside the tests. A
-// socket file is no trace: Docker Desktop leaves it both when it quits and
-// when its app goes to the Trash, so it cannot tell the two apart.
+// not: Docker Desktop, OrbStack and Rancher Desktop in either Applications
+// folder, and the docker command of Homebrew, of Docker Desktop, of OrbStack
+// and of Rancher Desktop, which may be the only trace when the app is
+// elsewhere. Colima uses the docker command of Homebrew. root is "/"
+// outside the tests. A socket file is no trace: Docker Desktop leaves it
+// both when it quits and when its app goes to the Trash, so it cannot tell
+// the two apart. With no home folder only the traces of root are read,
+// because a relative path would be read in the working folder.
 func installedTraces(root, home string) []string {
-	return []string{
-		filepath.Join(root, "Applications", "Docker.app"), filepath.Join(home, "Applications", "Docker.app"),
+	out := []string{
 		filepath.Join(root, "usr", "local", "bin", "docker"), filepath.Join(root, "opt", "homebrew", "bin", "docker"),
+	}
+	apps := []string{"Docker.app", "OrbStack.app", "Rancher Desktop.app"}
+	for _, app := range apps {
+		out = append(out, filepath.Join(root, "Applications", app))
+	}
+	if home == "" {
+		return out
+	}
+	for _, app := range apps {
+		out = append(out, filepath.Join(home, "Applications", app))
+	}
+	return append(out,
 		filepath.Join(home, ".docker", "bin", "docker"),
 		filepath.Join(home, ".orbstack", "bin", "docker"),
 		filepath.Join(home, ".rd", "bin", "docker"),
-	}
+	)
 }
 
 // installed says whether Docker may be on this Mac: a DOCKER_HOST of any
@@ -189,21 +212,29 @@ func socketCandidates(dockerHost, home string) []string {
 
 // connect tries each socket in order and returns a client for the first that
 // answers GET /_ping. The timeout covers all the attempts together; the
-// tests pass a short one instead of waiting for the real two seconds.
+// tests pass a short one instead of waiting for the real two seconds. The
+// error also wraps errNothingListens when no socket exists or each one
+// refused the connection.
 func connect(ctx context.Context, sockets []string, timeout time.Duration) (*Client, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	lastErr := errors.New("no Docker socket found")
+	nothing := true
 	for _, sock := range sockets {
 		if _, err := os.Stat(sock); err != nil {
+			nothing = nothing && errors.Is(err, fs.ErrNotExist)
 			continue
 		}
 		c := newClient(sock)
 		if err := c.ping(ctx); err != nil {
 			lastErr = fmt.Errorf("%s: %w", sock, err)
+			nothing = nothing && errors.Is(err, syscall.ECONNREFUSED)
 			continue
 		}
 		return c, nil
+	}
+	if nothing {
+		return nil, fmt.Errorf("%w: %w: %v", ErrNotRunning, errNothingListens, lastErr)
 	}
 	return nil, fmt.Errorf("%w: %v", ErrNotRunning, lastErr)
 }

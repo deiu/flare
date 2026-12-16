@@ -1918,7 +1918,7 @@ func paneTitle(_ thing: Thing) -> PaneTitle {
 /// the words of the header of the old group view ("Docker images · 6").
 func paneHeaderWords(_ thing: Thing, group: ShownDockerGroup?) -> PaneHeaderWords {
     if thing.kind == dockerGroupKind {
-        let summary = group.map { dockerSummaryLine($0.sections.summary, dockerOff: $0.sections.dockerOff) } ?? ""
+        let summary = group.map { dockerSummaryLine($0.sections.summary, dockerOff: $0.sections.containersSeenBefore) } ?? ""
         return PaneHeaderWords(
             title: thing.name, count: group.map { "· \($0.entries.count)" }, subtitle: summary.isEmpty ? nil : summary)
     }

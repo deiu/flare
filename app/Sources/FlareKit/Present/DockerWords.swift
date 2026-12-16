@@ -40,6 +40,17 @@ func dockerSummaryLine(_ s: DockerSummary, dockerOff: Bool = false) -> String {
     return parts.joined(separator: " · ")
 }
 
+extension DockerGroup {
+    /// containersSeenBefore says that the states of the containers may be
+    /// those of an earlier scan: Docker did not run, or this scan did not
+    /// check an entry of the containers, as after Docker was removed, when
+    /// the engine keeps the entries with no "Docker was not running" entry.
+    /// The summary line then names the containers with no state.
+    var containersSeenBefore: Bool {
+        dockerOff || containers.contains { $0.notChecked != nil }
+    }
+}
+
 /// counted gives "1 repo" or "2 repos". Every noun of the line takes a
 /// plain "s".
 private func counted(_ n: Int, _ noun: String) -> String {
@@ -121,8 +132,9 @@ func dockerSections(_ group: DockerGroup) -> [DockerSection] {
 /// a build stage that is not shipped, a Compose line that no container
 /// runs, the containers of the entry, and the other entries that use its
 /// images, named by their words (`among` holds the entries that show; an ID
-/// that is not there is left out). With Docker off the state of a container
-/// is the one of the last scan that saw it, so it is said in the past.
+/// that is not there is left out). With Docker off, or for an entry that
+/// this scan did not check, the state of a container is the one of the last
+/// scan that saw it, so it is said in the past.
 func dockerEntryNotes(_ entry: Thing, among entries: [Thing], dockerOff: Bool = false) -> [String] {
     guard let docker = entry.dockerEntry else { return [] }
     var notes: [String] = []
@@ -133,7 +145,7 @@ func dockerEntryNotes(_ entry: Thing, among entries: [Thing], dockerOff: Bool = 
         notes.append("Not running now")
     }
     if !docker.containers.isEmpty {
-        let was = dockerOff ? "was " : ""
+        let was = dockerOff || entry.notChecked != nil ? "was " : ""
         notes.append(
             docker.containers.map { "\($0.name) \(was)\($0.state == "running" ? "running" : "stopped")" }
                 .joined(separator: ", "))

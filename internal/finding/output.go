@@ -53,7 +53,12 @@ type Output struct {
 	// (ruling R73). The error line of one input never adds an area, so the
 	// app can tell "an area is blind" from "one lock file is broken".
 	FailedAreas []string `json:"failed_areas"`
-	Storage     Storage  `json:"storage"`
+	// DockerNotInstalled says that the docker area found no Docker on this
+	// Mac, so it lists no entry that Docker did not run. The images still
+	// count as not read: the app must not list Docker as checked, and the
+	// stored image findings stay. Optional, so the schema stays 4.
+	DockerNotInstalled bool    `json:"docker_not_installed,omitempty"`
+	Storage            Storage `json:"storage"`
 	// Things, Done and Progress hold the JSON of the things.Thing list, the
 	// things.Done list and the things.Progress counts. They are raw here
 	// because package things imports this package, so this package cannot

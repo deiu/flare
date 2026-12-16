@@ -170,7 +170,9 @@ let checkedAreasTitle = "Checked"
 ///   no folder count, because the output does not say how many folders the
 ///   scan read.
 /// - "Docker", only when Docker answered: the area did not fail, no entry
-///   says that Docker did not run, and no error line of the area exists.
+///   says that Docker did not run, the engine did not find Docker missing
+///   (`dockerNotInstalled`, which comes with no entry), and no error line
+///   of the area exists.
 ///   Docker gives a plain error line, and no failed area, when it cannot be
 ///   reached for another reason (`scanDocker` in the engine), so an error
 ///   line of the area is the only sign of that case. A line of one bad
@@ -205,7 +207,7 @@ func checkedAreas(_ output: ScanOutput, codeFolders: Int?, now: Date) -> [Checke
         rows.append(row(.code, "Code"))
     }
     if !failed.contains(ScanArea.docker.rawValue), !reasons.contains(Presenter.dockerNotRunning),
-        errors(.docker).isEmpty
+        !output.dockerNotInstalled, errors(.docker).isEmpty
     {
         rows.append(row(.docker, "Docker"))
     }

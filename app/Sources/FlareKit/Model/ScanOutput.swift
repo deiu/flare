@@ -34,6 +34,10 @@ public struct ScanOutput: Decodable, Sendable {
     public let feedSource: String?
     /// The areas whose scanner failed as a whole (ruling R73).
     public let failedAreas: [String]
+    /// True when the docker area found no Docker on this Mac. The engine
+    /// then lists no "Docker was not running" entry, and its images still
+    /// count as not read. False from an engine older than this field.
+    public let dockerNotInstalled: Bool
     /// The feed shards that the sync of this scan could not update, with
     /// the reason for each. Their records may be old, so the engine counts
     /// the scan as not complete; the Health page says so.
@@ -85,6 +89,7 @@ public struct ScanOutput: Decodable, Sendable {
         case feedChecked = "feed_checked"
         case feedSource = "feed_source"
         case failedAreas = "failed_areas"
+        case dockerNotInstalled = "docker_not_installed"
         case notChecked = "not_checked"
     }
 
@@ -103,6 +108,9 @@ public struct ScanOutput: Decodable, Sendable {
         let source = try c.decodeIfPresent(String.self, forKey: .feedSource)
         feedSource = source?.isEmpty == false ? source : nil
         failedAreas = try c.decodeIfPresent([String].self, forKey: .failedAreas) ?? []
+        // The engine leaves the field out when Docker may be there
+        // (omitempty).
+        dockerNotInstalled = try c.decodeIfPresent(Bool.self, forKey: .dockerNotInstalled) ?? false
         stale = try c.decodeIfPresent([String: String].self, forKey: .stale) ?? [:]
         texts = try c.decodeIfPresent([String: String].self, forKey: .texts) ?? [:]
         notChecked = try c.decodeIfPresent([NotCheckedEntry].self, forKey: .notChecked) ?? []

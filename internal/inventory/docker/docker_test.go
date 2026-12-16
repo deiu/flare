@@ -101,6 +101,11 @@ func TestDockerSocketTimeout(t *testing.T) {
 	if elapsed > time.Second {
 		t.Fatalf("connect took %v; the ping timeout was not applied", elapsed)
 	}
+	// Something holds the socket, so the error must not let Connect say
+	// that Docker is not installed.
+	if errors.Is(err, errNothingListens) {
+		t.Fatalf("connect = %v; a hung socket must not count as nothing listening", err)
+	}
 }
 
 func TestConnectUsesFirstSocketThatAnswers(t *testing.T) {
@@ -115,15 +120,22 @@ func TestConnectUsesFirstSocketThatAnswers(t *testing.T) {
 	ln.(*net.UnixListener).SetUnlinkOnClose(false)
 	ln.Close()
 	live := serveDocker(t, pingOnly())
+	failing := serveDocker(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "starting", http.StatusInternalServerError)
+	}))
 
 	tests := []struct {
 		name    string
 		sockets []string
 		want    string
+		// nothingListens is the wanted errNothingListens of a connect that
+		// fails: only then may Connect say that Docker is not installed.
+		nothingListens bool
 	}{
-		{"stale then live", []string{filepath.Join(dir, "missing.sock"), stale, live}, live},
-		{"nothing answers", []string{filepath.Join(dir, "missing.sock"), stale}, ""},
-		{"no candidates", nil, ""},
+		{"stale then live", []string{filepath.Join(dir, "missing.sock"), stale, live}, live, false},
+		{"nothing answers", []string{filepath.Join(dir, "missing.sock"), stale}, "", true},
+		{"no candidates", nil, "", true},
+		{"a socket that answers with an error", []string{stale, failing}, "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -131,6 +143,9 @@ func TestConnectUsesFirstSocketThatAnswers(t *testing.T) {
 			if tt.want == "" {
 				if !errors.Is(err, ErrNotRunning) {
 					t.Fatalf("connect = %v; want ErrNotRunning", err)
+				}
+				if got := errors.Is(err, errNothingListens); got != tt.nothingListens {
+					t.Fatalf("connect = %v; nothing listens = %v, want %v", err, got, tt.nothingListens)
 				}
 				return
 			}
@@ -194,6 +209,20 @@ func TestDockerCountsAsInstalledOnlyOnATraceOfAnInstalledDocker(t *testing.T) {
 		{"the docker command of Homebrew, for Colima", "", func(t *testing.T, root, _ string) {
 			write(t, filepath.Join(root, "opt", "homebrew", "bin", "docker"))
 		}, true},
+		// Docker Desktop that was moved out of the Applications folders
+		// still has the link of its command.
+		{"a link of the docker command whose target exists", "", func(t *testing.T, root, home string) {
+			write(t, filepath.Join(root, "Tools", "Docker.app", "Contents", "Resources", "bin", "docker"))
+			link(t, filepath.Join(root, "Tools", "Docker.app", "Contents", "Resources", "bin", "docker"), filepath.Join(home, ".docker", "bin", "docker"))
+		}, true},
+		{"a trace that cannot be checked", "", func(t *testing.T, _, home string) {
+			locked := filepath.Join(home, ".orbstack")
+			write(t, filepath.Join(locked, "bin", "docker"))
+			if err := os.Chmod(locked, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(locked, 0o700) })
+		}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -203,6 +232,16 @@ func TestDockerCountsAsInstalledOnlyOnATraceOfAnInstalledDocker(t *testing.T) {
 				t.Fatalf("installed = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestNoHomeFolderReadsNoTraceInTheWorkingFolder(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "Applications", "Docker.app", "Contents", "Info.plist"))
+	write(t, filepath.Join(dir, ".docker", "bin", "docker"))
+	t.Chdir(dir)
+	if installed("", installedTraces(t.TempDir(), "")) {
+		t.Fatal("installed = true, want false: a relative path was read in the working folder")
 	}
 }
 

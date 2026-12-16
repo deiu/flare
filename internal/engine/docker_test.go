@@ -112,20 +112,24 @@ func TestDockerAreaCoversImagesAndDockerfilesApart(t *testing.T) {
 		middleImages bool // the middle scan has Docker running with no images
 		middleUbuntu bool // the middle scan has Docker running with only an Ubuntu image
 		middleOrphan bool // the middle scan sees the Debian image running with no tag
+		middleAbsent bool // the middle scan finds no Docker on the Mac
 		fixFile      bool // the middle scan sees the Dockerfile on a supported tag
 		pick         func(finding.Finding) bool
 		want         time.Time
 	}{
-		{"a scan with Docker stopped keeps an image finding", false, false, false, false, isImage, t1},
-		{"a scan that lists no image clears an image finding", true, false, false, false, isImage, t3},
+		{"a scan with Docker stopped keeps an image finding", false, false, false, false, false, isImage, t1},
+		// That Docker is gone is a guess from the files of the Mac, and no
+		// proof that its images are.
+		{"a scan that finds no Docker keeps an image finding", false, false, false, true, false, isImage, t1},
+		{"a scan that lists no image clears an image finding", true, false, false, false, false, isImage, t3},
 		// Ubuntu has no shard in the feed. A missing shard of one distro
 		// must not stop the findings of another image from clearing (R36).
-		{"an image of a distro not in the feed does not keep a removed image's finding", false, true, false, false, isImage, t3},
+		{"an image of a distro not in the feed does not keep a removed image's finding", false, true, false, false, false, isImage, t3},
 		// A running container keeps using an image whose tag a newer pull
 		// took; its findings may still be true.
-		{"a running image that lost its tag keeps its finding", false, false, true, false, isImage, t1},
-		{"a scan with Docker stopped still clears a fixed Dockerfile", false, false, false, true, isBase, t3},
-		{"a scan with Docker stopped keeps a Dockerfile finding it saw again", false, false, false, false, isBase, t1},
+		{"a running image that lost its tag keeps its finding", false, false, true, false, false, isImage, t1},
+		{"a scan with Docker stopped still clears a fixed Dockerfile", false, false, false, false, true, isBase, t3},
+		{"a scan with Docker stopped keeps a Dockerfile finding it saw again", false, false, false, false, false, isBase, t1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -185,6 +189,8 @@ func TestDockerAreaCoversImagesAndDockerfilesApart(t *testing.T) {
 				middle = ubuntu.connect
 			case tc.middleOrphan:
 				middle = orphan.connect
+			case tc.middleAbsent:
+				middle = func(context.Context, string) (docker.API, error) { return nil, docker.ErrNotInstalled }
 			}
 			if tc.fixFile {
 				writeFrom("debian:12")
@@ -307,6 +313,11 @@ func TestDockerOffIsNoErrorAndIsListedOnlyWhenInstalled(t *testing.T) {
 			}
 			if got := strings.Join(reasons, ","); got != tt.want {
 				t.Errorf("not checked reasons = %q, want %q", got, tt.want)
+			}
+			// The app reads the field to leave Docker out of what Flare
+			// checked.
+			if want := tt.connect == docker.ErrNotInstalled; out.DockerNotInstalled != want {
+				t.Errorf("docker_not_installed = %v, want %v", out.DockerNotInstalled, want)
 			}
 		})
 	}

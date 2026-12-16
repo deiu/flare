@@ -232,21 +232,26 @@ func TestMergeTakesTheCheckedAreaFromTheCheck(t *testing.T) {
 			marked finding.Finding
 			nc     []inventory.NotChecked
 			failed []string
+			absent bool // the check found no Docker on the Mac
 			kept   bool
 		}{
 			{"a Docker entry while Docker is off", AreaDocker, dbMarked,
-				[]inventory.NotChecked{{Kind: inventory.KindImagePackage, Name: "Docker", Reason: inventory.ReasonDockerNotRunning}}, nil, true},
-			{"a Docker entry that a check with Docker on no longer finds", AreaDocker, dbMarked, nil, nil, false},
+				[]inventory.NotChecked{{Kind: inventory.KindImagePackage, Name: "Docker", Reason: inventory.ReasonDockerNotRunning}}, nil, false, true},
+			// That Docker is gone is a guess from the files of the Mac, and no
+			// proof that its images are.
+			{"a Docker entry while no Docker is found", AreaDocker, dbMarked, nil, nil, true, true},
+			{"a Docker entry that a check with Docker on no longer finds", AreaDocker, dbMarked, nil, nil, false, false},
 			{"a repo whose chosen folder is gone", AreaCode, lockOnly,
-				[]inventory.NotChecked{{Kind: inventory.KindPackage, Name: "code", Location: "/code", Reason: inventory.ReasonFolderNotFound}}, nil, true},
+				[]inventory.NotChecked{{Kind: inventory.KindPackage, Name: "code", Location: "/code", Reason: inventory.ReasonFolderNotFound}}, nil, false, true},
 			{"a repo outside the folder that is gone", AreaCode, lockOnly,
-				[]inventory.NotChecked{{Kind: inventory.KindPackage, Name: "other", Location: "/other", Reason: inventory.ReasonFolderNotFound}}, nil, false},
-			{"a repo while the code area failed", AreaCode, lockOnly, nil, []string{AreaCode}, true},
+				[]inventory.NotChecked{{Kind: inventory.KindPackage, Name: "other", Location: "/other", Reason: inventory.ReasonFolderNotFound}}, nil, false, false},
+			{"a repo while the code area failed", AreaCode, lockOnly, nil, []string{AreaCode}, false, true},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				saved := scanOf{at: savedAt, active: []finding.Finding{zed}, marked: []finding.Finding{tt.marked}}.output(t)
 				check := scanOf{at: checkAt, kept: []finding.Finding{zed}, notChecked: zedOnly, nc: tt.nc}.output(t)
 				check.FailedAreas = tt.failed
+				check.DockerNotInstalled = tt.absent
 				out := merged(t, saved, check, tt.area)
 				if got := slices.Contains(keysOf(out.Marked), tt.marked.Key); got != tt.kept {
 					t.Errorf("marked holds the ignored finding: %v, want %v", got, tt.kept)
@@ -257,6 +262,33 @@ func TestMergeTakesTheCheckedAreaFromTheCheck(t *testing.T) {
 				}
 				if got := slices.ContainsFunc(ignored, func(ig things.Ignored) bool { return ig.ID == idOf(tt.marked) }); got != tt.kept {
 					t.Errorf("ignored holds the thing: %v, want %v", got, tt.kept)
+				}
+			})
+		}
+	})
+
+	t.Run("whether Docker is installed comes only from a check of the docker area that ran", func(t *testing.T) {
+		for _, tt := range []struct {
+			name          string
+			area          string
+			saved, check  bool
+			failed, wants bool
+		}{
+			{"a docker check that finds no Docker", AreaDocker, false, true, false, true},
+			{"a docker check that finds Docker again", AreaDocker, true, false, false, false},
+			{"a docker check that failed keeps the saved answer", AreaDocker, true, false, true, true},
+			{"a check of another area keeps the saved answer", AreaCode, true, false, false, true},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				saved := scanOf{at: savedAt, active: []finding.Finding{zed}}.output(t)
+				saved.DockerNotInstalled = tt.saved
+				check := scanOf{at: checkAt, active: []finding.Finding{zed}}.output(t)
+				check.DockerNotInstalled = tt.check
+				if tt.failed {
+					check.FailedAreas = []string{tt.area}
+				}
+				if got := merged(t, saved, check, tt.area).DockerNotInstalled; got != tt.wants {
+					t.Errorf("docker_not_installed = %v, want %v", got, tt.wants)
 				}
 			})
 		}

@@ -179,6 +179,11 @@ func mergeArea(saved, check finding.Output, area string) (finding.Output, error)
 	maps.Copy(out.AreaScans, saved.AreaScans)
 	if !failed {
 		out.AreaScans[area] = check.Generated
+		// Whether Docker is on this Mac is a fact of the docker area, so a
+		// check of that area brings the check's answer.
+		if area == AreaDocker {
+			out.DockerNotInstalled = check.DockerNotInstalled
+		}
 	}
 
 	errs := check.Errors
@@ -207,8 +212,9 @@ func thingIDOf(f finding.Finding) string {
 }
 
 // placeUnread says whether the check could not read the place of a saved
-// finding of the area: the area failed as a whole, Docker did not run (for
-// an image; a Dockerfile is read without Docker), or a chosen folder that
+// finding of the area: the area failed as a whole, Docker did not run or
+// was not found (for an image; a Dockerfile is read without Docker; a guess
+// that Docker is gone is no proof that its images are), or a chosen folder that
 // holds its path is gone, cannot be read or is a cloud folder that the walk
 // does not enter, or a browser folder that holds it cannot be listed
 // (rulings R290, R293 and R709). The merge keeps the marks of a
@@ -216,6 +222,9 @@ func thingIDOf(f finding.Finding) string {
 // scan_incomplete and feed_stale, which do not keep them.
 func placeUnread(check finding.Output, area string, f finding.Finding) bool {
 	if slices.Contains(check.FailedAreas, area) {
+		return true
+	}
+	if check.DockerNotInstalled && f.Component.Kind == inventory.KindImagePackage {
 		return true
 	}
 	for _, e := range check.NotChecked {

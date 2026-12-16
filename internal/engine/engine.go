@@ -94,6 +94,9 @@ type areaResult struct {
 	docker dockerCoverage
 	// dockerRaw is what the docker area read for the use of each image.
 	dockerRaw dockerRaw
+	// dockerAbsent says that the docker area found no Docker on this Mac
+	// (docker.ErrNotInstalled).
+	dockerAbsent bool
 	// notCovered is true when the area gave no error but did not read what
 	// it stands for (the code area with no folder). The area is then not
 	// clean, so the scan deletes none of its stored findings.
@@ -405,6 +408,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		}
 		if a.area == AreaDocker {
 			dockerCov, dockerRaw = res.docker, res.dockerRaw
+			out.DockerNotInstalled = res.dockerAbsent
 		}
 		if res.notCovered {
 			clean[a.area], ran[a.area] = false, false
@@ -1258,7 +1262,8 @@ func notAllRead(f inventory.Folders) bool {
 // state, not an error: it gives one not checked entry, and the image part
 // does not count as covered, so the stored image findings stay. A Mac with
 // no Docker gives no entry, because it has no image to check, and the line
-// would ask the person to start a Docker that is not there. Its image part
+// would ask the person to start a Docker that is not there; the output says
+// so with DockerNotInstalled instead. Its image part
 // does not count as covered either, so a wrong guess that Docker is absent
 // still keeps the stored image findings.
 func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error) {
@@ -1270,6 +1275,7 @@ func scanDocker(ctx context.Context, o Options, env scanEnv) (areaResult, error)
 	api, err := connect(ctx, o.Home)
 	switch {
 	case errors.Is(err, docker.ErrNotInstalled):
+		out.dockerAbsent = true
 	case errors.Is(err, docker.ErrNotRunning):
 		out.NotChecked = append(out.NotChecked, inventory.NotChecked{
 			Kind: inventory.KindImagePackage, Name: "Docker", Reason: inventory.ReasonDockerNotRunning,
