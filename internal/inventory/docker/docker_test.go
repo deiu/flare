@@ -167,41 +167,64 @@ func TestSocketCandidates(t *testing.T) {
 	}
 }
 
-func TestDockerCountsAsInstalledOnAnyTrace(t *testing.T) {
-	dir := t.TempDir()
-	sock := filepath.Join(dir, "docker.sock")
-	app := filepath.Join(dir, "Docker.app")
-	link := filepath.Join(dir, "link.sock")
-	if err := os.WriteFile(sock, nil, 0o600); err != nil {
-		t.Fatal(err)
+func TestDockerCountsAsInstalledOnlyOnATraceOfAnInstalledDocker(t *testing.T) {
+	// leftovers are what Docker Desktop leaves in the home folder when its
+	// app goes to the Trash: the socket file, and the link of its docker
+	// command into the app.
+	leftovers := func(t *testing.T, root, home string) {
+		write(t, filepath.Join(home, ".docker", "run", "docker.sock"))
+		link(t, filepath.Join(root, "Applications", "Docker.app", "Contents", "Resources", "bin", "docker"), filepath.Join(home, ".docker", "bin", "docker"))
 	}
-	if err := os.Mkdir(app, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(dir, "gone.sock"), link); err != nil {
-		t.Fatal(err)
-	}
-	missing := []string{filepath.Join(dir, "missing.sock"), filepath.Join(dir, "missing", "docker")}
-
 	tests := []struct {
 		name, dockerHost string
-		traces           []string
+		files            func(t *testing.T, root, home string)
 		want             bool
 	}{
-		{"no trace", "", missing, false},
-		{"no trace and no candidates", "", nil, false},
+		{"no trace", "", func(*testing.T, string, string) {}, false},
 		// A TCP host is never asked, but it says that the person uses Docker.
-		{"any DOCKER_HOST", "tcp://10.0.0.5:2375", missing, true},
-		{"the socket file that Docker Desktop leaves after it quits", "", append(slices.Clone(missing), sock), true},
-		{"Docker.app", "", append(slices.Clone(missing), app), true},
-		{"a link whose target is gone", "", append(slices.Clone(missing), link), true},
+		{"any DOCKER_HOST", "tcp://10.0.0.5:2375", func(*testing.T, string, string) {}, true},
+		{"the leftovers of a removed Docker Desktop", "", leftovers, false},
+		{"Docker Desktop that quit, with the same leftovers", "", func(t *testing.T, root, home string) {
+			leftovers(t, root, home)
+			write(t, filepath.Join(root, "Applications", "Docker.app", "Contents", "Resources", "bin", "docker"))
+		}, true},
+		{"Docker.app in the home folder", "", func(t *testing.T, _, home string) {
+			write(t, filepath.Join(home, "Applications", "Docker.app", "Contents", "Info.plist"))
+		}, true},
+		{"the docker command of Homebrew, for Colima", "", func(t *testing.T, root, _ string) {
+			write(t, filepath.Join(root, "opt", "homebrew", "bin", "docker"))
+		}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := installed(tt.dockerHost, tt.traces); got != tt.want {
+			root, home := t.TempDir(), t.TempDir()
+			tt.files(t, root, home)
+			if got := installed(tt.dockerHost, installedTraces(root, home)); got != tt.want {
 				t.Fatalf("installed = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// write makes an empty file and its folders.
+func write(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// link makes a link at path to target, and the folders of path.
+func link(t *testing.T, target, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
 	}
 }
 
