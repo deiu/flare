@@ -85,6 +85,8 @@ There is no CI for the code; you are the gate. All three pass before anything is
 | Swift | `(cd app && swift test)` |
 | Live, one package, only when the change touches a source | `FLARE_LIVE=1 go test ./internal/source/<package>/` |
 
+Do not use all the CPU of the Mac. Run the Go tests with `-p 2` (`go test -race -p 2 ./...`), and run one package (`go test ./internal/<package>/`) while you work. Never run two full test runs at once, and let no agent start one while another runs.
+
 What tests cannot show (the live app on the owner's Mac, findings that the owner must judge) goes to the owner as a short "please verify" list.
 
 ## Conventions
