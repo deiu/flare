@@ -85,19 +85,21 @@ func aCheckPassesItsAreaAndMerge(record: Bool, flag: String) async throws {
 @Test(.timeLimit(.minutes(1)), arguments: ["sleep", "ignore-term"])
 func aHungEngineIsStoppedAfterTheTimeout(mode: String) async throws {
     // A real child process must start and stop, so this test waits for real:
-    // 200 ms of timeout and, when the engine ignores SIGTERM, 200 ms more
-    // before SIGKILL. That is more than the 50 ms of unit-tests-do-not-sleep,
-    // and the smallest wait that still lets the script write its pid first.
+    // 2 seconds of timeout and, when the engine ignores SIGTERM, 300 ms more
+    // before SIGKILL. That is more than the 50 ms of unit-tests-do-not-sleep:
+    // under full parallel suite load, starting /bin/sh, setting the trap and
+    // writing the pid file can take more than 200 ms, so a shorter timeout
+    // killed the script before its pid file existed.
     let folder = try scratchFolder()
     let pidFile = folder.appending(path: "pid")
     let runner = try fakeRunner(
         ["FAKE_HANG": mode, "FAKE_PID_FILE": pidFile.path],
-        timeout: .milliseconds(200), killGrace: .milliseconds(200))
+        timeout: .seconds(2), killGrace: .milliseconds(300))
     let start = ContinuousClock.now
     let result = await runner.scan(record: false)
     // The fake engine sleeps for 30 seconds; a runner that waits for it
     // instead of stopping it returns far later than this.
-    #expect(ContinuousClock.now - start < .seconds(5), "\(mode)")
+    #expect(ContinuousClock.now - start < .seconds(10), "\(mode)")
     #expect(result.failure != nil, "\(mode)")
     let pid = try #require(Int32(String(contentsOf: pidFile, encoding: .utf8)), "\(mode)")
     // kill with signal 0 only asks whether the process exists.
