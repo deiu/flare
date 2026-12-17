@@ -827,6 +827,44 @@ func TestANotificationCursorGoesStaleWhenTheTableChanges(t *testing.T) {
 	}
 }
 
+// The Claude directory plugin (claude-plugin/) must start the installed app's
+// engine, not a binary shipped in the plugin. A wrong command or a launcher
+// that no longer execs Flare.app would give agents an old or missing server.
+func TestTheClaudePluginStartsTheInstalledEngine(t *testing.T) {
+	root := filepath.Join("..", "..", "claude-plugin")
+	raw, err := os.ReadFile(filepath.Join(root, ".mcp.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Servers map[string]struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	flare, ok := cfg.Servers["flare"]
+	if !ok {
+		t.Fatal("claude-plugin/.mcp.json has no flare server")
+	}
+	if flare.Command != "${CLAUDE_PLUGIN_ROOT}/server/flare-mcp" {
+		t.Errorf("flare command = %q, want the plugin launcher", flare.Command)
+	}
+	if len(flare.Args) != 0 {
+		t.Errorf("flare args = %v, want none", flare.Args)
+	}
+	script, err := os.ReadFile(filepath.Join(root, "server", "flare-mcp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const engine = "/Applications/Flare.app/Contents/MacOS/flare-engine"
+	if !strings.Contains(string(script), "exec \"$engine\" mcp") || !strings.Contains(string(script), engine) {
+		t.Fatalf("claude-plugin/server/flare-mcp does not exec %s mcp", engine)
+	}
+}
+
 // The Claude Desktop Extension (app/Resources/mcpb/manifest.json, built by
 // scripts/build-mcpb.sh) lists the tools for Claude Desktop to show before
 // the server runs. A tool that is renamed or added here and not there would

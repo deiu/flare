@@ -1,0 +1,18 @@
+{
+  "name": "flare",
+  "displayName": "Flare",
+  "version": "1.0.0",
+  "description": "Shows which known vulnerabilities affect the apps, tools, code dependencies and Docker images on this Mac, how urgent each one is, and what to do.",
+  "author": {
+    "name": "Andrei Sambra",
+    "url": "https://flarescan.dev"
+  },
+  "homepage": "https://flarescan.dev",
+  "repository": "https://github.com/deiu/flare",
+  "license": "MIT",
+  "keywords": ["security", "vulnerabilities", "macos"],
+  "icon": "icon.png",
+  "network": {
+    "hosts": ["feed.flarescan.dev"]
+  }
+}

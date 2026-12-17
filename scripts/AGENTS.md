@@ -29,7 +29,7 @@ Each script checks its inputs and says what it refuses; read the script for the 
 
 ## `build-mcpb.sh`: the Claude Desktop Extension
 
-Builds `build/Flare.mcpb` (an MCP Bundle) from `app/Resources/mcpb/` (`manifest.json` and the entry point `server/flare-mcp`), so that Claude Desktop shows the Flare icon. The bundle holds no engine: the entry point runs `/Applications/Flare.app/Contents/MacOS/flare-engine mcp` with `exec`, so the extension never runs an older engine than the app. `npx -y @anthropic-ai/mcpb@2.1.2 validate build/mcpb` checks it (a download). It installs, opens and runs nothing.
+Builds `build/Flare.mcpb` (an MCP Bundle) from `app/Resources/mcpb/manifest.json` and the launcher `claude-plugin/server/flare-mcp` (shared with the Claude directory plugin), so that Claude Desktop shows the Flare icon. The bundle holds no engine: the entry point runs `/Applications/Flare.app/Contents/MacOS/flare-engine mcp` with `exec`, so the extension never runs an older engine than the app. `npx -y @anthropic-ai/mcpb@2.1.2 validate build/mcpb` checks it (a download). It installs, opens and runs nothing.
 
 ## Icons and pictures
 

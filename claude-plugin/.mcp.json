@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "flare": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/server/flare-mcp",
+      "args": []
+    }
+  }
+}

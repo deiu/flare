@@ -5,7 +5,7 @@ The MCP server on stdio (`mcp.go`) with the thirteen `flare_*` tools (`tools.go`
 ## Rules
 
 - The MCP layer says "update" where the engine says "thing". The mapping stays in this package.
-- Each tool has a plain `Title`, also in its annotations (`toolTitles`). `TestTheDesktopExtensionListsEveryToolWithItsTitle` ties `app/Resources/mcpb/manifest.json` to them: change both together.
+- Each tool has a plain `Title`, also in its annotations (`toolTitles`). `TestTheDesktopExtensionListsEveryToolWithItsTitle` ties `app/Resources/mcpb/manifest.json` to them: change both together. `TestTheClaudePluginStartsTheInstalledEngine` ties `claude-plugin/` (`.mcp.json` and `server/flare-mcp`) to the same installed-app launch.
 - Every result has the privacy note; every read result has `errors` and `complete` of the saved scan. Each tool declares a loose output schema and also gives `structuredContent`, never on an error.
 - No tool can use "Tomorrow".
 - `dropRunIn` drops, in every read answer, the "Run this in" step of an action that gives `folder`. `agentPlanWords` says "call flare_scan" in place of "press Scan now". The saved scan keeps the app's words.

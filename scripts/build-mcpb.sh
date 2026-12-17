@@ -9,10 +9,10 @@
 #   scripts/build-mcpb.sh <version>  that version (scripts/build-app.sh
 #                                    passes the version of the app)
 #
-# The bundle holds no engine. Its entry point app/Resources/mcpb/server/
-# flare-mcp runs /Applications/Flare.app/Contents/MacOS/flare-engine mcp, so
-# the extension always runs the engine of the installed app. The build needs
-# no installed app.
+# The bundle holds no engine. Its entry point is claude-plugin/server/flare-mcp
+# (the same launcher as the Claude directory plugin). It runs
+# /Applications/Flare.app/Contents/MacOS/flare-engine mcp, so the extension
+# always runs the engine of the installed app. The build needs no installed app.
 #
 # A .mcpb file is a zip with manifest.json at its root (MCPB README.md). A
 # plain zip is enough, so the build needs no npm package; the official CLI
@@ -40,7 +40,7 @@ out="$repo/build/Flare.mcpb"
 rm -rf "$stage" "$out"
 mkdir -p "$stage/server"
 cp app/Resources/mcpb/manifest.json "$stage/manifest.json"
-cp app/Resources/mcpb/server/flare-mcp "$stage/server/flare-mcp"
+cp claude-plugin/server/flare-mcp "$stage/server/flare-mcp"
 # Claude Desktop runs the entry point, and zip keeps the mode, so it must be
 # executable here even when a checkout lost the bit.
 chmod 755 "$stage/server/flare-mcp"

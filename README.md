@@ -32,11 +32,13 @@ After that, Flare lives in the menu bar. Click its icon to open the panel: the l
 
 Flare has an MCP server, so a local agent can read your findings and fix them. Turn on agent access in Settings, Agent Access. The app asks you before it turns access on, and the tab shows the setup for Claude Code, Claude Desktop, Cursor, Codex and the ChatGPT desktop app.
 
-For Claude Code:
+For Claude Code you can add the server by hand:
 
 ```sh
 claude mcp add --scope user flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp
 ```
+
+Or install the Claude plugin in `claude-plugin/` (Claude Code and Cowork on the Mac). It starts the same engine through a small launcher. Chat on claude.ai does not run that local server.
 
 For Claude Desktop, click "Connect to Claude Desktop" in the same tab. It installs the Flare Desktop Extension. If `~/Library/Application Support/Claude/claude_desktop_config.json` already has a `flare` entry under `mcpServers`, remove it first, or Claude Desktop runs two Flare servers. Without the extension, that entry is the other way to connect: the command `/Applications/Flare.app/Contents/MacOS/flare-engine` with the argument `mcp`.
 
