@@ -346,5 +346,23 @@
       "You can now exclude folders inside your code folders, in Settings, Code Folders. Flare does not scan an excluded folder, and lists it as not checked.",
       "A critical flaw now shows in red, the same color as a flaw used in real attacks."
     ]
+  },
+  {
+    "version": "0.6.6",
+    "build": 1170,
+    "commit": "v0.6.5-21-g44ffb530",
+    "date": "2026-12-17T20:11:56.36379Z",
+    "length": 18139693,
+    "sha256": "39ee11f3cd4480eae49565d584df4e8ac24ac3cd135bc3cf7f3e26ad71182607",
+    "ed_signature": "hzUx6zWoyLmuH6T2UQEUiDZt7oIfQj+3I19SyfXKu5k3LTJrvTxAIZk/Nr/gYr5ckBFG7BVuj4AVYVaLdYrhDQ==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "On a Mac without Docker, Flare no longer shows \"Docker was not running\" or lists Docker under Checked.",
+      "Bug fixes"
+    ]
   }
 ]

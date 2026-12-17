@@ -1,0 +1,2 @@
+On a Mac without Docker, Flare no longer shows "Docker was not running" or lists Docker under Checked.
+Bug fixes
