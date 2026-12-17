@@ -106,10 +106,16 @@ public final class FSEventsSource: FileEventSource {
         var flags = kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagWatchRoot
             | kFSEventStreamCreateFlagNoDefer
         if fileLevel { flags |= kFSEventStreamCreateFlagFileEvents }
+        // Capture the current event ID before the stream starts, instead of
+        // using kFSEventStreamEventIdSinceNow. fseventsd resolves SinceNow
+        // asynchronously, so a file written right after start returns can land
+        // before it and drop its create/modify event, leaving only a later
+        // metadata event.
+        let sinceWhen = FSEventsGetCurrentEventId()
         guard
             let stream = FSEventStreamCreate(
                 kCFAllocatorDefault, fsEventsCallback, &context, roots as CFArray,
-                FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1.0, FSEventStreamCreateFlags(flags))
+                sinceWhen, 1.0, FSEventStreamCreateFlags(flags))
         else {
             box.release()
             return false
@@ -171,6 +177,10 @@ private let fsEventsCallback: FSEventStreamCallback = { _, info, count, paths, f
     var events: [FileEvent] = []
     events.reserveCapacity(count)
     for index in 0..<min(count, names.count) {
+        // A stream that starts from a concrete event ID delivers a HistoryDone
+        // marker with an empty path when replay catches up; it is not a file
+        // change.
+        if flags[index] & FSEventStreamEventFlags(kFSEventStreamEventFlagHistoryDone) != 0 { continue }
         guard let path = names[index] as? String else { continue }
         events.append(FileEvent(path: path, flags: FileEventFlags(streamFlags: flags[index])))
     }

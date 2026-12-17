@@ -86,19 +86,20 @@ struct FSEventsSourceTests {
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
         try Data("{}".utf8).write(to: project.appending(path: "package-lock.json"))
 
-        var seen: FileEvent?
-        for await event in events where event.path.hasSuffix("/proj/package-lock.json") {
-            seen = event
-            break
-        }
-        let event = try #require(seen)
         let list = WatchList(
             appFolders: [], codeFolders: [root], exclude: [], skipNames: ["node_modules"],
             codeNames: ["package-lock.json"], dataFolder: "/nonexistent/flare-data")
-        // The flags are in the message, because this test failed once in a
-        // full run (2026-11-30) and passed alone: the first event of the
-        // path was then one that `classify` does not count, and only its
-        // flags can say which.
-        #expect(classify(event, in: list) == .code, "flags \(event.flags.rawValue)")
+        // macOS can emit a separate metadata-only event (flags 32) for the new
+        // file alongside its create/modify event; EventWatch drops metadata
+        // events through classify and acts on the change event, so the test
+        // waits for an event that classifies as .code.
+        var seen: FileEvent?
+        for await event in events where event.path.hasSuffix("/proj/package-lock.json") {
+            if classify(event, in: list) == .code {
+                seen = event
+                break
+            }
+        }
+        #expect(seen != nil)
     }
 }
