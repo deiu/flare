@@ -12,8 +12,7 @@
   --soft: #c3c9d4;
   --muted: #9aa3b2;
   --accent: #c4b5fd;
-  /* The ember of the app icon. Only the lights of the page use it: the
-     light of the icon and the light of the agent part. */
+  /* The lights of the page pick up the ember of the app icon. */
   --ember: #ff8a32;
 
   /* The page has two edges. Words start at the left one, and the pictures
@@ -95,11 +94,11 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
 }
 .brand { display: flex; align-items: center; gap: 9px; color: var(--text); font-weight: 650; letter-spacing: -0.015em; }
 .bar nav { display: flex; align-items: center; gap: 28px; }
+.bar-actions { display: flex; align-items: center; gap: 10px; }
 /* The padding of a link adds no space that shows. It makes the link easier
    to hit with a finger. */
-.bar nav a { padding: 8px 0; color: var(--muted); font-size: 0.9375rem; }
-.bar nav a:hover { color: var(--text); }
-.bar nav a.button, .bar nav a.button:hover { color: #0f1115; }
+.bar nav > a { padding: 8px 0; color: var(--muted); font-size: 0.9375rem; }
+.bar nav > a:hover { color: var(--text); }
 
 /* The script marks the page while it is at its top and while a large
    download button shows. The bar is then clear, so that the light of the
@@ -130,6 +129,21 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
    Mac key does. */
 .button .glyph { width: 22px; height: 22px; flex: none; margin-top: -3px; }
 .button.small { min-height: 32px; padding: 0 14px; border-radius: 8px; font-size: 0.875rem; letter-spacing: 0; box-shadow: none; }
+
+/* The star stays quiet next to the download button until someone
+   points to it or tabs to it. */
+.star-link {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 32px; padding: 0 11px; white-space: nowrap;
+  border: 1px solid rgb(255 255 255 / 0.16); border-radius: 8px;
+  color: var(--soft); font-size: 0.875rem; font-weight: 500;
+}
+.star { overflow: visible; color: #ffc466; fill: transparent; }
+.star .sparks { opacity: 0; }
+.star-link:is(:hover, :focus-visible, :active) {
+  color: var(--text); background-color: rgb(255 138 50 / 0.1); border-color: rgb(255 196 102 / 0.5);
+}
+.star-link:is(:hover, :focus-visible, :active) .star { fill: currentColor; filter: drop-shadow(0 0 6px var(--ember)); }
 
 /* The hero. It starts under the bar, so that the light is not cut where the
    bar ends, and it clips the light, so that the page never gets wider. */
@@ -320,9 +334,9 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
 .foot { border-top: 1px solid var(--line); padding: 22px 0 42px; }
 .foot-in {
   max-width: calc(var(--page) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter);
-  display: flex; flex-wrap: wrap; gap: 0 32px; justify-content: center;
+  display: flex; flex-wrap: wrap; gap: 6px 32px; justify-content: center; align-items: center;
 }
-.foot a { padding: 6px 0; color: var(--muted); font-size: 0.9375rem; }
+.foot a:not(.star-link) { padding: 6px 0; color: var(--muted); font-size: 0.9375rem; }
 .foot a:hover { color: var(--text); }
 
 /* The sources page: a text column and its parts */
@@ -348,7 +362,21 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
     transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, text-decoration-color 0.2s ease, background-size 0.25s var(--ease), transform 0.1s ease;
   }
   .bar { transition: background-color 0.3s ease, border-color 0.3s ease; }
-  .button:active { transform: scale(0.98); }
+  .button:active, .star-link:active { transform: scale(0.98); }
+
+  .js .star .sparks { transform-origin: center; }
+  .js .star-link:is(:hover, :focus-visible, :active) .star { animation: light-star 0.5s var(--ease); }
+  .js .star-link:is(:hover, :focus-visible, :active) .sparks { animation: scatter 0.5s ease-out; }
+  @keyframes light-star {
+    0% { transform: scale(0.8) rotate(-20deg); }
+    45% { transform: scale(1.2) rotate(10deg); }
+    100% { transform: none; }
+  }
+  @keyframes scatter {
+    0% { opacity: 0; transform: scale(0.6); }
+    30% { opacity: 1; }
+    100% { opacity: 0; transform: scale(1.25); }
+  }
 
   .js .reveal { opacity: 0; transform: translateY(24px); transition: opacity 0.8s var(--ease), transform 0.8s var(--ease); }
   .js .reveal.shown { opacity: 1; transform: none; }
@@ -382,8 +410,17 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
   .bar nav { gap: 18px; }
 }
 
+@media (max-width: 540px) {
+  .bar .star-link span span { display: none; }
+}
+
 @media (max-width: 480px) {
   :root { --gutter: 20px; }
   .bar nav a[href$="#features"] { display: none; }
   .lamp { --halo: 560px; }
+}
+
+@media (max-width: 380px) {
+  .bar .star-link span { display: none; }
+  .bar .star-link { padding: 0 9px; }
 }
