@@ -1,26 +1,50 @@
-# Flare
+<p align="center">
+  <img src="site/images/icon.png" width="96" height="96" alt="">
+</p>
 
-Flare is a menu bar app for developers on macOS. It tells you which known vulnerabilities affect the tools on your Mac, the dependencies in your code and your Docker images, how urgent each one is, and what to do.
+<h1 align="center">Flare</h1>
 
-- On the Mac: macOS, the apps, Homebrew packages, language runtimes, and the extensions of browsers, VS Code and Cursor.
-- In your code: the lock files in the folders that you choose. Flare reads npm, Yarn and pnpm lock files, Python requirements files, Poetry, uv and Pipfile locks, and Go modules. For Go, it also checks if your code calls the vulnerable function.
-- In Docker: the images that you use, and the base images of your Dockerfiles.
+<p align="center">
+  <strong>Find vulnerabilities in your apps, code and Docker images. See what to fix first.</strong><br>
+  Flare runs in your Mac’s menu bar and checks for known flaws locally.
+</p>
 
-Each finding comes with an urgency and the steps or the command to fix it. A flaw that attackers already use is more urgent, and so is one in a tool that other machines can reach over the network. Flare never runs a fix itself.
+<p align="center">
+  <strong><a href="https://downloads.flarescan.dev/Flare.dmg">Download for macOS</a></strong> ·
+  <a href="https://flarescan.dev">Website</a> ·
+  <a href="#privacy">Privacy</a> ·
+  <a href="#use-flare-with-an-agent-mcp">Agent setup</a> ·
+  <a href="#build-from-source">Build from source</a>
+  <br>
+  macOS 15 or later · Apple silicon · <a href="LICENSE">MIT license</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="site/images/update.png">
+    <img src="site/images/panel.png" width="780" alt="Flare recommends updating Example Browser first because attackers already use a flaw it fixes. The panel shows the update steps and the three flaws the update fixes.">
+  </picture>
+</p>
+
+## What Flare checks
+
+- **Your Mac.** macOS, apps, Homebrew packages, language runtimes and extensions for browsers, VS Code and Cursor.
+- **Your code.** Flare checks dependencies in the folders you choose. It reads npm, Yarn and pnpm lock files, Python requirements files, Poetry, uv and Pipfile locks, and Go modules. For Go, it also checks whether your code calls the vulnerable function.
+- **Your Docker images.** Flare checks the images you use and the base images in your Dockerfiles.
+
+Flare gives higher priority to flaws that attackers already use and to tools that other machines can reach over the network. Select an update to see what it fixes and how to apply it. Flare never runs a fix itself. After you make a change, choose **Check again** to verify it.
 
 ## Install
 
-Flare needs macOS 15 or later on Apple silicon.
+The release is signed with a Developer ID and notarized by Apple.
 
-The simplest way is the release from the homepage. It is signed with a Developer ID and notarized by Apple, so macOS opens it with no warning.
-
-1. Go to [flarescan.dev](https://flarescan.dev) and download `Flare.dmg`.
+1. [Download Flare.dmg](https://downloads.flarescan.dev/Flare.dmg).
 2. Open it and drag Flare to the Applications folder.
 3. Open Flare from Applications.
 
 Flare checks for a new version every hour and tells you when one is ready. You can also check in Settings, About.
 
-To build the app yourself instead, see "Build from source" below. A build of your own does not update itself.
+You can also [build from source](#build-from-source). A build of your own does not update itself.
 
 ## Get started
 
@@ -28,25 +52,29 @@ At the first launch, a welcome window opens while the first scan runs. In it you
 
 After that, Flare lives in the menu bar. Click its icon to open the panel: the list of updates is on the left, and the fix of the selected update is on the right. The "…" menu of the panel has Settings (⌘,), the status of Flare, and "Keep open in a window".
 
+## Privacy
+
+**Flare checks for matches on your Mac.** It downloads a signed feed of vulnerability data. It sends no names or versions of your apps, tools or packages. The feed host can see which parts of the feed an IP address downloaded.
+
 ## Use Flare with an agent (MCP)
 
-Flare has an MCP server, so a local agent can read your findings and fix them. Turn on agent access in Settings, Agent Access. The app asks you before it turns access on, and the tab shows the setup for Claude Code, Claude Desktop, Cursor, Codex and the ChatGPT desktop app.
+If you enable agent access, a local coding agent can read your findings through Flare’s MCP server and help you apply fixes. Open **Settings → Agent Access** and confirm that you want to allow access. Choose Claude Code, Claude Desktop, Cursor, Codex or the ChatGPT desktop app to see the setup steps.
 
-For Claude Code you can add the server by hand:
+<p align="center">
+  <img src="site/images/agent.png" width="476" alt="Agent Access settings with Claude Code selected and a setup command ready to copy.">
+</p>
+
+**Claude Code.** Add the server by hand:
 
 ```sh
 claude mcp add --scope user flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp
 ```
 
-Or install the Claude plugin in `claude-plugin/` (Claude Code and Cowork on the Mac). It starts the same engine through a small launcher. Chat on claude.ai does not run that local server.
+Or install the [Claude plugin](claude-plugin/) for Claude Code and Cowork on the Mac. It starts the same engine through a small launcher. Chat on claude.ai does not run that local server.
 
-For Claude Desktop, click "Connect to Claude Desktop" in the same tab. It installs the Flare Desktop Extension. If `~/Library/Application Support/Claude/claude_desktop_config.json` already has a `flare` entry under `mcpServers`, remove it first, or Claude Desktop runs two Flare servers. Without the extension, that entry is the other way to connect: the command `/Applications/Flare.app/Contents/MacOS/flare-engine` with the argument `mcp`.
+**Claude Desktop.** Click **Connect to Claude Desktop** in the same tab. It installs the Flare Desktop Extension. If `~/Library/Application Support/Claude/claude_desktop_config.json` already has a `flare` entry under `mcpServers`, remove it first, or Claude Desktop runs two Flare servers. Without the extension, that entry is the other way to connect: the command `/Applications/Flare.app/Contents/MacOS/flare-engine` with the argument `mcp`.
 
 In a terminal, `/Applications/Flare.app/Contents/MacOS/flare-engine agent setup` prints the setup lines for each agent. Point an agent at the app in `/Applications`, not at `build/Flare.app`, which `make clean` removes.
-
-## Privacy
-
-Flare downloads a signed feed of vulnerability data and does the matching on your Mac. It sends no names or versions of your apps, tools or packages. It downloads only the parts of the feed that it needs, so the feed host can see which parts an IP address downloaded.
 
 ## For developers
 
@@ -120,10 +148,12 @@ To publish every hour, run the pipeline in Docker or as a launchd job, never bot
 make check   # Go vet and race tests, Swift tests and the docs check
 ```
 
-`AGENTS.md` is the map of the repo and its rules, and each folder has its own `AGENTS.md` with the details. `docs/DESIGN.md` holds the design principles and the product decisions. `CONTRIBUTING.md` says how to help, and `SECURITY.md` says how to report a vulnerability.
-
-The maintainer makes the releases (`docs/RELEASES.md`).
+- [Contribute to Flare](CONTRIBUTING.md)
+- [Report a vulnerability privately](SECURITY.md)
+- [Find your way around the repo](AGENTS.md)
+- [Read the design principles](docs/DESIGN.md)
+- [See how the maintainer makes a release](docs/RELEASES.md)
 
 ## License
 
-Flare is under the MIT License (`LICENSE`). The data of the feed keeps the license of each source.
+Flare is under the [MIT License](LICENSE). The data of the feed keeps the [license of each source](internal/publish/NOTICE.md).
