@@ -41,7 +41,7 @@ const SiteTopBar = `<header class="bar">
 // scripts/site_test.go ties the two pages together.
 const (
 	shareImageURL = "https://flarescan.dev/images/share.png"
-	shareImageAlt = "Flare, a menu bar app that shows which security flaws affect your Mac, with its list of urgent updates. A note says that it runs on your Mac and that your list stays on it."
+	shareImageAlt = "Flare checks your apps, code and Docker images for vulnerabilities on your Mac. Its list of urgent updates shows what to fix first."
 )
 
 // The sources page is served at /sources: Cloudflare Pages redirects
@@ -215,8 +215,8 @@ func NoticePage(md []byte) ([]byte, error) {
 <meta property="og:description" content="` + sourcesDescription + `">
 <meta property="og:url" content="` + sourcesURL + `">
 <meta property="og:image" content="` + shareImageURL + `">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="` + shareImageAlt + `">
 <meta property="og:locale" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
