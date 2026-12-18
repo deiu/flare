@@ -1,7 +1,7 @@
 // The one script of the site. It loads in the head with no defer, so the
 // page is marked as scripted before the first paint: the style sheet may then
 // hide the parts that fade in, and they never show, hide and show again.
-// Each part shows once when it scrolls into view. The demo loads on play.
+// Each part shows once when it scrolls into view.
 var root = document.documentElement;
 // A page that just loaded is at its top and shows the large download button.
 // These two marks are set here for the same reason as `js`: the bar must not
@@ -15,6 +15,13 @@ function setupDemoControls(demo) {
   // A cached page may still have only the native player.
   if (!toggle || !fullscreen) { return; }
 
+  // If a browser rejects an explicit tap, give it back its own controls.
+  function useNativeControls() {
+    toggle.hidden = true;
+    fullscreen.hidden = true;
+    demo.controls = true;
+  }
+
   // Scrolling out of view and browser playback policies can also pause the demo.
   function syncPlayback() {
     var action = demo.ended ? 'Replay' : demo.paused ? 'Play' : 'Pause';
@@ -26,7 +33,7 @@ function setupDemoControls(demo) {
   });
   toggle.addEventListener('click', function () {
     if (demo.paused || demo.ended) {
-      demo.play().catch(syncPlayback);
+      demo.play().catch(useNativeControls);
     } else {
       demo.pause();
     }
@@ -37,15 +44,22 @@ function setupDemoControls(demo) {
   if (document.fullscreenEnabled && frame.requestFullscreen) {
     fullscreen.addEventListener('click', function () {
       var change = document.fullscreenElement === frame ? document.exitFullscreen() : frame.requestFullscreen();
-      change.catch(function () { fullscreen.hidden = true; });
+      change.catch(useNativeControls);
     });
     document.addEventListener('fullscreenchange', function () {
       fullscreen.setAttribute('aria-label', document.fullscreenElement === frame ? 'Exit fullscreen' : 'Enter fullscreen');
     });
     fullscreen.hidden = false;
   } else if (demo.webkitEnterFullscreen) {
-    fullscreen.addEventListener('click', function () { demo.webkitEnterFullscreen(); });
-    fullscreen.hidden = false;
+    // Safari cannot enter video fullscreen until it knows the track dimensions.
+    fullscreen.addEventListener('click', function () {
+      try { demo.webkitEnterFullscreen(); } catch (error) { useNativeControls(); }
+    });
+    if (demo.readyState >= 1) {
+      fullscreen.hidden = false;
+    } else {
+      demo.addEventListener('loadedmetadata', function () { fullscreen.hidden = demo.controls; });
+    }
   }
   syncPlayback();
   toggle.hidden = false;
@@ -79,21 +93,25 @@ document.addEventListener('DOMContentLoaded', function () {
   // Start only once, so scrolling never overrides Pause or replays the demo.
   var demo = document.querySelector('.spot video');
   if (demo) {
+    demo.muted = true;
+    demo.playsInline = true;
     setupDemoControls(demo);
     var canAutoplay = true;
+    // A phone in landscape may never show half of the portrait video.
+    var startAt = 0.25;
     demo.addEventListener('play', function () { canAutoplay = false; });
     var player = new IntersectionObserver(function (entries) {
       entries.forEach(function (entry) {
         if (!entry.isIntersecting) {
-          if (!demo.paused) { demo.pause(); }
-        } else if (canAutoplay && entry.intersectionRatio >= 0.5 &&
+          if (!demo.paused && !demo.webkitDisplayingFullscreen) { demo.pause(); }
+        } else if (canAutoplay && entry.intersectionRatio >= startAt &&
                    window.matchMedia('(prefers-reduced-motion: no-preference)').matches &&
                    !(navigator.connection && navigator.connection.saveData)) {
           canAutoplay = false;
           demo.play().catch(function () {});
         }
       });
-    }, { threshold: [0, 0.5], rootMargin: '-56px 0px 0px 0px' });
+    }, { threshold: [0, startAt], rootMargin: '-56px 0px 0px 0px' });
     player.observe(demo);
   }
 

@@ -253,11 +253,11 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
    is the ember of the icon (owner, 2026-11-18), and its middle is weaker
    than the light of the icon, so the icon stays the main light of the page. The parts clip
    the light at their sides, so that the page never gets wider; a clip makes
-   no scroll box, so the words still stay in view. Keep the light behind
-   the other parts, but inside this section so the player gets clicks. */
+   no scroll box, so the words still stay in view. Only the glow belongs
+   behind the wrapper. A negative stacking level on the whole feature
+   lets the wrapper take clicks meant for the video. */
 .features { overflow-x: clip; isolation: isolate; }
 .feature.spot, .feature.spot + .feature { margin-top: calc(var(--row) * 1.5); }
-.feature.spot { position: relative; z-index: -1; }
 .feature.spot p { color: var(--soft); }
 .feature.spot .shot { width: min(100%, 476px); }
 .feature.spot video { display: block; width: 100%; height: auto; border-radius: inherit; }
@@ -309,7 +309,7 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
 /* The top edge of the picture catches the light, as the panel of the
    hero catches the light of the icon. */
 .feature.spot .shot::before {
-  content: ""; position: absolute; z-index: 1; top: 0; left: 12%; right: 12%; height: 1px;
+  content: ""; position: absolute; z-index: 1; pointer-events: none; top: 0; left: 12%; right: 12%; height: 1px;
   background: linear-gradient(90deg, transparent, var(--ember), transparent); opacity: 0.55;
 }
 @media (min-width: 880px) {

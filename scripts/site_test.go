@@ -216,7 +216,7 @@ func TestTheSiteRunsOnlyItsOwnScript(t *testing.T) {
 				}
 				continue
 			}
-			if !regexp.MustCompile(`\bsrc="motion\.js"`).MatchString(m[1]) || strings.TrimSpace(m[2]) != "" {
+			if !regexp.MustCompile(`^\s*src="motion\.js(\?v=[0-9]+)?"\s*$`).MatchString(m[1]) || strings.TrimSpace(m[2]) != "" {
 				t.Errorf("%s: a script that is not src=motion.js with no inline code", name)
 			}
 		}
