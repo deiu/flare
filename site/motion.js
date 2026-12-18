@@ -7,6 +7,51 @@ var root = document.documentElement;
 // These two marks are set here for the same reason as `js`: the bar must not
 // show solid first and clear after.
 root.classList.add('js', 'top', 'cta');
+
+function setupDemoControls(demo) {
+  var frame = demo.parentElement;
+  var toggle = frame.querySelector('.demo-toggle');
+  var fullscreen = frame.querySelector('.demo-fullscreen');
+  // A cached page may still have only the native player.
+  if (!toggle || !fullscreen) { return; }
+
+  // Scrolling out of view and browser playback policies can also pause the demo.
+  function syncPlayback() {
+    var action = demo.ended ? 'Replay' : demo.paused ? 'Play' : 'Pause';
+    toggle.dataset.state = action.toLowerCase();
+    toggle.setAttribute('aria-label', action + ' demo');
+  }
+  ['play', 'pause', 'ended'].forEach(function (event) {
+    demo.addEventListener(event, syncPlayback);
+  });
+  toggle.addEventListener('click', function () {
+    if (demo.paused || demo.ended) {
+      demo.play().catch(syncPlayback);
+    } else {
+      demo.pause();
+    }
+  });
+
+  // Keep the buttons in fullscreen where possible. Older iPhones can only
+  // open the video itself, with the system player.
+  if (document.fullscreenEnabled && frame.requestFullscreen) {
+    fullscreen.addEventListener('click', function () {
+      var change = document.fullscreenElement === frame ? document.exitFullscreen() : frame.requestFullscreen();
+      change.catch(function () { fullscreen.hidden = true; });
+    });
+    document.addEventListener('fullscreenchange', function () {
+      fullscreen.setAttribute('aria-label', document.fullscreenElement === frame ? 'Exit fullscreen' : 'Enter fullscreen');
+    });
+    fullscreen.hidden = false;
+  } else if (demo.webkitEnterFullscreen) {
+    fullscreen.addEventListener('click', function () { demo.webkitEnterFullscreen(); });
+    fullscreen.hidden = false;
+  }
+  syncPlayback();
+  toggle.hidden = false;
+  demo.controls = false;
+}
+
 document.addEventListener('DOMContentLoaded', function () {
   var parts = document.querySelectorAll('.reveal');
   var buttons = document.querySelectorAll('main .button');
@@ -32,9 +77,9 @@ document.addEventListener('DOMContentLoaded', function () {
   parts.forEach(function (p) { seen.observe(p); });
 
   // Start only once, so scrolling never overrides Pause or replays the demo.
-  // The native controls work even if the browser declines muted playback.
   var demo = document.querySelector('.spot video');
   if (demo) {
+    setupDemoControls(demo);
     var canAutoplay = true;
     demo.addEventListener('play', function () { canAutoplay = false; });
     var player = new IntersectionObserver(function (entries) {

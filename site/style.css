@@ -261,6 +261,37 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
 .feature.spot p { color: var(--soft); }
 .feature.spot .shot { width: min(100%, 476px); }
 .feature.spot video { display: block; width: 100%; height: auto; border-radius: inherit; }
+
+/* The entire video toggles playback. Keep the icons in the corners so
+   they don't cover the terminal text when someone pauses to read it. */
+.spot button {
+  position: absolute; padding: 0; border: 0; background: none;
+  color: var(--text); cursor: pointer; border-radius: inherit;
+}
+.demo-toggle { inset: 0; width: 100%; height: 100%; }
+.demo-toggle svg { position: absolute; bottom: 12px; left: 12px; }
+.demo-fullscreen { bottom: 12px; right: 12px; }
+.spot button svg {
+  display: block; width: 44px; height: 44px; padding: 10px; border-radius: 50%;
+  background: rgb(15 17 21 / 0.86); border: 1px solid rgb(255 255 255 / 0.24);
+}
+.spot button:focus-visible { outline: none; }
+.spot button:focus-visible svg { outline: 2px solid var(--accent); outline-offset: 3px; }
+.spot button:focus-visible svg, .spot button svg:hover { color: var(--ember); }
+.demo-toggle path, .demo-fullscreen .collapse { display: none; }
+.demo-toggle[data-state="play"] .play, .demo-toggle[data-state="pause"] .pause,
+.demo-toggle[data-state="replay"] .replay { display: block; }
+.demo-toggle[data-state="pause"]:not(:focus-visible) svg,
+.demo-toggle[data-state="pause"] + .demo-fullscreen:not(:focus-visible) { opacity: 0; pointer-events: none; }
+@media (hover: hover) {
+  .spot .shot:hover .demo-toggle svg, .spot .shot:hover .demo-fullscreen { opacity: 1; pointer-events: auto; }
+}
+.feature.spot .shot:fullscreen { width: 100%; max-width: none; border-radius: 0; background: black; }
+.spot .shot:fullscreen video { height: 100%; object-fit: contain; }
+.spot .shot:fullscreen::before, .spot .shot:fullscreen::after,
+.spot .shot:fullscreen .expand { display: none; }
+.spot .shot:fullscreen .collapse { display: block; }
+
 .feature.spot .shot::after {
   content: ""; position: absolute; z-index: -1; pointer-events: none;
   /* The picture covers the middle of the light, so the light is wide and
@@ -349,6 +380,8 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
    not even a color. */
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
+
+  .demo-toggle svg, .demo-fullscreen { transition: opacity 0.18s ease; }
 
   a, .faq summary::after {
     transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, text-decoration-color 0.2s ease, background-size 0.25s var(--ease), transform 0.1s ease;
