@@ -253,24 +253,21 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
    is the ember of the icon (owner, 2026-11-18), and its middle is weaker
    than the light of the icon, so the icon stays the main light of the page. The parts clip
    the light at their sides, so that the page never gets wider; a clip makes
-   no scroll box, so the words still stay in view. The part sits below the
-   parts next to it (z-index), so that the light that reaches past it goes
-   behind their words and pictures and not over them. */
-.features { overflow-x: clip; }
+   no scroll box, so the words still stay in view. Keep the light behind
+   the other parts, but inside this section so the player gets clicks. */
+.features { overflow-x: clip; isolation: isolate; }
 .feature.spot, .feature.spot + .feature { margin-top: calc(var(--row) * 1.5); }
-.feature.spot { position: relative; isolation: isolate; z-index: -1; }
+.feature.spot { position: relative; z-index: -1; }
 .feature.spot p { color: var(--soft); }
-/* Under the words, the picture starts at the left edge and is at most
-   476 px wide, so min(50%, 238px) is its middle across. 182 px above its
-   bottom is its middle at full size; a smaller picture has the light a
-   little higher, which does not show. */
-.feature.spot::before {
+.feature.spot .shot { width: min(100%, 476px); }
+.feature.spot video { display: block; width: 100%; height: auto; border-radius: inherit; }
+.feature.spot .shot::after {
   content: ""; position: absolute; z-index: -1; pointer-events: none;
   /* The picture covers the middle of the light, so the light is wide and
      still clear at the edges of the picture, about a third of the way out.
      The steps follow 0.32 × (1 − r)³: the curve reaches zero with no bend,
      so the eye sees no edge where the light ends. */
-  width: 1400px; height: 1400px; left: min(50%, 238px); bottom: 182px; transform: translate(-50%, 50%);
+  width: 1400px; height: 1400px; left: 50%; top: 50%; transform: translate(-50%, -50%);
   background: radial-gradient(closest-side,
     rgb(255 150 60 / 0.32), rgb(247 142 56 / 0.249) 8%, rgb(238 134 53 / 0.19) 16%,
     rgb(230 126 49 / 0.14) 24%, rgb(221 117 45 / 0.101) 32%, rgb(213 109 42 / 0.069) 40%,
@@ -284,11 +281,6 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
   content: ""; position: absolute; z-index: 1; top: 0; left: 12%; right: 12%; height: 1px;
   background: linear-gradient(90deg, transparent, var(--ember), transparent); opacity: 0.55;
 }
-@media (min-width: 880px) {
-  /* Next to the words, the center of the light is the middle of the rail. */
-  .feature.spot::before { left: auto; bottom: auto; right: calc(var(--rail) / 2); top: 50%; transform: translate(50%, -50%); }
-}
-
 @media (min-width: 880px) {
   /* The words stay in view while a tall picture goes by. */
   .feature .words, .privacy h2, .faq h2 { position: sticky; top: calc(var(--bar) + 40px); }

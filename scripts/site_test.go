@@ -507,7 +507,9 @@ func TestTheSiteHasNoFileThatPagesShouldNotServe(t *testing.T) {
 			return err
 		}
 		rel, _ := filepath.Rel(siteDir, p)
-		if rel == "_headers" || rel == "robots.txt" || rel == "sitemap.xml" || allowed[path.Ext(rel)] {
+		// Only the edited demo is public. A raw recording can show private paths.
+		if rel == "_headers" || rel == "robots.txt" || rel == "sitemap.xml" ||
+			filepath.ToSlash(rel) == "video/flare-claude-code.mp4" || allowed[path.Ext(rel)] {
 			return nil
 		}
 		return errors.New("site/" + rel + " would be published")

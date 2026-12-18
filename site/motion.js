@@ -1,7 +1,7 @@
 // The one script of the site. It loads in the head with no defer, so the
 // page is marked as scripted before the first paint: the style sheet may then
 // hide the parts that fade in, and they never show, hide and show again.
-// Each part shows once when it scrolls into view. It sends no request.
+// Each part shows once when it scrolls into view. The demo loads on play.
 var root = document.documentElement;
 // A page that just loaded is at its top and shows the large download button.
 // These two marks are set here for the same reason as `js`: the bar must not
@@ -30,6 +30,27 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }, { threshold: 0.12 });
   parts.forEach(function (p) { seen.observe(p); });
+
+  // Start only once, so scrolling never overrides Pause or replays the demo.
+  // The native controls work even if the browser declines muted playback.
+  var demo = document.querySelector('.spot video');
+  if (demo) {
+    var canAutoplay = true;
+    demo.addEventListener('play', function () { canAutoplay = false; });
+    var player = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) {
+          if (!demo.paused) { demo.pause(); }
+        } else if (canAutoplay && entry.intersectionRatio >= 0.5 &&
+                   window.matchMedia('(prefers-reduced-motion: no-preference)').matches &&
+                   !(navigator.connection && navigator.connection.saveData)) {
+          canAutoplay = false;
+          demo.play().catch(function () {});
+        }
+      });
+    }, { threshold: [0, 0.5], rootMargin: '-56px 0px 0px 0px' });
+    player.observe(demo);
+  }
 
   // `cta` stays while a large download button is in view. The small button
   // of the bar is quiet then, and takes the accent color when none shows, so
