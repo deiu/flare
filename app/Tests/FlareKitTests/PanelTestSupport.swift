@@ -398,9 +398,9 @@ enum RealShape: String, CaseIterable, Sendable {
             ]
         case .advisoryHomebrew:
             let main: [String: Any] = [
-                "type": "check_advisory", "title": "No fixed version of example-lib is known: check the advisory",
+                "type": "check_advisory", "title": "No upgrade target for example-lib in the data: check the advisory",
                 "steps": [
-                    "Versions up to 2.4.1 have this flaw, and the data names no version that fixes it. Look for a newer release of example-lib.",
+                    "Versions up to 2.4.1 have this flaw, and the data names no upgrade target for example-lib. Check the advisory for a newer release or another fix.",
                     Self.advisoryStep,
                 ],
             ]

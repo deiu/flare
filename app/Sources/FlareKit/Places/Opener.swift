@@ -457,12 +457,15 @@ public enum Copied {
         "'" + s.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
     }
 
+    // Align with planVersionWords (ruling R450): an empty `to` covers both a
+    // proven no-fix and an unknown upgrade target (check_advisory), so the
+    // package line makes no "(no fix)" claim and lets the step title speak.
     private static func packageWords<P: PromptPlanPackage>(_ package: P) -> String {
         if package.malicious {
             return "\(package.name) \(package.from) (malicious: remove it)"
         }
         return package.to.isEmpty
-            ? "\(package.name) \(package.from) (no fix)" : "\(package.name) \(package.from) \u{2192} \(package.to)"
+            ? "\(package.name) \(package.from)" : "\(package.name) \(package.from) \u{2192} \(package.to)"
     }
 
     /// overrideFile names the file that the override snippet of a tool goes

@@ -138,16 +138,23 @@ func buildAction(m match.Match, fix match.Fix) Action {
 	case ActionCheckAdvisory:
 		if fix.LastAffected != "" {
 			// The data names the last version with the flaw, so the person
-			// looks for a newer release; the update is not promised (R483).
-			a.Title = "No fixed version of " + name + " is known: check the advisory"
-			a.Steps = []string{
-				"Versions up to " + fix.LastAffected + " have this flaw, and the data names no version that fixes it. Look for a newer release of " + name + ".",
-				advisoryStep(m.Record),
-			}
-			break
+			// checks the advisory for a newer release or another fix; no
+			// upgrade target is promised, and the wording never claims that
+			// no fix exists anywhere (R483, R450).
+			a.Title = "No upgrade target for " + name + " in the data: check the advisory"
+			a.Steps = append(a.Steps,
+				"Versions up to "+fix.LastAffected+" have this flaw, and the data names no upgrade target for "+name+". Check the advisory for a newer release or another fix.",
+			)
+		} else {
+			a.Title = "Flare cannot tell which versions of " + name + " have this flaw: check the advisory"
 		}
-		a.Title = "Flare cannot tell which versions of " + name + " have this flaw: check the advisory"
-		a.Steps = []string{advisoryStep(m.Record)}
+		if note := AdvisoryIndirectNote(c, name); note != "" {
+			a.Steps = append(a.Steps, note)
+		}
+		if note := advisoryGoCallNote(c); note != "" {
+			a.Steps = append(a.Steps, note)
+		}
+		a.Steps = append(a.Steps, advisoryStep(m.Record))
 	case ActionBrewUpgrade:
 		a.Title = fmt.Sprintf("Upgrade %s to %s", name, fix.Version)
 		// Every name in a brew command is checked, here and in the thing
@@ -264,11 +271,11 @@ func goVersionNumber(v string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(v, "go"), "v")
 }
 
-// advisoryStep is the one step of check_advisory. It names the first proof
-// link of the record, which is the advisory that the source gave first. A
-// record with no link gets its ID, so that the step still says what to look
-// up; the step never guesses a URL, because a made-up address can lead the
-// person to a page that is not the advisory.
+// advisoryStep is the advisory link step of check_advisory. It names the
+// first proof link of the record, which is the advisory that the source gave
+// first. A record with no link gets its ID, so that the step still says what
+// to look up; the step never guesses a URL, because a made-up address can
+// lead the person to a page that is not the advisory.
 func advisoryStep(rec feed.Record) string {
 	if len(rec.Refs) > 0 {
 		return "Read the advisory at " + rec.Refs[0] + ": it says which versions have the flaw and which version fixes it."
@@ -349,6 +356,55 @@ func NoFixNote(c inventory.Component, name string) string {
 		return name + " has no fix, and " + d.Chain[0] + " brings it in: update or replace " + d.Chain[0] + ", or limit its use."
 	}
 	return name + " has no fix. Update or replace the package that brings it in, or limit its use."
+}
+
+// AdvisoryIndirectNote is the why-here step for a check_advisory package that
+// is not a direct dependency, or "" when the package is direct or not known
+// to be indirect. It names the parent when the chain holds one, and states
+// the doubt openly when Flare does not know which parent brings it in. For a
+// Go module with no chain it gives the go mod why hint as prose only (never
+// as a command), gated on module.CheckPath just like NoFixNote.
+func AdvisoryIndirectNote(c inventory.Component, name string) string {
+	d := c.Dep
+	if d == nil || !d.DirectKnown || d.Direct || c.Kind != inventory.KindPackage {
+		return ""
+	}
+	kind := "package"
+	if toolOf(c) == ToolGo {
+		kind = "module"
+	}
+	if len(d.Chain) > 0 {
+		return name + " is an indirect " + kind + " brought in by " + d.Chain[0] + ". Flare cannot tell whether " + d.Chain[0] + " has moved off it."
+	}
+	note := name + " is an indirect " + kind + ", and Flare does not know which " + kind + " brings it in."
+	if toolOf(c) == ToolGo && module.CheckPath(c.Name) == nil {
+		where := "the folder of go.mod"
+		if _, rel := lockFolder(c); rel != "" {
+			where = rel + ", the folder of go.mod"
+		}
+		note += " To see which module requires it, run go mod why -m '" + c.Name + "' in " + where + ". The command reads the module cache and can download modules."
+	}
+	return note
+}
+
+// advisoryGoCallNote says what Flare knows about whether a Go module's
+// vulnerable API is called on a check_advisory finding, or "" for any other
+// component. Doubt is said when the Go call check gave no answer, so the
+// person does not mistake a missing answer for proof either way.
+func advisoryGoCallNote(c inventory.Component) string {
+	if c.Kind != inventory.KindPackage || c.Ecosystem != "Go" || c.Dep == nil {
+		return ""
+	}
+	if c.Name == "stdlib" || c.Name == "toolchain" {
+		return ""
+	}
+	if c.Dep.GoCalled == nil {
+		return "Flare does not know whether this code calls the vulnerable API."
+	}
+	if !*c.Dep.GoCalled {
+		return "The Go call check found no call to the vulnerable API."
+	}
+	return "The Go call check found a call to the vulnerable API."
 }
 
 // hostProduct is the product ID of the app that ships the engine a component

@@ -9,10 +9,10 @@ The MCP server on stdio (`mcp.go`) with the thirteen `flare_*` tools (`tools.go`
 - Every result has the privacy note; every read result has `errors` and `complete` of the saved scan. Each tool declares a loose output schema and also gives `structuredContent`, never on an error.
 - No tool can use "Tomorrow".
 - `dropRunIn` drops, in every read answer, the "Run this in" step of an action that gives `folder`. `agentPlanWords` says "call flare_scan" in place of "press Scan now". The saved scan keeps the app's words.
-- A repo with a plan gives its plan steps in place of actions; `actions_left_out` is the count that `flare_actions` gives.
+- A repo with a plan gives its plan steps in place of actions; `actions_left_out` is the count that `flare_actions` gives. An `other` step also gives its `title`, and when it has no command (such as `check_advisory`), its `notes` and `packages` (marked `long` if they exceed `advisoryStepBudget`).
 - `flare_update` on a done update gives `done_update` and no actions; on one that is ignored or has marked findings, `not_found`.
 - `flare_findings` and the brief form give `fix_unknown`, so an empty `fix_version` is not read as no fix.
-- `flare_repo_plan` `detail` `short` (`plan_short.go`) keeps only `notify` and `top` packages, and leaves out a note only when all its `note_packages` owners are left out.
+- `flare_repo_plan` `detail` `short` (`plan_short.go`) keeps only `notify` and `top` packages (and all packages of an `other` step), and leaves out a note only when all its `note_packages` owners are left out.
 - `flare_not_checked` refuses a reason that is not in `inventory.Reasons` or in the saved scan (`bad_request`).
 - `flare_scan` gives `since_last_scan` (`scanchange.go`): counts and the updates that left, against the saved scan read before the run; none for a saved scan of another schema.
 - Every reader of the Docker group goes through `flattenRaw`.

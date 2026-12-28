@@ -1505,3 +1505,120 @@ func TestTheCooldownCommandsOfAStepReachTheAgent(t *testing.T) {
 		t.Errorf("short plan = %s, want the cooldown commands", out[0])
 	}
 }
+
+// TestAdvisoryRepoStepGivesDecisionContextInUpdateAndRepoPlan checks that a
+// check_advisory finding on a repo gives an agent enough context in both
+// flare_update and default-short flare_repo_plan to know why the package is
+// here, what Flare knows and does not know, and where to read the advisory,
+// without needing a separate flare_finding call.
+func TestAdvisoryRepoStepGivesDecisionContextInUpdateAndRepoPlan(t *testing.T) {
+	const ghsa = "https://github.com/advisories/GHSA-685w-q87j-wqw3"
+	goMod := inventory.Component{
+		Kind: inventory.KindPackage, Ecosystem: "Go", Name: "github.com/docker/distribution", Version: "2.8.3+incompatible",
+		Location: inventory.Location{Repo: "/code/flare", Path: "/code/flare/go.mod"},
+		Dep:      &inventory.DepInfo{LockFile: "go.mod", DirectKnown: true, Direct: false},
+	}
+	npmDep := inventory.Component{
+		Kind: inventory.KindPackage, Ecosystem: "npm", Name: "sub-pkg", Version: "1.2.0",
+		Location: inventory.Location{Repo: "/code/flare", Path: "/code/flare/web/package-lock.json"},
+		Dep:      &inventory.DepInfo{LockFile: "web/package-lock.json", DirectKnown: true, Direct: false, Chain: []string{"web-parent", "sub-pkg"}},
+	}
+	mkFinding := func(c inventory.Component, id, bound string) finding.Finding {
+		m := match.Match{
+			Component: c,
+			Record: feed.Record{
+				ID: id, Kind: feed.KindVuln, Summary: "Flaw in " + c.Name,
+				Severity: feed.Severity{Level: feed.SeverityMedium},
+				Refs:     []string{ghsa},
+			},
+			Affected: feed.Affected{
+				Ecosystem: c.Ecosystem, Package: c.Name,
+				Ranges: []feed.Range{{Type: "SEMVER", Events: []feed.Event{{Introduced: "0"}, {LastAffected: bound}}}},
+				Action: feed.Action{Type: finding.ActionBumpDependency},
+			},
+			Version: c.Version, Confidence: match.Certain,
+		}
+		return finding.Build([]match.Match{m}, nil, testNow)[0]
+	}
+	fs := []finding.Finding{
+		mkFinding(goMod, "CVE-2026-85747", "2.8.3+incompatible"),
+		mkFinding(npmDep, "CVE-2026-85748", "1.2.0"),
+	}
+
+	o := testOptions(t)
+	enable(t, o)
+	saveOutput(t, o, outputOf(t, fs, testNow))
+	c := startServer(t, o)
+
+	// flare_update must give title, notes and packages on each check_advisory step.
+	r := c.tool("flare_update", map[string]any{"update_id": "repo|/code/flare"})
+	if r.isError {
+		t.Fatalf("flare_update: %s", r.body["error"])
+	}
+	var upd struct {
+		Steps []planStep `json:"steps"`
+	}
+	if err := json.Unmarshal(r.body["update"], &upd); err != nil {
+		t.Fatal(err)
+	}
+	if len(upd.Steps) != 2 {
+		t.Fatalf("steps = %+v, want 2 advisory steps", upd.Steps)
+	}
+	byName := map[string]planStep{}
+	for _, st := range upd.Steps {
+		if len(st.Packages) != 1 {
+			t.Fatalf("step %+v: want 1 package", st)
+		}
+		byName[st.Packages[0].Name] = st
+	}
+	goStep := byName["github.com/docker/distribution"]
+	if !strings.Contains(goStep.Title, "No upgrade target for github.com/docker/distribution in the data") {
+		t.Errorf("go step title = %q", goStep.Title)
+	}
+	goPkg := goStep.Packages[0]
+	if goPkg.From != "2.8.3+incompatible" || !goPkg.FixUnknown || goPkg.LastAffected != "2.8.3+incompatible" || goPkg.AdvisoryURL != ghsa {
+		t.Errorf("go step package = %+v", goPkg)
+	}
+	if notes := strings.Join(goStep.Notes, "\n"); !strings.Contains(notes, "does not know which module brings it in") || !strings.Contains(notes, ghsa) {
+		t.Errorf("go step notes = %q", goStep.Notes)
+	}
+	npmStep := byName["sub-pkg"]
+	if npmStep.Packages[0].Via != "web-parent" || npmStep.Packages[0].AdvisoryURL != ghsa {
+		t.Errorf("npm step package = %+v, want via web-parent and advisory_url", npmStep.Packages[0])
+	}
+
+	// Default short flare_repo_plan must keep list-tier other-step packages and advisory fields.
+	pr := c.tool("flare_repo_plan", map[string]any{"update_id": "repo|/code/flare"})
+	if pr.isError {
+		t.Fatalf("flare_repo_plan: %s", pr.body["error"])
+	}
+	var folders []things.PlanFolder
+	if err := json.Unmarshal(pr.body["plan"], &folders); err != nil {
+		t.Fatal(err)
+	}
+	foundGo := false
+	for _, folder := range folders {
+		for _, st := range folder.Steps {
+			for _, p := range st.Packages {
+				if p.Name == "github.com/docker/distribution" && p.FixUnknown && p.LastAffected == "2.8.3+incompatible" && p.AdvisoryURL == ghsa {
+					foundGo = true
+				}
+			}
+		}
+	}
+	if !foundGo {
+		t.Errorf("short flare_repo_plan lost list-tier check_advisory package: %+v", folders)
+	}
+
+	// An oversized command-less other step marks Long and omits Notes/Packages so flare_update stays within budget.
+	huge := things.PlanStep{
+		Kind:     things.StepOther,
+		Title:    "No upgrade target for big in the data: check the advisory",
+		Notes:    []string{strings.Repeat("x", advisoryStepBudget+10)},
+		Packages: []things.PlanPackage{{Name: "big", From: "1.0.0", FixUnknown: true}},
+	}
+	got, _ := planSteps([]things.PlanFolder{{Folder: "/code/big", Steps: []things.PlanStep{huge}}})
+	if !got[0].Long || got[0].Title != huge.Title || len(got[0].Notes) != 0 || len(got[0].Packages) != 0 {
+		t.Errorf("oversized advisory step = %+v, want Long with title kept and notes/packages omitted", got[0])
+	}
+}

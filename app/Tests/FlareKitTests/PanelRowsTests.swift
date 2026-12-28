@@ -665,7 +665,7 @@ private let fixRows: [FixRow] = [
         title: "Flare cannot tell which versions of Example Browser have this flaw: check the advisory", steps: 1)),
     FixRow("the Homebrew group with an advisory to read and two other fixes", RealShape.advisoryHomebrew.fields,
         FixWant(
-            title: "No fixed version of example-lib is known: check the advisory", steps: 2,
+            title: "No upgrade target for example-lib in the data: check the advisory", steps: 2,
             others: ["Upgrade Homebrew packages", "Update example-a to 3.5.10"], otherCommands: [1, 1],
             neverRuns: true)),
     FixRow("a runtime whose title lacks its name has no fix title", RealShape.runtimeLead.fields, FixWant(
@@ -683,7 +683,7 @@ private let fixRows: [FixRow] = [
     ], FixWant(steps: 1)),
     FixRow("a Docker entry with an advisory to read keeps no fix title", [
         "kind": "docker_entry", "name": "worker:1", "place": "code",
-        "action": ["type": "check_advisory", "title": "No fixed version of example-lib is known: check the advisory",
+        "action": ["type": "check_advisory", "title": "No upgrade target for example-lib in the data: check the advisory",
                    "steps": ["Read it."]],
     ], FixWant(steps: 1)),
 ]
@@ -1586,7 +1586,7 @@ private func dockerEntry(_ fields: [String: Any] = [:]) throws -> Thing {
         ], PaneHeaderWords(title: "Read the advisory", subtitle: nil)),
         ("a repo is its name", [
             "kind": "repo", "name": "web", "place": "code", "location": "/Users/example/dev/web",
-            "action": ["type": "check_advisory", "title": "No fixed version of example-lib is known: check the advisory"],
+            "action": ["type": "check_advisory", "title": "No upgrade target for example-lib in the data: check the advisory"],
         ], PaneHeaderWords(title: "web", subtitle: "/Users/example/dev/web")),
         ("a Docker entry keeps its name in front", [
             "kind": "docker_entry", "name": "worker:1", "place": "code", "location": "/Users/example/dev/app",

@@ -593,10 +593,15 @@ public struct Flaw: Decodable, Sendable, Identifiable {
     /// True when Flare is not sure that the flaw applies to this thing; the
     /// engine leaves it out when it is sure.
     public let notSure: Bool
+    /// True when the upgrade target is unknown in the data (check_advisory):
+    /// `fixed` is empty in that case too, and the app must not call it "no
+    /// fix yet" (ruling R450).
+    public let fixUnknown: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, title, level, exploited, likely, fixed, url, malicious
         case notSure = "not_sure"
+        case fixUnknown = "fix_unknown"
         case attackURL = "attack_url"
         case fixedIn = "fixed_in"
     }
@@ -616,6 +621,7 @@ public struct Flaw: Decodable, Sendable, Identifiable {
         fixedIn = try c.decodeIfPresent(String.self, forKey: .fixedIn) ?? ""
         malicious = try c.decodeIfPresent(Bool.self, forKey: .malicious) ?? false
         notSure = try c.decodeIfPresent(Bool.self, forKey: .notSure) ?? false
+        fixUnknown = try c.decodeIfPresent(Bool.self, forKey: .fixUnknown) ?? false
     }
 }
 

@@ -139,9 +139,9 @@ func theChipsCountOnlyWhatIsUrgent(
 }
 
 /// flaw makes a flaw with the fields that the fixed words read.
-private func flaw(fixed: String, fixedIn: String = "", malicious: Bool = false) throws -> Flaw {
+private func flaw(fixed: String, fixedIn: String = "", malicious: Bool = false, fixUnknown: Bool = false) throws -> Flaw {
     let json = """
-        {"id": "CVE-1", "title": "x", "fixed": "\(fixed)", "fixed_in": "\(fixedIn)", "malicious": \(malicious)}
+        {"id": "CVE-1", "title": "x", "fixed": "\(fixed)", "fixed_in": "\(fixedIn)", "malicious": \(malicious), "fix_unknown": \(fixUnknown)}
         """
     return try JSONDecoder().decode(Flaw.self, from: Data(json.utf8))
 }
@@ -152,26 +152,30 @@ private func flaw(fixed: String, fixedIn: String = "", malicious: Bool = false) 
 // 12.0". An engine flaw of a host browser names no fix in its row, because
 // the note above the rows names the browser's version and the same long
 // version on every row was noise. A flaw with no fix still says so, because
-// the title promises a fix for the others, and a malicious package says to
-// remove it, as its action does. The tooltip keeps the fix of every flaw.
-private let fixedRows: [(String, String, String, String, Bool, String?, String)] = [
-    ("the version of the title", "Update Example Editor to 3.0.0", "3.0.0", "", false, nil, "fixed in 3.0.0"),
-    ("an older fix", "Update Example Editor to 3.0.0", "2.9.4", "", false, "fixed in 2.9.4", "fixed in 2.9.4"),
-    ("the start of a longer version", "Update Example Notes to 2.0.1", "2.0", "", false, "fixed in 2.0", "fixed in 2.0"),
-    ("the end of a longer version", "Update Example Notes to 12.0", "2.0", "", false, "fixed in 2.0", "fixed in 2.0"),
-    ("a version with a v", "Update node to v20.11.1", "20.11.1", "", false, nil, "fixed in 20.11.1"),
-    ("a Chromium engine flaw", "Check Example Browser for an update", "157.0.8103.38", "Chrome", false, nil,
+// the title promises a fix for the others, a flaw with an unknown fix sends
+// the person to the advisory instead of saying "no fix yet" (R450), and a
+// malicious package says to remove it, as its action does. The tooltip keeps
+// the fix of every flaw.
+private let fixedRows: [(String, String, String, String, Bool, Bool, String?, String)] = [
+    ("the version of the title", "Update Example Editor to 3.0.0", "3.0.0", "", false, false, nil, "fixed in 3.0.0"),
+    ("an older fix", "Update Example Editor to 3.0.0", "2.9.4", "", false, false, "fixed in 2.9.4", "fixed in 2.9.4"),
+    ("the start of a longer version", "Update Example Notes to 2.0.1", "2.0", "", false, false, "fixed in 2.0", "fixed in 2.0"),
+    ("the end of a longer version", "Update Example Notes to 12.0", "2.0", "", false, false, "fixed in 2.0", "fixed in 2.0"),
+    ("a version with a v", "Update node to v20.11.1", "20.11.1", "", false, false, nil, "fixed in 20.11.1"),
+    ("a Chromium engine flaw", "Check Example Browser for an update", "157.0.8103.38", "Chrome", false, false, nil,
      "fixed in Chrome 157.0.8103.38"),
-    ("an engine flaw with no fix", "Check Example Browser for an update", "", "Chrome", false, nil, "no fix yet"),
-    ("no fix", "Update Example Editor to 3.0.0", "", "", false, "no fix yet", "no fix yet"),
-    ("a malicious package", "Remove evil-pkg", "", "", true, "remove this package", "remove this package"),
+    ("an engine flaw with no fix", "Check Example Browser for an update", "", "Chrome", false, false, nil, "no fix yet"),
+    ("an engine flaw with an unknown fix", "Check Example Browser for an update", "", "Chrome", false, true, nil, "check advisory"),
+    ("no fix", "Update Example Editor to 3.0.0", "", "", false, false, "no fix yet", "no fix yet"),
+    ("an unknown fix", "No upgrade target for example in the data: check the advisory", "", "", false, true, "check advisory", "check advisory"),
+    ("a malicious package", "Remove evil-pkg", "", "", true, false, "remove this package", "remove this package"),
 ]
 
 @Test(arguments: fixedRows)
 func aFlawShowsItsFixedVersionOnlyWhenItDiffers(
-    name: String, title: String, fixed: String, fixedIn: String, malicious: Bool, row: String?, tooltip: String
+    name: String, title: String, fixed: String, fixedIn: String, malicious: Bool, fixUnknown: Bool, row: String?, tooltip: String
 ) throws {
-    let f = try flaw(fixed: fixed, fixedIn: fixedIn, malicious: malicious)
+    let f = try flaw(fixed: fixed, fixedIn: fixedIn, malicious: malicious, fixUnknown: fixUnknown)
     #expect(flawFixedWords(f, thing: try thing(title: title)) == row, "\(name)")
     #expect(flawFixWords(f) == tooltip, "\(name)")
 }

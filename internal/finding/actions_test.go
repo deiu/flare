@@ -930,3 +930,117 @@ func TestAFixThatIsADateOfAnotherLineLeavesTheFixUnknown(t *testing.T) {
 		t.Errorf("fix = %+v, want an unknown fix, not a proven no fix", fix)
 	}
 }
+
+// TestCheckAdvisoryExplainsWhyAnIndirectPackageIsPresentAndWhatFlareKnows
+// checks that a check_advisory finding on a code package says why an indirect
+// package is in the project (naming the parent when known, admitting doubt
+// when the chain is empty), keeps go mod why out of Action.Command and gated
+// on module.CheckPath, and reports what the Go call check knows.
+func TestCheckAdvisoryExplainsWhyAnIndirectPackageIsPresentAndWhatFlareKnows(t *testing.T) {
+	const advisoryURL = "https://github.com/advisories/GHSA-685w-q87j-wqw3"
+	goFalse := false
+	goTrue := true
+
+	mkMatch := func(c inventory.Component, bound string) match.Match {
+		m := match.Match{
+			Component: c,
+			Record:    feed.Record{ID: "GHSA-685w-q87j-wqw3", Aliases: []string{"CVE-2026-85747"}, Kind: feed.KindVuln, Refs: []string{advisoryURL}},
+			Affected:  feed.Affected{Ecosystem: c.Ecosystem, Package: c.Name, Action: feed.Action{Type: ActionBumpDependency}},
+			Version:   c.Version, Confidence: match.Certain,
+		}
+		if bound != "" {
+			m.Affected.Ranges = []feed.Range{{Type: "SEMVER", Events: []feed.Event{{Introduced: "0"}, {LastAffected: bound}}}}
+		} else {
+			m.Reasons, m.Confidence = []string{match.HintNoVersionRange}, match.NotSure
+		}
+		return m
+	}
+
+	t.Run("indirect Go module without chain admits doubt and gives prose go mod why", func(t *testing.T) {
+		c := inventory.Component{
+			Kind: inventory.KindPackage, Ecosystem: "Go", Name: "github.com/docker/distribution", Version: "2.8.3+incompatible",
+			Location: inventory.Location{Repo: "/code/flare"},
+			Dep:      &inventory.DepInfo{LockFile: "go.mod", DirectKnown: true, Direct: false},
+		}
+		a := Build([]match.Match{mkMatch(c, "2.8.3+incompatible")}, nil, now)[0].Action
+		if a.Type != ActionCheckAdvisory || a.Command != "" {
+			t.Fatalf("action = %+v, want check_advisory with no command", a)
+		}
+		steps := strings.Join(a.Steps, "\n")
+		for _, want := range []string{
+			"2.8.3+incompatible",
+			"does not know which module brings it in",
+			"go mod why -m 'github.com/docker/distribution'",
+			"does not know whether this code calls the vulnerable API",
+			advisoryURL,
+		} {
+			if !strings.Contains(steps, want) {
+				t.Errorf("steps missing %q:\n%s", want, steps)
+			}
+		}
+	})
+
+	t.Run("indirect Go module with unsafe path omits go mod why", func(t *testing.T) {
+		c := inventory.Component{
+			Kind: inventory.KindPackage, Ecosystem: "Go", Name: "bad'module;rm", Version: "1.0.0",
+			Location: inventory.Location{Repo: "/code/flare"},
+			Dep:      &inventory.DepInfo{LockFile: "sub/go.mod", DirectKnown: true, Direct: false, GoCalled: &goFalse},
+		}
+		a := Build([]match.Match{mkMatch(c, "1.0.0")}, nil, now)[0].Action
+		steps := strings.Join(a.Steps, "\n")
+		if strings.Contains(steps, "go mod why") {
+			t.Errorf("unsafe module path got go mod why:\n%s", steps)
+		}
+		if !strings.Contains(steps, "does not know which module brings it in") {
+			t.Errorf("expected indirect doubt step:\n%s", steps)
+		}
+		if !strings.Contains(steps, "found no call to the vulnerable API") {
+			t.Errorf("expected go_called=false step:\n%s", steps)
+		}
+	})
+
+	t.Run("indirect package with known parent names it", func(t *testing.T) {
+		c := inventory.Component{
+			Kind: inventory.KindPackage, Ecosystem: "npm", Name: "sub-pkg", Version: "1.2.0",
+			Location: inventory.Location{Repo: "/code/app"},
+			Dep:      &inventory.DepInfo{LockFile: "package-lock.json", DirectKnown: true, Direct: false, Chain: []string{"top-parent", "sub-pkg"}},
+		}
+		a := Build([]match.Match{mkMatch(c, "")}, nil, now)[0].Action
+		steps := strings.Join(a.Steps, "\n")
+		if !strings.Contains(steps, "brought in by top-parent") {
+			t.Errorf("steps missing parent name:\n%s", steps)
+		}
+		if strings.Contains(steps, "vulnerable API") {
+			t.Errorf("non-Go package should not get Go call note:\n%s", steps)
+		}
+	})
+
+	t.Run("indirect npm package with empty chain admits doubt", func(t *testing.T) {
+		c := inventory.Component{
+			Kind: inventory.KindPackage, Ecosystem: "npm", Name: "sub-pkg", Version: "1.2.0",
+			Location: inventory.Location{Repo: "/code/app"},
+			Dep:      &inventory.DepInfo{LockFile: "package-lock.json", DirectKnown: true, Direct: false},
+		}
+		a := Build([]match.Match{mkMatch(c, "1.2.0")}, nil, now)[0].Action
+		steps := strings.Join(a.Steps, "\n")
+		if !strings.Contains(steps, "does not know which package brings it in") {
+			t.Errorf("steps missing indirect doubt:\n%s", steps)
+		}
+	})
+
+	t.Run("direct Go module gets no indirect note and reports call check true", func(t *testing.T) {
+		c := inventory.Component{
+			Kind: inventory.KindPackage, Ecosystem: "Go", Name: "example.com/direct", Version: "1.0.0",
+			Location: inventory.Location{Repo: "/code/flare"},
+			Dep:      &inventory.DepInfo{LockFile: "go.mod", DirectKnown: true, Direct: true, GoCalled: &goTrue},
+		}
+		a := Build([]match.Match{mkMatch(c, "1.0.0")}, nil, now)[0].Action
+		steps := strings.Join(a.Steps, "\n")
+		if strings.Contains(steps, "indirect") {
+			t.Errorf("direct module got indirect step:\n%s", steps)
+		}
+		if !strings.Contains(steps, "found a call to the vulnerable API") {
+			t.Errorf("expected go_called=true step:\n%s", steps)
+		}
+	})
+}

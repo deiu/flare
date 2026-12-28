@@ -252,11 +252,16 @@ func flawFixedWords(_ flaw: Flaw, thing: Thing) -> String? {
 /// flawFixWords gives the fix of a flaw in words, whatever the title says:
 /// the tooltip of a row has them whole, also where the row leaves them out.
 /// A malicious package has no fixed version and the fix is to remove it, so
-/// "no fix yet" would contradict the action of the thing. An engine flaw of
-/// a host browser names the browser whose version it is.
+/// "no fix yet" would contradict the action of the thing. A flaw whose fix is
+/// unknown (check_advisory) also leaves `fixed` empty, and must never read as
+/// "no fix yet" (ruling R450). An engine flaw of a host browser names the
+/// browser whose version it is.
 func flawFixWords(_ flaw: Flaw) -> String {
     if flaw.malicious {
         return "remove this package"
+    }
+    if flaw.fixUnknown {
+        return "check advisory"
     }
     if flaw.fixed.isEmpty {
         return "no fix yet"

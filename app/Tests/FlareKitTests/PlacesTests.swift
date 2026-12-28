@@ -227,13 +227,14 @@ private struct TestFolder: PromptPlanFolder {
         "If not, here is the plan:", "In /Users/test/dev/web/apps/site:", "Update the direct packages",
         "cd '/Users/test/dev/web/apps/site' && npm install 'next@14.2.30'",
         "next 14.2.3 \u{2192} 14.2.30",
-        "evil-pkg 1.0.1 (malicious: remove it)", "event-stream 3.3.6 (no fix)", "jinja2 3.1.2 \u{2192} 3.1.6",
+        "evil-pkg 1.0.1 (malicious: remove it)", "event-stream 3.3.6", "jinja2 3.1.2 \u{2192} 3.1.6",
         "Note: Rotate the secrets on this Mac",
         "Note: Change the pin of jinja2 in requirements.txt to jinja2==3.1.6.",
         "Override (package.json):\n      \"overrides\": {\n        \"ws\": \"8.17.1\"\n      }",
     ] {
         #expect(prompt.contains(part), "\(part)")
     }
+    #expect(!prompt.contains("(no fix)"), "empty `to` must not claim no fix (R450)")
     let site = try #require(prompt.range(of: "apps/site:"))
     let api = try #require(prompt.range(of: "apps/api:"))
     #expect(site.lowerBound < api.lowerBound)

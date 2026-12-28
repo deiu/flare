@@ -379,3 +379,29 @@ func TestAFlawIsNotSureOnlyWhenNoFindingOfItIsCertain(t *testing.T) {
 		t.Errorf("not_sure by flaw = %v, want %v", notSureOf, want)
 	}
 }
+
+// TestAFlawWithAnUnknownFixSetsFixUnknown checks ruling R450: an unknown fix
+// leaves Fixed empty just like a proven no-fix, so Flaw.FixUnknown tells the
+// app not to call it "no fix yet".
+func TestAFlawWithAnUnknownFixSetsFixUnknown(t *testing.T) {
+	zed := app("/Applications/Zed.app", "1")
+	unknownFix := func(f *finding.Finding) {
+		f.Fix = match.Fix{Unknown: true, LastAffected: "1.0"}
+	}
+	noFix := func(f *finding.Finding) {
+		f.Fix = match.Fix{NoFix: true}
+	}
+	got, _ := flawList([]finding.Finding{
+		fnd(zed, "CVE-2026-1", feed.SeverityMedium, unknownFix),
+		fnd(zed, "CVE-2026-2", feed.SeverityMedium, noFix),
+		fnd(zed, "CVE-2026-3", feed.SeverityMedium, fix("2.0")),
+	}, "Zed")
+	fixUnknownOf := map[string]bool{}
+	for _, f := range got {
+		fixUnknownOf[f.ID] = f.FixUnknown
+	}
+	want := map[string]bool{"CVE-2026-1": true, "CVE-2026-2": false, "CVE-2026-3": false}
+	if !maps.Equal(fixUnknownOf, want) {
+		t.Errorf("fix_unknown by flaw = %v, want %v", fixUnknownOf, want)
+	}
+}

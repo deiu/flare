@@ -858,7 +858,7 @@ func brewAction(fs []finding.Finding) (finding.Action, bool) {
 // UpgradeLeavesAnUnknownFix is the step of a Homebrew upgrade that leads a
 // thing whose most urgent finding has an unknown fix. It names no package,
 // as BrewNoCommandStep names none.
-const UpgradeLeavesAnUnknownFix = "This command does not fix every package: Flare knows no fixed version for at least one of them. Read its advisory below."
+const UpgradeLeavesAnUnknownFix = "This command does not fix every package: the data names no upgrade target for at least one of them. Read its advisory below."
 
 // hasFix reports whether an action fixes its finding by an update. A
 // malicious package is removed, remove_or_mitigate means that no fix exists,

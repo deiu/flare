@@ -18,7 +18,7 @@ const (
 )
 
 // detailNote is the sentence that tells the agent how to get the rest.
-const detailNote = `Short form: each step lists only its packages of tier notify and top, and counts the others in list_packages. A note that was written only for a package that is not listed is left out (left_out_notes counts them), and in an update, refresh or major step a note that is already on this page, in an earlier step, is not given again (repeated_notes counts them). Send detail "full" for every package and note.`
+const detailNote = `Short form: each step lists only its packages of tier notify and top (and all packages of an other step), and counts the others in list_packages. A note that was written only for a package that is not listed is left out (left_out_notes counts them), and in an update, refresh or major step a note that is already on this page, in an earlier step, is not given again (repeated_notes counts them). Send detail "full" for every package and note.`
 
 // detailParam is the input parameter of flare_repo_plan that picks the form.
 var detailParam = param{name: "detail", schema: map[string]any{"type": "string", "enum": []string{detailShort, detailFull},
@@ -76,6 +76,7 @@ func shortPlan(folders []json.RawMessage) ([]json.RawMessage, error) {
 // notes of another step (the Go version steps) are lines of an ordered
 // list, and a line that is left out breaks it.
 func shortStep(step map[string]any, given map[string]bool) {
+	kind := fmt.Sprint(step["kind"])
 	kept := map[string]bool{}
 	if pkgs, ok := step["packages"].([]any); ok {
 		keep := []any{}
@@ -86,7 +87,9 @@ func shortStep(step map[string]any, given map[string]bool) {
 			tier, _ := pkg["tier"].(string)
 			// A package with no tier comes from a scan that did not set
 			// it: it stays, because Flare cannot say that it is not urgent.
-			if !ok || tier == "" || tier == "notify" || tier == "top" {
+			// An other step (such as check_advisory) has no command to carry
+			// its context, so its packages stay in the short form too.
+			if !ok || kind == "other" || tier == "" || tier == "notify" || tier == "top" {
 				keep = append(keep, p)
 				kept[name] = true
 				continue
@@ -106,7 +109,7 @@ func shortStep(step map[string]any, given map[string]bool) {
 	// The owners are only for this cut; the short form does not give them,
 	// because they would have to be cut with the notes.
 	delete(step, "note_packages")
-	repeatable := slices.Contains([]string{"update", "refresh", "major"}, fmt.Sprint(step["kind"]))
+	repeatable := slices.Contains([]string{"update", "refresh", "major"}, kind)
 	keepNotes := []any{}
 	left, repeated := 0, 0
 	for i, n := range notes {

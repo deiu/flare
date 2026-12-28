@@ -166,6 +166,13 @@ type PlanPackage struct {
 	// ReleaseURL is the version list of a package that moves to a new major,
 	// so the person can read what changed.
 	ReleaseURL string `json:"release_url,omitempty"`
+	// FixUnknown is set on a check_advisory package whose upgrade target is
+	// unknown in the data, so readers never mistake an empty To for a proven
+	// no-fix (ruling R450). LastAffected is the highest last_affected bound
+	// when known, and AdvisoryURL is the first advisory link from proof.
+	FixUnknown   bool   `json:"fix_unknown,omitempty"`
+	LastAffected string `json:"last_affected,omitempty"`
+	AdvisoryURL  string `json:"advisory_url,omitempty"`
 	// Tier is the most urgent tier of the findings that this step fixes for
 	// the package: a package in two steps has one tier in each.
 	Tier string `json:"tier,omitempty"`
@@ -473,10 +480,14 @@ func above(c inventory.Component, a, b string) bool {
 	return err == nil && n > 0
 }
 
-// otherAction is the action of an other step and the fix it moves to.
+// otherAction is the action of an other step, the fix it moves to, and the
+// advisory context for check_advisory packages.
 type otherAction struct {
 	finding.Action
-	fix string
+	fix          string
+	fixUnknown   bool
+	lastAffected string
+	advisoryURL  string
 }
 
 // highestAction returns the action of the finding with the highest fix: one
@@ -498,7 +509,13 @@ func highestAction(fs []finding.Finding) otherAction {
 			best = f
 		}
 	}
-	return otherAction{Action: best.Action, fix: best.Fix.Version}
+	oa := otherAction{Action: best.Action, fix: best.Fix.Version}
+	if best.Action.Type == finding.ActionCheckAdvisory || best.Fix.Unknown {
+		oa.fixUnknown = true
+		oa.lastAffected = best.Fix.LastAffected
+		oa.advisoryURL = flawURL(best.Proof)
+	}
+	return oa
 }
 
 // prepare gives each row its step and puts the rows in the order of the
@@ -633,6 +650,11 @@ func packageOf(r *planRow) PlanPackage {
 	}
 	if r.kind == StepRemove {
 		p.To = ""
+	}
+	if r.kind == StepOther {
+		p.FixUnknown = r.action.fixUnknown
+		p.LastAffected = r.action.lastAffected
+		p.AdvisoryURL = r.action.advisoryURL
 	}
 	if d := r.c.Dep; d != nil {
 		p.Dev = d.Dev

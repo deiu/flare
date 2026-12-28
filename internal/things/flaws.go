@@ -67,6 +67,10 @@ type Flaw struct {
 	// NotSure is true when no finding of the flaw is certain, so the app can
 	// say that the match is a doubt (doubt-means-not-sure).
 	NotSure bool `json:"not_sure,omitempty"`
+	// FixUnknown is true when the flaw's fix is unknown (check_advisory):
+	// Fixed is empty in that case too, and the app must not call it "no fix
+	// yet" (ruling R450).
+	FixUnknown bool `json:"fix_unknown,omitempty"`
 }
 
 // likelyEPSS is the EPSS from which a flaw is likely to be used soon: a 10%
@@ -113,8 +117,9 @@ func flawList(fs []finding.Finding, thingName string) ([]Flaw, FlawCounts) {
 				FixedIn: fixedIn(f.Component),
 				// A vulnerability ID is one record, so the kind of the first
 				// finding is the kind of every finding of the flaw.
-				Malicious: f.Kind == finding.KindMalicious,
-				NotSure:   f.Confidence != match.Certain,
+				Malicious:  f.Kind == finding.KindMalicious,
+				NotSure:    f.Confidence != match.Certain,
+				FixUnknown: f.Fix.Unknown,
 			}}
 			byID[f.VulnID] = e
 			all = append(all, e)
