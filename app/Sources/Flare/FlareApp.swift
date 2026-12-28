@@ -714,7 +714,7 @@ final class AppModel: ObservableObject {
         // was pressed (R838, point 7).
         let agent = AgentModel(
             runner: runner, confirmer: PlaceAccessConfirmer(pane: panel.accessQuestion), engine: engine,
-            claudeDesktop: SystemClaudeDesktop())
+            claudeDesktop: SystemClaudeDesktop(), grokBuild: SystemGrokBuild())
         self.agent = agent
         // The welcome saves its folders through the same FoldersModel as the
         // Folders tab (spec 5). On `locked` it waits for the scheduler to go

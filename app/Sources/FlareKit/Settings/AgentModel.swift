@@ -140,13 +140,21 @@ public final class AgentModel: ObservableObject {
     /// install Claude Desktop while the app runs.
     @Published public private(set) var desktop = ClaudeDesktopButton.unavailable(AgentModel.noExtensionWords)
 
+    /// Whether the "Connect to Grok Build" button can open the MCP install
+    /// link. The tab reads it at each load, because the person can install
+    /// Grok Build while the app runs.
+    @Published public private(set) var grokBuild = GrokBuildButton.unavailable(AgentModel.noGrokBuildAppWords)
+
     public nonisolated static let noExtensionWords = "This build of Flare has no Claude Desktop extension."
     public nonisolated static let noDesktopWords = "Claude Desktop is not installed."
+    public nonisolated static let noGrokBuildLinkWords = "This build of Flare cannot make a Grok Build install link."
+    public nonisolated static let noGrokBuildAppWords = "Grok Build is not installed."
 
     private let runner: any SettingsRunning
     private let confirmer: any AccessConfirming
     private let engine: URL?
     private let claudeDesktop: (any ClaudeDesktopOpening)?
+    private let grokBuildOpener: (any GrokBuildOpening)?
 
     /// Makes the model. `confirmer` shows the dialog with the warning;
     /// `engine` is the engine binary, named in the terminal command of a
@@ -154,14 +162,18 @@ public final class AgentModel: ObservableObject {
     /// command and no check of the path).
     ///
     /// `claudeDesktop` opens the extension file; nil gives a button that is
-    /// off with the reason that this build has no extension.
+    /// off with the reason that this build has no extension. `grokBuild`
+    /// opens the MCP install link in Grok Build; nil gives a button that is
+    /// off with the reason that Grok Build is not installed.
     public init(
         runner: some SettingsRunning, confirmer: some AccessConfirming, engine: URL? = nil,
-        claudeDesktop: (any ClaudeDesktopOpening)? = nil
+        claudeDesktop: (any ClaudeDesktopOpening)? = nil,
+        grokBuild: (any GrokBuildOpening)? = nil
     ) {
         self.runner = runner
         self.confirmer = confirmer
         self.claudeDesktop = claudeDesktop
+        self.grokBuildOpener = grokBuild
         // On macOS 15, Bundle.url(forAuxiliaryExecutable:) gives a URL
         // relative to the MacOS folder, whose path(percentEncoded:) is only "flare-engine";
         // the terminal command needs the full path.
@@ -172,6 +184,7 @@ public final class AgentModel: ObservableObject {
     /// it each time it shows, because a terminal can turn access on or off.
     public func load() async {
         refreshDesktop()
+        refreshGrokBuild()
         if !picked {
             settingDefault = true
             choice = desktop == .ready ? .claudeDesktop : .claudeCode
@@ -250,7 +263,7 @@ public final class AgentModel: ObservableObject {
         case .claudeCode: "Run this in a terminal:"
         case .cursor: "Add this to ~/.cursor/mcp.json:"
         case .codex: "Add this to ~/.codex/config.toml:"
-        case .grokBuild: "Run this in a terminal:"
+        case .grokBuild: "Or for the Terminal UI (~/.grok/config.toml), run this in a terminal:"
         }
     }
 
@@ -277,6 +290,37 @@ public final class AgentModel: ObservableObject {
         claudeDesktop.open(file, with: app)
     }
 
+    /// grokBuildInstallLink is the `cursor://` MCP install deeplink for this
+    /// engine binary, or nil when the engine is unknown or its path cannot
+    /// be safely put into a Grok Build install link.
+    public var grokBuildInstallLink: URL? {
+        guard let engine else { return nil }
+        return GrokBuildLink.mcpInstall(enginePath: engine.path(percentEncoded: false))
+    }
+
+    /// refreshGrokBuild reads whether an install link can be built and Grok
+    /// Build is installed. The button is enabled only when both hold.
+    func refreshGrokBuild() {
+        guard grokBuildInstallLink != nil else {
+            grokBuild = .unavailable(Self.noGrokBuildLinkWords)
+            return
+        }
+        grokBuild = grokBuildOpener?.appURL() == nil ? .unavailable(Self.noGrokBuildAppWords) : .ready
+    }
+
+    /// connectGrokBuild opens the MCP install deeplink with Grok Build,
+    /// which shows its own install prompt and writes `~/.cursor/mcp.json`.
+    /// It needs no confirmation of ours: the server answers nothing until
+    /// agent access is on. It checks the link and app again, so an app
+    /// removed since the last load opens nothing.
+    public func connectGrokBuild() {
+        refreshGrokBuild()
+        guard grokBuild == .ready, let grokBuildOpener,
+            let link = grokBuildInstallLink, let app = grokBuildOpener.appURL()
+        else { return }
+        grokBuildOpener.open(link, with: app)
+    }
+
     /// chatGPTWords is the line for the ChatGPT desktop app, which reads the
     /// same file as Codex. It is nil when the engine is unknown or its path
     /// holds a control character (the rule of the setup lines).
@@ -286,12 +330,6 @@ public final class AgentModel: ObservableObject {
         guard !FoldersModel.hasControl(path) else { return nil }
         return "Or in the ChatGPT app: Settings, MCP servers, Add server, choose STDIO, command \(path), argument mcp, then restart ChatGPT."
     }
-
-    /// grokBuildWords explains the two Grok Build surfaces: `grok mcp add`
-    /// writes ~/.grok/config.toml for the Terminal UI, while the Agents Window
-    /// reads ~/.cursor/mcp.json (which the Terminal UI also reads).
-    public nonisolated static let grokBuildWords =
-        "Writes ~/.grok/config.toml for the Terminal UI. For the Agents Window, use the Cursor setup (~/.cursor/mcp.json), which both surfaces read."
 
     /// turnOn shows the dialog with the warning, and runs `agent enable
     /// --app` only when the person pressed "Turn on" there (ruling R191).

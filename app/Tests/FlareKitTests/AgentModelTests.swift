@@ -294,7 +294,7 @@ func aSetupTextWithAControlCharacterIsNotShown(name: String, engine: URL, setup:
         (.claudeCode, setup.claudeCode, "Run this in a terminal:"),
         (.cursor, setup.cursor, "Add this to ~/.cursor/mcp.json:"),
         (.codex, setup.codex, "Add this to ~/.codex/config.toml:"),
-        (.grokBuild, setup.grokBuild, "Run this in a terminal:"),
+        (.grokBuild, setup.grokBuild, "Or for the Terminal UI (~/.grok/config.toml), run this in a terminal:"),
     ]
     for (choice, text, lead) in rows {
         #expect(model.setupText(choice) == text, "\(choice)")
@@ -467,6 +467,118 @@ func theClaudeDesktopButtonNeedsTheFileAndTheApp(hasFile: Bool, hasApp: Bool, wa
     model.connectClaudeDesktop()
     #expect(desktop.opened.count == 1)
     #expect(model.desktop == .unavailable(AgentModel.noDesktopWords))
+}
+
+/// FakeGrokBuild stands in for Grok Build.app: it opens nothing and records
+/// what the model asked to open.
+@MainActor
+final class FakeGrokBuild: GrokBuildOpening {
+    var app: URL?
+    var opened: [(link: URL, app: URL)] = []
+
+    init(app: URL?) {
+        self.app = app
+    }
+
+    func appURL() -> URL? { app }
+    func open(_ link: URL, with app: URL) { opened.append((link, app)) }
+}
+
+// The Grok Build install link carries the exact engine path as a base64 JSON
+// stdio server config under `cursor://anysphere.cursor-deeplink/mcp/install`,
+// percent-encoding base64's `+`, `/` and `=`. Relative paths, paths with
+// control characters or concealed whitespace that Grok Build's own security
+// check rejects, and links over the documented byte cap produce no link.
+@Test(arguments: [
+    ("bundle path", "/Applications/Flare.app/Contents/MacOS/flare-engine", true),
+    ("path with a single space", "/Applications/My Apps/Flare.app/Contents/MacOS/flare-engine", true),
+    ("relative path", "flare-engine", false),
+    ("control character", "/Applications/x\u{1B}y/flare-engine", false),
+    ("double space", "/Applications/My  Apps/flare-engine", false),
+    ("zero-width space", "/Applications/x\u{200B}y/flare-engine", false),
+    ("overlong path", "/" + String(repeating: "a", count: GrokBuildLink.maxURLBytes), false),
+] as [(String, String, Bool)])
+func theGrokBuildInstallLinkEncodesTheEngineAndRefusesBadPaths(name: String, path: String, valid: Bool) throws {
+    let url = GrokBuildLink.mcpInstall(enginePath: path)
+    guard valid else {
+        #expect(url == nil, "\(name)")
+        return
+    }
+    let link = try #require(url, "\(name)")
+    let parts = try #require(URLComponents(url: link, resolvingAgainstBaseURL: false), "\(name)")
+    #expect(parts.scheme == "cursor", "\(name)")
+    #expect(parts.host == "anysphere.cursor-deeplink", "\(name)")
+    #expect(parts.path == "/mcp/install", "\(name)")
+    let rawQuery = try #require(parts.percentEncodedQuery, "\(name)")
+    #expect(rawQuery.hasPrefix("name=flare&config="), "\(name)")
+    let rawConfig = String(rawQuery.dropFirst("name=flare&config=".count))
+    // Base64 characters outside RFC 3986 unreserved must be percent-encoded.
+    #expect(!rawConfig.contains("+") && !rawConfig.contains("/") && !rawConfig.contains("="), "\(name)")
+    let base64 = try #require(rawConfig.removingPercentEncoding, "\(name)")
+    let data = try #require(Data(base64Encoded: base64), "\(name)")
+    struct Decoded: Decodable, Equatable {
+        let command: String
+        let args: [String]
+    }
+    let decoded = try JSONDecoder().decode(Decoded.self, from: data)
+    #expect(decoded == Decoded(command: path, args: ["mcp"]), "\(name)")
+}
+
+// Grok Build shares its bundle ID with Cursor, so only a bundle named
+// "Grok Build.app" or carrying the `grok-build` CLI shim counts as Grok Build.
+@Test(arguments: [
+    ("Grok Build.app", "/Applications/Grok Build.app", false, true),
+    ("Cursor.app without shim", "/Applications/Cursor.app", false, false),
+    ("renamed bundle with shim", "/Applications/MyBuild.app", true, true),
+] as [(String, String, Bool, Bool)])
+func onlyGrokBuildBundlesMatchGrokBuild(name: String, appPath: String, hasShim: Bool, want: Bool) {
+    let url = URL(filePath: appPath)
+    let matched = SystemGrokBuild.isGrokBuildApp(url) { checked in
+        hasShim && checked.hasSuffix("/Contents/Resources/app/bin/grok-build")
+    }
+    #expect(matched == want, "\(name)")
+}
+
+// "Connect to Grok Build" is enabled only when Flare can build a safe install
+// link and Grok Build is installed; with either missing it is off and says why.
+@MainActor
+@Test(arguments: [
+    ("ready", bundleEngine as URL?, true, GrokBuildButton.ready),
+    ("Grok Build not installed", bundleEngine as URL?, false, .unavailable(AgentModel.noGrokBuildAppWords)),
+    ("no engine", nil as URL?, true, .unavailable(AgentModel.noGrokBuildLinkWords)),
+    ("control character in engine path", URL(filePath: "/Applications/x\u{1B}y/flare-engine") as URL?, true,
+     .unavailable(AgentModel.noGrokBuildLinkWords)),
+] as [(String, URL?, Bool, GrokBuildButton)])
+func theGrokBuildButtonNeedsTheLinkAndTheApp(
+    name: String, engine: URL?, hasApp: Bool, want: GrokBuildButton
+) async {
+    let opener = FakeGrokBuild(app: hasApp ? URL(filePath: "/Applications/Grok Build.app") : nil)
+    let model = AgentModel(
+        runner: FakeSettingsRunner(stored: []), confirmer: FakeConfirmer(true), engine: engine, grokBuild: opener)
+    await model.load()
+    #expect(model.grokBuild == want, "\(name)")
+}
+
+// The press opens the install link with Grok Build, and nothing when the app
+// was removed after the tab loaded.
+@MainActor
+@Test func connectingOpensTheInstallLinkWithGrokBuild() async throws {
+    let app = URL(filePath: "/Applications/Grok Build.app")
+    let opener = FakeGrokBuild(app: app)
+    let model = AgentModel(
+        runner: FakeSettingsRunner(stored: []), confirmer: FakeConfirmer(true), engine: bundleEngine,
+        grokBuild: opener)
+    await model.load()
+    let expectedLink = try #require(model.grokBuildInstallLink)
+    model.connectGrokBuild()
+    #expect(opener.opened.count == 1)
+    #expect(opener.opened.first?.link == expectedLink)
+    #expect(opener.opened.first?.app == app)
+
+    opener.app = nil
+    model.connectGrokBuild()
+    #expect(opener.opened.count == 1)
+    #expect(model.grokBuild == .unavailable(AgentModel.noGrokBuildAppWords))
 }
 
 // The ChatGPT desktop line names the engine path of this app, so the person

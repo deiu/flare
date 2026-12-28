@@ -353,7 +353,8 @@ private func agentTab(
         runner: runner, confirmer: FakeConfirmer(true),
         engine: URL(filePath: "/Applications/Flare.app/Contents/MacOS/flare-engine"),
         claudeDesktop: desktop
-            ? FakeClaudeDesktop(file: URL(filePath: "/x/Flare.mcpb"), app: URL(filePath: "/x/Claude.app")) : nil)
+            ? FakeClaudeDesktop(file: URL(filePath: "/x/Flare.mcpb"), app: URL(filePath: "/x/Claude.app")) : nil,
+        grokBuild: FakeGrokBuild(app: URL(filePath: "/Applications/Grok Build.app")))
     await model.load()
     if let choice { model.choice = choice }
     if refused {

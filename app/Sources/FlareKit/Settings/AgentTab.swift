@@ -85,6 +85,9 @@ struct AgentTab: View {
                     Text("Agent")
                         .nameReadByTheControl()
                 }
+                if model.choice == .grokBuild {
+                    GrokBuildRow(model: model)
+                }
                 SetupRows(model: model)
             } header: {
                 FormHeader("Connect an agent")
@@ -241,13 +244,6 @@ private struct SetupRows: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
-                if choice == .grokBuild {
-                    Text(AgentModel.grokBuildWords)
-                        .font(Theme.font(.body))
-                        .foregroundStyle(Theme.t3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                }
             } else if model.isBlocked(choice) {
                 Text(AgentModel.controlWords)
                     .font(Theme.font(.body))
@@ -280,6 +276,37 @@ private struct ClaudeDesktopRow: View {
                     .font(Theme.font(.body))
                     .fixedSize(horizontal: false, vertical: true)
                 if case .unavailable(let reason) = model.desktop {
+                    FormSubtitle(reason)
+                }
+            }
+        }
+    }
+}
+
+/// GrokBuildRow is the one-click install link row for Grok Build. Clicking
+/// the button opens the `cursor://` MCP install deeplink in Grok Build,
+/// which shows its own confirmation prompt and writes `~/.cursor/mcp.json`
+/// (read by both the Agents Window and the Terminal UI).
+private struct GrokBuildRow: View {
+    @ObservedObject var model: AgentModel
+
+    var body: some View {
+        LabeledContent {
+            Button("Connect to Grok Build") { model.connectGrokBuild() }
+                .buttonStyle(FlareButtonStyle(.neutral, size: .inRow))
+                .disabled(model.grokBuild != .ready)
+                .fixedSize()
+                .help("Open Grok Build to add Flare as an MCP server")
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Flare connects to Grok Build through an install link.")
+                    .font(Theme.font(.body))
+                    .fixedSize(horizontal: false, vertical: true)
+                switch model.grokBuild {
+                case .ready:
+                    FormSubtitle(
+                        "Adds Flare to ~/.cursor/mcp.json, read by both the Agents Window and Terminal UI.")
+                case .unavailable(let reason):
                     FormSubtitle(reason)
                 }
             }

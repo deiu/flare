@@ -74,6 +74,8 @@ Or install the [Claude plugin](claude-plugin/) for Claude Code and Cowork on the
 
 **Claude Desktop.** Click **Connect to Claude Desktop** in the same tab. It installs the Flare Desktop Extension. If `~/Library/Application Support/Claude/claude_desktop_config.json` already has a `flare` entry under `mcpServers`, remove it first, or Claude Desktop runs two Flare servers. Without the extension, that entry is the other way to connect: the command `/Applications/Flare.app/Contents/MacOS/flare-engine` with the argument `mcp`.
 
+**Grok Build.** Click **Connect to Grok Build** in the same tab. It opens Grok Build’s own MCP install prompt to add Flare to `~/.cursor/mcp.json`, which both the Agents Window and the Terminal UI read. For the Terminal UI alone, copy the `grok mcp add` command below it to write `~/.grok/config.toml`.
+
 In a terminal, `/Applications/Flare.app/Contents/MacOS/flare-engine agent setup` prints the setup lines for each agent. Point an agent at the app in `/Applications`, not at `build/Flare.app`, which `make clean` removes.
 
 ## For developers
