@@ -1,0 +1,2 @@
+The "..." menu now has a "Check for updates" item right after Settings.
+Flare now checks for updates right when it starts, while automatic checks are on.

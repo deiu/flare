@@ -384,5 +384,23 @@
       "Findings with no upgrade target in the data now say so clearly instead of claiming no fix exists, explain why an indirect package is present, and give agents full advisory details.",
       "Bug fixes"
     ]
+  },
+  {
+    "version": "0.7.1",
+    "build": 1188,
+    "commit": "v0.7.0-4-g7ecadd30",
+    "date": "2026-12-28T14:53:10.216163Z",
+    "length": 18195844,
+    "sha256": "5473c46541d89ac1eec22f65826824ac77b5d12dda25feb131541bed7115b988",
+    "ed_signature": "avawOMMYzzMy2C/MkNIulenYfT1BD6/EgUE907G83Z85UenWlNe8mpLVBgQQ5/8gjPWiSwbXPeZvzE2FjaeLAg==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "The \"...\" menu now has a \"Check for updates\" item right after Settings.",
+      "Flare now checks for updates right when it starts, while automatic checks are on."
+    ]
   }
 ]
