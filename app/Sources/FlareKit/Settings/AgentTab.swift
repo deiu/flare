@@ -62,6 +62,12 @@ struct AgentTab: View {
                         }
                         .pickerStyle(.inline)
                         .labelsHidden()
+                        // SettingsForm gives the whole tab FlareSwitchStyle, and
+                        // SwiftUI builds an inline Picker inside a Menu from
+                        // Toggles. Without the automatic style each choice turns
+                        // into a FlareSwitch whose label labelsHidden() hides,
+                        // leaving every menu item blank.
+                        .toggleStyle(.automatic)
                     } label: {
                         MenuButtonLabel(words: model.choice.title)
                     }
