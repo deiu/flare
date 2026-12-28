@@ -15,29 +15,24 @@ private final class ProbeDriver: UpdateDriving {
     func probe() { probes += 1 }
 }
 
-// The first probe comes a few minutes after the launch, and the next ones
-// each hour counted from the launch, so the Macs spread their checks by
-// their own launch times (spec Part 1, point 1). A Mac that slept through
-// several hours probes once at wake, not once for each missed hour.
+// The first probe runs at launch (so starting or restarting the app checks
+// right away), and the next ones each hour counted from the launch, so the
+// Macs spread their checks by their own launch times (spec Part 1, point 1).
+// A Mac that slept through several hours probes once at wake, not once for
+// each missed hour.
 @MainActor
-@Test func theLoopProbesAfterTheFirstDelayAndThenEachHour() async {
+@Test func theLoopProbesAtLaunchAndThenEachHour() async {
     let driver = ProbeDriver()
     let clock = TestClock()
     let loop = UpdateProbeLoop(model: UpdateModel(driver: driver), clock: clock)
     let task = Task { await loop.run() }
     defer { task.cancel() }
 
-    await clock.waitForSleepers(1)
-    clock.advance(by: .seconds(119))
-    await settle()
-    #expect(driver.probes == 0)
-    clock.advance(by: .seconds(1))
-    await eventually("the first probe") { driver.probes == 1 }
+    await eventually("the launch probe") { driver.probes == 1 }
 
-    // The next probe is one hour after the start of the loop, not one hour
-    // after the first probe.
+    // The next probe is one hour after the start of the loop.
     await clock.waitForSleepers(1)
-    clock.advance(by: .seconds(3600 - 120 - 1))
+    clock.advance(by: .seconds(3600 - 1))
     await settle()
     #expect(driver.probes == 1)
     clock.advance(by: .seconds(1))
@@ -54,8 +49,8 @@ private final class ProbeDriver: UpdateDriving {
     await eventually("the hour after the wake") { driver.probes == 4 }
 }
 
-// The About switch turns the probe off; the loop reads it at each hour, so
-// a switch turned on again counts from the next hour.
+// The About switch turns the probe off, at launch too; the loop reads it at
+// each hour, so a switch turned on again counts from the next hour.
 @MainActor
 @Test func theLoopDoesNotProbeWhileTheSwitchIsOff() async {
     let driver = ProbeDriver()
@@ -66,11 +61,10 @@ private final class ProbeDriver: UpdateDriving {
     let task = Task { await loop.run() }
     defer { task.cancel() }
 
+    // The loop sleeps only after it has passed the launch check.
     await clock.waitForSleepers(1)
-    clock.advance(by: .seconds(120))
-    // The loop sleeps again only after it has passed the first deadline.
-    await clock.waitForSleepers(1)
-    clock.advance(by: .seconds(3600 - 120))
+    #expect(driver.probes == 0)
+    clock.advance(by: .seconds(3600))
     await clock.waitForSleepers(1)
     #expect(driver.probes == 0)
 

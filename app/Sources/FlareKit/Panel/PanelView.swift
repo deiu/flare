@@ -33,6 +33,11 @@ public struct PanelView: View {
     let dockerLaunch: DockerLaunch?
     let chromeAccess: ChromeAccessCheck?
     let update: String?
+    /// Whether this build checks for updates (`UpdateModel.isOn`), so the
+    /// more menu offers an update item only in a release build (R677).
+    let updatesOn: Bool
+    /// Whether the updater can start a check now (`UpdateModel.canCheck`).
+    let canCheckForUpdates: Bool
     let installUpdate: () -> Void
     /// Called with true when the panel opens or the window becomes key, and
     /// false when the panel leaves, the window resigns key or closes, or the
@@ -92,7 +97,8 @@ public struct PanelView: View {
         settings: SettingsParts? = nil, ignore: IgnoreController? = nil,
         checks: CheckController? = nil, findDocker: (() -> URL?)? = nil, dockerLaunch: DockerLaunch? = nil,
         chromeAccess: ChromeAccessCheck? = nil,
-        update: String? = nil, installUpdate: @escaping () -> Void = {},
+        update: String? = nil, updatesOn: Bool = false, canCheckForUpdates: Bool = false,
+        installUpdate: @escaping () -> Void = {},
         panelOpen: @escaping (Bool) -> Void = { _ in }, noCodeFolders: Bool = false, codeFolders: Int? = nil,
         reasonStore: (any ChoiceStore)? = nil,
         moveSurface: ((PanelSurface) -> Void)? = nil
@@ -113,6 +119,8 @@ public struct PanelView: View {
         self.dockerLaunch = dockerLaunch
         self.chromeAccess = chromeAccess
         self.update = update
+        self.updatesOn = updatesOn
+        self.canCheckForUpdates = canCheckForUpdates
         self.installUpdate = installUpdate
         self.panelOpen = panelOpen
         self.noCodeFolders = noCodeFolders
@@ -233,7 +241,9 @@ public struct PanelView: View {
                             // because the menu is this view's: every surface and
                             // every caller of `moveSurface` gets the same order.
                             Task { @MainActor in moveSurface?(target) }
-                        }, quit: quit),
+                        },
+                        update: panelUpdateItem(ready: update, isOn: updatesOn, canCheck: canCheckForUpdates),
+                        checkUpdate: installUpdate, quit: quit),
                     now: now,
                     query: Binding(
                         get: { model.search?.query ?? "" },

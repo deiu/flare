@@ -51,7 +51,7 @@ struct ListHeader: View {
             if offer.scan {
                 ScanButton(scanning: scanning, action: scanNow)
             }
-            MoreMenu(update: update, ignoredOn: offer.ignored, actions: menu, installUpdate: installUpdate)
+            MoreMenu(update: update, ignoredOn: offer.ignored, actions: menu)
         }
         .padding(.leading, 16)
         .padding(.trailing, 10)
@@ -61,7 +61,7 @@ struct ListHeader: View {
 
 /// PanelMenuActions are the items of the more menu that act outside the
 /// header: Settings, the Ignored list, the status view, the move of the
-/// content to the other surface and Quit.
+/// content to the other surface, the update item and Quit.
 struct PanelMenuActions {
     let settings: () -> Void
     let ignored: () -> Void
@@ -77,6 +77,11 @@ struct PanelMenuActions {
     var surface: PanelSurfaceItem? = nil
     /// Moves the content to the surface of the item.
     var move: (PanelSurface) -> Void = { _ in }
+    /// The update item ("Check for updates" or "Update to Flare <version>…",
+    /// `panelUpdateItem`), nil in a build that does not check for updates.
+    var update: PanelUpdateItem? = nil
+    /// Starts the Sparkle check behind `update`.
+    var checkUpdate: () -> Void = {}
     let quit: () -> Void
 }
 
@@ -211,10 +216,10 @@ extension EnvironmentValues {
 /// updates" (off while nothing is ignored), "Flare status" (the way to the
 /// status view while the status zone draws no line, because Flare works
 /// fine), "Keep open in a window" on the panel or "Back to the menu bar" on
-/// the window (`panelSurfaceItem`, O8), "Update to Flare <version>…" while
-/// an update is ready (the item of the old gear menu), and "Quit Flare"
-/// after a line. "Settings…" and "Quit Flare" show the signs of their keys
-/// (`PanelCommand`, B16), as the items of the old gear did.
+/// the window (`panelSurfaceItem`, O8), "Check for updates" or "Update to
+/// Flare <version>…" in a release build (`panelUpdateItem`), and "Quit
+/// Flare" after a line. "Settings…" and "Quit Flare" show the signs of their
+/// keys (`PanelCommand`, B16), as the items of the old gear did.
 ///
 /// The menu takes the button look of SwiftUI and not the pop-up button of
 /// AppKit, as the old gear did: SwiftUI draws the glyph, so the render tests
@@ -227,7 +232,6 @@ private struct MoreMenu: View {
     /// "Ignored updates" is on (`PanelHeaderOffer.ignored`).
     let ignoredOn: Bool
     let actions: PanelMenuActions
-    let installUpdate: () -> Void
     @State private var hovered = false
 
     var body: some View {
@@ -240,10 +244,11 @@ private struct MoreMenu: View {
             if let item = actions.surface {
                 Button { actions.move(item.moves) } label: { Label(item.words, systemImage: item.symbol) }
             }
-            if let update {
-                Button(action: installUpdate) {
-                    Label("Update to Flare \(update)…", systemImage: "arrow.up.circle")
+            if let item = actions.update {
+                Button(action: actions.checkUpdate) {
+                    Label(item.words, systemImage: item.symbol)
                 }
+                .disabled(!item.enabled)
             }
             Divider()
             Button(action: actions.quit) { Label("Quit Flare", systemImage: "power") }

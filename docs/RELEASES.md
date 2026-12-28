@@ -230,12 +230,13 @@ has the same designated requirement (identifier and team).
 - `SparkleUpdater` (in the `Flare` target) is made only when the bundle has both
   update keys. Sparkle schedules no check of its own: the app sets
   `automaticallyChecksForUpdates` to false at each start and runs a probe
-  (`checkForUpdateInformation`) 2 minutes after the launch and then each hour
+  (`checkForUpdateInformation`) at launch and then each hour
   from the launch, while the About switch is on (R791). A probe that finds an
   update shows the "Update" button in the header of the panel and posts one
   notification for that version, and opens no window. That "Update" button,
   the item "Update to Flare <version>…" of the more menu, a click on the
-  notification and "Check for updates" start a check that the person starts,
+  notification and "Check for updates" (in the more menu and in About) start a
+  check that the person starts,
   which reads the appcast again and opens Sparkle's window, in front of other
   apps. There are no gentle reminders, because no scheduled check runs.
 - Signing list, from the inside out, each with the flags of the build (hardened

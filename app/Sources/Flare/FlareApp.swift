@@ -88,7 +88,7 @@ struct PopoverContent: View {
         // safety scan was missed; the timeline redraws it each minute while
         // the panel is open.
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            UpdateObserver(model: model.update) { ready in
+            UpdateObserver(model: model.update) { ready, canCheck in
                 NoCodeObserver(folders: model.folders, presenter: model.presenter) { noCode, codeFolders in
                     PanelView(
                         presenter: model.presenter, model: model.panel, now: context.date,
@@ -115,7 +115,8 @@ struct PopoverContent: View {
                         },
                         dockerLaunch: model.dockerLaunch,
                         chromeAccess: model.chromeAccess,
-                        update: ready, installUpdate: model.update.update,
+                        update: ready, updatesOn: model.update.isOn, canCheckForUpdates: canCheck,
+                        installUpdate: model.update.checkNow,
                         panelOpen: { AppDelegate.notifier?.panelOpen = $0 }, noCodeFolders: noCode,
                         codeFolders: codeFolders,
                         // The reasons of the last scan, which the scheduler
@@ -345,13 +346,14 @@ struct NoCodeObserver<Content: View>: View {
     }
 }
 
-/// UpdateObserver draws its content again when the ready update changes. The
-/// model is a separate object from AppModel, so a view must observe it.
+/// UpdateObserver draws its content again when the ready update or
+/// `canCheck` changes. The model is a separate object from AppModel, so a
+/// view must observe it.
 struct UpdateObserver<Content: View>: View {
     @ObservedObject var model: UpdateModel
-    @ViewBuilder let content: (String?) -> Content
+    @ViewBuilder let content: (String?, Bool) -> Content
 
-    var body: some View { content(model.ready) }
+    var body: some View { content(model.ready, model.canCheck) }
 }
 
 /// AppModel owns the presenter and the scheduler for the life of the app.
