@@ -27,5 +27,5 @@ func panelUpdateItem(ready: String?, isOn: Bool, canCheck: Bool) -> PanelUpdateI
     if let ready {
         return PanelUpdateItem(words: "Update to Flare \(ready)…", symbol: "arrow.up.circle", enabled: canCheck)
     }
-    return PanelUpdateItem(words: UpdateWords.checkNow, symbol: "arrow.clockwise.circle", enabled: canCheck)
+    return PanelUpdateItem(words: UpdateWords.checkNow, symbol: "arrow.clockwise", enabled: canCheck)
 }
