@@ -70,7 +70,7 @@ The owner's decisions that hold. A change of one is the owner's decision, as for
 - **A publish that loses many records of a shard is refused.** A loss that OSV marks as withdrawn passes. The owner accepts another loss for one run, by hand; a scheduled run never does.
 - **Updates of Flare** come through Sparkle, and only a release build checks for them. The app checks every hour with its own probe. A new version gives a normal notification and a sign in the app.
 - **Notifications** all have the macOS style "Persistent", and none plays a sound.
-- **Agent fixes.** A fix that an agent can do has "Open in Claude", with "Copy prompt" in its menu. An app has an open button in its place.
+- **Agent fixes.** A fix that an agent can do has "Open in <Agent>" for the installed desktop agent apps (Claude, Grok Build, Cursor, Codex / ChatGPT), with the other installed agents and "Copy prompt" in its menu. Picking an agent remembers it. With no supported agent installed, the button is "Copy prompt". An app has an open button in its place.
 - **The preview.** A `make app` build can hide findings from the panel for one launch, on the owner's argument `-FlarePreview`, so that the owner can see the empty states. It is the one exception to `docs/conventions/hide-only-on-evidence.md`. A notarized or released build cannot do it, and the preview changes no data.
 - **The homepage** is `site/`, dark only, with no version number.
 - **License.** Flare is open source under the MIT License. The name, the icon, the feed key and the update key stay the owner's.

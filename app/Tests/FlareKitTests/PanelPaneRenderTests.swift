@@ -441,7 +441,7 @@ private struct CheckRig {
     let before: ScanOutput
     let now: Date
     let ignore: IgnoreController
-    var claude: EditorApp?
+    var agents: [AgentApp] = []
     var exists: (String) -> Bool = { _ in true }
 
     init(_ things: [[String: Any]], select id: Thing.ID) throws {
@@ -454,9 +454,9 @@ private struct CheckRig {
     }
 
     func view(checks: CheckController? = nil) -> PanelView {
-        let claude = claude
         var view = PanelView(
-            presenter: presenter, model: model, now: now, scanNow: {}, findClaude: { claude }, ignore: ignore,
+            presenter: presenter, model: model, now: now, scanNow: {},
+            agentChooser: agents.isEmpty ? nil : testAgentChooser(agents), ignore: ignore,
             checks: checks)
         view.exists = exists
         return view
@@ -737,10 +737,17 @@ func siteCheckFixedPanel() async throws -> PanelView {
     try await renderPanel(rig.view(checks: CheckController(checker: PanelResultChecker(.locked))), name: "bar-open")
     let tool = toolThing(command: "brew upgrade node")
     rig = try CheckRig([tool, notesThing()], select: "homebrew|node")
-    rig.claude = EditorApp(
-        id: SystemClaudeDesktop.bundleID, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
+    rig.agents = [
+        AgentApp(kind: .claudeDesktop, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app")),
+    ]
     try await renderPanel(rig.view(checks: CheckController(checker: PanelResultChecker(.locked))), name: "bar-claude")
-    rig.claude = nil
+    rig.agents = [
+        AgentApp(kind: .grokBuild, name: "Grok Build", url: URL(fileURLWithPath: "/Applications/Grok Build.app")),
+        AgentApp(kind: .claudeDesktop, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app")),
+    ]
+    try await renderPanel(
+        rig.view(checks: CheckController(checker: PanelResultChecker(.locked))), name: "bar-grok-build")
+    rig.agents = []
     try await renderPanel(rig.view(checks: CheckController(checker: PanelResultChecker(.locked))), name: "bar-copy")
     rig = try CheckRig([paneThing([:]), notesThing()], select: "app|browser")
     rig.exists = { _ in false }

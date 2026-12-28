@@ -38,7 +38,8 @@ struct Pane: View {
     /// gone result; a render test fixes it.
     let now: Date
     let exists: (String) -> Bool
-    let claude: EditorApp?
+    let agents: [AgentApp]
+    let pickAgent: (AgentApp) -> Void
     /// Makes the editor list of a repo for its editor button; nil gives no
     /// editor button.
     let chooser: EditorChooser?
@@ -162,7 +163,7 @@ struct Pane: View {
             shown, held: held, checks: checks, canIgnore: ignore != nil,
             end: { thing, group in
                 cardEndButton(
-                    for: thing, prompt: cardPromptThing(thing, groupMain: group?.main), exists: exists, claude: claude)
+                    for: thing, prompt: cardPromptThing(thing, groupMain: group?.main), exists: exists, agents: agents)
             }, reduceMotion: reduceMotion, now: now, notice: notice != nil)
     }
 
@@ -249,7 +250,7 @@ struct Pane: View {
         if !actions.isEmpty {
             ActionBar(
                 actions: actions, prompt: prompt, press: press, keys: keys, row: panelSubmitKey(sight), submit: submit,
-                answered: answered)
+                answered: answered, pickAgent: pickAgent)
                 // Each update has its own bar, so the "Copied" of one update
                 // never shows on the next.
                 .id(thing.id)

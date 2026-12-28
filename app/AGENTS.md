@@ -4,7 +4,7 @@ The Swift package of the macOS menu bar app. `swift test` here runs the tests. T
 
 ## Safety
 
-- The app runs no command of a thing. It only opens and copies (`Places/Opener.swift`), and makes the empty agent folder of the Claude link on a press.
+- The app runs no command of a thing. It only opens and copies (`Places/Opener.swift`), and makes the empty agent folder of an agent link on a press.
 - It runs only `flare-engine` from its bundle. Every subcommand and flag is a constant in `Engine/EngineRunner.swift`; only folder paths, thing keys and areas are appended.
 - "Launch Docker" finds Docker.app by the fixed bundle ID `com.docker.docker`, and "Open Settings" of the Chrome note opens one fixed URL (Full Disk Access). Neither comes from text of the feed or of a scan.
 - The drag helper of "Open Settings" reads only the owner PID, the layer and the bounds of windows (never a window name), logs none of it, and offers the app bundle for a drag with copy only (`Watch/AccessHelper.swift`).

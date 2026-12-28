@@ -15,10 +15,11 @@ public struct PanelView: View {
     let scanNow: () -> Void
     let notice: String?
     let chooser: EditorChooser?
-    /// Finds Claude Desktop, for "Open in Claude" in the action bar (R750,
-    /// R760, R787). It asks Launch Services, so the panel asks it only when
-    /// it shows, never on a draw (claudeApp).
-    let findClaude: (() -> EditorApp?)?
+    /// Finds and orders the installed desktop agent apps, for "Open in
+    /// <Agent>" in the action bar (R750, R760, R787), and remembers a pick
+    /// from its menu. It asks Launch Services and Spotlight, so the panel asks
+    /// it only when it shows or after a pick, never on a draw (`agentApps`).
+    let agentChooser: AgentChooser?
     let teller: Teller?
     let notificationsButton: (NotificationsOff) -> Void
     /// What the tabs of Settings in the pane need from the app (R838); nil
@@ -61,12 +62,13 @@ public struct PanelView: View {
     /// R736). A render test gives its own, because the apps of its output
     /// are not on the Mac that draws it.
     var exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
-    /// Claude Desktop as the last look-up found it. The panel keeps its views
-    /// between opens, and the person can install or remove Claude Desktop
-    /// meanwhile, so the look-up runs each time the panel shows.
-    @State private var claudeApp: EditorApp?
+    /// Installed desktop agent apps as the last look-up ordered them. The
+    /// panel keeps its views between opens, and the person can install or
+    /// remove an agent app meanwhile, so the look-up runs each time the panel
+    /// shows and after a pick from the menu.
+    @State private var agentApps: [AgentApp] = []
     /// Docker.app as the last look-up found it, asked each time the panel
-    /// shows for the reason of `claudeApp`.
+    /// shows for the reason of `agentApps`.
     @State private var dockerApp: URL?
     /// The search field has the focus (B9).
     @FocusState private var searchFocused: Bool
@@ -85,7 +87,7 @@ public struct PanelView: View {
     /// panel shows and runs.
     public init(
         presenter: Presenter, model: PanelModel, now: Date, scanNow: @escaping () -> Void,
-        notice: String? = nil, chooser: EditorChooser? = nil, findClaude: (() -> EditorApp?)? = nil,
+        notice: String? = nil, chooser: EditorChooser? = nil, agentChooser: AgentChooser? = nil,
         teller: Teller? = nil, notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
         settings: SettingsParts? = nil, ignore: IgnoreController? = nil,
         checks: CheckController? = nil, findDocker: (() -> URL?)? = nil, dockerLaunch: DockerLaunch? = nil,
@@ -101,7 +103,7 @@ public struct PanelView: View {
         self.scanNow = scanNow
         self.notice = notice
         self.chooser = chooser
-        self.findClaude = findClaude
+        self.agentChooser = agentChooser
         self.teller = teller
         self.notificationsButton = notificationsButton
         self.settings = settings
@@ -141,7 +143,7 @@ public struct PanelView: View {
             away: { panelOpen(false) },
             onEnter: {
                 panelOpen(true)
-                claudeApp = findClaude?()
+                agentApps = agentChooser?.agents() ?? []
                 dockerApp = findDocker?()
                 editorLists.clear()
                 // A show after "Open Settings" is the person's return from
@@ -255,7 +257,12 @@ public struct PanelView: View {
             .frame(width: surface.listWidth)
             Pane(
                 presenter: presenter, model: model, sight: sight.pane,
-                now: now, exists: exists, claude: claudeApp, chooser: chooser, checks: checks, ignore: ignore,
+                now: now, exists: exists, agents: agentApps,
+                pickAgent: { agent in
+                    agentChooser?.remember(agent)
+                    agentApps = agentChooser?.agents() ?? [agent]
+                },
+                chooser: chooser, checks: checks, ignore: ignore,
                 choose: { choice in
                     // A way out of an empty tab shows the updates of that
                     // tab, also when the list showed the Ignored list

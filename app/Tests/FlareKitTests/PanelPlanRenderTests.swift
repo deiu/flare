@@ -188,8 +188,11 @@ private let planTexts: [String: String] = [
 
 /// Claude Desktop, so the action bar shows "Open in Claude" with "Copy
 /// prompt" in its menu (R750); the path is not read.
-private let claudeDesktop = EditorApp(
-    id: SystemClaudeDesktop.bundleID, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
+private let claudeDesktop = AgentApp(
+    kind: .claudeDesktop, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
+
+private let grokBuildApp = AgentApp(
+    kind: .grokBuild, name: "Grok Build", url: URL(fileURLWithPath: "/Applications/Grok Build.app"))
 
 /// editorChooser is a chooser on a fake Mac that lists `names` as editors of
 /// the folder and of plain text, the first used last, and a dictionary store
@@ -209,12 +212,12 @@ private func editorChooser(_ names: [String]) -> EditorChooser {
 @MainActor
 @discardableResult
 private func renderPlan(
-    _ repo: [String: Any], name: String, chooser: EditorChooser? = nil, claude: EditorApp? = claudeDesktop,
+    _ repo: [String: Any], name: String, chooser: EditorChooser? = nil, agents: [AgentApp] = [claudeDesktop],
     start: PlanPaneStart? = nil, size: CGSize = Theme.panelSize, ignore: IgnoreController? = nil,
     checks: CheckController? = nil
 ) async throws -> Thing {
     let (view, thing) = try planPanel(
-        repo, chooser: chooser, claude: claude, start: start, ignore: ignore, checks: checks)
+        repo, chooser: chooser, agents: agents, start: start, ignore: ignore, checks: checks)
     try await renderPanel(view, name: name, size: size)
     return thing
 }
@@ -223,7 +226,7 @@ private func renderPlan(
 /// homepage picture of a plan (`sitePlanPanel`) shows the same state.
 @MainActor
 private func planPanel(
-    _ repo: [String: Any], chooser: EditorChooser? = nil, claude: EditorApp? = claudeDesktop,
+    _ repo: [String: Any], chooser: EditorChooser? = nil, agents: [AgentApp] = [claudeDesktop],
     start: PlanPaneStart? = nil, ignore: IgnoreController? = nil, checks: CheckController? = nil
 ) throws -> (view: some View, thing: Thing) {
     let body: [String: Any] = [
@@ -238,7 +241,8 @@ private func planPanel(
     let thing = try #require(output.things.first { $0.kind == "repo" })
     model.select(thing.id, in: .urgent)
     var view = PanelView(
-        presenter: presenter, model: model, now: now, scanNow: {}, chooser: chooser, findClaude: { claude },
+        presenter: presenter, model: model, now: now, scanNow: {}, chooser: chooser,
+        agentChooser: agents.isEmpty ? nil : testAgentChooser(agents),
         ignore: ignore, checks: checks)
     view.exists = { _ in true }
     return (view.environment(\.planPaneStart, start), thing)
@@ -273,6 +277,10 @@ func sitePlanPanel() throws -> some View {
         sleep: { try await ManualSleep().sleep($0) }, scanNow: {})
     try await renderPlan(
         planRepo([rootFolder(), deployFolder()]), name: "plan-bar-narrow", size: CGSize(width: 692, height: 580),
+        ignore: ignore, checks: CheckController(checker: PanelResultChecker(.locked)))
+    try await renderPlan(
+        planRepo([rootFolder(), deployFolder()]), name: "plan-bar-narrow-grok",
+        agents: [grokBuildApp, claudeDesktop], size: CGSize(width: 692, height: 580),
         ignore: ignore, checks: CheckController(checker: PanelResultChecker(.locked)))
 }
 
@@ -396,7 +404,7 @@ private func renderPlanThing(_ plan: [[String: Any]]) throws -> Thing {
 @Test func theEditorButtonOfARepoRenders() async throws {
     let repo = planRepo([rootFolder(), deployFolder()])
     try await renderPlan(repo, name: "plan-editor", chooser: editorChooser(["Example Editor", "Second Editor"]))
-    try await renderPlan(repo, name: "plan-no-editor", chooser: editorChooser([]), claude: nil)
+    try await renderPlan(repo, name: "plan-no-editor", chooser: editorChooser([]), agents: [])
 }
 
 // An editor with a very long name: the words of the editor button are cut

@@ -1066,7 +1066,7 @@ enum PanelLeftButton: Equatable {
 /// the sign of Return (M7, R798).
 enum PanelMainButton: Equatable {
     /// The end button (`cardEndButton`, B4, B5; its name keeps the word of
-    /// the old card): open, "Open in Claude" or "Copy prompt". Never `.none`, which gives no main button.
+    /// the old card): open, "Open in <Agent>" or "Copy prompt". Never `.none`, which gives no main button.
     case end(CardEndButton)
     /// "Next" (`CheckWords.next`): after a result that ends the update, or
     /// on a gone result.
@@ -1216,7 +1216,7 @@ extension Presenter {
     /// `noDockerEntryActions`, and none for the rest. The pane draws it and
     /// the keys of the bar read it (`PanelKeyState.bar`), so the two never
     /// differ. `end` gives the end button of an update and its Docker group
-    /// (`cardEndButton`, which needs the file check and Claude Desktop of the
+    /// (`cardEndButton`, which needs the file check and installed agents of the
     /// view).
     func paneBar(
         _ shown: PaneShown, held: HeldCard?, checks: CheckController?, canIgnore: Bool,

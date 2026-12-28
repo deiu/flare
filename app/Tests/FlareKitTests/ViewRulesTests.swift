@@ -484,18 +484,27 @@ private func openThing(kind: String, location: String = "", effort: String = "up
     return try JSONDecoder().decode(Thing.self, from: JSONSerialization.data(withJSONObject: fields))
 }
 
+private let claudeAgent = AgentApp(
+    kind: .claudeDesktop, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
+private let grokBuildAgent = AgentApp(
+    kind: .grokBuild, name: "Grok Build", url: URL(fileURLWithPath: "/Applications/Grok Build.app"))
+private let cursorAgent = AgentApp(
+    kind: .cursor, name: "Cursor", url: URL(fileURLWithPath: "/Applications/Cursor.app"))
+private let codexAgent = AgentApp(
+    kind: .codex, name: "ChatGPT", url: URL(fileURLWithPath: "/Applications/ChatGPT.app"))
+
 // The action bar of an app, macOS and Safari opens the place of the update in
 // place of "Copy prompt", because the person does that update in the app or
 // in Software Update (R736). Its words never name the app, and its tooltip
 // does. An app from the App Store opens the App Store, where its update is
 // (R737). An app whose bundle is gone has no button at that end. A repo
-// with a prompt gets "Open in Claude" when Claude Desktop is installed
+// with a prompt gets "Open in <Agent>" when an agent desktop app is installed
 // (R750), and only a repo whose path a link can open; a Homebrew tool, a
 // runtime (R760), an extension, an image and a Docker entry (R787) get it
-// too, in the agent folder of Flare, and so does the Docker group, through
-// the main entry whose prompt it copies (R787). With no Claude Desktop each
-// keeps "Copy prompt". The Docker group with no main entry has no prompt,
-// so it has no button, with Claude Desktop too.
+// too, and so does the Docker group, through the main entry whose prompt it
+// copies (R787). With no installed agent app each keeps "Copy prompt". The
+// Docker group with no main entry has no prompt, so it has no button, with
+// installed agent apps too.
 @Test(arguments: [
     ("an app", "app", true, CardEndButton.open(.openApp, .app(
         label: "Open Example Thing", url: URL(fileURLWithPath: "/Applications/Example Thing.app", isDirectory: true)))),
@@ -515,23 +524,55 @@ private func openThing(kind: String, location: String = "", effort: String = "up
     ("a repo with no plan", "repo with no plan", true, .copyPrompt),
     ("a repo with a plan", "repo", true, .copyPrompt),
     ("the Docker group", "docker", true, .copyPrompt),
-    ("a repo with a plan and Claude Desktop", "repo+claude", true, .openInClaude(claude, .repo)),
-    ("a repo with no plan and Claude Desktop", "repo with no plan+claude", true, .openInClaude(claude, .repo)),
+    ("a repo with a plan and Claude Desktop", "repo+claude", true,
+     .openInAgent(claudeAgent, others: [], place: .repo)),
+    ("a repo with no plan and Claude Desktop", "repo with no plan+claude", true,
+     .openInAgent(claudeAgent, others: [], place: .repo)),
     ("a repo path that is not absolute and Claude Desktop", "relative repo+claude", true, .copyPrompt),
-    ("Homebrew and Claude Desktop", "homebrew+claude", true, .openInClaude(claude, .agentFolder)),
-    ("a runtime and Claude Desktop", "runtime+claude", true, .openInClaude(claude, .agentFolder)),
-    ("an extension and Claude Desktop", "extension+claude", true, .openInClaude(claude, .agentFolder)),
-    ("an image and Claude Desktop", "image+claude", true, .openInClaude(claude, .agentFolder)),
-    ("a Docker entry and Claude Desktop", "docker_entry+claude", true, .openInClaude(claude, .agentFolder)),
-    ("the Docker group and Claude Desktop", "docker+claude", true, .openInClaude(claude, .agentFolder)),
+    ("Homebrew and Claude Desktop", "homebrew+claude", true,
+     .openInAgent(claudeAgent, others: [], place: .agentFolder)),
+    ("a runtime and Claude Desktop", "runtime+claude", true,
+     .openInAgent(claudeAgent, others: [], place: .agentFolder)),
+    ("an extension and Claude Desktop", "extension+claude", true,
+     .openInAgent(claudeAgent, others: [], place: .agentFolder)),
+    ("an image and Claude Desktop", "image+claude", true,
+     .openInAgent(claudeAgent, others: [], place: .agentFolder)),
+    ("a Docker entry and Claude Desktop", "docker_entry+claude", true,
+     .openInAgent(claudeAgent, others: [], place: .agentFolder)),
+    ("the Docker group and Claude Desktop", "docker+claude", true,
+     .openInAgent(claudeAgent, others: [], place: .agentFolder)),
     ("the Docker group with no main entry and Claude Desktop", "lone docker+claude", true, CardEndButton.none),
     ("an app and Claude Desktop", "app+claude", true, .open(.openApp, .app(
         label: "Open Example Thing", url: URL(fileURLWithPath: "/Applications/Example Thing.app", isDirectory: true)))),
     ("macOS and Claude Desktop", "macos+claude", false, .open(.openSettings, .softwareUpdate)),
+    ("a repo with Grok Build leading and Claude + Cursor in menu", "repo+multi", true,
+     .openInAgent(grokBuildAgent, others: [claudeAgent, cursorAgent], place: .repo)),
+    ("Homebrew with Grok Build", "homebrew+grok", true,
+     .openInAgent(grokBuildAgent, others: [], place: .agentFolder)),
+    ("a repo with Codex / ChatGPT", "repo+codex", true,
+     .openInAgent(codexAgent, others: [], place: .repo)),
+    ("Homebrew with Codex / ChatGPT", "homebrew+codex", true,
+     .openInAgent(codexAgent, others: [], place: .agentFolder)),
 ] as [(String, String, Bool, CardEndButton)])
 func theCardOpensTheAppInPlaceOfThePrompt(name: String, row: String, exists: Bool, want: CardEndButton) throws {
-    let withClaude = row.hasSuffix("+claude")
-    let which = withClaude ? String(row.dropLast("+claude".count)) : row
+    let agents: [AgentApp]
+    let which: String
+    if row.hasSuffix("+claude") {
+        agents = [claudeAgent]
+        which = String(row.dropLast("+claude".count))
+    } else if row.hasSuffix("+multi") {
+        agents = [grokBuildAgent, claudeAgent, cursorAgent]
+        which = String(row.dropLast("+multi".count))
+    } else if row.hasSuffix("+grok") {
+        agents = [grokBuildAgent]
+        which = String(row.dropLast("+grok".count))
+    } else if row.hasSuffix("+codex") {
+        agents = [codexAgent]
+        which = String(row.dropLast("+codex".count))
+    } else {
+        agents = []
+        which = row
+    }
     let app = "/Applications/Example Thing.app"
     let thing: Thing
     var main: Thing?
@@ -551,7 +592,7 @@ func theCardOpensTheAppInPlaceOfThePrompt(name: String, row: String, exists: Boo
     }
     let button = cardEndButton(
         for: thing, prompt: cardPromptThing(thing, groupMain: main), exists: { _ in exists },
-        claude: withClaude ? claude : nil, home: home)
+        agents: agents, home: home)
     #expect(button == want, "\(name)")
     // The words of the button are the same for every app, so the tooltip
     // and the VoiceOver label name what the press opens.
@@ -567,13 +608,26 @@ func theCardOpensTheAppInPlaceOfThePrompt(name: String, row: String, exists: Boo
         #expect(button.spokenLabel == label, "\(name)")
     case .open(_, .softwareUpdate):
         #expect(button.spokenLabel?.contains("Software Update") == true, "\(name)")
-    case .openInClaude(_, let place):
-        // "Claude" alone does not say that Claude Code opens. The tooltip
-        // says where: the repo, or the empty Flare folder of every other
-        // kind, which has no project folder to start in (R760, R787).
-        #expect(button.spokenLabel?.contains("Claude Code") == true, "\(name)")
-        #expect(button.help?.contains(place == .repo ? "repo" : "Flare folder") == true, "\(name)")
-        #expect(button.spokenLabel?.contains("repo") == (place == .repo), "\(name)")
+    case .openInAgent(let agent, _, let place):
+        switch agent.kind {
+        case .claudeDesktop:
+            // "Claude" alone does not say that Claude Code opens. The tooltip
+            // says where: the repo, or the empty Flare folder of every other
+            // kind, which has no project folder to start in (R760, R787).
+            #expect(button.spokenLabel?.contains("Claude Code") == true, "\(name)")
+            #expect(button.help?.contains(place == .repo ? "repo" : "Flare folder") == true, "\(name)")
+            #expect(button.spokenLabel?.contains("repo") == (place == .repo), "\(name)")
+        case .codex:
+            #expect(button.help?.contains(place == .repo ? "repo" : "Flare folder") == true, "\(name)")
+            #expect(button.spokenLabel?.contains(agent.name) == true, "\(name)")
+            #expect(button.spokenLabel?.contains("repo") == (place == .repo), "\(name)")
+        case .grokBuild, .cursor:
+            // Prompt-only deeplinks do not open a folder, so the tooltip never
+            // claims to open the empty Flare folder.
+            #expect(button.help?.contains(agent.name) == true, "\(name)")
+            #expect(button.help?.contains("Flare folder") == false, "\(name)")
+            #expect(button.spokenLabel?.contains(agent.name) == true, "\(name)")
+        }
     default:
         #expect(button.spokenLabel == nil, "\(name)")
     }
