@@ -94,7 +94,7 @@ struct PopoverContent: View {
                         presenter: model.presenter, model: model.panel, now: context.date,
                         scanNow: model.scanNow,
                         notice: model.notice, chooser: model.chooser,
-                        findClaude: { SystemClaudeDesktop().editor() },
+                        agentChooser: model.agentChooser,
                         teller: model.teller,
                         notificationsButton: model.notificationsButton,
                         settings: SettingsParts(
@@ -372,6 +372,9 @@ final class AppModel: ObservableObject {
     /// keeps the choices of the person in the app's UserDefaults (repo fix
     /// plan design, section 4.5).
     let chooser = EditorChooser(environment: MacEditorEnvironment(), store: DefaultsChoiceStore())
+    /// The installed desktop agent apps for the action bar's "Open in <Agent>"
+    /// button, with the person's last pick kept in UserDefaults.
+    let agentChooser = AgentChooser(environment: MacAgentEnvironment(), store: DefaultsChoiceStore())
     /// The front that gives Flare its Dock icon while the welcome window or
     /// the window of "Keep open in a window" shows (R775), for the life of
     /// the app.

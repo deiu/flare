@@ -358,9 +358,10 @@ public enum Copied {
     /// line or paragraph separator, for the paste rules of agentPrompt
     /// (ruling R291): U+FFFD in place of the character would name another
     /// folder or another update. It is nil for a folder that is not an
-    /// absolute path too, because the link opens Claude Code in that folder
-    /// (ClaudeLink.takes). canNameInLink is that rule.
-    public static func claudeCodePrompt(thingID: String, folder: String) -> String? {
+    /// absolute path too, because the link opens the agent in that folder
+    /// (ClaudeLink.takes). canNameInLink is that rule. `agentName` names the
+    /// agent in the setup sentence when the Flare tools are missing.
+    public static func claudeCodePrompt(thingID: String, folder: String, agentName: String = "Claude") -> String? {
         guard canNameInLink(thingID: thingID, folder: folder) else {
             return nil
         }
@@ -369,7 +370,7 @@ public enum Copied {
             + agreeLine + " "
             + "If flare_update says not_found, call flare_updates and find the repo by its folder. "
             + "If you do not have the Flare tools, tell me to turn on agent access and to set up the Flare server "
-            + "for Claude in Flare Settings, Agent access, and stop."
+            + "for \(agentName) in Flare Settings, Agent access, and stop."
     }
 
     /// claudeCodeUpdatePrompt gives the short prompt of the Claude link for
@@ -394,8 +395,9 @@ public enum Copied {
     ///
     /// It is nil when canNameInLink is false for the ID and `folder`, the
     /// agent folder that the link opens, so the prompt and the check of the
-    /// action bar never disagree.
-    static func claudeCodeUpdatePrompt(thingID: String, folder: String) -> String? {
+    /// action bar never disagree. `agentName` names the agent in the setup
+    /// sentence when the Flare tools are missing.
+    static func claudeCodeUpdatePrompt(thingID: String, folder: String, agentName: String = "Claude") -> String? {
         guard canNameInLink(thingID: thingID, folder: folder) else {
             return nil
         }
@@ -404,7 +406,7 @@ public enum Copied {
             + agreeLine + " "
             + "If flare_update says not_found, call flare_updates and find the same item there. "
             + "If you do not have the Flare tools, tell me to turn on agent access and to set up the Flare server "
-            + "for Claude in Flare Settings, Agent access, and stop."
+            + "for \(agentName) in Flare Settings, Agent access, and stop."
     }
 
     /// canNameInLink says whether claudeCodePrompt can name the update and
@@ -534,6 +536,44 @@ public enum Opener {
             } catch {
                 places.openFolder(fallback, with: app)
             }
+        }
+    }
+
+    /// performAgent runs what a press of "Open in <Agent>" in the action bar
+    /// decided (`agentCardPress`). When macOS cannot open the link, it falls
+    /// back to opening `fallbackFolder` when present, or else copies
+    /// `copyFallback` through `copy` and returns true so the bar shows
+    /// "Copied".
+    @MainActor
+    @discardableResult
+    static func performAgent(
+        _ press: AgentPress, with agent: AgentApp, on places: some PlaceOpening, copy: (String) -> Void
+    ) async -> Bool {
+        let app = agent.editorApp
+        switch press {
+        case .openLink(let link, let fallbackFolder, let copyFallback):
+            do {
+                try await places.openLink(link, with: app)
+                return false
+            } catch {
+                if let fallbackFolder {
+                    places.openFolder(fallbackFolder, with: app)
+                    return false
+                }
+                if let copyFallback {
+                    copy(copyFallback)
+                    return true
+                }
+                return false
+            }
+        case .openFolder(let path):
+            places.openFolder(path, with: app)
+            return false
+        case .copy(let text):
+            copy(text)
+            return true
+        case .nothing:
+            return false
         }
     }
 }

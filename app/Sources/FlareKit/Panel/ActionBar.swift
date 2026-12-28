@@ -10,13 +10,13 @@ import SwiftUI
 // (`PanelKeyState.bar`). `Presenter.paneBar` decides which buttons show; the
 // bar only draws them and runs the press it is given. The main button is the end
 // button (`cardEndButton`, B4, B5; the name keeps the word of the old card):
-// the open button with its
-// short fixed words (R736), "Open in Claude" with "Copy prompt" in its menu
-// (R760, R787), or "Copy prompt"; or "Next". No button runs a command: the
-// open button only opens an app, the App Store or System Settings, "Open in
-// Claude" only fills the prompt into Claude Desktop, which sends nothing
-// until the person presses Return there, and a prompt is made and copied
-// only on a press (inventory-stays-on-the-mac). The bar of the status view
+// the open button with its short fixed words (R736), "Open in <Agent>" with
+// other installed agents and "Copy prompt" in its menu (R760, R787), or
+// "Copy prompt"; or "Next". No button runs a command: the open button only
+// opens an app, the App Store or System Settings, "Open in <Agent>" only fills
+// the prompt into the chosen agent app, which sends nothing until the person
+// presses Return there, and a prompt is made and copied only on a press
+// (inventory-stays-on-the-mac). The bar of the status view
 // (plan Task 11, `statusBar`) has "Copy the technical details" on the left
 // and "Scan Now" as its main button, or "Scanning…" while a scan runs.
 
@@ -43,17 +43,21 @@ struct ActionBar: View {
     let answered: (Int) -> Void
     /// Starts a scan, for "Scan Now" of the status view (`pressScanNow`).
     let scanNow: () -> Void
+    /// Remembers an agent app chosen from the split button's menu so it leads
+    /// the action bar next time.
+    let pickAgent: (AgentApp) -> Void
 
     /// "Copied" for 2 seconds after "Copy prompt", a press of "Open in
-    /// Claude" that could only copy, or "Copy the technical details" (R691). The bar is drawn again for each
-    /// update (the pane gives it the update's ID), so a step to the next
-    /// update never shows the copied words of the one before.
+    /// <Agent>" that could only copy, or "Copy the technical details" (R691).
+    /// The bar is drawn again for each update (the pane gives it the update's
+    /// ID), so a step to the next update never shows the copied words of the
+    /// one before.
     private var copied = CopiedFlag(for: .seconds(2))
 
     init(
         actions: PanelActions, prompt: Thing? = nil, press: @escaping (PanelBarPress, () -> Void) -> Void,
         keys: PanelKeyState, row: PanelSubmitKey?, submit: PanelSubmit?, answered: @escaping (Int) -> Void,
-        scanNow: @escaping () -> Void = {}
+        scanNow: @escaping () -> Void = {}, pickAgent: @escaping (AgentApp) -> Void = { _ in }
     ) {
         self.actions = actions
         self.prompt = prompt
@@ -63,6 +67,7 @@ struct ActionBar: View {
         self.submit = submit
         self.answered = answered
         self.scanNow = scanNow
+        self.pickAgent = pickAgent
     }
 
     var body: some View {
@@ -185,11 +190,11 @@ struct ActionBar: View {
     }
 
     /// endEffect is what the end button `end` does once the press made its
-    /// row the person's choice: it opens, or it opens Claude, or it copies.
+    /// row the person's choice: it opens, or it opens the agent, or it copies.
     private func endEffect(_ end: CardEndButton) -> () -> Void {
         switch end {
         case .open(_, let target): { target.open() }
-        case .openInClaude(let claude, _): { openInClaude(claude) }
+        case .openInAgent(let agent, _, _): { openInAgent(agent) }
         case .copyPrompt: { copyPrompt() }
         case .none: {}
         }
@@ -201,21 +206,32 @@ struct ActionBar: View {
             PrimaryButton(words: words.words, symbol: nil) { run(.end) }
                 .help(ifAny: end.help)
                 .accessibilityLabel(end.spokenLabel ?? words.words)
-        case .openInClaude:
+        case .openInAgent(let agent, let others, _):
+            let title = "Open in \(agent.name)"
             HStack(spacing: 0) {
                 // The split button shows no sign of Return, as the
                 // prototype's; Return still presses its main part (M7).
                 PrimaryButton(
-                    words: "Open in Claude", symbol: "sparkles", copied: copied.isOn, key: false, trailing: .split
+                    words: title, symbol: "sparkles", copied: copied.isOn, key: false, trailing: .split
                 ) {
                     run(.end)
                 }
                 .help(ifAny: end.help)
-                .accessibilityLabel(copied.isOn ? CopyLabel.copied : end.spokenLabel ?? "Open in Claude")
-                // The menu holds "Copy prompt", because Flare cannot see a
-                // link that Claude Desktop takes but does not fill, and the
-                // person then still has the prompt (R750).
+                .accessibilityLabel(copied.isOn ? CopyLabel.copied : end.spokenLabel ?? title)
+                // The menu holds any other installed agent apps and "Copy
+                // prompt", because Flare cannot see a link that an agent app
+                // takes but does not fill, and the person then still has the
+                // prompt (R750).
                 Menu {
+                    ForEach(others) { other in
+                        Button("Open in \(other.name)") {
+                            press(.end) {
+                                pickAgent(other)
+                                openInAgent(other)
+                            }
+                        }
+                    }
+                    if !others.isEmpty { Divider() }
                     Button("Copy prompt") { press(.end) { copyPrompt() } }
                 } label: {
                     Image(systemName: "chevron.up")
@@ -237,8 +253,8 @@ struct ActionBar: View {
                 .overlay(alignment: .leading) {
                     Rectangle().fill(Theme.onAccent.opacity(0.22)).frame(width: 1)
                 }
-                .help("Copy a prompt for your agent")
-                .accessibilityLabel("More: Copy prompt")
+                .help(others.isEmpty ? "Copy a prompt for your agent" : "Open in another agent, or copy the prompt")
+                .accessibilityLabel(others.isEmpty ? "More: Copy prompt" : "More: other agents or copy prompt")
             }
         case .copyPrompt:
             PrimaryButton(words: "Copy prompt", symbol: "sparkles", copied: copied.isOn) { run(.end) }
@@ -248,21 +264,17 @@ struct ActionBar: View {
         }
     }
 
-    /// openInClaude makes the prompt, the link and the agent folder only on
-    /// the press (`claudeCardPress`), as the old card did (R760, R787). The
-    /// fallback of a link that macOS cannot open is the folder of the link
-    /// in Claude Desktop (`Opener.perform`); an agent folder that cannot be
-    /// made gives the copy of the prompt.
-    private func openInClaude(_ claude: EditorApp) {
+    /// openInAgent makes the prompt, the link and (when the agent needs it)
+    /// the agent folder only on the press (`agentCardPress`), as the old card
+    /// did (R760, R787). A link that macOS cannot open falls back to its
+    /// folder or copies the prompt (`Opener.performAgent`).
+    private func openInAgent(_ agent: AgentApp) {
         guard let prompt else { return }
-        switch claudeCardPress(for: prompt) {
-        case .open(let open):
-            Task { await Opener.perform(open, with: claude, on: WorkspacePlaces()) }
-        case .copy(let text):
-            Opener.copy(text)
-            copied.show()
-        case .nothing:
-            break
+        let press = agentCardPress(for: prompt, agent: agent)
+        Task {
+            let didCopy = await Opener.performAgent(
+                press, with: agent, on: WorkspacePlaces(), copy: Opener.copy)
+            if didCopy { copied.show() }
         }
     }
 

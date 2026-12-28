@@ -22,8 +22,8 @@ private let dockerTexts: [String: String] = [
 
 /// Claude Desktop, so the action bar shows "Open in Claude", as the
 /// prototype's picture; the path is not read.
-private let claudeDesktop = EditorApp(
-    id: SystemClaudeDesktop.bundleID, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
+private let claudeDesktop = AgentApp(
+    kind: .claudeDesktop, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
 
 /// otherThing makes a generic app of the list, so the group row is not
 /// alone in its tab.
@@ -242,7 +242,8 @@ private struct DockerRig {
 
     func view(checks: CheckController? = nil) -> PanelView {
         var view = PanelView(
-            presenter: presenter, model: model, now: now, scanNow: {}, findClaude: { claudeDesktop }, ignore: ignore,
+            presenter: presenter, model: model, now: now, scanNow: {},
+            agentChooser: testAgentChooser([claudeDesktop]), ignore: ignore,
             checks: checks)
         view.exists = { _ in true }
         return view

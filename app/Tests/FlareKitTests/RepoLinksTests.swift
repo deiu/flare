@@ -271,7 +271,9 @@ func cardsThatAreNotReposOpenClaudeCodeInTheAgentFolder(
     default:
         thing = try homeThing(kind: kind, id: id, location: location, steps: steps)
     }
-    let button = cardEndButton(for: thing, prompt: thing, exists: { _ in false }, claude: claude, home: home)
+    let claudeAgent = AgentApp(
+        kind: .claudeDesktop, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
+    let button = cardEndButton(for: thing, prompt: thing, exists: { _ in false }, agents: [claudeAgent], home: home)
     let got = claudeCodeOpen(for: thing, home: home)
     guard want != "none" else {
         #expect(button == .copyPrompt, "\(name)")
@@ -280,7 +282,7 @@ func cardsThatAreNotReposOpenClaudeCodeInTheAgentFolder(
         }
         return
     }
-    #expect(button == .openInClaude(claude, .agentFolder), "\(name)")
+    #expect(button == .openInAgent(claudeAgent, others: [], place: .agentFolder), "\(name)")
     guard case .claudeCode(let link, let fallback) = got else {
         Issue.record("\(name): want a Claude link, got \(got)")
         return
@@ -349,7 +351,9 @@ func aPressMakesTheAgentFolderOrCopiesThePrompt(
     default: thing = try homeThing(kind: kind, id: kind == "runtime" ? "runtime|nvm|node|22" : kind, location: "")
     }
     let folders = FakeFolders(fails: fails)
-    let got = claudeCardPress(for: thing, home: home, folders: folders)
+    let claudeAgent = AgentApp(
+        kind: .claudeDesktop, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
+    let got = agentCardPress(for: thing, agent: claudeAgent, home: home, folders: folders)
     #expect(folders.made == made, "\(name)")
     switch want {
     case "copy":
@@ -358,7 +362,7 @@ func aPressMakesTheAgentFolderOrCopiesThePrompt(
         #expect(got == .nothing, "\(name)")
     default:
         let folder = want == "link in the repo" ? "/r/web" : agentFolder
-        guard case .open(.claudeCode(let link, let fallback)) = got else {
+        guard case .openLink(let link, let fallback, _) = got else {
             Issue.record("\(name): want a Claude link, got \(got)")
             return
         }

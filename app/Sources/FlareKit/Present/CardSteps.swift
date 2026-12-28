@@ -111,14 +111,12 @@ enum CardEndButton: Equatable {
     /// Opens the app, the App Store or Software Update, where the person
     /// does the update.
     case open(CardOpenWords, OpenTarget)
-    /// "Open in Claude" (rulings R750, R760 and R787): opens Claude
-    /// Desktop's Code tab, the app of the first value, with the prompt filled
-    /// in, in the folder that the second value names (the repo, or the agent
-    /// folder of every other kind with a link), and its menu holds "Copy
-    /// prompt". The values are only the app and the kind of folder, so
-    /// nothing is made on a draw: claudeCodeOpen makes the prompt and the
-    /// link on a press.
-    case openInClaude(EditorApp, ClaudeLinkPlace)
+    /// "Open in <Agent>" (rulings R750, R760 and R787): opens the leading
+    /// installed desktop agent app with the fix prompt pre-filled, and its
+    /// menu holds the other installed agent apps and "Copy prompt". The values
+    /// are only the agent apps and the kind of folder, so nothing is made on a
+    /// draw: `agentCardPress` makes the prompt and the link on a press.
+    case openInAgent(AgentApp, others: [AgentApp], place: AgentLinkPlace)
     /// "Copy prompt" (owner, 2026-11-12), for a fix that an agent can help
     /// with.
     case copyPrompt
@@ -132,8 +130,7 @@ enum CardEndButton: Equatable {
         switch self {
         case .open(_, .softwareUpdate): "Open Software Update in System Settings"
         case .open(_, let target): target.label
-        case .openInClaude(_, .repo): claudeOpenWords
-        case .openInClaude(_, .agentFolder): claudeAgentFolderOpenWords
+        case .openInAgent(let agent, _, let place): agentOpenHelp(agent: agent, place: place)
         case .copyPrompt: "Copy a prompt for your agent"
         case .none: nil
         }
@@ -141,17 +138,49 @@ enum CardEndButton: Equatable {
 
     /// The VoiceOver label of the button. The open button says the label of
     /// its target ("Open <name>", "Switch to <name>", "Open <name> in the
-    /// App Store", "Open Software Update"), because its short words do not say what opens; "Open
-    /// in Claude" says that Claude Code opens (with the repo for a repo),
-    /// because "Claude" alone does not say which part of the app opens; "Copy
-    /// prompt" speaks its own words (CopyLabel), so it gives nil.
+    /// App Store", "Open Software Update"), because its short words do not say
+    /// what opens; "Open in Claude" says that Claude Code opens (with the repo
+    /// for a repo), because "Claude" alone does not say which part of the app
+    /// opens; Codex on a repo says the repo opens; "Copy prompt" speaks its
+    /// own words (CopyLabel), so it gives nil.
     var spokenLabel: String? {
         switch self {
         case .open(_, let target): target.label
-        case .openInClaude(_, .repo): "Open the repo in Claude Code"
-        case .openInClaude(_, .agentFolder): "Open in Claude Code"
+        case .openInAgent(let agent, _, let place): agentSpokenLabel(agent: agent, place: place)
         case .copyPrompt, .none: nil
         }
+    }
+}
+
+/// agentOpenHelp gives the tooltip of "Open in <Agent>". Folder-taking agents
+/// (Claude Desktop and Codex) state whether the repo or the empty Flare folder
+/// opens; prompt-only agents (Grok Build and Cursor) state only that a prompt
+/// opens, so Flare never claims more than the deeplink does.
+private func agentOpenHelp(agent: AgentApp, place: AgentLinkPlace) -> String {
+    switch (agent.kind, place) {
+    case (.claudeDesktop, .repo): claudeOpenWords
+    case (.claudeDesktop, .agentFolder): claudeAgentFolderOpenWords
+    case (.codex, .repo):
+        "Open the repo in \(agent.name) with a prompt about the fix plan. "
+            + "\(agent.name) sends nothing until you press Return."
+    case (.codex, .agentFolder):
+        "Open \(agent.name) in an empty Flare folder with a prompt about the fix. "
+            + "\(agent.name) sends nothing until you press Return."
+    case (.grokBuild, .repo), (.cursor, .repo):
+        "Open \(agent.name) with a prompt about the fix plan. "
+            + "\(agent.name) sends nothing until you press Return."
+    case (.grokBuild, .agentFolder), (.cursor, .agentFolder):
+        "Open \(agent.name) with a prompt about the fix. "
+            + "\(agent.name) sends nothing until you press Return."
+    }
+}
+
+private func agentSpokenLabel(agent: AgentApp, place: AgentLinkPlace) -> String {
+    switch (agent.kind, place) {
+    case (.claudeDesktop, .repo): "Open the repo in Claude Code"
+    case (.claudeDesktop, .agentFolder): "Open in Claude Code"
+    case (.codex, .repo): "Open the repo in \(agent.name)"
+    case (.codex, .agentFolder), (.grokBuild, _), (.cursor, _): "Open in \(agent.name)"
     }
 }
 
@@ -162,23 +191,25 @@ enum CardEndButton: Equatable {
 /// the update instead, as the old detail view's open button did
 /// (openTarget). Every other bar copies the prompt of `prompt`, the thing
 /// whose prompt the bar copies (cardPromptThing: the main entry for the
-/// Docker group). It gets "Open in Claude" when `claude`, Claude Desktop as
-/// the panel found it, is not nil, `prompt` has a link place (a repo, a
-/// Homebrew tool, a runtime, an extension, an image or a Docker entry,
-/// claudeLinkPlace) and a link can open its folder (claudeLinkFolder: the
-/// repo, or the agent folder under `home`; rulings R750, R760 and R787).
+/// Docker group). It gets "Open in <Agent>" when `agents`, the installed
+/// desktop agent apps in display order, is not empty, `prompt` has a link
+/// place (a repo, a Homebrew tool, a runtime, an extension, an image or a
+/// Docker entry, agentLinkPlace) and a link can open its folder
+/// (agentLinkFolder: the repo, or the agent folder under `home`; rulings R750,
+/// R760 and R787).
 /// The link is decided on `prompt` and not on `thing`, because the press
-/// opens the prompt of `prompt` (`claudeCardPress`), so the
+/// opens the prompt of `prompt` (`agentCardPress`), so the
 /// button and the press always agree; that is how the pane of the Docker
 /// group gets the link of its main entry. The open button stays on `thing`.
-/// The check reads only the path; the press makes the agent folder. With no
-/// Claude Desktop, or a folder that a link may not open, the bar keeps
-/// "Copy prompt". A Docker group with no main entry and an app whose bundle
-/// is gone have neither: they have no prompt (cardCopiesPrompt). `exists` is
-/// the file check of openTarget. `home` is the home folder of the person, a
-/// parameter so that a test never reads the real one.
+/// The check reads only the path; the press makes the agent folder when the
+/// chosen agent needs one. With no installed agent app, or a folder that a
+/// link may not open, the bar keeps "Copy prompt". A Docker group with no main
+/// entry and an app whose bundle is gone have neither: they have no prompt
+/// (cardCopiesPrompt). `exists` is the file check of openTarget. `home` is the
+/// home folder of the person, a parameter so that a test never reads the real
+/// one.
 func cardEndButton(
-    for thing: Thing, prompt: Thing, exists: (String) -> Bool, claude: EditorApp? = nil,
+    for thing: Thing, prompt: Thing, exists: (String) -> Bool, agents: [AgentApp] = [],
     home: String = NSHomeDirectory()
 ) -> CardEndButton {
     if let target = openTarget(for: thing, exists: exists) {
@@ -193,8 +224,10 @@ func cardEndButton(
     guard cardCopiesPrompt(prompt) else {
         return .none
     }
-    if let claude, let place = claudeLinkPlace(prompt), claudeLinkFolder(for: prompt, home: home) != nil {
-        return .openInClaude(claude, place)
+    if let primary = agents.first, let place = agentLinkPlace(prompt),
+        agentLinkFolder(for: prompt, home: home) != nil
+    {
+        return .openInAgent(primary, others: Array(agents.dropFirst()), place: place)
     }
     return .copyPrompt
 }

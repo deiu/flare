@@ -276,6 +276,29 @@ struct FakeMac: EditorEnvironment {
     func bundleID(of app: URL) -> String? { ids[app.path] }
 }
 
+/// FakeAgentEnvironment stands in for the Mac in agent chooser tests and
+/// renders: the installed desktop agent apps and their Spotlight last-used
+/// dates, reading nothing of this Mac.
+struct FakeAgentEnvironment: AgentEnvironment {
+    var installed: [AgentApp] = []
+    var used: [String: Date] = [:]
+
+    func installedAgents() -> [AgentApp] { installed }
+    func lastUsed(_ app: URL) -> Date? { used[app.path] }
+}
+
+/// testAgentChooser builds an AgentChooser that returns `agents` in the given
+/// order (using decreasing last-used dates so tests control the leading agent
+/// without reading this Mac).
+func testAgentChooser(_ agents: [AgentApp], store: ChoiceStore = DictStore()) -> AgentChooser {
+    var used: [String: Date] = [:]
+    let base = Date(timeIntervalSince1970: 1_793_000_000)
+    for (index, agent) in agents.enumerated() {
+        used[agent.url.path] = base.addingTimeInterval(Double(-index * 60))
+    }
+    return AgentChooser(environment: FakeAgentEnvironment(installed: agents, used: used), store: store)
+}
+
 /// DictStore stands in for UserDefaults, so no test writes the choices of
 /// the person to this Mac.
 final class DictStore: ChoiceStore, @unchecked Sendable {
