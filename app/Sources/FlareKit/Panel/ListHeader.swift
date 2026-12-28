@@ -212,12 +212,12 @@ extension EnvironmentValues {
     @Entry var panelReduceMotion: Bool? = nil
 }
 
-/// MoreMenu is the last button of the header (B16): "Settings…", "Ignored
-/// updates" (off while nothing is ignored), "Flare status" (the way to the
-/// status view while the status zone draws no line, because Flare works
-/// fine), "Keep open in a window" on the panel or "Back to the menu bar" on
-/// the window (`panelSurfaceItem`, O8), "Check for updates" or "Update to
-/// Flare <version>…" in a release build (`panelUpdateItem`), and "Quit
+/// MoreMenu is the last button of the header (B16): "Settings…", "Check for
+/// updates" or "Update to Flare <version>…" in a release build
+/// (`panelUpdateItem`), "Ignored updates" (off while nothing is ignored),
+/// "Flare status" (the way to the status view while the status zone draws no
+/// line, because Flare works fine), "Keep open in a window" on the panel or
+/// "Back to the menu bar" on the window (`panelSurfaceItem`, O8), and "Quit
 /// Flare" after a line. "Settings…" and "Quit Flare" show the signs of their
 /// keys (`PanelCommand`, B16), as the items of the old gear did.
 ///
@@ -238,17 +238,17 @@ private struct MoreMenu: View {
         Menu {
             Button(action: actions.settings) { Label("Settings…", systemImage: "gearshape") }
                 .keyboardShortcut(PanelCommand.settings.key, modifiers: PanelCommand.settings.modifiers)
-            Button(action: actions.ignored) { Label("Ignored updates", systemImage: "eye.slash") }
-                .disabled(!ignoredOn)
-            Button(action: actions.status) { Label("Flare status", systemImage: PanelMenuActions.statusSymbol) }
-            if let item = actions.surface {
-                Button { actions.move(item.moves) } label: { Label(item.words, systemImage: item.symbol) }
-            }
             if let item = actions.update {
                 Button(action: actions.checkUpdate) {
                     Label(item.words, systemImage: item.symbol)
                 }
                 .disabled(!item.enabled)
+            }
+            Button(action: actions.ignored) { Label("Ignored updates", systemImage: "eye.slash") }
+                .disabled(!ignoredOn)
+            Button(action: actions.status) { Label("Flare status", systemImage: PanelMenuActions.statusSymbol) }
+            if let item = actions.surface {
+                Button { actions.move(item.moves) } label: { Label(item.words, systemImage: item.symbol) }
             }
             Divider()
             Button(action: actions.quit) { Label("Quit Flare", systemImage: "power") }

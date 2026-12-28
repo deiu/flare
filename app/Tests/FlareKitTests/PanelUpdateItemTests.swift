@@ -11,9 +11,9 @@ import Testing
 @MainActor
 @Test(arguments: [
     ("a release build with no ready update checks now", nil, true, true,
-     PanelUpdateItem(words: UpdateWords.checkNow, symbol: "arrow.up.circle", enabled: true) as PanelUpdateItem?),
+     PanelUpdateItem(words: UpdateWords.checkNow, symbol: "arrow.clockwise.circle", enabled: true) as PanelUpdateItem?),
     ("a release build dims Check for updates while a check runs", nil, true, false,
-     PanelUpdateItem(words: UpdateWords.checkNow, symbol: "arrow.up.circle", enabled: false)),
+     PanelUpdateItem(words: UpdateWords.checkNow, symbol: "arrow.clockwise.circle", enabled: false)),
     ("a ready update takes the slot with its version", "0.7.1", true, true,
      PanelUpdateItem(words: "Update to Flare 0.7.1…", symbol: "arrow.up.circle", enabled: true)),
     ("a ready update dims while a check runs", "0.7.1", true, false,

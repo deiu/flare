@@ -24,6 +24,8 @@ struct PanelUpdateItem: Equatable {
 /// `canCheck`.
 func panelUpdateItem(ready: String?, isOn: Bool, canCheck: Bool) -> PanelUpdateItem? {
     guard isOn else { return nil }
-    let words = ready.map { "Update to Flare \($0)…" } ?? UpdateWords.checkNow
-    return PanelUpdateItem(words: words, symbol: "arrow.up.circle", enabled: canCheck)
+    if let ready {
+        return PanelUpdateItem(words: "Update to Flare \(ready)…", symbol: "arrow.up.circle", enabled: canCheck)
+    }
+    return PanelUpdateItem(words: UpdateWords.checkNow, symbol: "arrow.clockwise.circle", enabled: canCheck)
 }
