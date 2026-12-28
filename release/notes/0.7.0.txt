@@ -1,0 +1,4 @@
+The action bar now shows every supported desktop agent on your Mac (Claude Desktop, Grok Build, Cursor and Codex) and remembers your last choice.
+Settings, Agent Access now includes Grok Build, with a one-click connect button and the terminal setup command.
+Findings with no upgrade target in the data now say so clearly instead of claiming no fix exists, explain why an indirect package is present, and give agents full advisory details.
+Bug fixes

@@ -364,5 +364,25 @@
       "On a Mac without Docker, Flare no longer shows \"Docker was not running\" or lists Docker under Checked.",
       "Bug fixes"
     ]
+  },
+  {
+    "version": "0.7.0",
+    "build": 1184,
+    "commit": "v0.6.6-14-ge587f88b",
+    "date": "2026-12-28T13:32:15.646558Z",
+    "length": 18191574,
+    "sha256": "7f7653ce1d0aff9868ac7142b3ccb4242cfd6308abf6b94639423ad71ce87a84",
+    "ed_signature": "TR9olDtjFgVgXkR6M1xiR3jSCrK3KMqtJI9AD+J9qrxxG20CNODAFWbbwQKZ3VXfg5pomJj8sVZxqdty5m8eBg==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "The action bar now shows every supported desktop agent on your Mac (Claude Desktop, Grok Build, Cursor and Codex) and remembers your last choice.",
+      "Settings, Agent Access now includes Grok Build, with a one-click connect button and the terminal setup command.",
+      "Findings with no upgrade target in the data now say so clearly instead of claiming no fix exists, explain why an indirect package is present, and give agents full advisory details.",
+      "Bug fixes"
+    ]
   }
 ]
