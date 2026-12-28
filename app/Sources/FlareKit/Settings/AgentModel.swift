@@ -36,17 +36,20 @@ public struct AgentSetup: Decodable, Equatable, Sendable {
     public let claudeCode: String
     public let cursor: String
     public let codex: String
+    public let grokBuild: String
 
     enum CodingKeys: String, CodingKey {
         case claudeCode = "claude_code"
         case cursor
         case codex
+        case grokBuild = "grok_build"
     }
 
-    public init(claudeCode: String, cursor: String, codex: String) {
+    public init(claudeCode: String, cursor: String, codex: String, grokBuild: String) {
         self.claudeCode = claudeCode
         self.cursor = cursor
         self.codex = codex
+        self.grokBuild = grokBuild
     }
 }
 
@@ -57,6 +60,7 @@ public enum AgentChoice: String, CaseIterable, Sendable {
     case claudeCode
     case cursor
     case codex
+    case grokBuild
 
     /// The words of the picker.
     public var title: String {
@@ -65,6 +69,7 @@ public enum AgentChoice: String, CaseIterable, Sendable {
         case .claudeCode: "Claude Code"
         case .cursor: "Cursor"
         case .codex: "Codex / ChatGPT"
+        case .grokBuild: "Grok Build"
         }
     }
 }
@@ -84,7 +89,7 @@ public final class AgentModel: ObservableObject {
     /// text (R782). The last one says "in Settings" and not "here", because
     /// the dialog also shows on the welcome window.
     public nonisolated static let warning = [
-        "An agent on this Mac, such as Claude Code, Cursor or Codex, can then read Flare's results. "
+        "An agent on this Mac, such as Claude Code, Cursor, Codex or Grok Build, can then read Flare's results. "
             + "They hold the names of your apps, packages and repos.",
         "The agent sends what it reads to its AI provider, so these names leave this Mac.",
         "The agent can also start a scan and hide a finding. It cannot change your settings or folders.",
@@ -233,6 +238,7 @@ public final class AgentModel: ObservableObject {
         case .claudeCode: setup?.claudeCode
         case .cursor: setup?.cursor
         case .codex: setup?.codex
+        case .grokBuild: setup?.grokBuild
         }
     }
 
@@ -244,6 +250,7 @@ public final class AgentModel: ObservableObject {
         case .claudeCode: "Run this in a terminal:"
         case .cursor: "Add this to ~/.cursor/mcp.json:"
         case .codex: "Add this to ~/.codex/config.toml:"
+        case .grokBuild: "Run this in a terminal:"
         }
     }
 
@@ -279,6 +286,12 @@ public final class AgentModel: ObservableObject {
         guard !FoldersModel.hasControl(path) else { return nil }
         return "Or in the ChatGPT app: Settings, MCP servers, Add server, choose STDIO, command \(path), argument mcp, then restart ChatGPT."
     }
+
+    /// grokBuildWords explains the two Grok Build surfaces: `grok mcp add`
+    /// writes ~/.grok/config.toml for the Terminal UI, while the Agents Window
+    /// reads ~/.cursor/mcp.json (which the Terminal UI also reads).
+    public nonisolated static let grokBuildWords =
+        "Writes ~/.grok/config.toml for the Terminal UI. For the Agents Window, use the Cursor setup (~/.cursor/mcp.json), which both surfaces read."
 
     /// turnOn shows the dialog with the warning, and runs `agent enable
     /// --app` only when the person pressed "Turn on" there (ruling R191).

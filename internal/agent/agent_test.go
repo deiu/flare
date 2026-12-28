@@ -739,16 +739,24 @@ func TestSetupPrintsConfigThatParses(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := Snippets(path)
-	if !strings.Contains(out.String(), s.ClaudeCode) || !strings.Contains(out.String(), s.Cursor) || !strings.Contains(out.String(), s.Codex) {
-		t.Errorf("Setup output does not hold the three snippets:\n%s", out.String())
+	if !strings.Contains(out.String(), s.ClaudeCode) || !strings.Contains(out.String(), s.Cursor) || !strings.Contains(out.String(), s.Codex) || !strings.Contains(out.String(), s.GrokBuild) {
+		t.Errorf("Setup output does not hold the four snippets:\n%s", out.String())
 	}
 	if want := `claude mcp add --scope user flare -- '/Applications/Flare Engine/bin/flare-engine' mcp`; s.ClaudeCode != want {
 		t.Errorf("Claude Code line = %s, want %s", s.ClaudeCode, want)
+	}
+	if want := `grok mcp add flare -- '/Applications/Flare Engine/bin/flare-engine' mcp`; s.GrokBuild != want {
+		t.Errorf("Grok Build line = %s, want %s", s.GrokBuild, want)
 	}
 	// The ChatGPT desktop app reads the Codex file, so the Codex block must
 	// name it, or a ChatGPT user would not look there.
 	if !strings.Contains(out.String(), "Codex and ChatGPT desktop (add to ~/.codex/config.toml):") {
 		t.Errorf("Setup output does not name ChatGPT desktop for the Codex block:\n%s", out.String())
+	}
+	// Grok Build's Agents Window reads ~/.cursor/mcp.json rather than
+	// ~/.grok/config.toml, so the heading points Agents Window users there.
+	if !strings.Contains(out.String(), "Grok Build (run in a terminal; for the Agents Window, use the Cursor setup above):") {
+		t.Errorf("Setup output does not name the Agents Window note for Grok Build:\n%s", out.String())
 	}
 	var cursor struct {
 		MCPServers map[string]struct {

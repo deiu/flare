@@ -435,7 +435,7 @@ func theSetupIsWhatTheEnginePrints(name: String, code: Int, stdout: String, prob
             Bundle.module.url(forResource: "agent-setup", withExtension: "json", subdirectory: "Fixtures"))
         var data = try Data(contentsOf: fixture)
         if stdout == "fixture+extra" {
-            // A newer engine may add an agent; the app still reads the three.
+            // A newer engine may add an agent; the app still reads the four.
             let text = String(decoding: data, as: UTF8.self).replacingOccurrences(
                 of: "{", with: "{\"windsurf\":\"x\",", options: .anchored)
             data = Data(text.utf8)

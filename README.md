@@ -58,7 +58,7 @@ After that, Flare lives in the menu bar. Click its icon to open the panel: the l
 
 ## Use Flare with an agent (MCP)
 
-If you enable agent access, a local coding agent can read your findings through Flare’s MCP server and help you apply fixes. Open **Settings → Agent Access** and confirm that you want to allow access. Choose Claude Code, Claude Desktop, Cursor, Codex or the ChatGPT desktop app to see the setup steps.
+If you enable agent access, a local coding agent can read your findings through Flare’s MCP server and help you apply fixes. Open **Settings → Agent Access** and confirm that you want to allow access. Choose Claude Code, Claude Desktop, Cursor, Codex, the ChatGPT desktop app or Grok Build to see the setup steps.
 
 <p align="center">
   <img src="site/images/agent.png" width="476" alt="Agent Access settings with Claude Code selected and a setup command ready to copy.">

@@ -35,12 +35,13 @@ func agentSetupFixture() throws -> AgentSetup {
     return try JSONDecoder().decode(AgentSetup.self, from: Data(contentsOf: url))
 }
 
-/// exampleAgentSetup is a setup for the fakes that need no file: the three
+/// exampleAgentSetup is a setup for the fakes that need no file: the four
 /// texts of the engine in /Applications, as the fixture holds them.
 let exampleAgentSetup = AgentSetup(
     claudeCode: "claude mcp add --scope user flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp",
     cursor: "{\n  \"mcpServers\": {\n    \"flare\": {\n      \"command\": \"/Applications/Flare.app/Contents/MacOS/flare-engine\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}",
-    codex: "[mcp_servers.flare]\ncommand = \"/Applications/Flare.app/Contents/MacOS/flare-engine\"\nargs = [\"mcp\"]")
+    codex: "[mcp_servers.flare]\ncommand = \"/Applications/Flare.app/Contents/MacOS/flare-engine\"\nargs = [\"mcp\"]",
+    grokBuild: "grok mcp add flare -- /Applications/Flare.app/Contents/MacOS/flare-engine mcp")
 
 /// scratchFolder makes an empty folder for the files of one test, so tests
 /// that run in parallel never share a file.

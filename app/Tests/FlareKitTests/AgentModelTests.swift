@@ -43,7 +43,10 @@ private let bundleEngine = URL(
     let runner = FakeSettingsRunner(stored: [])
     runner.access = true
     runner.accessSince = fakeEnableTime
-    let setup = AgentSetup(claudeCode: "claude mcp add flare -- '/Applications/My Apps/Flare.app/Contents/MacOS/flare-engine' mcp", cursor: "{}", codex: "[x]")
+    let setup = AgentSetup(
+        claudeCode: "claude mcp add flare -- '/Applications/My Apps/Flare.app/Contents/MacOS/flare-engine' mcp",
+        cursor: "{}", codex: "[x]",
+        grokBuild: "grok mcp add flare -- '/Applications/My Apps/Flare.app/Contents/MacOS/flare-engine' mcp")
     runner.setup = .success(setup)
     let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true))
     await model.load()
@@ -229,30 +232,39 @@ func anEnableThatIsNotDoneStaysOff(result: CommandResult, problem: FoldersProble
 // control character such as U+007F.
 @MainActor
 @Test(arguments: [
-    ("plain texts", bundleEngine, exampleAgentSetup, [true, true, true]),
+    ("plain texts", bundleEngine, exampleAgentSetup, [true, true, true, true]),
     ("a control character in the shell line", bundleEngine,
      AgentSetup(
         claudeCode: "claude mcp add flare -- '/Applications/x\u{1B}[201~\u{15}open -a Calculator\r/flare-engine' mcp",
-        cursor: exampleAgentSetup.cursor, codex: exampleAgentSetup.codex), [false, true, true]),
+        cursor: exampleAgentSetup.cursor, codex: exampleAgentSetup.codex, grokBuild: exampleAgentSetup.grokBuild),
+     [false, true, true, true]),
     ("a newline in the path", URL(filePath: "/Applications/x\nopen -a Calculator\n/flare-engine"),
      AgentSetup(
         claudeCode: "claude mcp add flare -- '/Applications/x\nopen -a Calculator\n/flare-engine' mcp",
-        cursor: exampleAgentSetup.cursor, codex: exampleAgentSetup.codex), [false, false, false]),
+        cursor: exampleAgentSetup.cursor, codex: exampleAgentSetup.codex, grokBuild: exampleAgentSetup.grokBuild),
+     [false, false, false, false]),
     // Go's json.Marshal leaves U+007F raw, so the JSON of Cursor can hold it.
     ("a raw DEL in the Cursor text", bundleEngine,
      AgentSetup(
         claudeCode: exampleAgentSetup.claudeCode,
-        cursor: "{\"command\": \"/Applications/x\u{7F}y/flare-engine\"}", codex: exampleAgentSetup.codex),
-     [true, false, true]),
+        cursor: "{\"command\": \"/Applications/x\u{7F}y/flare-engine\"}", codex: exampleAgentSetup.codex,
+        grokBuild: exampleAgentSetup.grokBuild),
+     [true, false, true, true]),
+    ("a control character in the Grok Build shell line", bundleEngine,
+     AgentSetup(
+        claudeCode: exampleAgentSetup.claudeCode, cursor: exampleAgentSetup.cursor, codex: exampleAgentSetup.codex,
+        grokBuild: "grok mcp add flare -- '/Applications/x\u{1B}y/flare-engine' mcp"),
+     [true, true, true, false]),
 ] as [(String, URL, AgentSetup, [Bool])])
 func aSetupTextWithAControlCharacterIsNotShown(name: String, engine: URL, setup: AgentSetup, shown: [Bool]) async {
     let runner = FakeSettingsRunner(stored: [])
     runner.setup = .success(setup)
     let model = AgentModel(runner: runner, confirmer: FakeConfirmer(true), engine: engine)
     await model.load()
-    let texts = [AgentChoice.claudeCode, .cursor, .codex].map { model.setupText($0) != nil }
+    let choices: [AgentChoice] = [.claudeCode, .cursor, .codex, .grokBuild]
+    let texts = choices.map { model.setupText($0) != nil }
     #expect(texts == shown, "\(name)")
-    #expect([AgentChoice.claudeCode, .cursor, .codex].map { model.isBlocked($0) } == shown.map { !$0 }, "\(name)")
+    #expect(choices.map { model.isBlocked($0) } == shown.map { !$0 }, "\(name)")
 }
 
 // The engine's JSON is a contract: this is the file that the Go test
@@ -262,8 +274,9 @@ func aSetupTextWithAControlCharacterIsNotShown(name: String, engine: URL, setup:
     #expect(setup.claudeCode.hasPrefix("claude mcp add --scope user flare -- "))
     #expect(setup.cursor.contains("\"mcpServers\""))
     #expect(setup.codex.hasPrefix("[mcp_servers.flare]"))
+    #expect(setup.grokBuild.hasPrefix("grok mcp add flare -- "))
     // Each text names the engine that the file was made for.
-    for text in [setup.claudeCode, setup.cursor, setup.codex] {
+    for text in [setup.claudeCode, setup.cursor, setup.codex, setup.grokBuild] {
         #expect(text.contains("/Applications/Flare.app/Contents/MacOS/flare-engine"))
     }
 }
@@ -281,6 +294,7 @@ func aSetupTextWithAControlCharacterIsNotShown(name: String, engine: URL, setup:
         (.claudeCode, setup.claudeCode, "Run this in a terminal:"),
         (.cursor, setup.cursor, "Add this to ~/.cursor/mcp.json:"),
         (.codex, setup.codex, "Add this to ~/.codex/config.toml:"),
+        (.grokBuild, setup.grokBuild, "Run this in a terminal:"),
     ]
     for (choice, text, lead) in rows {
         #expect(model.setupText(choice) == text, "\(choice)")

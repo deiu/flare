@@ -364,7 +364,7 @@ private func agentTab(
 }
 
 // The Agent Access tab shows one agent at a time (R700): access on with
-// Claude Code chosen, access on with Claude Desktop chosen, the two other
+// Claude Code chosen, access on with Claude Desktop chosen, the other
 // agents, access off, and an enable that the engine refused, with the
 // reason and the terminal command (ruling R189). Each is drawn in both
 // appearances, and a person reads the PNGs next to mockup 6.3.
@@ -374,6 +374,7 @@ private func agentTab(
     (true, false, .claudeDesktop, "settings-agent-desktop"),
     (true, false, .cursor, "settings-agent-cursor"),
     (true, false, .codex, "settings-agent-codex"),
+    (true, false, .grokBuild, "settings-agent-grok-build"),
     (false, false, .claudeCode, "settings-agent-off"),
     (false, true, .claudeCode, "settings-agent-refused"),
 ] as [(Bool, Bool, AgentChoice, String)])

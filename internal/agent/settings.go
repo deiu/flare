@@ -1,8 +1,8 @@
-// Package agent gives the user's local agent (Claude Code, Cursor, Codex)
-// access to Flare's findings over an MCP server on stdio (engine design 12).
-// Access is off by default; a person turns it on in a terminal. This file
-// holds the settings store and the typed confirmation that guards every
-// command that acts for the owner.
+// Package agent gives the user's local agent (Claude Code, Cursor, Codex,
+// Grok Build) access to Flare's findings over an MCP server on stdio (engine
+// design 12). Access is off by default; a person turns it on in a terminal.
+// This file holds the settings store and the typed confirmation that guards
+// every command that acts for the owner.
 package agent
 
 import (
@@ -36,8 +36,9 @@ var ErrNotConfirmed = errors.New("agent: not confirmed")
 // names in them. Paragraphs 1 to 3 say the same as AgentModel.warning in
 // app/Sources/FlareKit/Settings/AgentModel.swift; paragraph 4 names the way
 // off in a terminal. When one changes, change the other (R782).
-const Warning = `An agent on this Mac, such as Claude Code, Cursor or Codex, can then read
-Flare's results. They hold the names of your apps, packages and repos.
+const Warning = `An agent on this Mac, such as Claude Code, Cursor, Codex or Grok Build, can
+then read Flare's results. They hold the names of your apps, packages and
+repos.
 
 The agent sends what it reads to its AI provider, so these names leave this
 Mac.

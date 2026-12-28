@@ -21,6 +21,7 @@ type AgentSnippets struct {
 	ClaudeCode string `json:"claude_code"` // a shell command, for every project of the user
 	Cursor     string `json:"cursor"`      // a JSON object for ~/.cursor/mcp.json
 	Codex      string `json:"codex"`       // a TOML table for ~/.codex/config.toml
+	GrokBuild  string `json:"grok_build"`  // a shell command, writing ~/.grok/config.toml for every project of the user
 }
 
 // Snippets returns the entries that start `<path> mcp`. The path is quoted
@@ -33,10 +34,12 @@ func Snippets(path string) AgentSnippets {
 		// A JSON string is a valid TOML basic string for every path: both
 		// escape the quote, the backslash and the control characters.
 		Codex: fmt.Sprintf("[mcp_servers.flare]\ncommand = %s\nargs = [\"mcp\"]", quoted),
+		// `grok mcp add` writes to ~/.grok/config.toml (user scope) by default.
+		GrokBuild: "grok mcp add flare -- " + shellQuote(path) + " mcp",
 	}
 }
 
-// Setup prints the three entries for the engine at path. It writes no file.
+// Setup prints the four entries for the engine at path. It writes no file.
 func Setup(w io.Writer, path string) error {
 	s := Snippets(path)
 	_, err := fmt.Fprintf(w, `Connect your agent to Flare with one of these. Flare does not edit these files.
@@ -53,8 +56,12 @@ Codex and ChatGPT desktop (add to ~/.codex/config.toml):
 
 %s
 
+Grok Build (run in a terminal; for the Agents Window, use the Cursor setup above):
+
+%s
+
 The agent gets no data until agent access is on (in Settings, Agent Access, of the Flare app, or with: flare-engine agent enable).
-`, s.ClaudeCode, s.Cursor, s.Codex)
+`, s.ClaudeCode, s.Cursor, s.Codex, s.GrokBuild)
 	return err
 }
 

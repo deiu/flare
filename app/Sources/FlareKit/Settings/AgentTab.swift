@@ -235,6 +235,13 @@ private struct SetupRows: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
+                if choice == .grokBuild {
+                    Text(AgentModel.grokBuildWords)
+                        .font(Theme.font(.body))
+                        .foregroundStyle(Theme.t3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
             } else if model.isBlocked(choice) {
                 Text(AgentModel.controlWords)
                     .font(Theme.font(.body))

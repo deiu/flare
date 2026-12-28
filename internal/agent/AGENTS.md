@@ -26,5 +26,5 @@ The MCP server on stdio (`mcp.go`) with the thirteen `flare_*` tools (`tools.go`
 
 - `settings.go`: the typed terminal confirmation for commands that act for the owner. `Warning` is its text; its first three paragraphs match `AgentModel.warning` in the app (R782).
 - `app.go`: the check that the Flare app started the engine (R189): the parent's path from `kern.procargs2`, then `/usr/bin/codesign` (local only) for the team that the engine's own signature proves, and for the identifier and team of the running parent.
-- `setup.go`: the config lines for Claude Code (`--scope user`), Cursor and Codex (the ChatGPT desktop app reads Codex's too).
+- `setup.go`: the setup entries for Claude Code (`--scope user`), Cursor, Codex (the ChatGPT desktop app reads Codex's too) and Grok Build (`grok mcp add`, writing `~/.grok/config.toml`).
 - The icon goes out as two embedded data URIs (`icon-64.png`, `icon-256.png`), so no client fetches from a host.
