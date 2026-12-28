@@ -85,9 +85,12 @@ func deltaZip(t *testing.T, cves map[string][]byte) []byte {
 }
 
 type release struct {
-	tag      string
-	baseline []byte // outer zip, optional
-	delta    []byte
+	tag         string
+	draft       bool
+	baseline    []byte // outer zip, optional
+	delta       []byte
+	deltaState  string // GitHub asset state, e.g. "starter" or "uploaded"
+	deltaStatus int    // non-zero returns this HTTP status on delta download
 }
 
 type fakeCVE struct {
@@ -142,25 +145,27 @@ func (f *fakeCVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.apiURLs = append(f.apiURLs, r.URL.String()+" "+r.Header.Get("Accept"))
 		f.apiAuth = append(f.apiAuth, r.Header.Get("Authorization"))
 		type asset struct {
-			Name string `json:"name"`
-			URL  string `json:"browser_download_url"`
+			Name  string `json:"name"`
+			URL   string `json:"browser_download_url"`
+			State string `json:"state,omitempty"`
 		}
 		type rel struct {
 			Tag    string  `json:"tag_name"`
+			Draft  bool    `json:"draft,omitempty"`
 			Assets []asset `json:"assets"`
 		}
 		var out []rel
 		rels := slices.Clone(f.releases)
 		slices.SortFunc(rels, func(a, b release) int { return strings.Compare(b.tag, a.tag) })
 		for _, rl := range rels {
-			x := rel{Tag: rl.tag, Assets: []asset{{Name: "release_notes.md", URL: f.URL + "/dl/" + rl.tag + "/release_notes.md"}}}
+			x := rel{Tag: rl.tag, Draft: rl.draft, Assets: []asset{{Name: "release_notes.md", URL: f.URL + "/dl/" + rl.tag + "/release_notes.md"}}}
 			if rl.baseline != nil {
 				n := date(rl.tag) + "_all_CVEs_at_midnight.zip.zip"
-				x.Assets = append(x.Assets, asset{n, f.URL + "/dl/" + rl.tag + "/" + n})
+				x.Assets = append(x.Assets, asset{Name: n, URL: f.URL + "/dl/" + rl.tag + "/" + n})
 			}
-			if rl.delta != nil {
+			if rl.delta != nil || rl.deltaState != "" || rl.deltaStatus != 0 {
 				n := date(rl.tag) + "_delta_CVEs_at_" + hhmm(rl.tag) + "Z.zip"
-				x.Assets = append(x.Assets, asset{n, f.URL + "/dl/" + rl.tag + "/" + n})
+				x.Assets = append(x.Assets, asset{Name: n, URL: f.URL + "/dl/" + rl.tag + "/" + n, State: rl.deltaState})
 			}
 			out = append(out, x)
 		}
@@ -179,6 +184,10 @@ func (f *fakeCVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			case strings.Contains(parts[1], "_all_CVEs_"):
 				w.Write(rl.baseline)
 			case strings.Contains(parts[1], "_delta_CVEs_"):
+				if rl.deltaStatus != 0 {
+					w.WriteHeader(rl.deltaStatus)
+					return
+				}
 				w.Write(rl.delta)
 			}
 			return
@@ -244,6 +253,8 @@ func (f *fakeCVE) setDelta(tag string, delta []byte) {
 	for i := range f.releases {
 		if f.releases[i].tag == tag {
 			f.releases[i].delta = delta
+			f.releases[i].deltaState = "uploaded"
+			f.releases[i].deltaStatus = 0
 		}
 	}
 }
@@ -608,6 +619,110 @@ func TestCVEListMissingDeltaStopsAndResumes(t *testing.T) {
 	eq(t, h.ids(macShard), []string{"CVE-2026-0001", "CVE-2026-0010", "CVE-2026-0011", "CVE-2026-0012"})
 	if got := h.state().Cursor; got != tag(day1, "1700") {
 		t.Fatalf("cursor %s", got)
+	}
+}
+
+// GitHub can list a brand-new release as a draft, expose its delta asset with
+// state "starter" while uploading, or answer 404 on the newest delta before
+// the download URL is ready. Those wait for the next run instead of failing
+// the source, while a 404 on an older release or a 500 still fails loudly.
+func TestCVEListUnreadyDeltaWaitsForTheNextRun(t *testing.T) {
+	delta15 := deltaZip(t, map[string][]byte{"CVE-2026-0010": chrome("CVE-2026-0010")})
+	delta16 := deltaZip(t, map[string][]byte{"CVE-2026-0011": chrome("CVE-2026-0011")})
+	delta17 := deltaZip(t, map[string][]byte{"CVE-2026-0012": chrome("CVE-2026-0012")})
+	cases := []struct {
+		name          string
+		extra         []release
+		wantErr       bool
+		wantWarnings  int
+		wantCursor    string
+		wantIDs       []string
+		wantDownloads []string
+		wantResumes   bool // making 1600 ready lets the next run pick it up
+	}{
+		{
+			name:          "draft newest release is skipped",
+			extra:         []release{{tag: tag(day1, "1500"), delta: delta15}, {tag: tag(day1, "1600"), draft: true, deltaStatus: http.StatusNotFound}},
+			wantWarnings:  0,
+			wantCursor:    tag(day1, "1500"),
+			wantIDs:       []string{"CVE-2026-0001", "CVE-2026-0010"},
+			wantDownloads: []string{"/dl/" + tag(day1, "1500") + "/2026-11-03_delta_CVEs_at_1500Z.zip"},
+		},
+		{
+			name:          "asset still uploading waits without downloading",
+			extra:         []release{{tag: tag(day1, "1500"), delta: delta15}, {tag: tag(day1, "1600"), deltaState: "starter", deltaStatus: http.StatusNotFound}},
+			wantWarnings:  1,
+			wantCursor:    tag(day1, "1500"),
+			wantIDs:       []string{"CVE-2026-0001", "CVE-2026-0010"},
+			wantDownloads: []string{"/dl/" + tag(day1, "1500") + "/2026-11-03_delta_CVEs_at_1500Z.zip"},
+			wantResumes:   true,
+		},
+		{
+			name:         "newest release delta 404 waits and resumes on the next run",
+			extra:        []release{{tag: tag(day1, "1500"), delta: delta15}, {tag: tag(day1, "1600"), deltaState: "uploaded", deltaStatus: http.StatusNotFound}},
+			wantWarnings: 1,
+			wantCursor:   tag(day1, "1500"),
+			wantIDs:      []string{"CVE-2026-0001", "CVE-2026-0010"},
+			wantResumes:  true,
+		},
+		{
+			name: "older release delta 404 fails the sync",
+			extra: []release{
+				{tag: tag(day1, "1500"), delta: delta15},
+				{tag: tag(day1, "1600"), deltaState: "uploaded", deltaStatus: http.StatusNotFound},
+				{tag: tag(day1, "1700"), delta: delta17},
+			},
+			wantErr:    true,
+			wantCursor: tag(day1, "1400"),
+		},
+		{
+			name:       "newest release delta 500 fails the sync",
+			extra:      []release{{tag: tag(day1, "1500"), delta: delta15}, {tag: tag(day1, "1600"), deltaState: "uploaded", deltaStatus: http.StatusInternalServerError}},
+			wantErr:    true,
+			wantCursor: tag(day1, "1400"),
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.f.add(baseRelease(t, day1, "1400", map[string][]byte{"CVE-2026-0001": chrome("CVE-2026-0001")}, nil))
+			h.sync()
+			for _, rl := range c.extra {
+				h.f.add(rl)
+			}
+			h.f.reset()
+			stats, err := h.syncErr()
+			if c.wantErr {
+				if err == nil {
+					t.Fatal("got nil error, want failure")
+				}
+				if got := h.state().Cursor; got != c.wantCursor {
+					t.Fatalf("cursor after error = %s, want %s", got, c.wantCursor)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if stats.Warnings != c.wantWarnings {
+				t.Fatalf("warnings = %d, want %d", stats.Warnings, c.wantWarnings)
+			}
+			if got := h.state().Cursor; got != c.wantCursor {
+				t.Fatalf("cursor = %s, want %s", got, c.wantCursor)
+			}
+			eq(t, h.ids(macShard), c.wantIDs)
+			if c.wantDownloads != nil {
+				eq(t, h.f.downloads(), c.wantDownloads)
+			}
+			if c.wantResumes {
+				h.f.setDelta(tag(day1, "1600"), delta16)
+				h.sync()
+				eq(t, h.ids(macShard), []string{"CVE-2026-0001", "CVE-2026-0010", "CVE-2026-0011"})
+				if got := h.state().Cursor; got != tag(day1, "1600") {
+					t.Fatalf("resumed cursor = %s, want %s", got, tag(day1, "1600"))
+				}
+			}
+		})
 	}
 }
 

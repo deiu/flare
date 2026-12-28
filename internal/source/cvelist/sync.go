@@ -109,17 +109,27 @@ func (e extra) converter() int {
 type asset struct {
 	Name string `json:"name"`
 	URL  string `json:"browser_download_url"`
+	// State is GitHub's upload state ("uploaded" when ready, "starter" while
+	// uploading). Empty when a test or another server omits it.
+	State string `json:"state"`
 }
 
 type releaseInfo struct {
 	Tag    string  `json:"tag_name"`
+	Draft  bool    `json:"draft"`
 	Assets []asset `json:"assets"`
 }
 
 func (r releaseInfo) date() string { return tagPattern.FindStringSubmatch(r.Tag)[1] }
 
+// asset returns the first ready asset whose name matches. GitHub exposes an
+// asset with state "starter" while its upload is still in progress, and its
+// download URL returns 404 until state is "uploaded".
 func (r releaseInfo) asset(match func(string) bool) (asset, bool) {
 	for _, a := range r.Assets {
+		if a.State != "" && a.State != "uploaded" {
+			continue
+		}
 		if match(a.Name) {
 			return a, true
 		}
@@ -238,7 +248,8 @@ func (r *run) listReleases(ctx context.Context) ([]releaseInfo, error) {
 	}
 	var out []releaseInfo
 	for _, rl := range all {
-		if tagPattern.MatchString(rl.Tag) {
+		// Draft releases are not published yet and have no public assets.
+		if !rl.Draft && tagPattern.MatchString(rl.Tag) {
 			out = append(out, rl)
 		}
 	}
@@ -303,18 +314,18 @@ func (r *run) full(ctx context.Context, old store.State, oldExtra extra, oldExtr
 		return fmt.Errorf("baseline %s holds no CVE records", baselinePath)
 	}
 	// The deltas of the baseline's day, oldest first. A release whose delta
-	// asset is not attached yet ends the loop; the cursor stays before it.
+	// asset is not ready yet ends the loop; the cursor stays before it.
 	last := ""
-	for _, rl := range releases {
+	for i, rl := range releases {
 		if rl.date() != baseDate {
 			continue
 		}
-		ok, err := r.processDelta(ctx, rl)
+		ok, err := r.processDelta(ctx, rl, i == len(releases)-1)
 		if err != nil {
 			return err
 		}
 		if !ok {
-			r.warn(fmt.Sprintf("release %s has no delta asset yet; the next run continues there", rl.Tag))
+			r.warn(fmt.Sprintf("release %s delta asset is not ready yet; the next run continues there", rl.Tag))
 			break
 		}
 		last = rl.Tag
@@ -390,16 +401,16 @@ func (r *run) convertWaiting() error {
 // CVE List release came.
 func (r *run) incremental(ctx context.Context, st store.State, old extra, releases []releaseInfo) error {
 	var last string
-	for _, rl := range releases {
+	for i, rl := range releases {
 		if rl.Tag <= st.Cursor {
 			continue
 		}
-		ok, err := r.processDelta(ctx, rl)
+		ok, err := r.processDelta(ctx, rl, i == len(releases)-1)
 		if err != nil {
 			return err
 		}
 		if !ok {
-			r.warn(fmt.Sprintf("release %s has no delta asset yet; the next run continues there", rl.Tag))
+			r.warn(fmt.Sprintf("release %s delta asset is not ready yet; the next run continues there", rl.Tag))
 			break
 		}
 		last = rl.Tag
@@ -484,8 +495,12 @@ func (r *run) downloadBaseline(ctx context.Context, url, dest string) error {
 }
 
 // processDelta downloads and converts the delta asset of one release. It
-// reports false, without an error, when the release has no delta asset.
-func (r *run) processDelta(ctx context.Context, rl releaseInfo) (bool, error) {
+// reports false, without an error, when the release has no ready delta asset
+// yet, or when the newest release's delta returns 404 (GitHub can list an
+// asset before its download URL propagates or while CVEProject replaces it).
+// A 404 on an older release stays an error so a permanently broken release
+// never stalls the cursor silently.
+func (r *run) processDelta(ctx context.Context, rl releaseInfo, newest bool) (bool, error) {
 	a, ok := rl.asset(deltaPattern.MatchString)
 	if !ok {
 		return false, nil
@@ -496,6 +511,10 @@ func (r *run) processDelta(ctx context.Context, rl releaseInfo) (bool, error) {
 	dest := filepath.Join(r.dir, "delta.zip")
 	defer os.Remove(dest)
 	if _, err := r.env.Fetch.Download(ctx, a.URL, dest, fetch.Conditional{}); err != nil {
+		var se *fetch.StatusError
+		if newest && errors.As(err, &se) && se.Code == http.StatusNotFound {
+			return false, nil
+		}
 		return false, err
 	}
 	zr, err := zip.OpenReader(dest)
