@@ -108,8 +108,11 @@ type Image struct {
 // Container is one container in any state and the ports it maps. State is as
 // the daemon says it (running, exited, created, paused). ImageRef is the
 // reference that the container was started from. Project, WorkingDir and
-// ConfigFiles are the Compose labels of the container.
+// ConfigFiles are the Compose labels of the container. Mounts, NetworkMode
+// and Privileged describe the host access of the container, used by passive
+// Guard leak-surface checks.
 type Container struct {
+	ID          string
 	Name        string
 	State       string
 	ImageRef    string
@@ -118,6 +121,18 @@ type Container struct {
 	WorkingDir  string
 	ConfigFiles string
 	Ports       []Port
+	Mounts      []Mount
+	NetworkMode string
+	Privileged  bool
+}
+
+// Mount is one filesystem mount reported by Docker on a container. For a bind
+// mount, Type is "bind" and Source is the host path on the Mac.
+type Mount struct {
+	Type        string
+	Source      string
+	Destination string
+	RW          bool
 }
 
 // Port is one port mapping of a container. PublicPort is 0 when the port is
@@ -411,15 +426,27 @@ func (c *Client) inspectImage(ctx context.Context, img *Image) {
 
 // Containers lists the containers in every state (GET /containers/json?all=1),
 // so that the use of an image is known also for a stopped container. Only a
-// running container publishes a port, which exposureByImage checks.
+// running container publishes a port, which exposureByImage checks, and only a
+// running container is inspected for Privileged under one shared deadline so
+// a slow daemon cannot stall the scan.
 func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 	var raw []struct {
-		Names   []string          `json:"Names"`
-		State   string            `json:"State"`
-		Image   string            `json:"Image"`
-		ImageID string            `json:"ImageID"`
-		Labels  map[string]string `json:"Labels"`
-		Ports   []struct {
+		ID         string            `json:"Id"`
+		Names      []string          `json:"Names"`
+		State      string            `json:"State"`
+		Image      string            `json:"Image"`
+		ImageID    string            `json:"ImageID"`
+		Labels     map[string]string `json:"Labels"`
+		HostConfig struct {
+			NetworkMode string `json:"NetworkMode"`
+		} `json:"HostConfig"`
+		Mounts []struct {
+			Type        string `json:"Type"`
+			Source      string `json:"Source"`
+			Destination string `json:"Destination"`
+			RW          bool   `json:"RW"`
+		} `json:"Mounts"`
+		Ports []struct {
 			IP         string `json:"IP"`
 			PublicPort int    `json:"PublicPort"`
 		} `json:"Ports"`
@@ -427,23 +454,50 @@ func (c *Client) Containers(ctx context.Context) ([]Container, error) {
 	if err := c.getJSON(ctx, "/containers/json?all=1", &raw); err != nil {
 		return nil, fmt.Errorf("docker: list containers: %w", err)
 	}
+	ictx, cancel := context.WithTimeout(ctx, c.inspectBound())
+	defer cancel()
 	out := make([]Container, 0, len(raw))
 	for _, r := range raw {
 		ct := Container{
-			State: r.State, ImageRef: r.Image, ImageID: r.ImageID,
+			ID: r.ID, State: r.State, ImageRef: r.Image, ImageID: r.ImageID,
 			Project:     r.Labels["com.docker.compose.project"],
 			WorkingDir:  r.Labels["com.docker.compose.project.working_dir"],
 			ConfigFiles: r.Labels["com.docker.compose.project.config_files"],
+			NetworkMode: r.HostConfig.NetworkMode,
 		}
 		if len(r.Names) > 0 {
 			ct.Name = strings.TrimPrefix(r.Names[0], "/")
 		}
+		for _, m := range r.Mounts {
+			ct.Mounts = append(ct.Mounts, Mount{
+				Type: m.Type, Source: m.Source, Destination: m.Destination, RW: m.RW,
+			})
+		}
 		for _, p := range r.Ports {
 			ct.Ports = append(ct.Ports, Port{IP: p.IP, PublicPort: p.PublicPort})
+		}
+		if r.State == stateRunning && r.ID != "" {
+			c.inspectContainer(ictx, &ct)
 		}
 		out = append(out, ct)
 	}
 	return out, nil
+}
+
+// inspectContainer reads HostConfig.Privileged for one running container
+// (GET /containers/{id}/json), because /containers/json omits it. Any error
+// leaves Privileged false so one failed inspect never drops the container list
+// or its mounts.
+func (c *Client) inspectContainer(ctx context.Context, ct *Container) {
+	var info struct {
+		HostConfig struct {
+			Privileged bool `json:"Privileged"`
+		} `json:"HostConfig"`
+	}
+	if err := c.getJSON(ctx, "/containers/"+url.PathEscape(ct.ID)+"/json", &info); err != nil {
+		return
+	}
+	ct.Privileged = info.HostConfig.Privileged
 }
 
 // saveImage writes the image as a "docker save" tarball to w

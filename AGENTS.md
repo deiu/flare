@@ -37,6 +37,7 @@ Engine (scans the Mac):
 - `internal/match/AGENTS.md`: the match rules and the fix.
 - `internal/finding/AGENTS.md`: findings, tiers, alerts, actions.
 - `internal/things/AGENTS.md`: the things (one unit per update) and the fix plan.
+- `internal/guard/AGENTS.md`: Guard leak-surface checks and outgoing network events.
 - `internal/agent/AGENTS.md`: the MCP server and agent access.
 - `claude-plugin/AGENTS.md`: the Claude directory plugin (local MCP for Claude Code and Cowork).
 - `internal/gocall/AGENTS.md`: the Go call check.

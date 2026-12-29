@@ -239,6 +239,8 @@ enum PanelList: Equatable {
     case ignored
     /// The Advisories list (`PanelModel.Mode.advisories`).
     case advisories
+    /// The Guard list (`PanelModel.Mode.guardMode`).
+    case guardList
     /// Nothing: the notice of a bundle with no engine, an engine that needs
     /// an update, and a first scan that does not run have no list to show.
     case none
@@ -267,6 +269,7 @@ func panelList(mode: PanelModel.Mode, screen: Screen, notice: Bool, rows: [Thing
     if mode == .ignored { return .ignored }
     if notice { return .none }
     if mode == .advisories { return .advisories }
+    if mode == .guardMode { return .guardList }
     switch screen.state {
     case .firstScan: return firstScanRuns(screen) ? .placeholder : .none
     case .needsUpdate: return .none
@@ -310,7 +313,12 @@ func panelHeaderOffer(
     let ignored = ignoredLinkCount(ignoredCount) != nil
     let advisories = advisoriesLinkCount(advisoryCount) != nil
     if notice { return PanelHeaderOffer(search: false, scan: false, ignored: ignored, advisories: false) }
-    let search = mode == .advisories ? advisories : state == .things
+    let search: Bool
+    switch mode {
+    case .advisories: search = advisories
+    case .guardMode: search = false
+    case .updates, .ignored: search = state == .things
+    }
     return PanelHeaderOffer(search: search, scan: true, ignored: ignored, advisories: advisories)
 }
 
@@ -1250,7 +1258,8 @@ extension Presenter {
             return statusBar(
                 offers: offersScanNow(page: reading.page, problems: reading.problems, now: now),
                 scanning: screen.scanning, notice: notice, reduceMotion: reduceMotion)
-        case .update, .checking, .advisory, .empty, .notice, .firstScan, .needsUpdate, .allClear, .nothing:
+        case .update, .checking, .advisory, .guardItem, .guardEmpty, .empty, .notice, .firstScan, .needsUpdate,
+            .allClear, .nothing:
             return PanelActions(left: [], main: nil)
         }
     }
@@ -1534,6 +1543,12 @@ struct PanelSight {
     /// The selected advisory key in the Advisories list, or nil when covered
     /// by a look or when nothing matches.
     let selectedAdvisory: Advisory.ID?
+    /// Grouped Guard items and selection for the dedicated Guard view.
+    let guardSections: [GuardSection]
+    let selectedGuard: GuardItem.ID?
+    /// True when the list column shows the Updates | Guard mode switch under
+    /// the header (only on live results, never over a notice or first scan).
+    let showsModeSwitch: Bool
     /// The tab of the list (`panelTab`).
     let tab: UrgencyTab
     /// The tab that the tab bar raises: the tab of the list, and none while
@@ -1598,7 +1613,7 @@ struct PaneSight {
         case .update(let thing), .checking(let thing): row(showing: thing)
         // The status view, Settings and an advisory act on no update row: a
         // press there claims none.
-        case .status, .settings, .advisory: nil
+        case .status, .settings, .advisory, .guardItem, .guardEmpty: nil
         default: selection
         }
     }
@@ -1618,6 +1633,11 @@ enum PaneShown {
     /// The selected advisory in the Advisories list: neutral details with no
     /// action prompts.
     case advisory(Advisory)
+    /// The selected Guard item in the dedicated Guard view: flow card and
+    /// trace details kept visually apart from CVE updates.
+    case guardItem(GuardItem)
+    /// Calm empty state shown when the person opens Guard and nothing is flagged.
+    case guardEmpty
     /// The update of a "Check again" of the pane that still runs while the
     /// tab of the press no longer lists it (it was fixed, left the list, or
     /// moved to another tab): the update as it was shown
@@ -1769,9 +1789,13 @@ extension Presenter {
         let advisorySearch: AdvisorySearchList =
             list == .advisories && searchShows ? advisorySearchList(model.search?.query, advisories: advisories) : .off
         let advisoryRows = allAdvisoryGroups.flatMap { $0.advisories.map(\.key) }
+        let allGuardSections = list == .guardList ? FlareKit.guardSections(guardItems) : []
+        let guardRowIDs = allGuardSections.flatMap { $0.items.map(\.id) }
         let pane: PaneSight
         let pickedAdvisory: Advisory.ID?
+        let pickedGuard: GuardItem.ID?
         if list == .advisories {
+            pickedGuard = nil
             switch advisorySearch {
             case .off:
                 pickedAdvisory = model.selectedAdvisory.flatMap { advisoryRows.contains($0) ? $0 : nil }
@@ -1781,8 +1805,14 @@ extension Presenter {
             }
             let shown = advisories.first { $0.key == pickedAdvisory }.map(PaneShown.advisory) ?? .nothing
             pane = PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: shown, preview: nil)
+        } else if list == .guardList {
+            pickedAdvisory = nil
+            pickedGuard = model.selectedGuard.flatMap { guardRowIDs.contains($0) ? $0 : nil } ?? guardRowIDs.first
+            let shown = guardItems.first { $0.id == pickedGuard }.map(PaneShown.guardItem) ?? .guardEmpty
+            pane = PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: shown, preview: nil)
         } else {
             pickedAdvisory = nil
+            pickedGuard = nil
             switch search {
             case .off:
                 let selection = panelSelection(
@@ -1800,13 +1830,13 @@ extension Presenter {
         }
         let keyRows = panelKeyRows(
             list: list, search: search, tab: tab, rows: rows, advisoryRows: advisoryRows,
-            advisorySearch: advisorySearch)
+            advisorySearch: advisorySearch, guardRows: guardRowIDs)
         var gone: Int?
         switch pane.shown {
         case .gone, .noDockerEntryLeft(_, gone: true): gone = model.gone[tab]?.index
         default: gone = nil
         }
-        // The list under the Ignored or Advisories list, which a tab key would show.
+        // The list under the Ignored, Advisories or Guard list, which a tab key would show.
         let under = panelList(mode: .updates, screen: screen, notice: notice, rows: rows)
         let keys = panelKeyState(
             list: list, under: under, offer: offer, keyRows: keyRows, searchShows: searchShows,
@@ -1827,13 +1857,26 @@ extension Presenter {
         let shownPane =
             look.map { PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: $0, preview: nil) } ?? pane
         let visibleAdvisory = look == nil ? pickedAdvisory : nil
-        let stepFrom = list == .advisories ? pickedAdvisory : pane.selection
+        let visibleGuard = look == nil ? pickedGuard : nil
+        let stepFrom: String?
+        switch list {
+        case .advisories: stepFrom = pickedAdvisory
+        case .guardList: stepFrom = pickedGuard
+        default: stepFrom = pane.selection
+        }
+        // Quiet when all is well: the Updates | Guard switch appears when Guard
+        // has anything flagged or while the person is viewing Guard. When Guard
+        // is quiet, it stays reachable from the menu without adding chrome to
+        // the Updates list.
+        let showsModeSwitch =
+            list == .guardList || ((list == .updates || list == .allClear) && !guardItems.isEmpty)
         var lookKeys = keys
         lookKeys.statusShows = statusShows
         lookKeys.settingsShows = settingsShows
         return PanelSight(
             list: list, offer: offer, searchShows: searchShows, search: search,
             advisoryGroups: allAdvisoryGroups, advisorySearch: advisorySearch, selectedAdvisory: visibleAdvisory,
+            guardSections: allGuardSections, selectedGuard: visibleGuard, showsModeSwitch: showsModeSwitch,
             tab: tab, raisedTab: raised,
             groups: groups, rows: rows, selection: shownPane.selection, stepFrom: stepFrom,
             statusShows: statusShows, settingsShows: settingsShows, pane: shownPane, keyRows: keyRows, gone: gone,

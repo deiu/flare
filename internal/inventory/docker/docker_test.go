@@ -1884,3 +1884,61 @@ func TestNestedChosenFoldersReadEachFileOnce(t *testing.T) {
 		t.Errorf("inputs %d, components %d, want one Dockerfile and one base image", len(res.Inputs), len(res.Components))
 	}
 }
+
+// TestContainersReadMountsNetworkModeAndPrivileged checks that Containers
+// decodes host mounts and NetworkMode from the list and inspects running
+// containers for Privileged while keeping mounts if an inspect fails.
+func TestContainersReadMountsNetworkModeAndPrivileged(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/_ping":
+			io.WriteString(w, "OK")
+		case "/containers/json":
+			json.NewEncoder(w).Encode([]map[string]any{
+				{
+					"Id": "cid-run", "Names": []string{"/dev-toolbox"}, "State": "running",
+					"Image": "local/dev-toolbox:latest", "ImageID": "sha256:1",
+					"HostConfig": map[string]any{"NetworkMode": "host"},
+					"Mounts": []map[string]any{
+						{"Type": "bind", "Source": "/Users/alice/.ssh", "Destination": "/root/.ssh", "RW": false},
+					},
+				},
+				{
+					"Id": "cid-fail", "Names": []string{"/web"}, "State": "running",
+					"Image": "nginx:1.27", "ImageID": "sha256:2",
+					"HostConfig": map[string]any{"NetworkMode": "bridge"},
+					"Mounts": []map[string]any{
+						{"Type": "bind", "Source": "/var/run/docker.sock", "Destination": "/var/run/docker.sock", "RW": true},
+					},
+				},
+				{
+					"Id": "cid-stop", "Names": []string{"/old"}, "State": "exited",
+					"Image": "alpine:3.20", "ImageID": "sha256:3",
+				},
+			})
+		case "/containers/cid-run/json":
+			json.NewEncoder(w).Encode(map[string]any{"HostConfig": map[string]any{"Privileged": true}})
+		case "/containers/cid-fail/json":
+			http.Error(w, "boom", http.StatusInternalServerError)
+		case "/containers/cid-stop/json":
+			t.Errorf("stopped container must not be inspected")
+			http.NotFound(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	c, err := connect(context.Background(), []string{serveDocker(t, h)}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Containers(context.Background())
+	if err != nil || len(got) != 3 {
+		t.Fatalf("containers = %+v, err = %v", got, err)
+	}
+	if !got[0].Privileged || got[0].NetworkMode != "host" || len(got[0].Mounts) != 1 || got[0].Mounts[0].Source != "/Users/alice/.ssh" || got[0].Mounts[0].RW {
+		t.Errorf("running container = %+v, want privileged host mount of /Users/alice/.ssh (ro)", got[0])
+	}
+	if got[1].Privileged || len(got[1].Mounts) != 1 || got[1].Mounts[0].Source != "/var/run/docker.sock" || !got[1].Mounts[0].RW {
+		t.Errorf("failed-inspect container = %+v, want mounts kept with Privileged false", got[1])
+	}
+}

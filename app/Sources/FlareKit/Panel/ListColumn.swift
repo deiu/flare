@@ -74,6 +74,14 @@ struct ListColumn<Footer: View>: View {
                 lit: lit, offer: sight.offer, scanning: presenter.screen.scanning, update: update,
                 installUpdate: installUpdate, scanNow: scanNow, searchOn: sight.searchShows, toggleSearch: toggleSearch,
                 menu: menu)
+            if sight.showsModeSwitch {
+                PanelModeSwitch(
+                    isGuard: sight.list == .guardList,
+                    guardCount: presenter.guardCount,
+                    guardAlert: presenter.guardHasAlert,
+                    chooseUpdates: { pressUpdates(model: model, checks: checks) },
+                    chooseGuard: { pressGuard(model: model, checks: checks) })
+            }
             switch sight.list {
             case .updates:
                 if sight.searchShows {
@@ -133,6 +141,10 @@ struct ListColumn<Footer: View>: View {
                     ListNote(title: PanelSearchWords.noAdvisoryMatch)
                     Spacer(minLength: 0)
                 }
+            case .guardList:
+                GuardList(
+                    sections: sight.guardSections, selected: sight.selectedGuard, now: now,
+                    select: { model.selectGuard($0) })
             }
             footer
         }

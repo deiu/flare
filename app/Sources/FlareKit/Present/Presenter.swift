@@ -204,6 +204,22 @@ public enum IconState: Sendable, Equatable {
         advisoryGroups(advisories).flatMap { $0.advisories.map(\.key) }
     }
 
+    /// guardItems are the outgoing network events and passive leak-surface
+    /// findings of the last accepted output, or empty before a readable output.
+    var guardItems: [GuardItem] {
+        guard screen.state != .needsUpdate else { return [] }
+        return output?.guardItems ?? []
+    }
+
+    /// guardCount is the number of rows shown in the Guard view.
+    var guardCount: Int { guardItems.count }
+
+    /// guardHasAlert is true when Guard holds a blocked or urgent event.
+    var guardHasAlert: Bool { FlareKit.guardHasAlert(guardItems) }
+
+    /// guardKeys are the Guard IDs in the section order that GuardList draws.
+    var guardKeys: [GuardItem.ID] { FlareKit.guardKeys(guardItems) }
+
     /// pendingIgnores gives the pending entries to the lists of ignored
     /// things, which draw the ones that no scan has applied yet (R552).
     var pendingIgnores: [PendingIgnore] { pending }

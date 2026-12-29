@@ -5,7 +5,7 @@ Talks to the Docker API over the local socket only, and only when Docker already
 ## Images (`images.go`, `client.go`)
 
 - OS packages come from dpkg and apk. Kernel header packages of a Debian or Ubuntu image are listed once per image as `kernel_headers`, not as components. Other packages whose source `feed.LeftOutSource` names (also a signed kernel `linux-signed-<arch>` and `shim-signed`) are listed once per image as `source_left_out`.
-- The container list holds every state, stopped ones too, with the Compose labels; exposure comes from running containers.
+- The container list holds every state, stopped ones too, with the Compose labels, mounts and network mode; exposure comes from running containers, and running containers are also inspected under one shared deadline for `HostConfig.Privileged`.
 - `inspectImage` gives the tag time and the build or pull origin of each tagged image. A local build of the containerd store has a RepoDigest, so `Built` is `BuiltHere` or no digest. All inspects of one list share a 30 second deadline; a failed inspect gives the zero time and fails nothing.
 - `linkByLabel` links a built image tagged `<project>-<service>` to its Compose service through a container of the same project. The labels are only compared.
 

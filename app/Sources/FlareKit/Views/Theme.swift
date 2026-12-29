@@ -66,6 +66,7 @@ enum Theme {
     static let okLine = tint(dark: (0x86D3A0, 0.26), light: (0x186B3A, 0.22))
     static let aging = pair(dark: 0xF2D27A, light: 0x765700)
     static let agingTint = tint(dark: (0xF2D27A, 0.09), light: (0x765700, 0.08))
+    static let agingLine = tint(dark: (0xF2D27A, 0.24), light: (0x765700, 0.22))
     /// The shadow under the selected tab (`--seg-shadow`): black on the dark
     /// ground, a blue gray on the light one.
     static let segShadow = tint(dark: (0x000000, 0.35), light: (0x141828, 0.16))
@@ -87,7 +88,7 @@ enum Theme {
         ("attack", attack), ("attackTint", attackTint), ("attackLine", attackLine),
         ("critical", critical), ("criticalTint", criticalTint), ("criticalLine", criticalLine),
         ("calmTint", calmTint), ("ok", ok), ("okTint", okTint), ("okLine", okLine),
-        ("aging", aging), ("agingTint", agingTint), ("segShadow", segShadow), ("actionBarFill", actionBarFill),
+        ("aging", aging), ("agingTint", agingTint), ("agingLine", agingLine), ("segShadow", segShadow), ("actionBarFill", actionBarFill),
     ] + tiles
 
     // The tints of the glyph tiles (`Glyph.tint`), from board D: macOS mint,
