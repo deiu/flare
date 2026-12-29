@@ -24,15 +24,18 @@ public struct IgnoredGuardItem: Codable, Sendable, Equatable, Identifiable {
 }
 
 /// guardIgnoreFingerprint captures the flagged exposure surface of `item` so
-/// ignoring a container with one mount never silently hides a new mount added
-/// later.
+/// ignoring a container with one mount or a hook with one line never silently
+/// hides a new mount or a changed install script added later.
 public func guardIgnoreFingerprint(for item: GuardItem) -> String {
     let detailSig = item.details
         .filter { $0.label != "Image" }
         .map { "\($0.label)=\($0.value)" }
         .sorted()
         .joined(separator: ";")
-    return "\(item.kind)|\(item.target)|\(detailSig)"
+    if item.snippet.isEmpty {
+        return "\(item.kind)|\(item.target)|\(detailSig)"
+    }
+    return "\(item.kind)|\(item.target)|\(detailSig)|\(item.snippet)"
 }
 
 /// GuardIgnoreStore persists ignored Guard items in `ChoiceStore` as JSON.
