@@ -12,7 +12,7 @@ enum GuardCopy {
     static let passiveHeading = "Leak surface · Passive"
     static let emptyTitle = "Guard is quiet"
     static let emptyBody =
-        "No unexpected network activity or sensitive Docker mounts were found. Clean runs stay invisible here."
+        "No unexpected network activity, sensitive Docker mounts, or risky install scripts were found. Clean runs stay invisible here."
     static let howToFix = "How to fix"
     static let ignore = "Ignore"
     static let showAgain = "Show again"
@@ -111,12 +111,18 @@ func guardTargetRole(for item: GuardItem) -> String {
 }
 
 /// guardSubject returns the headline subject `(role, title, subtitle)` for a
-/// passive exposure card, stripping the `"container · "` list prefix so the
-/// container name reads cleanly as the card title.
+/// passive exposure card, stripping the `"container · "`, `"hook · "`, or
+/// `"script · "` list prefix so the subject name reads cleanly as the title.
 func guardSubject(for item: GuardItem) -> (role: String, title: String, sub: String) {
     if item.area == "docker" {
         let name = item.origin.replacingOccurrences(of: "container · ", with: "")
         return (role: "Running container", title: name, sub: item.originSub)
+    }
+    if item.origin.hasPrefix("hook · ") {
+        return (role: "Install hook", title: String(item.origin.dropFirst("hook · ".count)), sub: item.originSub)
+    }
+    if item.origin.hasPrefix("script · ") {
+        return (role: "Install script", title: String(item.origin.dropFirst("script · ".count)), sub: item.originSub)
     }
     return (role: "Package hook", title: item.origin, sub: item.originSub)
 }
@@ -157,6 +163,7 @@ func guardRowTime(for item: GuardItem, now: Date) -> String {
             if item.target == "--privileged" { return "Privileged" }
             return "Access"
         }
+        if !item.flowMeta.isEmpty { return item.flowMeta }
         return "Hook"
     }
     guard let seen = item.seenAt else { return "" }

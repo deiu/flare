@@ -39,14 +39,14 @@ struct GuardPane: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
                     }
+                    if !item.snippet.isEmpty {
+                        snippetSection
+                    }
                     if !item.details.isEmpty {
                         traceSection
                     }
                     if !item.steps.isEmpty {
                         stepsSection
-                    }
-                    if !item.snippet.isEmpty {
-                        snippetSection
                     }
                 }
                 .padding(.top, 20 - ScrollFade.topHeight)
