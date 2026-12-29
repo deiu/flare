@@ -49,6 +49,9 @@ public struct ScanOutput: Decodable, Sendable {
     /// The findings with no upgrade to run, excluded from `things` by the
     /// engine. Empty when absent or null (an older engine or no advisory).
     public internal(set) var advisories: [Advisory]
+    /// Outgoing network events and passive leak-surface checks shown in the
+    /// Guard view, kept apart from CVE updates. Empty when absent or null.
+    public internal(set) var guardItems: [GuardItem]
     /// The plain sentence of each reason and not checked code in this output.
     public let texts: [String: String]
     public let notChecked: [NotCheckedEntry]
@@ -86,6 +89,7 @@ public struct ScanOutput: Decodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case schema, generated, things, advisories, texts, errors, banner, notifications, stale, ignored, progress, done,
             check
+        case guardItems = "guard"
         case areaScans = "area_scans"
         case feedSeq = "feed_seq"
         case feedGenerated = "feed_generated"
@@ -136,6 +140,97 @@ public struct ScanOutput: Decodable, Sendable {
         // Advisories are optional in schema 4: an older output or null reads
         // as none.
         advisories = try c.decodeIfPresent([Advisory].self, forKey: .advisories) ?? []
+        // Guard items are optional in schema 4: an older output or null reads
+        // as none.
+        guardItems = try c.decodeIfPresent([GuardItem].self, forKey: .guardItems) ?? []
+    }
+}
+
+/// GuardItem is one outgoing network event or passive leak-surface finding
+/// decoded from `Output.Guard` (`internal/guard/item.go`). Keeping it separate
+/// from `Thing` lets the Guard view draw flow rows and a flow pane without
+/// blending into CVE updates.
+public struct GuardItem: Decodable, Identifiable, Equatable, Sendable {
+    public let id: String
+    /// `"event"` for runtime guarded runs, `"exposure"` for passive checks.
+    public let kind: String
+    /// Scan area (`"docker"`, `"code"`, `"mac"`).
+    public let area: String
+    /// `"blocked"`, `"observed"`, `"allowed"`, or `"passive"`.
+    public let verdict: String
+    public let urgent: Bool
+    public let notSure: Bool
+    public let target: String
+    public let origin: String
+    public let originSub: String
+    public let targetSub: String
+    public let flowLabel: String
+    public let flowMeta: String
+    public let badge: String
+    public let summary: String
+    public let seenAt: Date?
+    public let details: [GuardDetail]
+    public let snippet: String
+    public let host: String
+    public let bytesSent: Int64
+    public let bytesRecv: Int64
+    public let thingID: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, area, verdict, urgent, target, origin, badge, summary, details, snippet, host
+        case notSure = "not_sure"
+        case originSub = "origin_sub"
+        case targetSub = "target_sub"
+        case flowLabel = "flow_label"
+        case flowMeta = "flow_meta"
+        case seenAt = "seen_at"
+        case bytesSent = "bytes_sent"
+        case bytesRecv = "bytes_recv"
+        case thingID = "thing_id"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        kind = try c.decode(String.self, forKey: .kind)
+        area = try c.decode(String.self, forKey: .area)
+        verdict = try c.decode(String.self, forKey: .verdict)
+        urgent = try c.decodeIfPresent(Bool.self, forKey: .urgent) ?? false
+        notSure = try c.decodeIfPresent(Bool.self, forKey: .notSure) ?? false
+        target = try c.decode(String.self, forKey: .target)
+        origin = try c.decode(String.self, forKey: .origin)
+        originSub = try c.decodeIfPresent(String.self, forKey: .originSub) ?? ""
+        targetSub = try c.decodeIfPresent(String.self, forKey: .targetSub) ?? ""
+        flowLabel = try c.decodeIfPresent(String.self, forKey: .flowLabel) ?? ""
+        flowMeta = try c.decodeIfPresent(String.self, forKey: .flowMeta) ?? ""
+        badge = try c.decodeIfPresent(String.self, forKey: .badge) ?? ""
+        summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        seenAt = try c.decodeIfPresent(Date.self, forKey: .seenAt)
+        details = try c.decodeIfPresent([GuardDetail].self, forKey: .details) ?? []
+        snippet = try c.decodeIfPresent(String.self, forKey: .snippet) ?? ""
+        host = try c.decodeIfPresent(String.self, forKey: .host) ?? ""
+        bytesSent = try c.decodeIfPresent(Int64.self, forKey: .bytesSent) ?? 0
+        bytesRecv = try c.decodeIfPresent(Int64.self, forKey: .bytesRecv) ?? 0
+        thingID = try c.decodeIfPresent(String.self, forKey: .thingID) ?? ""
+    }
+}
+
+/// GuardDetail is one structured trace step or fact row in the Guard detail pane.
+public struct GuardDetail: Decodable, Equatable, Sendable {
+    public let label: String
+    public let value: String
+    /// `""`, `"stop"`, or `"warn"`.
+    public let tone: String
+
+    enum CodingKeys: String, CodingKey {
+        case label, value, tone
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = try c.decode(String.self, forKey: .label)
+        value = try c.decode(String.self, forKey: .value)
+        tone = try c.decodeIfPresent(String.self, forKey: .tone) ?? ""
     }
 }
 

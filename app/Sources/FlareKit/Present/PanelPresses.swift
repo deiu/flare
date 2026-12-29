@@ -74,6 +74,7 @@ func panelOutputRows(_ presenter: Presenter) -> [UrgencyTab: [Thing.ID]] {
 func settlePanel(_ model: PanelModel, presenter: Presenter) {
     model.settle(rows: panelOutputRows(presenter))
     model.settleAdvisories(presenter.advisoryKeys)
+    model.settleGuard(presenter.guardKeys)
     if let search = model.search {
         let preview: String?
         if model.mode == .advisories {
@@ -319,6 +320,18 @@ func pressAdvisories(selecting key: Advisory.ID? = nil, model: PanelModel, check
     model.showAdvisories(selecting: key)
 }
 
+@MainActor
+func pressGuard(selecting id: GuardItem.ID? = nil, model: PanelModel, checks: CheckController?) {
+    checks?.dismissHeld()
+    model.showGuard(selecting: id)
+}
+
+@MainActor
+func pressUpdates(model: PanelModel, checks: CheckController?) {
+    checks?.dismissHeld()
+    model.showUpdates()
+}
+
 /// typeSearch keeps the words of the search field: the first result of the
 /// new words becomes the pick (`PanelModel.setQuery`), as the prototype's
 /// `selectFirst` at each input, so a later scan that adds a result above it
@@ -389,6 +402,8 @@ func pressStep(
         model.pickResult(row.id)
     } else if row.advisory {
         model.selectAdvisory(row.id)
+    } else if row.guardItem {
+        model.selectGuard(row.id)
     } else {
         pressRow(row.id, tab: row.tab, model: model, checks: checks, presenter: presenter)
     }
@@ -396,7 +411,7 @@ func pressStep(
 
 /// pressEscape is the key Escape, in the order of M22 and R838 point 4: it
 /// closes the search first, then Settings, then the status view, then leaves
-/// the Ignored or Advisories list. While it is off (`isEnabled`) the panel
+/// the Ignored, Advisories or Guard list. While it is off (`isEnabled`) the panel
 /// gets the key and closes, as today.
 @MainActor
 func pressEscape(keys: PanelKeyState, model: PanelModel) {
@@ -407,7 +422,7 @@ func pressEscape(keys: PanelKeyState, model: PanelModel) {
         model.closeSettings()
     } else if keys.statusShows {
         model.closeStatus()
-    } else if model.mode == .ignored || model.mode == .advisories {
+    } else if model.mode != .updates {
         model.showUpdates()
     }
 }

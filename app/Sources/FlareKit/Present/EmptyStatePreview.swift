@@ -40,6 +40,7 @@ public func previewed(_ output: ScanOutput, as preview: EmptyStatePreview, now: 
         copy.things = []
         copy.ignored = []
         copy.advisories = []
+        copy.guardItems = []
     case .allClearIgnored:
         copy.things = []
     case .emptyTab:

@@ -107,6 +107,12 @@ struct Pane: View {
             case .advisory(let advisory):
                 AdvisoryPane(advisory: advisory)
                 note
+            case .guardItem(let item):
+                GuardPane(item: item, now: now)
+                note
+            case .guardEmpty:
+                GuardEmptyPane()
+                note
             case .gone(let id):
                 gonePane(id)
             case .noDockerEntryLeft:

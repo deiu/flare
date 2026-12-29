@@ -228,6 +228,7 @@ public struct PanelView: View {
                     menu: PanelMenuActions(
                         settings: { pressSettingsItem(model: model) },
                         advisories: { pressAdvisories(model: model, checks: checks) },
+                        guardView: { pressGuard(model: model, checks: checks) },
                         ignored: model.showIgnored,
                         status: { pressStatusItem(model: model) },
                         surface: panelSurfaceItem(on: surface, canMove: moveSurface != nil),
@@ -311,9 +312,12 @@ public struct PanelView: View {
         .onChange(of: panelOutputRows(presenter), initial: true) { _, _ in
             settleAndShow(model: model, checks: checks, presenter: presenter)
         }
-        // Advisories can change on a scan even when update rows stay the same
-        // (for example all clear staying all clear while an advisory clears).
+        // Advisories and Guard items can change on a scan even when update
+        // rows stay the same.
         .onChange(of: presenter.advisoryKeys, initial: true) { _, _ in
+            settleAndShow(model: model, checks: checks, presenter: presenter)
+        }
+        .onChange(of: presenter.guardKeys, initial: true) { _, _ in
             settleAndShow(model: model, checks: checks, presenter: presenter)
         }
         // A click that waits for the results of a scan resolves when the

@@ -754,6 +754,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err := fillThings(&out, list, done, things.IgnoredThings(marked, shown), out.NotChecked); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
+	if err := fillGuard(&out, dockerRaw, o.Home); err != nil {
+		return finding.Output{}, Stats{}, err
+	}
 	out.Texts = things.Texts(reasonCodes(active, marked, list, out.NotChecked))
 	// The first scan is read before this scan saves its own output.
 	first, err := isFirstScan(db)

@@ -1323,6 +1323,8 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
         switch value {
         case .update(let thing): "update \(thing.id)"
         case .advisory(let advisory): "advisory \(advisory.key)"
+        case .guardItem(let item): "guard \(item.id)"
+        case .guardEmpty: "guard empty"
         case .checking(let thing): "checking \(thing.id)"
         case .gone(let id): "gone \(id)"
         case .empty(let tab): "empty \(tab)"

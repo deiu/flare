@@ -1,0 +1,164 @@
+import Foundation
+
+// Pure rules and copy for the Guard view: outgoing network events and passive
+// leak-surface checks kept apart from CVE updates. Views read these functions
+// and never inspect raw verdict or kind strings on their own.
+
+/// Fixed wording for the Guard list and empty state.
+enum GuardCopy {
+    static let modeUpdates = "Updates"
+    static let modeGuard = "Guard"
+    static let runtimeHeading = "Runtime events"
+    static let passiveHeading = "Leak surface · Passive"
+    static let emptyTitle = "Guard is quiet"
+    static let emptyBody =
+        "No unexpected network activity or sensitive Docker mounts were found. Clean runs stay invisible here."
+    static let copyPrompt = "Copy prompt"
+}
+
+/// GuardTone maps an item's verdict to one visual role so list icons, badges
+/// and flow cards stay consistent without repeating verdict string checks.
+enum GuardTone: Equatable {
+    case blocked
+    case observed
+    case allowed
+    case passive
+}
+
+/// guardTone gives the visual tone of `item`.
+func guardTone(of item: GuardItem) -> GuardTone {
+    switch item.verdict {
+    case "blocked": .blocked
+    case "observed": .observed
+    case "allowed": .allowed
+    default: .passive
+    }
+}
+
+/// GuardSection is one section of the Guard list: runtime events first, then
+/// passive leak-surface checks.
+struct GuardSection: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let urgent: Bool
+    let items: [GuardItem]
+}
+
+/// guardSections buckets items into runtime events and passive leak-surface
+/// checks in deterministic order, omitting empty sections.
+func guardSections(_ items: [GuardItem]) -> [GuardSection] {
+    let events = items.filter { $0.kind == "event" }
+    let exposures = items.filter { $0.kind != "event" }
+    var out: [GuardSection] = []
+    if !events.isEmpty {
+        out.append(
+            GuardSection(
+                id: "event", title: GuardCopy.runtimeHeading,
+                urgent: events.contains { $0.urgent || $0.verdict == "blocked" },
+                items: events))
+    }
+    if !exposures.isEmpty {
+        out.append(
+            GuardSection(
+                id: "exposure", title: GuardCopy.passiveHeading,
+                urgent: false,
+                items: exposures))
+    }
+    return out
+}
+
+/// guardKeys gives the ordered IDs across all Guard sections so selection
+/// settling and arrow keys follow the drawn list order.
+func guardKeys(_ items: [GuardItem]) -> [GuardItem.ID] {
+    guardSections(items).flatMap { $0.items.map(\.id) }
+}
+
+/// guardHasAlert says whether the Guard mode switch shows a warm red dot:
+/// true only for a blocked or urgent runtime event, never for passive
+/// advisories alone (quiet when all is well).
+func guardHasAlert(_ items: [GuardItem]) -> Bool {
+    items.contains { $0.urgent || $0.verdict == "blocked" }
+}
+
+/// guardVerdictPill gives the pill label at the top of the flow card.
+func guardVerdictPill(for item: GuardItem) -> String {
+    switch guardTone(of: item) {
+    case .blocked:
+        return "Blocked"
+    case .observed:
+        return item.notSure ? "Not sure · Observed" : "Observed"
+    case .allowed:
+        return "Allowed locally"
+    case .passive:
+        return item.notSure ? "Passive · Not sure" : "Passive · Exposure"
+    }
+}
+
+/// guardOriginRole gives the short role label above the left endpoint of the
+/// flow card.
+func guardOriginRole(for item: GuardItem) -> String {
+    if item.kind == "exposure", item.area == "docker" { return "Host paths" }
+    if item.area == "docker" { return "Container" }
+    if item.kind == "exposure" { return "Package hook" }
+    return "Origin"
+}
+
+/// guardTargetRole gives the short role label above the right endpoint of the
+/// flow card.
+func guardTargetRole(for item: GuardItem) -> String {
+    if item.kind == "exposure", item.area == "docker" { return "Container" }
+    if item.kind == "exposure" { return "Signals" }
+    return item.verdict == "blocked" ? "Target" : "Destination"
+}
+
+/// guardFlowEndpoints returns `(leftTitle, leftSub, rightTitle, rightSub)` so
+/// Docker host mounts read naturally from host paths into the container, while
+/// outbound events read from origin command/container to external destination.
+func guardFlowEndpoints(for item: GuardItem) -> (left: String, leftSub: String, right: String, rightSub: String) {
+    if item.kind == "exposure", item.area == "docker" {
+        let containerName = item.origin.replacingOccurrences(of: "container · ", with: "")
+        return (left: item.target, leftSub: item.targetSub, right: containerName, rightSub: item.originSub)
+    }
+    return (left: item.origin, leftSub: item.originSub, right: item.target, rightSub: item.targetSub)
+}
+
+/// guardRowTime gives the compact trailing time or tag on line 1 of a Guard row.
+func guardRowTime(for item: GuardItem, now: Date) -> String {
+    if item.kind == "exposure" {
+        return item.area == "docker" ? "Mounted" : "Hook"
+    }
+    guard let seen = item.seenAt else { return "" }
+    let seconds = max(0, Int(now.timeIntervalSince(seen)))
+    if seconds < 60 { return "now" }
+    if seconds < 3600 { return "\(seconds / 60)m" }
+    if seconds < 86_400 { return "\(seconds / 3600)h" }
+    return "\(seconds / 86_400)d"
+}
+
+/// guardPrompt builds a plain review prompt for the person to paste into an
+/// agent when investigating a Guard finding. The app never sends it on its own.
+func guardPrompt(for item: GuardItem) -> String {
+    var lines: [String] = [
+        "Flare Guard flagged an item on this Mac. Please help me review whether it is expected or a data-leak risk:",
+        "",
+        "- Origin: \(item.origin)\(item.originSub.isEmpty ? "" : " (\(item.originSub))")",
+        "- Target: \(item.target)\(item.targetSub.isEmpty ? "" : " (\(item.targetSub))")",
+        "- Status: \(guardVerdictPill(for: item))",
+    ]
+    if !item.summary.isEmpty {
+        lines.append("- Summary: \(item.summary)")
+    }
+    if !item.details.isEmpty {
+        lines.append("")
+        lines.append("Details:")
+        for d in item.details {
+            lines.append("- \(d.label): \(d.value)")
+        }
+    }
+    if !item.snippet.isEmpty {
+        lines.append("")
+        lines.append("Snippet:")
+        lines.append(item.snippet)
+    }
+    return lines.joined(separator: "\n")
+}
