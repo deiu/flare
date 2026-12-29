@@ -133,13 +133,13 @@ struct GuardList: View {
                                 }
                                 HStack(spacing: 6) {
                                     Text(section.title)
-                                        .font(Theme.font(.tiny, .semibold))
-                                        .foregroundStyle(section.urgent ? Theme.attack : Theme.t3)
+                                        .font(Theme.font(.caption, .semibold))
+                                        .foregroundStyle(section.urgent ? Theme.attack : Theme.t2)
                                     Spacer(minLength: 0)
                                     Text("\(section.items.count)")
-                                        .font(Theme.font(.tiny, .medium))
+                                        .font(Theme.font(.tiny, .semibold))
                                         .monospacedDigit()
-                                        .foregroundStyle(section.urgent ? Theme.attack : Theme.t3)
+                                        .foregroundStyle(section.urgent ? Theme.attack : Theme.t2)
                                 }
                                 .padding(.horizontal, 8)
                                 .padding(.top, index == 0 ? 4 : 2)

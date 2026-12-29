@@ -531,23 +531,24 @@ struct GuardSmallNoteSlot: View {
 }
 
 /// GuardEmptyPane is shown in the right pane when the person opens Guard and
-/// no network event or passive leak-surface issue is flagged.
+/// no network event or passive leak-surface issue is flagged. Uses the same
+/// Flare mark (`PanelFlare`) and calm layout as the empty Updates panes.
 struct GuardEmptyPane: View {
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "checkmark.shield")
-                .font(.system(size: 28, weight: .regular))
-                .foregroundStyle(Theme.ok)
-                .accessibilityHidden(true)
+        VStack(spacing: 10) {
+            PanelFlare()
             Text(GuardCopy.emptyTitle)
                 .font(Theme.font(.heading, .semibold))
+                .tracking(-0.3)
                 .foregroundStyle(Theme.t1)
+                .padding(.top, 6)
             Text(GuardCopy.emptyBody)
-                .font(Theme.font(.small))
+                .font(Theme.font(.body))
                 .foregroundStyle(Theme.t2)
                 .multilineTextAlignment(.center)
-                .lineBox(.small)
-                .frame(maxWidth: 320)
+                .lineBox(.body)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 280)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
