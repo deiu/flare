@@ -12,7 +12,7 @@ enum NetworkCopy {
     static let passiveHeading = "Leak surface · Passive"
     static let emptyTitle = "Network is quiet"
     static let emptyBody =
-        "No unexpected network activity, sensitive Docker mounts, or risky install scripts were found. Clean network traffic stays invisible here."
+        "No unexpected network activity, sensitive Docker mounts, or risky install scripts were found."
     static let howToFix = "How to fix"
     static let ignore = "Ignore"
     static let showAgain = "Show again"
