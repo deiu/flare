@@ -92,10 +92,37 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
     let passiveOnly = output.guardItems.filter { $0.kind == "exposure" }
     #expect(guardHasAlert(passiveOnly) == false)
 
-    // Docker passive mounts read left-to-right from host paths into the container.
-    let ends = guardFlowEndpoints(for: passiveOnly[0])
-    #expect(ends.left == "~/.ssh, /var/run/docker.sock")
-    #expect(ends.right == "dev-toolbox")
+    // Docker mount exposure reads cleanly as subject + Host mounts + ro/rw tag.
+    let subject = guardSubject(for: passiveOnly[0])
+    #expect(subject.title == "dev-toolbox")
+    #expect(subject.sub == "local/dev-toolbox:latest")
+    #expect(guardExposureLabel(for: passiveOnly[0]) == "Host mounts")
+    #expect(guardExposureTag(for: passiveOnly[0]) == "ro / rw")
+    #expect(guardRowTime(for: passiveOnly[0], now: output.generated) == "Mounted")
+}
+
+@Test func dockerRuntimeFlagsShowRuntimeAccessAndSuppressRedundantRuntimeTag() throws {
+    let output = try decodeOutputWithGuard([
+        [
+            "id": "docker-exposure|spannercg-omni",
+            "kind": "exposure",
+            "area": "docker",
+            "verdict": "passive",
+            "target": "host network",
+            "target_sub": "Host network",
+            "origin": "container · spannercg-omni",
+            "origin_sub": "spannercg-omni:local",
+            "flow_label": "granted to",
+            "flow_meta": "runtime",
+            "badge": "Advisory",
+            "summary": "No outbound leak has been observed.",
+        ],
+    ])
+    let item = output.guardItems[0]
+    #expect(guardSubject(for: item).title == "spannercg-omni")
+    #expect(guardExposureLabel(for: item) == "Runtime access")
+    #expect(guardExposureTag(for: item) == "")
+    #expect(guardRowTime(for: item, now: output.generated) == "Host net")
 }
 
 @MainActor
