@@ -320,10 +320,6 @@ func TestEachEntryGivesItsCommands(t *testing.T) {
 			},
 			EntryNoFix, "No fix yet for glibc", EffortNoFix, nil,
 			[]string{"In debian:12, node:22.", "Wait for a fix, or move these images to another base image."}},
-		// A pull would promise a fix that the data does not name (R562).
-		{"an entry whose fixes are all unknown checks the advisory",
-			[]finding.Finding{fnd(used("node:22", "openssl", containers("node:22", inventory.ContainerRef{Name: "db", State: "running"})), "CVE-1", feed.SeverityHigh, unknownFix)},
-			EntryContainers, "Check the advisory of openssl", EffortCheckAdvisory, nil, []string{"Read the advisory."}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -827,10 +823,12 @@ func TestThePullStepFollowsTheRulesInOrder(t *testing.T) {
 			t.Errorf("things = %+v, want a step with the Compose file named in words", got)
 		}
 	})
-	t.Run("only unknown fixes check the advisory", func(t *testing.T) {
-		got := Build([]finding.Finding{fnd(used("node:22", "openssl", uses[EntryContainers]("node:22")), "CVE-1", feed.SeverityHigh, unknownFix, wait)})
-		if len(got) != 1 || got[0].Effort.Code != EffortCheckAdvisory || len(got[0].Entry.Commands) != 0 {
-			t.Errorf("things = %+v, want check_advisory", got)
+	t.Run("only unknown fixes become advisories", func(t *testing.T) {
+		f := fnd(used("node:22", "openssl", uses[EntryContainers]("node:22")), "CVE-1", feed.SeverityHigh, unknownFix, wait)
+		got := Build([]finding.Finding{f})
+		rows := Advisories([]finding.Finding{f})
+		if len(got) != 0 || len(rows) != 1 || len(rows[0].Flaws) != 1 || rows[0].Flaws[0].Flaw.ID != f.VulnID {
+			t.Errorf("things = %+v, advisories = %+v, want no update and one advisory", got, rows)
 		}
 	})
 	t.Run("the from_tag entry of the line does not change", func(t *testing.T) {

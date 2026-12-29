@@ -31,38 +31,38 @@ private func renderAdvisoryOutput(
     return try decodeScanOutput(JSONSerialization.data(withJSONObject: body))
 }
 
+/// advisoryFlaw builds one flaw of an advisory item, with its engine reason.
+private func advisoryFlaw(
+    id: String, title: String, level: String, url: String, reason: String, confirmed: Bool? = nil
+) -> [String: Any] {
+    var item: [String: Any] = [
+        "flaw": ["id": id, "title": title, "level": level, "url": url],
+        "reason": reason,
+    ]
+    if let confirmed { item["confirmed"] = confirmed }
+    return item
+}
+
 func sampleAdvisories() -> [[String: Any]] {
     [
         [
-            "key": "adv|path-router|CVE-2026-4102",
+            // One item for the repo, with each flaw of its packages.
+            "key": "repo|/Users/example/dev/atlas-web",
             "thing_id": "repo|/Users/example/dev/atlas-web",
             "area": "code",
-            "name": "path-router",
-            "version": "2.8.1",
-            "location": "/Users/example/dev/atlas-web/package-lock.json",
-            "context": "atlas-web",
-            "reason": "The advisory doesn’t say which versions are affected.",
-            "flaw": [
-                "id": "CVE-2026-4102",
-                "title": "Improper path normalisation in path-router middleware",
-                "level": "high",
-                "url": "https://example.com/advisories/CVE-2026-4102",
-            ],
-        ],
-        [
-            "key": "adv|yaml-mini|GHSA-9911-2233",
-            "thing_id": "repo|/Users/example/dev/atlas-web",
-            "area": "code",
-            "name": "yaml-mini",
-            "version": "1.4.0",
-            "location": "package-lock.json",
-            "context": "atlas-web",
-            "reason": "The advisory gives conflicting version ranges.",
-            "flaw": [
-                "id": "GHSA-9911-2233",
-                "title": "Unbounded alias expansion when parsing untrusted YAML",
-                "level": "medium",
-                "url": "https://example.com/advisories/GHSA-9911-2233",
+            "name": "atlas-web",
+            "version": "",
+            "location": "/Users/example/dev/atlas-web",
+            "context": "",
+            "flaws": [
+                advisoryFlaw(
+                    id: "CVE-2026-4102", title: "Improper path normalisation in path-router middleware",
+                    level: "high", url: "https://example.com/advisories/CVE-2026-4102",
+                    reason: "The advisory doesn’t say which versions are affected."),
+                advisoryFlaw(
+                    id: "GHSA-9911-2233", title: "Unbounded alias expansion when parsing untrusted YAML",
+                    level: "medium", url: "https://example.com/advisories/GHSA-9911-2233",
+                    reason: "The advisory gives conflicting version ranges."),
             ],
         ],
         [
@@ -73,12 +73,11 @@ func sampleAdvisories() -> [[String: Any]] {
             "version": "3.1-custom",
             "location": "/opt/homebrew/Cellar/maple-cli/3.1-custom",
             "context": "Maple CLI",
-            "reason": "Flare can’t compare this version with the versions in the advisory.",
-            "flaw": [
-                "id": "CVE-2026-5020",
-                "title": "Command argument injection in maple-cli archive helper",
-                "level": "high",
-                "url": "https://example.com/advisories/CVE-2026-5020",
+            "flaws": [
+                advisoryFlaw(
+                    id: "CVE-2026-5020", title: "Command argument injection in maple-cli archive helper",
+                    level: "high", url: "https://example.com/advisories/CVE-2026-5020",
+                    reason: "Flare can’t compare this version with the versions in the advisory."),
             ],
         ],
         [
@@ -89,12 +88,11 @@ func sampleAdvisories() -> [[String: Any]] {
             "version": "3.0.13-0ubuntu3",
             "location": "api:latest",
             "context": "api:latest",
-            "reason": "The available version information doesn’t show whether this copy is affected.",
-            "flaw": [
-                "id": "CVE-2026-6110",
-                "title": "Memory corruption during TLS session resumption",
-                "level": "medium",
-                "url": "https://example.com/advisories/CVE-2026-6110",
+            "flaws": [
+                advisoryFlaw(
+                    id: "CVE-2026-6110", title: "Memory corruption during TLS session resumption",
+                    level: "medium", url: "https://example.com/advisories/CVE-2026-6110",
+                    reason: "The available version information doesn’t show whether this copy is affected."),
             ],
         ],
     ]
@@ -149,7 +147,7 @@ private func makeRenderPanel(_ output: ScanOutput, model: PanelModel) -> (PanelV
     let output = try renderAdvisoryOutput(things: [mixedRepoThing()], advisories: sampleAdvisories())
     let model = PanelModel()
     let (view, _) = makeRenderPanel(output, model: model)
-    model.showAdvisories(selecting: "adv|path-router|CVE-2026-4102")
+    model.showAdvisories(selecting: "repo|/Users/example/dev/atlas-web")
     try await renderPanel(view, name: "advisories-list")
 }
 
@@ -186,4 +184,34 @@ private func makeRenderPanel(_ output: ScanOutput, model: PanelModel) -> (PanelV
     model.openSearch()
     typeSearch("maple", model: model, presenter: presenter)
     try await renderPanel(view.environment(\.panelSearchFocused, true), name: "advisories-search")
+}
+
+@MainActor
+@Test func confirmedAdvisoryPaneRendersInDarkAndLight() async throws {
+    // A certain match with no upgrade target: the engine sends confirmed true,
+    // so the pane must show "No upgrade target yet", not the doubt title.
+    let key = "adv|maple-cli|CVE-2026-5021"
+    let confirmed: [String: Any] = [
+        "key": key,
+        "thing_id": "homebrew|maple-cli",
+        "area": "mac",
+        "name": "maple-cli",
+        "version": "3.1.0",
+        "location": "/opt/homebrew/Cellar/maple-cli/3.1.0",
+        "context": "Maple CLI",
+        "flaws": [
+            advisoryFlaw(
+                id: "CVE-2026-5021", title: "Command argument injection in maple-cli archive helper",
+                level: "high", url: "https://example.com/advisories/CVE-2026-5021",
+                reason: "This version is affected: versions up to 3.1.0 have this flaw. The data names no upgrade target yet.",
+                confirmed: true),
+        ],
+    ]
+    let output = try renderAdvisoryOutput(things: [mixedRepoThing()], advisories: [confirmed])
+    let item = try #require(output.advisories.first { $0.key == key })
+    #expect(item.flaws.first?.confirmed == true)
+    let model = PanelModel()
+    let (view, _) = makeRenderPanel(output, model: model)
+    model.showAdvisories(selecting: key)
+    try await renderPanel(view, name: "advisory-confirmed")
 }

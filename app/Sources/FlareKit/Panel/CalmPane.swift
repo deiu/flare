@@ -77,7 +77,7 @@ struct CalmPane: View {
                     }
                     if let advisories {
                         WayOut(title: "Advisories", count: advisories, quiet: true, action: openAdvisories)
-                            .help("Show advisories Flare cannot verify yet")
+                            .help("Show advisories with nothing to update yet")
                     }
                     if let ignored {
                         WayOut(title: "Ignored", count: ignored, quiet: true, action: openIgnored)
@@ -287,6 +287,6 @@ private struct ViewAdvisoriesLink: View {
         .buttonStyle(.plain)
         .padding(.top, 4)
         .onHover { hovered = $0 }
-        .help("Show advisories Flare cannot verify yet")
+        .help("Show advisories with nothing to update yet")
     }
 }

@@ -1,10 +1,11 @@
 import SwiftUI
 
-// The neutral detail pane for an advisory Flare cannot verify yet: installed
-// details, the engine's plain explanation and a safe external link to the
-// advisory when present. Also provides the link shown on mixed update panes.
+// The neutral detail pane for an advisory item: installed details, then each
+// flaw of the item with the engine's plain explanation (unverified or no
+// upgrade target) and a safe external link to its advisory. Also provides the
+// link shown on mixed update panes.
 
-/// AdvisoryPane draws the neutral detail view of one `Advisory`.
+/// AdvisoryPane draws the neutral detail view of one `Advisory` item.
 struct AdvisoryPane: View {
     let advisory: Advisory
 
@@ -12,13 +13,11 @@ struct AdvisoryPane: View {
         let title = advisoryTitle(advisory)
         let subtitle = advisorySubtitle(advisory)
         let facts = advisoryFacts(advisory)
-        let link = advisoryURL(advisory)
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 header(title: title, subtitle: subtitle)
-                reasonBox
-                advisorySection(facts: facts, link: link)
+                advisorySection(facts: facts)
             }
             .padding(.top, 22 - ScrollFade.topHeight)
             .padding(.horizontal, 24)
@@ -53,53 +52,11 @@ struct AdvisoryPane: View {
         }
     }
 
-    private var reasonBox: some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.t2)
-                    .accessibilityHidden(true)
-                Text(AdvisoryCopy.reasonTitle)
-                    .font(Theme.font(.body, .semibold))
-                    .foregroundStyle(Theme.t1)
-            }
-            if !advisory.reason.isEmpty {
-                Text(advisory.reason)
-                    .font(Theme.font(.small))
-                    .foregroundStyle(Theme.t2)
-                    .lineBox(.small)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
-        }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(shape.fill(Theme.calmTint))
-        .overlay(shape.strokeBorder(Theme.line, lineWidth: 1))
-    }
-
-    private func advisorySection(facts: [AdvisoryFact], link: URL?) -> some View {
+    private func advisorySection(facts: [AdvisoryFact]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeading(words: AdvisoryCopy.advisoryHeading)
-            if !advisory.flaw.title.isEmpty {
-                Text(advisory.flaw.title)
-                    .font(Theme.font(.body, .semibold))
-                    .foregroundStyle(Theme.t1)
-                    .lineBox(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
-            if !advisory.flaw.id.isEmpty {
-                Text(advisory.flaw.id)
-                    .font(Theme.mono(.caption))
-                    .foregroundStyle(Theme.t3)
-                    .textSelection(.enabled)
-                    .contextMenu {
-                        Button("Copy ID") { Opener.copy(advisory.flaw.id) }
-                    }
+            SectionHeading(words: AdvisoryCopy.advisoryHeading(count: advisory.flaws.count))
+            ForEach(advisory.flaws) { item in
+                AdvisoryFlawBlock(item: item)
             }
             if !facts.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
@@ -112,10 +69,62 @@ struct AdvisoryPane: View {
                 }
                 .padding(.top, 4)
             }
+        }
+    }
+}
+
+/// AdvisoryFlawBlock draws one flaw of an advisory item: the engine's reason
+/// that there is no update, the flaw and its ID, and its advisory link.
+private struct AdvisoryFlawBlock: View {
+    let item: AdvisoryFlaw
+
+    var body: some View {
+        let link = advisoryURL(item)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.t2)
+                    .accessibilityHidden(true)
+                Text(AdvisoryCopy.reasonTitle(confirmed: item.confirmed))
+                    .font(Theme.font(.body, .semibold))
+                    .foregroundStyle(Theme.t1)
+            }
+            if !item.reason.isEmpty {
+                Text(item.reason)
+                    .font(Theme.font(.small))
+                    .foregroundStyle(Theme.t2)
+                    .lineBox(.small)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            if !item.flaw.title.isEmpty {
+                Text(item.flaw.title)
+                    .font(Theme.font(.body, .semibold))
+                    .foregroundStyle(Theme.t1)
+                    .lineBox(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .padding(.top, 4)
+            }
+            if !item.flaw.id.isEmpty {
+                Text(item.flaw.id)
+                    .font(Theme.mono(.caption))
+                    .foregroundStyle(Theme.t3)
+                    .textSelection(.enabled)
+                    .contextMenu {
+                        Button("Copy ID") { Opener.copy(item.flaw.id) }
+                    }
+            }
             if let link {
                 AdvisoryExternalLink(title: AdvisoryCopy.readAdvisory, url: link)
                     .padding(.top, 2)
             }
+        }
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Theme.line).frame(height: 1)
         }
     }
 }
@@ -214,7 +223,7 @@ struct ThingAdvisoryLinkRow: View {
             .buttonStyle(.plain)
             .padding(.horizontal, -8)
             .onHover { hovered = $0 }
-            .help("Show advisories Flare cannot verify yet")
+            .help("Show advisories with nothing to update yet")
             .accessibilityLabel(link.words)
         }
         .padding(.top, 4)

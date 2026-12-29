@@ -46,8 +46,8 @@ public struct ScanOutput: Decodable, Sendable {
     /// so that `previewed(_:as:now:)` can make a copy with fewer things and
     /// every other field as the engine gave it, also a field added later.
     public internal(set) var things: [Thing]
-    /// The findings that Flare cannot verify yet, excluded from `things` by
-    /// the engine. Empty when absent or null (an older engine or no advisory).
+    /// The findings with no upgrade to run, excluded from `things` by the
+    /// engine. Empty when absent or null (an older engine or no advisory).
     public internal(set) var advisories: [Advisory]
     /// The plain sentence of each reason and not checked code in this output.
     public let texts: [String: String]
@@ -139,8 +139,9 @@ public struct ScanOutput: Decodable, Sendable {
     }
 }
 
-/// Advisory is a known vulnerability that Flare cannot verify yet against the
-/// installed version or build on this Mac. The engine excludes these from
+/// Advisory is a known vulnerability with no upgrade to run: Flare cannot
+/// verify it against the installed version, or the version is affected and
+/// the data names no upgrade target yet. The engine excludes these from
 /// `things` and supplies them here, so the app shows them in their own
 /// neutral list and never reclassifies them.
 public struct Advisory: Decodable, Identifiable, Sendable {
@@ -150,22 +151,59 @@ public struct Advisory: Decodable, Identifiable, Sendable {
     public let thingID: String
     /// The scan area (`mac`, `code`, `docker`).
     public let area: String
-    /// The component or package name.
+    /// The app, repo, Docker entry or formula name. A repo gives its name,
+    /// not the package's.
     public let name: String
+    /// The installed version, or empty when the items' copies differ.
     public let version: String
-    /// Where Flare found the component (a lockfile path, app path, or image).
+    /// Where Flare found the item (a repo or app path, or an image).
     public let location: String
-    /// The thing name this component belongs to (for example a repo name).
+    /// A quiet label such as Homebrew; empty for an app or a repo.
     public let context: String
-    /// The engine's plain-language explanation of why Flare cannot verify it.
-    public let reason: String
-    public let flaw: Flaw
+    /// The flaws of this item, one for each vulnerability.
+    public let flaws: [AdvisoryFlaw]
 
     public var id: String { key }
 
     enum CodingKeys: String, CodingKey {
-        case key, area, name, version, location, context, reason, flaw
+        case key, area, name, version, location, context, flaws
         case thingID = "thing_id"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        thingID = try c.decode(String.self, forKey: .thingID)
+        area = try c.decode(String.self, forKey: .area)
+        name = try c.decode(String.self, forKey: .name)
+        version = try c.decode(String.self, forKey: .version)
+        location = try c.decode(String.self, forKey: .location)
+        context = try c.decode(String.self, forKey: .context)
+        flaws = try c.decodeIfPresent([AdvisoryFlaw].self, forKey: .flaws) ?? []
+    }
+}
+
+/// AdvisoryFlaw is one flaw of an advisory item, with the engine's reason for
+/// it. `confirmed` is true only when Flare proved the installed copy is
+/// affected (no upgrade target yet); it defaults to false (doubt) when absent,
+/// so an output without it never claims a certainty.
+public struct AdvisoryFlaw: Decodable, Identifiable, Sendable {
+    public let flaw: Flaw
+    public let confirmed: Bool
+    /// The engine's plain-language explanation of this flaw.
+    public let reason: String
+
+    public var id: String { flaw.id }
+
+    enum CodingKeys: String, CodingKey {
+        case flaw, confirmed, reason
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        flaw = try c.decode(Flaw.self, forKey: .flaw)
+        confirmed = try c.decodeIfPresent(Bool.self, forKey: .confirmed) ?? false
+        reason = try c.decode(String.self, forKey: .reason)
     }
 }
 

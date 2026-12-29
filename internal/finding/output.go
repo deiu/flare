@@ -67,8 +67,10 @@ type Output struct {
 	Things   json.RawMessage `json:"things"`
 	Done     json.RawMessage `json:"done"`
 	Progress json.RawMessage `json:"progress"`
-	// Advisories holds the things.Advisory rows for findings that Flare
-	// cannot verify. The findings stay in Findings but make no update.
+	// Advisories holds the things.Advisory items for findings with no upgrade
+	// to run (unverified, or confirmed with no upgrade target), one item for
+	// each app, repo or formula. The findings stay in Findings but make no
+	// update.
 	Advisories json.RawMessage `json:"advisories,omitempty"`
 	// Ignored holds the JSON of the things.Ignored list: the things that a
 	// person marked whole and that have no active finding (R540).

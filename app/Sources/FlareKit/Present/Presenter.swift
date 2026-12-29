@@ -194,7 +194,8 @@ public enum IconState: Sendable, Equatable {
         return output?.advisories ?? []
     }
 
-    /// advisoryCount is the number of advisories in the last output.
+    /// advisoryCount is the number of advisory items in the last output,
+    /// matching the rows shown in the Advisories list.
     var advisoryCount: Int { advisories.count }
 
     /// advisoryKeys are the advisory keys in the grouped order that the

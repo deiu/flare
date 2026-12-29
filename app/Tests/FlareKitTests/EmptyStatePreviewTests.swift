@@ -44,8 +44,11 @@ private func previewOutput(dockerWhen: String? = nil) throws -> ScanOutput {
         [
             "key": "adv-1", "thing_id": "repo|/Users/example/dev/web", "area": "code",
             "name": "path-router", "version": "2.8.1", "location": "package-lock.json",
-            "context": "web", "reason": "No fixed version is listed yet.",
-            "flaw": ["id": "CVE-2026-1001", "title": "Path traversal", "level": "high", "url": "https://example.com/1"],
+            "context": "web",
+            "flaws": [
+                ["flaw": ["id": "CVE-2026-1001", "title": "Path traversal", "level": "high", "url": "https://example.com/1"],
+                 "reason": "No fixed version is listed yet."],
+            ],
         ]
     ]
     base["area_scans"] = ["mac": "2026-12-06T10:00:00Z", "code": "2026-12-06T11:00:00Z"]

@@ -1,24 +1,34 @@
 import Foundation
 
-// Rules and copy for the Advisories view: findings that the engine could not
-// verify against the installed version or build and excluded from `things`.
-// Views read these pure rules and never reclassify findings or inspect raw
-// strings on their own.
+// Rules and copy for the Advisories view: findings with no upgrade to run
+// (unverified, or confirmed with no upgrade target) and excluded from
+// `things`. Views read these pure rules and never reclassify findings or
+// inspect raw strings on their own.
 
 /// Fixed wording shared by the Advisories list, neutral detail pane and all
 /// clear state.
 enum AdvisoryCopy {
-    static let listNote = "Flare cannot tell if these affect you. It checks again automatically."
-    static let reasonTitle = "Not sure if this affects you"
-    static let advisoryHeading = "Advisory"
+    static let listNote = "Nothing to update yet. Flare checks again when the data changes."
     static let readAdvisory = "Read advisory"
     static let viewAdvisories = "View advisories"
 
+    /// advisoryHeading is the heading of the flaws in the pane of an item.
+    static func advisoryHeading(count: Int) -> String {
+        count == 1 ? "Advisory" : "Advisories"
+    }
+
+    /// reasonTitle is the short label in the advisory reason box: a confirmed
+    /// flaw with no upgrade target yet, or doubt about the match (the safe
+    /// default when older outputs omit `confirmed`).
+    static func reasonTitle(confirmed: Bool) -> String {
+        confirmed ? "No upgrade target yet" : "Not sure if this affects you"
+    }
+
     static func allClearLine(count: Int) -> String {
         if count == 1 {
-            return "Flare is watching 1 advisory it cannot verify yet."
+            return "Flare is watching 1 advisory."
         }
-        return "Flare is watching \(count) advisories it cannot verify yet."
+        return "Flare is watching \(count) advisories."
     }
 }
 
@@ -67,6 +77,12 @@ func advisoryTileKind(for area: String) -> String {
     }
 }
 
+/// advisoryFlawCount is the number of flaws in the items, which is the number
+/// of advisories that the counts and links name.
+func advisoryFlawCount(_ advisories: [Advisory]) -> Int {
+    advisories.reduce(0) { $0 + $1.flaws.count }
+}
+
 /// advisoryGroups buckets advisories by area in deterministic order (Code,
 /// Mac, Docker, then any unknown area in first-seen order), omitting empty
 /// groups and preserving the engine's order inside each area.
@@ -102,13 +118,14 @@ enum AdvisorySearchList {
     }
 }
 
-/// advisorySearchMatches says whether an advisory matches the search words:
-/// every space-separated word must appear, ignoring case, in its name,
-/// context, location, flaw title, or flaw ID.
+/// advisorySearchMatches says whether an advisory item matches the search
+/// words: every space-separated word must appear, ignoring case, in its name,
+/// context, location, or in the title or ID of one of its flaws.
 func advisorySearchMatches(_ advisory: Advisory, query: String) -> Bool {
     let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
     guard !words.isEmpty else { return true }
-    let fields = [advisory.name, advisory.context, advisory.location, advisory.flaw.title, advisory.flaw.id]
+    let fields = [advisory.name, advisory.context, advisory.location]
+        + advisory.flaws.flatMap { [$0.flaw.title, $0.flaw.id] }
     return words.allSatisfy { word in
         fields.contains { $0.localizedCaseInsensitiveContains(word) }
     }
@@ -139,7 +156,7 @@ func advisoryPreview(_ pick: Advisory.ID?, in list: AdvisorySearchList) -> Advis
 func advisoryTitle(_ advisory: Advisory) -> String {
     if !advisory.name.isEmpty { return advisory.name }
     if !advisory.context.isEmpty { return advisory.context }
-    return advisory.flaw.id
+    return advisory.flaws.first?.flaw.id ?? ""
 }
 
 /// advisoryRowContext gives the quiet trailing context of an advisory row
@@ -184,10 +201,10 @@ func advisoryFacts(_ advisory: Advisory) -> [AdvisoryFact] {
     return facts
 }
 
-/// advisoryURL validates the advisory's external URL through the same safe
-/// http(s) check as flaw links (`webLink`), so non-web schemes never open.
-func advisoryURL(_ advisory: Advisory) -> URL? {
-    webLink(advisory.flaw.url)
+/// advisoryURL validates the flaw's advisory URL through the same safe http(s)
+/// check as flaw links (`webLink`), so non-web schemes never open.
+func advisoryURL(_ item: AdvisoryFlaw) -> URL? {
+    webLink(item.flaw.url)
 }
 
 /// ThingAdvisoryLink is the quiet link on a mixed update pane that jumps
@@ -204,7 +221,7 @@ func thingAdvisoryLink(for thing: Thing, advisories: [Advisory]) -> ThingAdvisor
     guard thing.kind != dockerGroupKind else { return nil }
     let matches = advisories.filter { $0.thingID == thing.id }
     guard let first = matches.first else { return nil }
-    let count = matches.count
+    let count = advisoryFlawCount(matches)
     let noun = count == 1 ? "advisory" : "advisories"
     let place: String
     switch thing.kind {
@@ -220,7 +237,7 @@ func thingAdvisoryLink(for thing: Thing, advisories: [Advisory]) -> ThingAdvisor
 func dockerEntryAdvisoryLink(for entry: Thing, advisories: [Advisory]) -> ThingAdvisoryLink? {
     let matches = advisories.filter { $0.thingID == entry.id }
     guard let first = matches.first else { return nil }
-    let count = matches.count
+    let count = advisoryFlawCount(matches)
     let noun = count == 1 ? "advisory" : "advisories"
     return ThingAdvisoryLink(count: count, firstKey: first.key, words: "\(count) \(noun) for this item")
 }
@@ -235,10 +252,10 @@ func dockerGroupAdvisoryLink(
     let groupMatches = advisories.filter { $0.thingID == thing.id || entryIDs.contains($0.thingID) }
     guard let first = groupMatches.first else { return nil }
     if let openEntry {
-        let openCount = groupMatches.filter { $0.thingID == openEntry }.count
-        if openCount == groupMatches.count { return nil }
+        let openCount = advisoryFlawCount(groupMatches.filter { $0.thingID == openEntry })
+        if openCount == advisoryFlawCount(groupMatches) { return nil }
     }
-    let count = groupMatches.count
+    let count = advisoryFlawCount(groupMatches)
     let noun = count == 1 ? "advisory" : "advisories"
     return ThingAdvisoryLink(count: count, firstKey: first.key, words: "\(count) \(noun) in these Docker items")
 }

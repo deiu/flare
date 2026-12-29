@@ -1,6 +1,7 @@
 package things
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -679,13 +680,8 @@ func TestTheEffortOfARepoFollowsItsPlan(t *testing.T) {
 		// A pip step has no command: the fix is the pin in the file.
 		{"a pip update", []finding.Finding{
 			fnd(dep(repo, "requirements.txt", "f", "1.0.0", direct), "CVE-6", feed.SeverityHigh, bump("1.0.1"))}, EffortCodeChange},
-		// With only flaws whose fix Flare cannot tell, the person can only
-		// read the advisories, as for any other thing (ruling R464).
-		{"only flaws with an unknown fix", []finding.Finding{
-			fnd(dep(repo, "package-lock.json", "g", "1.0.0", direct), "CVE-7", feed.SeverityHigh, action(finding.ActionCheckAdvisory)),
-			fnd(dep(repo, "package-lock.json", "h", "1.0.0", direct), "CVE-8", feed.SeverityHigh, action(finding.ActionCheckAdvisory))}, EffortCheckAdvisory},
 		{"a flaw with an unknown fix and an update", []finding.Finding{update,
-			fnd(dep(repo, "package-lock.json", "g", "1.0.0", direct), "CVE-7", feed.SeverityCritical, action(finding.ActionCheckAdvisory))}, EffortCodeChange},
+			fnd(dep(repo, "package-lock.json", "g", "1.0.0", direct), "CVE-7", feed.SeverityCritical, action(finding.ActionCheckAdvisory))}, EffortOneCommand},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -694,6 +690,18 @@ func TestTheEffortOfARepoFollowsItsPlan(t *testing.T) {
 				t.Fatalf("things %+v, want one with effort %q", got, tt.want)
 			}
 		})
+	}
+	// With only flaws whose fix Flare cannot tell, there is no update: the
+	// findings live under Advisories.
+	onlyAdvisory := []finding.Finding{
+		fnd(dep(repo, "package-lock.json", "g", "1.0.0", direct), "CVE-7", feed.SeverityHigh, action(finding.ActionCheckAdvisory)),
+		fnd(dep(repo, "package-lock.json", "h", "1.0.0", direct), "CVE-8", feed.SeverityHigh, action(finding.ActionCheckAdvisory)),
+	}
+	if got := Build(onlyAdvisory); len(got) != 0 {
+		t.Fatalf("only unknown fixes = %+v, want no update", got)
+	}
+	if rows := Advisories(onlyAdvisory); len(rows) != 1 || len(rows[0].Flaws) != 2 {
+		t.Fatalf("advisories = %+v, want one repo item with both packages' flaws", rows)
 	}
 }
 
@@ -966,38 +974,45 @@ func TestAHeldPackageWhoseParentAnEarlierStepUpdatesIsRefreshedAfterIt(t *testin
 	}
 }
 
-// TestAPackageWithTwoLastAffectedBoundsGetsTheStepOfTheHigherBound checks
-// ruling R489 in the plan: the step of a package comes from one finding, and
-// the finding has no fix version to rank by, so the first finding would set
-// the bound. A person who looks for a release above the lower bound could
-// still have the flaw of the higher one.
-func TestAPackageWithTwoLastAffectedBoundsGetsTheStepOfTheHigherBound(t *testing.T) {
+// TestLastAffectedCheckAdvisoryFindingsShareOneAdvisoryItem checks that the
+// check_advisory findings of one repo are one item under Advisories, not
+// folded into a repo plan step, and that each flaw keeps its own reason. An
+// item does not carry the bound itself yet: it gives only the reason, so the
+// bound is not shown.
+func TestLastAffectedCheckAdvisoryFindingsShareOneAdvisoryItem(t *testing.T) {
 	const repo = "/r/app"
 	lastAffected := func(bound string) func(*finding.Finding) {
 		return func(f *finding.Finding) {
 			f.Fix = match.Fix{Unknown: true, LastAffected: bound}
-			f.Action = finding.Action{Type: finding.ActionCheckAdvisory, Title: "No upgrade target in the data", Steps: []string{"Versions up to " + bound + " have this flaw."}}
+			f.Action = finding.Action{Type: finding.ActionCheckAdvisory, Title: "No upgrade target in the data"}
 		}
 	}
-	// The lower bound is the more urgent finding, so it comes first.
-	folder := planOf(t,
+	fs := []finding.Finding{
 		fnd(dep(repo, "package-lock.json", "dompurify", "3.3.1", direct), "CVE-A", feed.SeverityCritical, lastAffected("3.3.1")),
 		fnd(dep(repo, "package-lock.json", "dompurify", "3.3.1", direct), "CVE-B", feed.SeverityHigh, lastAffected("3.4.6")),
-	)[0]
-	s := stepOf(t, folder, StepOther)
-	if notes := strings.Join(s.Notes, "\n"); !strings.Contains(notes, "3.4.6") {
-		t.Errorf("notes = %q, want the higher bound 3.4.6", s.Notes)
 	}
-	if len(s.Packages) != 1 || !s.Packages[0].FixUnknown || s.Packages[0].LastAffected != "3.4.6" {
-		t.Errorf("packages = %+v, want fix_unknown with last_affected 3.4.6", s.Packages)
+	if got := Build(fs); len(got) != 0 {
+		t.Fatalf("things = %+v, want no update", got)
+	}
+	rows := Advisories(fs)
+	if len(rows) != 1 || len(rows[0].Flaws) != 2 {
+		t.Fatalf("advisories = %+v, want one item with both flaws", rows)
+	}
+	// Each flaw names its own bound: CVE-A has no version above 3.3.1.
+	bounds := map[string]string{"CVE-A": "3.3.1", "CVE-B": "3.4.6"}
+	for _, fl := range rows[0].Flaws {
+		want := fmt.Sprintf("This version is affected: versions up to %s have this flaw. The data names no upgrade target yet.", bounds[fl.Flaw.ID])
+		if !fl.Flaw.FixUnknown || fl.Reason != want {
+			t.Errorf("flaw = %+v, want reason %q", fl, want)
+		}
 	}
 }
 
-// TestAnAdvisoryPlanStepCarriesPackageContext checks that a check_advisory
-// package in a repo plan exposes fix_unknown, last_affected, advisory_url
-// (skipping index hosts when an advisory link exists) and via when known,
-// so a reader can decide without fetching the finding separately.
-func TestAnAdvisoryPlanStepCarriesPackageContext(t *testing.T) {
+// TestAnAdvisoryRowCarriesFlawContext checks that a check_advisory finding
+// in Advisories exposes its repo, installed version, and for each flaw the
+// advisory URL and whether the match is certain, so a reader can decide
+// without an update.
+func TestAnAdvisoryRowCarriesFlawContext(t *testing.T) {
 	const repo = "/r/app"
 	const ghsa = "https://github.com/advisories/GHSA-685w-q87j-wqw3"
 	c := dep(repo, "package-lock.json", "sub-pkg", "2.8.3", inventory.DepInfo{
@@ -1008,45 +1023,21 @@ func TestAnAdvisoryPlanStepCarriesPackageContext(t *testing.T) {
 	adv := func(f *finding.Finding) {
 		f.Fix = match.Fix{Unknown: true, LastAffected: "2.8.3"}
 		f.Proof = []string{"https://nvd.nist.gov/vuln/detail/CVE-2026-85747", ghsa}
-		f.Action = finding.Action{
-			Type:  finding.ActionCheckAdvisory,
-			Title: "No upgrade target for sub-pkg in the data: check the advisory",
-			Steps: []string{"Versions up to 2.8.3 have this flaw.", "Read the advisory at " + ghsa},
-		}
+		f.Action = finding.Action{Type: finding.ActionCheckAdvisory, Title: "No upgrade target for sub-pkg in the data"}
 	}
-	folder := planOf(t, fnd(c, "CVE-2026-85747", feed.SeverityMedium, adv))[0]
-	s := stepOf(t, folder, StepOther)
-	if len(s.Packages) != 1 {
-		t.Fatalf("packages = %+v, want 1", s.Packages)
+	f := fnd(c, "CVE-2026-85747", feed.SeverityMedium, adv)
+	rows := Advisories([]finding.Finding{f})
+	if len(rows) != 1 {
+		t.Fatalf("advisories = %+v, want 1", rows)
 	}
-	p := s.Packages[0]
-	if p.Name != "sub-pkg" || p.From != "2.8.3" || p.To != "" || !p.FixUnknown || p.LastAffected != "2.8.3" || p.AdvisoryURL != ghsa || p.Via != "go-containerregistry" {
-		t.Errorf("package = %+v, want advisory context with via and GHSA link", p)
+	r := rows[0]
+	if r.Name != "app" || r.Version != "2.8.3" || len(r.Flaws) != 1 {
+		t.Fatalf("advisory = %+v, want the repo item at version 2.8.3 with one flaw", r)
 	}
-}
-
-// TestAFlawWithAnUnknownFixAndNoBoundKeepsItsCheckAdvisoryStep checks ruling
-// R489: a finding whose fix is unknown for another reason has no range that
-// says anything about a newer release, so the bound of another finding must
-// not replace its step. A person who moved to a release above the bound
-// could still have the first flaw.
-func TestAFlawWithAnUnknownFixAndNoBoundKeepsItsCheckAdvisoryStep(t *testing.T) {
-	const repo = "/r/app"
-	noBound := func(f *finding.Finding) {
-		f.Fix = match.Fix{Unknown: true}
-		f.Action = finding.Action{Type: finding.ActionCheckAdvisory, Title: "Check the advisory", Steps: []string{"Read the advisory of the flaw."}}
-	}
-	bound := func(f *finding.Finding) {
-		f.Fix = match.Fix{Unknown: true, LastAffected: "3.4.6"}
-		f.Action = finding.Action{Type: finding.ActionCheckAdvisory, Title: "No upgrade target in the data", Steps: []string{"Versions up to 3.4.6 have this flaw."}}
-	}
-	folder := planOf(t,
-		fnd(dep(repo, "package-lock.json", "dompurify", "3.3.1", direct), "CVE-A", feed.SeverityCritical, noBound),
-		fnd(dep(repo, "package-lock.json", "dompurify", "3.3.1", direct), "CVE-B", feed.SeverityHigh, bound),
-	)[0]
-	s := stepOf(t, folder, StepOther)
-	if notes := strings.Join(s.Notes, "\n"); strings.Contains(notes, "3.4.6") {
-		t.Errorf("notes = %q, want the step of the flaw with no bound", s.Notes)
+	fl := r.Flaws[0]
+	if !fl.Flaw.FixUnknown || fl.Flaw.NotSure || fl.Flaw.URL != ghsa ||
+		fl.Reason != "This version is affected: versions up to 2.8.3 have this flaw. The data names no upgrade target yet." {
+		t.Errorf("flaw = %+v, want confirmed flaw with GHSA link", fl)
 	}
 }
 

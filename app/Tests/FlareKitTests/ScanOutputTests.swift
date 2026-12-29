@@ -435,9 +435,11 @@ func anAppThingDecodesItsDescriptionAndReleaseNotes(name: String, extra: String,
             "version": "2.8.1",
             "location": "package-lock.json",
             "context": "atlas-web",
-            "reason": "The advisory does not list a fixed version yet.",
-            "flaw": {"id": "CVE-2026-1111", "title": "Path traversal in path-router",
-                     "level": "high", "url": "https://example.com/advisory/1111"}}
+            "flaws": [
+              {"flaw": {"id": "CVE-2026-1111", "title": "Path traversal in path-router",
+                        "level": "high", "url": "https://example.com/advisory/1111"},
+               "reason": "The advisory does not list a fixed version yet."}
+            ]}
          ]}
         """.utf8)
     let output = try decodeScanOutput(data)
@@ -450,10 +452,12 @@ func anAppThingDecodesItsDescriptionAndReleaseNotes(name: String, extra: String,
     #expect(advisory.version == "2.8.1")
     #expect(advisory.location == "package-lock.json")
     #expect(advisory.context == "atlas-web")
-    #expect(advisory.reason == "The advisory does not list a fixed version yet.")
-    #expect(advisory.flaw.id == "CVE-2026-1111")
-    #expect(advisory.flaw.title == "Path traversal in path-router")
-    #expect(advisory.flaw.url == "https://example.com/advisory/1111")
+    let item = try #require(advisory.flaws.first)
+    #expect(item.reason == "The advisory does not list a fixed version yet.")
+    #expect(item.confirmed == false)
+    #expect(item.flaw.id == "CVE-2026-1111")
+    #expect(item.flaw.title == "Path traversal in path-router")
+    #expect(item.flaw.url == "https://example.com/advisory/1111")
 
     let absent = try decodeScanOutput(Data(
         #"{"schema": 4, "generated": "2026-11-16T09:00:00Z", "things": []}"#.utf8))

@@ -32,9 +32,13 @@ func TestACheckKeepsOtherAdvisoriesAndPromotesANewFix(t *testing.T) {
 		t.Fatalf("got %d findings, %d updates, %d actions", len(out.Findings), len(flatThings(t, out)), len(out.Actions))
 	}
 	rows := advisoryRows(t, out)
-	if len(rows) != 2 || rows[code.Key].ThingID != thingIDOf(code) || rows[code.Key].Context != "web" ||
-		rows[code.Key].Area != AreaCode || rows[code.Key].Flaw.URL != code.Proof[0] ||
-		rows[image.Key].Area != AreaDocker || rows[image.Key].Location != image.Component.Location.ImageRef {
+	if len(rows) != 2 || rows[thingIDOf(code)].Key == "" || rows[thingIDOf(image)].Key == "" {
+		t.Fatalf("advisory rows = %+v", rows)
+	}
+	codeRow, imageRow := rows[thingIDOf(code)], rows[thingIDOf(image)]
+	if codeRow.ThingID != thingIDOf(code) || codeRow.Name != "web" || codeRow.Area != AreaCode ||
+		len(codeRow.Flaws) != 1 || codeRow.Flaws[0].Flaw.URL != code.Proof[0] ||
+		imageRow.Area != AreaDocker || imageRow.Location != image.Component.Location.ImageRef {
 		t.Fatalf("advisory rows = %+v", rows)
 	}
 	failed := finding.NewOutput()
@@ -51,7 +55,7 @@ func TestACheckKeepsOtherAdvisoriesAndPromotesANewFix(t *testing.T) {
 	code.Action.Type = finding.ActionBumpDependency
 	check = scanOf{at: checkAt, active: []finding.Finding{code}}.output(t)
 	out = merged(t, out, check, AreaCode)
-	if rows := advisoryRows(t, out); len(rows) != 1 || rows[image.Key].Key == "" ||
+	if rows := advisoryRows(t, out); len(rows) != 1 || rows[thingIDOf(image)].Key == "" ||
 		len(flatThings(t, out)) != 1 || len(out.Actions) != 1 {
 		t.Fatalf("expected only the image advisory and one code update, got %+v, %s", rows, out.Things)
 	}
@@ -63,17 +67,24 @@ func TestACheckKeepsOtherAdvisoriesAndPromotesANewFix(t *testing.T) {
 
 // The Swift reader needs a complete row even when the update no longer exists.
 type advisoryRow struct {
-	Key      string      `json:"key"`
-	ThingID  string      `json:"thing_id"`
-	Area     string      `json:"area"`
-	Context  string      `json:"context"`
-	Location string      `json:"location"`
-	Name     string      `json:"name"`
-	Version  string      `json:"version"`
-	Reason   string      `json:"reason"`
-	Flaw     things.Flaw `json:"flaw"`
+	Key      string            `json:"key"`
+	ThingID  string            `json:"thing_id"`
+	Area     string            `json:"area"`
+	Context  string            `json:"context"`
+	Location string            `json:"location"`
+	Name     string            `json:"name"`
+	Version  string            `json:"version"`
+	Flaws    []advisoryFlawRow `json:"flaws"`
 }
 
+type advisoryFlawRow struct {
+	Confirmed bool        `json:"confirmed"`
+	Reason    string      `json:"reason"`
+	Flaw      things.Flaw `json:"flaw"`
+}
+
+// advisoryRows gives the items of the output by their thing ID, and checks
+// that each item is complete: a name, a version, and a reason for each flaw.
 func advisoryRows(t *testing.T, out finding.Output) map[string]advisoryRow {
 	t.Helper()
 	var body struct {
@@ -88,8 +99,13 @@ func advisoryRows(t *testing.T, out finding.Output) map[string]advisoryRow {
 	}
 	rows := map[string]advisoryRow{}
 	for _, r := range body.Advisories {
-		if r.Name == "" || r.Version == "" || r.Reason == "" || !r.Flaw.NotSure || rows[r.Key].Key != "" {
+		if r.Name == "" || r.Version == "" || len(r.Flaws) == 0 || rows[r.Key].Key != "" {
 			t.Fatalf("incomplete or duplicate advisory: %+v", r)
+		}
+		for _, fl := range r.Flaws {
+			if fl.Reason == "" {
+				t.Fatalf("advisory flaw without a reason: %+v", r)
+			}
 		}
 		rows[r.Key] = r
 	}
@@ -105,5 +121,22 @@ func TestASavedAdvisoryDoesNotStartAReminder(t *testing.T) {
 	s, err := Summary(Options{DataDir: dir}, false, checkAt)
 	if err != nil || s.Due || s.Open != 0 || len(s.New) != 0 {
 		t.Fatalf("summary = %+v, err = %v", s, err)
+	}
+}
+
+func TestAConfirmedFindingWithNoUpgradeTargetIsAnAdvisory(t *testing.T) {
+	f := found(lockPkg("/code/web/package-lock.json"), "CVE-1", finding.List)
+	f.Confidence = match.Certain
+	f.Fix = match.Fix{Unknown: true, LastAffected: "1.2.3"}
+	f.Action.Type = finding.ActionCheckAdvisory
+	f.Proof = []string{"https://example.org/advisory"}
+	out := scanOf{at: checkAt, active: []finding.Finding{f}}.output(t)
+	rows := advisoryRows(t, out)
+	row := rows[thingIDOf(f)]
+	if len(rows) != 1 || len(row.Flaws) != 1 || !row.Flaws[0].Confirmed || len(flatThings(t, out)) != 0 {
+		t.Fatalf("want one confirmed advisory and no update, got %+v, %s", rows, out.Things)
+	}
+	if got := row.Flaws[0].Reason; got != "This version is affected: versions up to 1.2.3 have this flaw. The data names no upgrade target yet." {
+		t.Errorf("reason = %q", got)
 	}
 }

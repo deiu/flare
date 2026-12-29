@@ -296,13 +296,6 @@ func TestARepoLeadsWithTheNoFixActionAndHomebrewWithItsUpgrade(t *testing.T) {
 			fnd(brew(inventory.KindFormula, "jq"), "CVE-1", feed.SeverityCritical, noFix),
 			fnd(brew(inventory.KindFormula, "openssl@3"), "CVE-2", feed.SeverityHigh, upgrade),
 		}, finding.ActionRemoveOrMitigate, finding.ActionBrewUpgrade, EffortNoFix},
-		// An unknown fix stays out of brew upgrade, but the upgrade fixes
-		// another urgent finding now, so it leads and the advisory follows
-		// (design 2026-12-07, goal 3).
-		{"Homebrew whose most urgent finding has an unknown fix", []finding.Finding{
-			fnd(brew(inventory.KindFormula, "sqlite"), "CVE-1", feed.SeverityCritical, action(finding.ActionCheckAdvisory)),
-			fnd(brew(inventory.KindFormula, "python@3.14"), "CVE-2", feed.SeverityHigh, upgrade),
-		}, finding.ActionBrewUpgrade, finding.ActionCheckAdvisory, EffortOneCommand},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -317,13 +310,6 @@ func TestARepoLeadsWithTheNoFixActionAndHomebrewWithItsUpgrade(t *testing.T) {
 			if th.Effort.Code != tt.wantEffort {
 				t.Errorf("effort = %q, want %q", th.Effort.Code, tt.wantEffort)
 			}
-			// An upgrade that leads over an unknown fix says that it leaves
-			// a package unfixed, so an agent that runs the one command does
-			// not stop before the urgent flaw (review of 2026-12-07).
-			leftStep := slices.Contains(th.Action.Steps, UpgradeLeavesAnUnknownFix)
-			if wantLeft := tt.wantNext == finding.ActionCheckAdvisory; leftStep != wantLeft {
-				t.Errorf("main action steps %q: the step on the package left unfixed is there %v, want %v", th.Action.Steps, leftStep, wantLeft)
-			}
 			// The upgrade names only the products that it fixes.
 			for _, a := range th.Actions {
 				if a.Type == finding.ActionBrewUpgrade && a.Command != "brew upgrade "+tt.fs[1].Component.Name {
@@ -331,6 +317,27 @@ func TestARepoLeadsWithTheNoFixActionAndHomebrewWithItsUpgrade(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestAHomebrewAdvisoryLeavesTheUpgradeAlone(t *testing.T) {
+	// A check_advisory formula is watched under Advisories; the Homebrew
+	// update keeps only the formula that has an upgrade target.
+	upgrade := func(f *finding.Finding) {
+		f.Action = finding.Action{Type: finding.ActionBrewUpgrade, Title: "Upgrade " + f.Component.Name, Command: "brew upgrade " + f.Component.Name}
+		f.Fix = match.Fix{Version: "2.0"}
+	}
+	advisory := fnd(brew(inventory.KindFormula, "sqlite"), "CVE-1", feed.SeverityCritical, action(finding.ActionCheckAdvisory))
+	fixed := fnd(brew(inventory.KindFormula, "python@3.14"), "CVE-2", feed.SeverityHigh, upgrade)
+	got := Build([]finding.Finding{advisory, fixed})
+	if len(got) != 1 || got[0].Action.Type != finding.ActionBrewUpgrade ||
+		got[0].Effort.Code != EffortOneCommand || slices.Contains(got[0].Action.Steps, UpgradeLeavesAnUnknownFix) ||
+		!slices.Equal(got[0].FindingKeys, []string{fixed.Key}) {
+		t.Fatalf("things %+v, want one brew upgrade of only the fixed formula", got)
+	}
+	rows := Advisories([]finding.Finding{advisory, fixed})
+	if len(rows) != 1 || rows[0].Name != "sqlite" || len(rows[0].Flaws) != 1 || rows[0].ThingID != got[0].ID {
+		t.Fatalf("advisory = %+v, want sqlite linked to the Homebrew update", rows)
 	}
 }
 
@@ -568,7 +575,6 @@ func TestTheEffortFollowsTheMainActionAndTheKind(t *testing.T) {
 		{"a Docker image is rebuilt", fnd(imagePkg("api:latest", "openssl"), "CVE-1", feed.SeverityHigh, action(finding.ActionRebuildImage)), EffortRebuild},
 		{"a finding with no fix has no fix yet", fnd(zed, "CVE-1", feed.SeverityHigh, action(finding.ActionRemoveOrMitigate)), EffortNoFix},
 		{"a Docker image with no fix has no fix yet", fnd(imagePkg("api:latest", "openssl"), "CVE-1", feed.SeverityHigh, action(finding.ActionRemoveOrMitigate)), EffortNoFix},
-		{"a finding with an unknown fix is a check of the advisory", fnd(zed, "CVE-1", feed.SeverityHigh, action(finding.ActionCheckAdvisory)), EffortCheckAdvisory},
 		{"an app update takes a few minutes", fnd(zed, "CVE-1", feed.SeverityHigh), EffortUpdate},
 		// Flare cannot know whether Arc has shipped the newer engine, so the
 		// person can only check for an update.
@@ -599,12 +605,14 @@ func TestAnAppThingTakesTheGuideOfItsEntry(t *testing.T) {
 	if len(got) != 1 || got[0].Description != guide.Description || got[0].ReleaseNotesURL != guide.ReleaseNotesURL || got[0].HomepageURL != guide.HomepageURL {
 		t.Fatalf("things %+v, want one with the three fields of the entry", got)
 	}
-	// An app with only advisory findings still shows its entry, and its
-	// effort stays a check of the advisory.
+	// An app with only advisory findings makes no update; Advisories holds it.
 	advisory := fnd(zed, "CVE-1", feed.SeverityHigh, action(finding.ActionCheckAdvisory), func(f *finding.Finding) { f.App = guide })
 	got = Build([]finding.Finding{advisory})
-	if len(got) != 1 || got[0].Description != guide.Description || got[0].ReleaseNotesURL != guide.ReleaseNotesURL || got[0].Effort.Code != EffortCheckAdvisory {
-		t.Fatalf("things %+v, want the entry fields and effort %q", got, EffortCheckAdvisory)
+	if len(got) != 0 {
+		t.Fatalf("things %+v, want no update for a pure advisory app", got)
+	}
+	if rows := Advisories([]finding.Finding{advisory}); len(rows) != 1 || rows[0].Name != "Zed" || len(rows[0].Flaws) != 1 {
+		t.Fatalf("advisories = %+v, want the app advisory", rows)
 	}
 	got = Build([]finding.Finding{fnd(zed, "CVE-1", feed.SeverityHigh)})
 	if got[0].Description != "" || got[0].ReleaseNotesURL != "" || got[0].HomepageURL != "" {
@@ -652,8 +660,8 @@ func TestTheEffortOfAnAppFollowsHowItUpdates(t *testing.T) {
 		{"app store copy with a relaunch", with(feed.UpdatesSelf, "", appStore, action(finding.ActionRelaunch)), EffortRelaunch},
 		{"app store copy with no fix", with(feed.UpdatesSelf, "", appStore, action(finding.ActionRemoveOrMitigate)), EffortNoFix},
 		// R507 limits the entry's update mode to the update action: an
-		// entry on a check_advisory, no fix or relaunch thing keeps its effort.
-		{"vendor download entry with an unknown fix", with(feed.UpdatesVendorDownload, "", action(finding.ActionCheckAdvisory)), EffortCheckAdvisory},
+		// entry on a no-fix or relaunch thing keeps its effort. A
+		// check_advisory finding is an Advisory, not an update.
 		{"app store entry with no fix", with(feed.UpdatesAppStore, "", action(finding.ActionRemoveOrMitigate)), EffortNoFix},
 	}
 	for _, tt := range tests {
@@ -663,6 +671,9 @@ func TestTheEffortOfAnAppFollowsHowItUpdates(t *testing.T) {
 				t.Fatalf("things %+v, want one with effort %q and a label", got, tt.want)
 			}
 		})
+	}
+	if got := Build([]finding.Finding{with(feed.UpdatesVendorDownload, "", action(finding.ActionCheckAdvisory))}); len(got) != 0 {
+		t.Fatalf("vendor download with only an unknown fix = %+v, want no update", got)
 	}
 }
 

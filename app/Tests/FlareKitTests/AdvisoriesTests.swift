@@ -15,12 +15,16 @@ private func advisoryJSON(
     version: String = "2.8.1", location: String = "package-lock.json", context: String = "atlas-web",
     reason: String = "The advisory does not list a fixed version yet.",
     flawID: String = "CVE-2026-1001", flawTitle: String = "Path traversal in path-router",
-    url: String = "https://example.com/advisory/1001"
+    url: String = "https://example.com/advisory/1001", confirmed: Bool? = nil
 ) -> [String: Any] {
-    [
-        "key": key, "thing_id": thingID, "area": area, "name": name, "version": version,
-        "location": location, "context": context, "reason": reason,
+    var flaw: [String: Any] = [
         "flaw": ["id": flawID, "title": flawTitle, "level": "high", "url": url],
+        "reason": reason,
+    ]
+    if let confirmed { flaw["confirmed"] = confirmed }
+    return [
+        "key": key, "thing_id": thingID, "area": area, "name": name, "version": version,
+        "location": location, "context": context, "flaws": [flaw],
     ]
 }
 
@@ -29,12 +33,13 @@ private func makeAdvisory(
     version: String = "2.8.1", location: String = "package-lock.json", context: String = "atlas-web",
     reason: String = "The advisory does not list a fixed version yet.",
     flawID: String = "CVE-2026-1001", flawTitle: String = "Path traversal in path-router",
-    url: String = "https://example.com/advisory/1001"
+    url: String = "https://example.com/advisory/1001", confirmed: Bool? = nil
 ) throws -> Advisory {
     let data = try JSONSerialization.data(
         withJSONObject: advisoryJSON(
             key: key, thingID: thingID, area: area, name: name, version: version, location: location,
-            context: context, reason: reason, flawID: flawID, flawTitle: flawTitle, url: url))
+            context: context, reason: reason, flawID: flawID, flawTitle: flawTitle, url: url,
+            confirmed: confirmed))
     return try JSONDecoder().decode(Advisory.self, from: data)
 }
 
@@ -84,23 +89,58 @@ private func advisoryOutput(
 ])
 func advisoryURLOnlyAllowsSafeWebLinks(label: String, raw: String, allowed: Bool) throws {
     let advisory = try makeAdvisory(key: "a1", url: raw)
-    #expect((advisoryURL(advisory) != nil) == allowed, "\(label)")
+    #expect((advisoryURL(advisory.flaws[0]) != nil) == allowed, "\(label)")
+}
+
+@MainActor
+@Test func anItemCountsEachFlawAndSearchesEveryFlaw() throws {
+    var raw = advisoryJSON(key: "zoom", name: "zoom.us", flawID: "CVE-2026-2001", flawTitle: "First flaw")
+    var second = raw["flaws"] as! [[String: Any]]
+    second.append([
+        "flaw": ["id": "CVE-2026-2002", "title": "Second flaw in the installer", "level": "high",
+                 "url": "https://example.com/advisory/2002"],
+        "reason": "The advisory does not list a fixed version yet.",
+    ])
+    raw["flaws"] = second
+    let item = try JSONDecoder().decode(Advisory.self, from: JSONSerialization.data(withJSONObject: raw))
+    #expect(item.flaws.count == 2)
+    #expect(advisoryFlawCount([item]) == 2)
+    #expect(advisorySearchMatches(item, query: "installer"))
+    #expect(advisorySearchMatches(item, query: "CVE-2026-2002"))
+    #expect(!advisorySearchMatches(item, query: "missing-word"))
+
+    let presenter = Presenter()
+    let output = try advisoryOutput(advisories: [raw])
+    presenter.apply(.output(output), now: advisoriesNow)
+    #expect(presenter.advisoryCount == 1)
 }
 
 @Test func allClearWithAdvisoriesNeverClaimsUpToDateAndHidesShieldArt() {
     let single = allClearWords(ignoredCount: 0, advisoryCount: 1, noCodeFolders: false)
     #expect(single.title == "Nothing to fix right now")
-    #expect(single.line == "Flare is watching 1 advisory it cannot verify yet.")
+    #expect(single.line == "Flare is watching 1 advisory.")
     #expect(single.line?.localizedCaseInsensitiveContains("up to date") != true)
     #expect(allClearShowsArt(ignoredCount: 0, advisoryCount: 1) == false)
 
     let plural = allClearWords(ignoredCount: 2, advisoryCount: 4, noCodeFolders: true)
     #expect(plural.title == "Nothing to fix right now")
-    #expect(plural.line == "Flare is watching 4 advisories it cannot verify yet.")
+    #expect(plural.line == "Flare is watching 4 advisories.")
     #expect(allClearShowsArt(ignoredCount: 2, advisoryCount: 4) == false)
 
     // With neither advisories nor ignored updates, the normal art and words hold.
     #expect(allClearShowsArt(ignoredCount: 0, advisoryCount: 0) == true)
+}
+
+@Test func advisoryReasonTitleDefaultsToDoubtWhenConfirmedIsOmitted() throws {
+    let omitted = try makeAdvisory(key: "a1")
+    let omittedFlaw = try #require(omitted.flaws.first)
+    #expect(omittedFlaw.confirmed == false)
+    #expect(AdvisoryCopy.reasonTitle(confirmed: omittedFlaw.confirmed) == "Not sure if this affects you")
+
+    let confirmed = try makeAdvisory(key: "a2", confirmed: true)
+    let confirmedFlaw = try #require(confirmed.flaws.first)
+    #expect(confirmedFlaw.confirmed == true)
+    #expect(AdvisoryCopy.reasonTitle(confirmed: confirmedFlaw.confirmed) == "No upgrade target yet")
 }
 
 @Test func mixedItemsLinkToTheirMatchingAdvisoriesWithoutDuplicatingOpenDockerEntry() throws {

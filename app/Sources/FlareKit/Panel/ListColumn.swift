@@ -328,7 +328,7 @@ struct ListColumn<Footer: View>: View {
                 if let count = advisories {
                     PanelQuietLink(
                         title: "Advisories", symbol: PanelMenuActions.advisoriesSymbol, count: count,
-                        help: "Show advisories Flare cannot verify yet"
+                        help: "Show advisories with nothing to update yet"
                     ) {
                         pressAdvisories(model: model, checks: checks)
                     }
