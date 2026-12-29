@@ -77,6 +77,7 @@ type toolArgs struct {
 	When     string   `json:"when"`
 	Place    string   `json:"place"`
 	Kind     string   `json:"kind"`
+	Area     string   `json:"area"`
 	Tier     string   `json:"tier"`
 	Detail   string   `json:"detail"`
 	Limit    int      `json:"limit"`
@@ -120,14 +121,14 @@ func serverIcons() []mcp.Icon {
 	}
 }
 
-// NewServer returns the MCP server with the thirteen Flare tools. Every tool is
+// NewServer returns the MCP server with the fourteen Flare tools. Every tool is
 // added before the server runs, so the client never gets a "tools changed"
 // notification.
 func NewServer(o engine.Options) *mcp.Server {
 	s := &server{o: o}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "flare", Title: "Flare", Version: "1", Icons: serverIcons()}, &mcp.ServerOptions{
 		Instructions: "Flare tells which known vulnerabilities affect the apps, tools, code dependencies and images on this Mac, " +
-			"how urgent each one is and what to do. Start with flare_updates, then flare_update for the details of one update. Flare never runs a fix: show the user the fix command. " +
+			"how urgent each one is and what to do. Start with flare_updates, then flare_update for the details of one update; call flare_advisories for flaws with no upgrade to run. Flare never runs a fix: show the user the fix command. " +
 			PrivacyNote,
 	})
 	for _, t := range s.tools() {
@@ -248,7 +249,7 @@ func (s *server) handler(fn toolFunc, read bool) mcp.ToolHandler {
 const maxPasses = 4
 
 // listFields are the top-level fields of an answer that hold its entries.
-var listFields = []string{"actions", "updates", "findings", "entries", "marked", "notifications", "not_checked", "plan"}
+var listFields = []string{"actions", "updates", "advisories", "findings", "entries", "marked", "notifications", "not_checked", "plan"}
 
 // fitOf is how many of the n entries of data the budget allows, when the
 // text of the answer is size bytes: the room left by the fixed part, shared

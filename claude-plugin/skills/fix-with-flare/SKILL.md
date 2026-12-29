@@ -15,9 +15,10 @@ Flare is installed as the app at `/Applications/Flare.app`. Its MCP tools are th
 
 1. Call `flare_updates` (or `flare_actions`) for the ordered list. Time words: `today` is most urgent, then `this_week`, then `later`.
 2. For one update, call `flare_update` with its `update_id`. For a repo, call `flare_repo_plan` when you need the full plan.
-3. For a finding's proof and fix detail, call `flare_finding` or `flare_findings` with its key.
-4. Run only the commands or steps Flare gives. Do not invent a package name or a brew token.
-5. After a fix you believe worked, call `flare_scan` and read `since_last_scan` to see what left.
+3. Call `flare_advisories` for flaws with no upgrade to run (unverified, or confirmed with no upgrade target yet). Filter by `area` or `update_id` when an update shows `advisory_count`.
+4. For a finding's proof and fix detail, call `flare_finding` or `flare_findings` with its key.
+5. Run only the commands or steps Flare gives. Do not invent a package name or a brew token.
+6. After a fix you believe worked, call `flare_scan` and read `since_last_scan` to see what left.
 
 ## Rules
 

@@ -226,7 +226,7 @@ func keyOf(t *testing.T, out finding.Output, name string) string {
 }
 
 var toolNames = []string{
-	"flare_status", "flare_actions", "flare_updates", "flare_update", "flare_findings", "flare_repo_plan", "flare_finding",
+	"flare_status", "flare_actions", "flare_updates", "flare_update", "flare_advisories", "flare_findings", "flare_repo_plan", "flare_finding",
 	"flare_marked", "flare_not_checked", "flare_notifications", "flare_scan", "flare_mark_irrelevant", "flare_unmark",
 }
 
@@ -298,7 +298,7 @@ func TestEveryResultCarriesPrivacyNote(t *testing.T) {
 	}
 	out := lastOutput(t, o)
 	args := map[string]any{"key": keyOf(t, out, "requests"), "keys": []string{keyOf(t, out, "requests")}, "update_id": repoUpdateID(t, out)}
-	for _, name := range []string{"flare_status", "flare_actions", "flare_updates", "flare_update", "flare_findings", "flare_repo_plan", "flare_finding", "flare_marked", "flare_not_checked", "flare_notifications", "flare_scan"} {
+	for _, name := range []string{"flare_status", "flare_actions", "flare_updates", "flare_update", "flare_advisories", "flare_findings", "flare_repo_plan", "flare_finding", "flare_marked", "flare_not_checked", "flare_notifications", "flare_scan"} {
 		r := c.tool(name, args)
 		var note string
 		if err := json.Unmarshal(r.body["privacy_note"], &note); err != nil || note == "" {
@@ -328,7 +328,7 @@ func TestReadToolsSayWhenDataIsPartial(t *testing.T) {
 	}
 	out := lastOutput(t, o)
 	args := map[string]any{"key": keyOf(t, out, "requests"), "keys": []string{keyOf(t, out, "requests")}, "update_id": repoUpdateID(t, out)}
-	for _, name := range []string{"flare_status", "flare_actions", "flare_updates", "flare_update", "flare_findings", "flare_repo_plan", "flare_finding", "flare_marked", "flare_not_checked", "flare_notifications"} {
+	for _, name := range []string{"flare_status", "flare_actions", "flare_updates", "flare_update", "flare_advisories", "flare_findings", "flare_repo_plan", "flare_finding", "flare_marked", "flare_not_checked", "flare_notifications"} {
 		r := c.tool(name, args)
 		var complete bool
 		var errs []string

@@ -21,6 +21,7 @@
     { "name": "flare_actions", "description": "Fix actions" },
     { "name": "flare_updates", "description": "Updates to do" },
     { "name": "flare_update", "description": "Details of one update" },
+    { "name": "flare_advisories", "description": "Advisories" },
     { "name": "flare_findings", "description": "Findings by key" },
     { "name": "flare_repo_plan", "description": "Repo fix plan" },
     { "name": "flare_finding", "description": "Details of one finding" },

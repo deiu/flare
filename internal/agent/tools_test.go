@@ -56,18 +56,29 @@ func withFix(f finding.Finding, fix string, a finding.Action) finding.Finding {
 	return f
 }
 
-// outputOf is the saved output of a scan that found fs: the actions and the
-// updates come from the real builders, so their sizes and links are the ones
-// a scan writes.
+// outputOf is the saved output of a scan that found fs: the actions, the
+// advisories and the updates come from the real builders, so their sizes and
+// links are the ones a scan writes.
 func outputOf(t testing.TB, fs []finding.Finding, generated time.Time) finding.Output {
 	t.Helper()
 	out := finding.NewOutput()
 	out.Generated = generated
 	out.Findings = fs
-	out.Actions = finding.Group(fs)
+	var updates []finding.Finding
+	for _, f := range fs {
+		if !things.IsAdvisory(f) {
+			updates = append(updates, f)
+		}
+	}
+	out.Actions = finding.Group(updates)
 	built := things.Build(fs)
 	var err error
-	if out.Things, err = json.Marshal(built); err != nil {
+	if rows := things.Advisories(fs); len(rows) > 0 {
+		if out.Advisories, err = json.Marshal(rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out.Things, err = json.Marshal(things.Compose(built, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if out.Progress, err = json.Marshal(things.Count(built, nil)); err != nil {
@@ -1549,6 +1560,12 @@ func TestARepoWithOnlyCheckAdvisoryFindingsIsNotAnUpdate(t *testing.T) {
 	if len(updates) != 0 {
 		t.Errorf("flare_updates = %s, want no open updates", updates)
 	}
+	var advisories []advisoryEntry
+	decode(t, c.tool("flare_advisories", map[string]any{"update_id": "repo|/code/flare"}), "advisories", &advisories)
+	if len(advisories) != 1 || advisories[0].UpdateID != "repo|/code/flare" ||
+		len(advisories[0].Flaws) != 1 || !slices.Equal(advisories[0].Flaws[0].FindingKeys, []string{fs[0].Key}) {
+		t.Errorf("flare_advisories = %+v, want the repo advisory with its finding key", advisories)
+	}
 	var one finding.Finding
 	decode(t, c.tool("flare_finding", map[string]any{"key": fs[0].Key}), "finding", &one)
 	if one.Key != fs[0].Key || one.Action.Type != finding.ActionCheckAdvisory {
@@ -1565,5 +1582,216 @@ func TestARepoWithOnlyCheckAdvisoryFindingsIsNotAnUpdate(t *testing.T) {
 	got, _ := planSteps([]things.PlanFolder{{Folder: "/code/big", Steps: []things.PlanStep{huge}}})
 	if !got[0].Long || got[0].Title != huge.Title || len(got[0].Notes) != 0 || len(got[0].Packages) != 0 {
 		t.Errorf("oversized advisory step = %+v, want Long with title kept and notes/packages omitted", got[0])
+	}
+}
+
+// advisoryFinding builds a check_advisory finding for component c so tests
+// can exercise both confirmed (no upgrade target) and unverified advisories.
+func advisoryFinding(c inventory.Component, vuln, level, confidence string, reasons []string, lastAffected string) finding.Finding {
+	return finding.Finding{
+		Key: finding.Key(c, finding.KindVuln, vuln), Component: c, Kind: finding.KindVuln, VulnID: vuln, RecordID: vuln,
+		Aliases: []string{}, Summary: "Advisory flaw " + vuln + " in " + c.Name,
+		Severity: feed.Severity{Level: level}, Confidence: confidence, Reasons: reasons, Tier: finding.List,
+		Proof:     []string{"https://example.org/advisories/" + vuln},
+		Fix:       match.Fix{Unknown: true, LastAffected: lastAffected},
+		Action:    finding.Action{Type: finding.ActionCheckAdvisory, Title: "Check the advisory for " + c.Name, Steps: []string{}},
+		FirstSeen: testNow,
+	}
+}
+
+// TestFlareAdvisoriesListsFiltersAndLinksToFindings checks flare_advisories,
+// its area and update_id filters, the finding keys on each flaw, the status
+// count, the advisory_count link on open and done updates, and paging.
+func TestFlareAdvisoriesListsFiltersAndLinksToFindings(t *testing.T) {
+	webPkg := func(name string) inventory.Component {
+		return inventory.Component{
+			Kind: inventory.KindPackage, Ecosystem: "npm", Name: name, Version: "1.0.0",
+			Location: inventory.Location{Path: "/code/web/package-lock.json", Repo: "/code/web"},
+			Dep:      &inventory.DepInfo{LockFile: "package-lock.json", Direct: true, DirectKnown: true, Chain: []string{}},
+		}
+	}
+	brewFormula := func(name string) inventory.Component {
+		return inventory.Component{
+			Kind: inventory.KindFormula, Ecosystem: "Homebrew", Name: name, Version: "1.0",
+			Location: inventory.Location{Path: "/opt/homebrew/Cellar/" + name + "/1.0"},
+		}
+	}
+	zoom := inventory.Component{
+		Kind: inventory.KindApp, Ecosystem: "macOS-app", Name: "Zoom", Version: "6.0",
+		Location: inventory.Location{Path: "/Applications/Zoom.app"},
+	}
+	worker := inventory.Component{
+		Kind: inventory.KindImagePackage, Ecosystem: "Alpine", Name: "openssl", Version: "3.0",
+		Location: inventory.Location{ImageRef: "worker:latest", ImageDigest: "sha256:worker"},
+		Docker:   &inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{{Name: "worker", State: "running"}}},
+	}
+	webImg := inventory.Component{
+		Kind: inventory.KindImagePackage, Ecosystem: "Debian:12", Name: "libssl", Version: "3.0.1",
+		Location: inventory.Location{Path: "web:latest", ImageRef: "web:latest", ImageDigest: "sha256:web"},
+		Docker:   &inventory.DockerUse{Use: inventory.UseUsed, Containers: []inventory.ContainerRef{{Name: "web", State: "running"}}},
+	}
+
+	webFix := depFinding("/code/web", "parser", "CVE-2026-0001", finding.Top, feed.SeverityHigh)
+	cleanFix := depFinding("/code/clean", "okpkg", "CVE-2026-0002", finding.List, feed.SeverityMedium)
+	webAdv1 := advisoryFinding(webPkg("router"), "CVE-2026-1001", feed.SeverityMedium, match.Certain, nil, "1.0.0")
+	webAdv2 := advisoryFinding(webPkg("codec"), "CVE-2026-1002", feed.SeverityHigh, match.NotSure, []string{match.ReasonVersionNotComparable}, "")
+	zoomAdv := advisoryFinding(zoom, "CVE-2026-1003", feed.SeverityHigh, match.NotSure, []string{match.HintNoVersionRange}, "")
+	sqliteAdv := advisoryFinding(brewFormula("sqlite"), "CVE-2026-1004", feed.SeverityMedium, match.Certain, nil, "")
+	zlibAdv := advisoryFinding(brewFormula("zlib"), "CVE-2026-1005", feed.SeverityMedium, match.Certain, nil, "")
+	dockerAdv := advisoryFinding(worker, "CVE-2026-1006", feed.SeverityHigh, match.NotSure, []string{match.ReasonVersionNotComparable}, "")
+	dockerFix := withFix(finding.Finding{
+		Key: finding.Key(webImg, finding.KindVuln, "CVE-2026-0003"), Component: webImg, Kind: finding.KindVuln,
+		VulnID: "CVE-2026-0003", RecordID: "CVE-2026-0003", Aliases: []string{}, Summary: "Flaw in libssl of web",
+		Severity: feed.Severity{Level: feed.SeverityHigh}, Confidence: match.Certain, Reasons: []string{}, Tier: finding.Top,
+	}, "3.0.2", finding.Action{Type: finding.ActionRebuildImage, Title: "Pull a new copy of web:latest", Steps: []string{}})
+
+	fs := []finding.Finding{webFix, cleanFix, webAdv1, webAdv2, zoomAdv, sqliteAdv, zlibAdv, dockerAdv, dockerFix}
+	o := testOptions(t)
+	enable(t, o)
+	out := outputOf(t, fs, testNow)
+	doneRaw, err := json.Marshal([]things.Done{{
+		ID: "app|/Applications/Zoom.app", Name: "Zoom", Place: things.PlaceMac, Kind: things.KindApp,
+		When: things.ThisWeek, DoneAt: testNow, FindingCount: 1,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Done = doneRaw
+	saveOutput(t, o, out)
+	c := startServer(t, o)
+
+	// Status reports the count of advisory items.
+	var advCount int
+	decode(t, c.tool("flare_status", nil), "advisories", &advCount)
+	if advCount != 5 {
+		t.Errorf("flare_status advisories = %d, want 5", advCount)
+	}
+
+	// Unfiltered call returns all 5 items and 6 flaws, maps thing_id to
+	// update_id, and attaches finding keys that flare_finding can read.
+	allRes := c.tool("flare_advisories", nil)
+	if strings.Contains(string(allRes.body["advisories"]), `"thing_id"`) {
+		t.Errorf("flare_advisories exposed thing_id: %s", allRes.body["advisories"])
+	}
+	var all []advisoryEntry
+	var total, flawCount int
+	decode(t, allRes, "advisories", &all)
+	decode(t, allRes, "total", &total)
+	decode(t, allRes, "flaw_count", &flawCount)
+	if total != 5 || len(all) != 5 || flawCount != 6 {
+		t.Fatalf("unfiltered: %d items (total %d), %d flaws; want 5 items and 6 flaws", len(all), total, flawCount)
+	}
+	for _, item := range all {
+		if item.UpdateID == "" {
+			t.Errorf("item %s has no update_id", item.Key)
+		}
+		for _, fl := range item.Flaws {
+			if len(fl.FindingKeys) == 0 {
+				t.Errorf("item %s flaw %s has no finding_keys", item.Key, fl.Flaw.ID)
+			}
+		}
+	}
+	// A finding key returned by flare_advisories resolves via flare_finding.
+	var resolved finding.Finding
+	decode(t, c.tool("flare_finding", map[string]any{"key": all[0].Flaws[0].FindingKeys[0]}), "finding", &resolved)
+	if resolved.Key != all[0].Flaws[0].FindingKeys[0] {
+		t.Errorf("flare_finding key = %q, want %q", resolved.Key, all[0].Flaws[0].FindingKeys[0])
+	}
+
+	// Filter branches.
+	for _, tt := range []struct {
+		name      string
+		args      map[string]any
+		wantKeys  []string
+		wantFlaws int
+		wantCode  string
+	}{
+		{"area code", map[string]any{"area": "code"}, []string{"repo|/code/web"}, 2, ""},
+		{"area mac", map[string]any{"area": "mac"}, []string{"app|/Applications/Zoom.app", "homebrew|sqlite", "homebrew|zlib"}, 3, ""},
+		{"area docker", map[string]any{"area": "docker"}, []string{things.AdvisoryKey(dockerAdv)}, 1, ""},
+		{"unknown area is refused", map[string]any{"area": "cloud"}, nil, 0, codeBadRequest},
+		{"mixed repo update_id", map[string]any{"update_id": "repo|/code/web"}, []string{"repo|/code/web"}, 2, ""},
+		{"homebrew update_id gives every formula", map[string]any{"update_id": "homebrew"}, []string{"homebrew|sqlite", "homebrew|zlib"}, 2, ""},
+		{"advisory-only app update_id", map[string]any{"update_id": "app|/Applications/Zoom.app"}, []string{"app|/Applications/Zoom.app"}, 1, ""},
+		{"docker group update_id", map[string]any{"update_id": "docker"}, []string{things.AdvisoryKey(dockerAdv)}, 1, ""},
+		{"open update with no advisories is empty", map[string]any{"update_id": "repo|/code/clean"}, []string{}, 0, ""},
+		{"unknown update_id is not_found", map[string]any{"update_id": "repo|/code/missing"}, nil, 0, codeNotFound},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := c.tool("flare_advisories", tt.args)
+			if tt.wantCode != "" {
+				if !r.isError || r.code() != tt.wantCode {
+					t.Fatalf("error %v code %q, want %q", r.isError, r.code(), tt.wantCode)
+				}
+				return
+			}
+			var items []advisoryEntry
+			var fc int
+			decode(t, r, "advisories", &items)
+			decode(t, r, "flaw_count", &fc)
+			gotKeys := make([]string, 0, len(items))
+			for _, it := range items {
+				gotKeys = append(gotKeys, it.Key)
+			}
+			if !slices.Equal(gotKeys, tt.wantKeys) || fc != tt.wantFlaws {
+				t.Errorf("keys %v (%d flaws), want %v (%d flaws)", gotKeys, fc, tt.wantKeys, tt.wantFlaws)
+			}
+		})
+	}
+
+	// Open updates link to their advisory count only when they have advisories.
+	var updates []map[string]any
+	decode(t, c.tool("flare_updates", nil), "updates", &updates)
+	counts := map[string]int{}
+	for _, u := range updates {
+		id, _ := u["id"].(string)
+		if v, ok := u["advisory_count"].(float64); ok {
+			counts[id] = int(v)
+		}
+	}
+	if counts["repo|/code/web"] != 2 || counts["docker"] != 1 {
+		t.Errorf("flare_updates advisory_count = %v, want web=2 and docker=1", counts)
+	}
+	if _, ok := counts["repo|/code/clean"]; ok {
+		t.Errorf("repo|/code/clean has advisory_count in %v, want omitted", counts)
+	}
+
+	var webUpdate map[string]any
+	decode(t, c.tool("flare_update", map[string]any{"update_id": "repo|/code/web"}), "update", &webUpdate)
+	if v, _ := webUpdate["advisory_count"].(float64); int(v) != 2 {
+		t.Errorf("flare_update web advisory_count = %v, want 2", webUpdate["advisory_count"])
+	}
+
+	// A done update that still has advisories reports advisory_count too.
+	var doneAdv int
+	decode(t, c.tool("flare_update", map[string]any{"update_id": "app|/Applications/Zoom.app"}), "advisory_count", &doneAdv)
+	if doneAdv != 1 {
+		t.Errorf("done flare_update Zoom advisory_count = %d, want 1", doneAdv)
+	}
+
+	// Paging walks all 5 items in order, and changing a filter rejects the cursor.
+	var walked []string
+	var next *string
+	args := map[string]any{"limit": 2}
+	for range 4 {
+		r := c.tool("flare_advisories", args)
+		var page []advisoryEntry
+		decode(t, r, "advisories", &page)
+		decode(t, r, "next_cursor", &next)
+		for _, it := range page {
+			walked = append(walked, it.Key)
+		}
+		if next == nil {
+			break
+		}
+		args["cursor"] = *next
+	}
+	if len(walked) != 5 {
+		t.Errorf("paged walk gave %v, want 5 items", walked)
+	}
+	firstPage := c.tool("flare_advisories", map[string]any{"limit": 2})
+	decode(t, firstPage, "next_cursor", &next)
+	if r := c.tool("flare_advisories", map[string]any{"area": "mac", "cursor": *next}); !r.isError || r.code() != codeBadRequest {
+		t.Errorf("cursor with another area: error %v code %q, want %q", r.isError, r.code(), codeBadRequest)
 	}
 }

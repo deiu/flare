@@ -1,6 +1,6 @@
 # internal/agent: agent access (MCP)
 
-The MCP server on stdio (`mcp.go`) with the thirteen `flare_*` tools (`tools.go`), engine design 12. The tools read the saved scan; only `flare_scan` runs one, and it is dry.
+The MCP server on stdio (`mcp.go`) with the fourteen `flare_*` tools (`tools.go`), engine design 12. The tools read the saved scan; only `flare_scan` runs one, and it is dry.
 
 ## Rules
 
@@ -11,6 +11,7 @@ The MCP server on stdio (`mcp.go`) with the thirteen `flare_*` tools (`tools.go`
 - `dropRunIn` drops, in every read answer, the "Run this in" step of an action that gives `folder`. `agentPlanWords` says "call flare_scan" in place of "press Scan now". The saved scan keeps the app's words.
 - A repo with a plan gives its plan steps in place of actions; `actions_left_out` is the count that `flare_actions` gives. An `other` step also gives its `title`, and when it has no command, its `notes` and `packages` (marked `long` if they exceed `advisoryStepBudget`).
 - `flare_update` on a done update gives `done_update` and no actions; on one that is ignored or has marked findings, `not_found`.
+- `flare_advisories` reads `out.Advisories`, renames `thing_id` to `update_id`, and joins each flaw's `finding_keys` from `out.Findings` (`things.AdvisoryKey`). Open and done updates carry `advisory_count` when advisories share their `update_id` (`docker` matches all Docker advisories).
 - `flare_findings` and the brief form give `fix_unknown`, so an empty `fix_version` is not read as no fix.
 - `flare_repo_plan` `detail` `short` (`plan_short.go`) keeps only `notify` and `top` packages (and all packages of an `other` step), and leaves out a note only when all its `note_packages` owners are left out.
 - `flare_not_checked` refuses a reason that is not in `inventory.Reasons` or in the saved scan (`bad_request`).

@@ -1,6 +1,6 @@
 package agent
 
-// This file holds the thirteen tools (engine design 12.4 and 12.5, and the
+// This file holds the fourteen tools (engine design 12.4 and 12.5, and the
 // repo fix plan design, section 3). The read
 // tools answer from the last output and the notified table; none of them
 // computes findings. The agent gets the findings, the "not checked" list and
@@ -31,7 +31,7 @@ import (
 const scanTimeout = 10 * time.Minute
 
 // keyParam describes the key parameter of the tools that take one.
-const keyParam = "The finding key, as flare_update, flare_actions or flare_marked gives it."
+const keyParam = "The finding key, as flare_update, flare_actions, flare_advisories or flare_marked gives it."
 
 // updateParam and repoParam describe the update ID parameter of flare_update
 // and of flare_repo_plan.
@@ -61,6 +61,7 @@ var statusFields = fields{
 	"last_scan": nullable("string"), "feed_seq": "integer", "stale_shards": "object", "missing_shards": "array",
 	"errors": "array", "complete": "boolean", "agent_access": "boolean", "agent_access_since": "string",
 	"findings": "integer", "marked": "integer", "not_checked": "integer", "not_checked_unmapped_apps": "integer", "actions": "integer",
+	"advisories": "integer",
 	"feed_generated": "string", "feed_age_hours": "integer", "message": "string", "area_scans": "object",
 }
 
@@ -72,6 +73,7 @@ var toolTitles = map[string]string{
 	"flare_actions":         "Fix actions",
 	"flare_updates":         "Updates to do",
 	"flare_update":          "Details of one update",
+	"flare_advisories":      "Advisories",
 	"flare_findings":        "Findings by key",
 	"flare_repo_plan":       "Repo fix plan",
 	"flare_finding":         "Details of one finding",
@@ -83,13 +85,13 @@ var toolTitles = map[string]string{
 	"flare_unmark":          "Remove a mark",
 }
 
-// tools returns the thirteen tools in the order tools/list shows them.
+// tools returns the fourteen tools in the order tools/list shows them.
 func (s *server) tools() []namedTool {
 	read := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}
 	noParams := schema()
 	return []namedTool{
 		{&mcp.Tool{Name: "flare_status", Annotations: read, InputSchema: noParams,
-			Description: "The scan state: the time of the last scan, the feed seq and its age, stale feed shards, the shards the feed does not have (missing_shards, a known gap and not an error), scan errors, whether agent access is on, and counts. not_checked counts every input that Flare could not check; it is the sum of the counts of the groups of flare_not_checked, and not_checked_unmapped_apps says how many of them are apps that are not in the product mapping (flare_not_checked gives those only as a count). findings and marked count the findings and the marked findings, and actions the action groups. area_scans says when each area (mac, code, docker) was last scanned; a check of one area moves only that area's time, so it can be newer than the time of the last scan."}, s.status, true, statusFields},
+			Description: "The scan state: the time of the last scan, the feed seq and its age, stale feed shards, the shards the feed does not have (missing_shards, a known gap and not an error), scan errors, whether agent access is on, and counts. not_checked counts every input that Flare could not check; it is the sum of the counts of the groups of flare_not_checked, and not_checked_unmapped_apps says how many of them are apps that are not in the product mapping (flare_not_checked gives those only as a count). findings and marked count the findings and the marked findings, actions the action groups, and advisories the advisory items of flare_advisories (flaws with no upgrade to run). area_scans says when each area (mac, code, docker) was last scanned; a check of one area moves only that area's time, so it can be newer than the time of the last scan."}, s.status, true, statusFields},
 		{&mcp.Tool{Name: "flare_actions", Annotations: read, InputSchema: schema(
 			text("update_id", "Only the actions of this update, as flare_updates gives its ID. The ID of the Docker group (docker) gives the actions of every entry, and the ID of one of its entries gives that entry's.", false),
 			text("tier", "Only the actions of this tier: notify, top or list.", false),
@@ -100,12 +102,17 @@ func (s *server) tools() []namedTool {
 			text("place", "Only the updates of this place: mac (apps and tools) or code.", false),
 			text("kind", "Only the updates of this kind: app, macos, safari, homebrew, runtime, extension, image (the kind of an older scan), docker (the group of Docker images) or repo.", false),
 			limitParam, cursorParam),
-			Description: "The updates to do, in the order of the app, one page at a time: each update with its ID, place, kind, time word (today, this_week, later), reason (a reachable update also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. An app also gives a one-sentence description. A repo update also gives the number of steps of its fix plan and its first command with the folder to run it in, the number of its step and the step's tier (a long command is left out and long is true; flare_update gives it). The steps are numbered from 1 over every folder of the plan. When the last step that fixes a flaw of the plan's highest tier is another step, urgent_step names it: the first command alone does not fix every flaw of that tier. Run the steps in plan order up to and including it, because a step can need the one before it. The first page also gives the updates done since the last summary, with the same when, place and kind filters, each with its finding_count and done_at; not_recorded true (with done_note) means that only a scan that records no update as done, such as flare_scan, found it done, so done_at is the time of that scan and is not kept yet. Every page gives the progress counts: progress counts the Today updates only, by place (mac, code), as done since the day began and left; updates of this_week and later are not in it. flare_update with an update ID gives the actions and the findings of the update, and flare_repo_plan the fix plan of a repo. An update with not_checked set was not looked at again in the last scan; it never means safe. The Docker images are one update of kind docker, with the number of its entries and a summary of its counts; flare_update with its ID gives the entries. The agent cannot put an update aside until tomorrow." + whenNote}, s.updates, true, join(scanField, pageField, fields{"updates": "array", "done": "array", "done_note": "string", "progress": "object"})},
+			Description: "The updates to do, in the order of the app, one page at a time: each update with its ID, place, kind, time word (today, this_week, later), reason (a reachable update also says why it is reachable, in detail), effort, main action, counts (flaws by level, used in real attacks, likely to be used soon), the number of its findings and, for a host browser, a note on its engine. When an update also has advisories with no upgrade to run, advisory_count counts those advisory flaws (call flare_advisories with the update ID to see them). An app also gives a one-sentence description. A repo update also gives the number of steps of its fix plan and its first command with the folder to run it in, the number of its step and the step's tier (a long command is left out and long is true; flare_update gives it). The steps are numbered from 1 over every folder of the plan. When the last step that fixes a flaw of the plan's highest tier is another step, urgent_step names it: the first command alone does not fix every flaw of that tier. Run the steps in plan order up to and including it, because a step can need the one before it. The first page also gives the updates done since the last summary, with the same when, place and kind filters, each with its finding_count and done_at; not_recorded true (with done_note) means that only a scan that records no update as done, such as flare_scan, found it done, so done_at is the time of that scan and is not kept yet. Every page gives the progress counts: progress counts the Today updates only, by place (mac, code), as done since the day began and left; updates of this_week and later are not in it. flare_update with an update ID gives the actions and the findings of the update, and flare_repo_plan the fix plan of a repo. An update with not_checked set was not looked at again in the last scan; it never means safe. The Docker images are one update of kind docker, with the number of its entries and a summary of its counts; flare_update with its ID gives the entries. The agent cannot put an update aside until tomorrow." + whenNote}, s.updates, true, join(scanField, pageField, fields{"updates": "array", "done": "array", "done_note": "string", "progress": "object"})},
 		{&mcp.Tool{Name: "flare_update", Annotations: read, InputSchema: schema(text("update_id", updateParam, true), limitParam, cursorParam),
-			Description: "One update with every field except its flaw list and its fix plan (an app also gives its description, its release notes link and its home page, and the update steps of its actions): its actions (the first 25 and their count; flare_actions with the update ID gives all of them, except the one combined action of a repo or of Homebrew, Update the dependencies of <repo> or Upgrade Homebrew packages, which the list and action_count hold too; a repo with a fix plan gives in their place its plan steps in order, steps, each with its number, folder, kind, tier and commands, at most 10, and counts in actions_left_out the actions that flare_actions with the update ID gives; an other step also gives its title, and when it has no command, such as check_advisory, its notes and packages; an npm step of a repo whose Dependabot file asks for a cooldown also gives cooldown_commands, the same commands with --before so that they keep the cooldown of cooldown_days: run one form, not both) and its findings in brief form (key, title, component, version, vulnerability ID, tier, severity, confidence, fix version), most urgent first, one page at a time. flare_findings or flare_finding gives all the fields of a finding, and flare_repo_plan the fix plan of a repo. The ID of the Docker group (docker) gives the group and its entries, 5 at a time (at most 20), each with its section, its commands and its 3 most urgent findings. Each command comes with the folder to run it in: run it there (cd '<folder>' && <command>), because a Compose command names its files with no path and acts on the wrong project in another folder. Flare never runs a command: show it to the user, or run it only when the user asks; the ID of an entry gives that entry as any update, with its findings. The ID of an update that is done gives done_update in place of update (its name, place, kind, time word, done_at, finding_count and, when no scan recorded it yet, not_recorded) with a message, and no actions and no findings. An update that is ignored or whose findings are marked is not done: its ID gives not_found. A repo update, open or done, also gives images_not_checked (at most 10, with images_not_checked_count) when a Dockerfile in the repo has a base image that is not on this Mac: the update does not cover it. In the Docker group summary, dockerfiles counts the Dockerfiles that have a base image entry, so a Dockerfile whose only images are not on this Mac is in not_pulled and not counted there." + whenNote}, s.update, true, join(scanField, pageField, fields{"update": "object", "findings": "array", "entries": "array", "done_update": "object", "message": "string", "images_not_checked": "array", "images_not_checked_count": "integer", "images_not_checked_note": "string"})},
+			Description: "One update with every field except its flaw list and its fix plan (an app also gives its description, its release notes link and its home page, and the update steps of its actions): its actions (the first 25 and their count; flare_actions with the update ID gives all of them, except the one combined action of a repo or of Homebrew, Update the dependencies of <repo> or Upgrade Homebrew packages, which the list and action_count hold too; a repo with a fix plan gives in their place its plan steps in order, steps, each with its number, folder, kind, tier and commands, at most 10, and counts in actions_left_out the actions that flare_actions with the update ID gives; an other step also gives its title, and when it has no command, such as check_advisory, its notes and packages; an npm step of a repo whose Dependabot file asks for a cooldown also gives cooldown_commands, the same commands with --before so that they keep the cooldown of cooldown_days: run one form, not both) and its findings in brief form (key, title, component, version, vulnerability ID, tier, severity, confidence, fix version), most urgent first, one page at a time. When the same place also has advisories with no upgrade to run, advisory_count counts those advisory flaws (call flare_advisories with this update_id to read them). flare_findings or flare_finding gives all the fields of a finding, and flare_repo_plan the fix plan of a repo. The ID of the Docker group (docker) gives the group and its entries, 5 at a time (at most 20), each with its section, its commands and its 3 most urgent findings. Each command comes with the folder to run it in: run it there (cd '<folder>' && <command>), because a Compose command names its files with no path and acts on the wrong project in another folder. Flare never runs a command: show it to the user, or run it only when the user asks; the ID of an entry gives that entry as any update, with its findings. The ID of an update that is done gives done_update in place of update (its name, place, kind, time word, done_at, finding_count and, when no scan recorded it yet, not_recorded) with a message, and no actions and no findings. An update that is ignored or whose findings are marked is not done: its ID gives not_found. A repo update, open or done, also gives images_not_checked (at most 10, with images_not_checked_count) when a Dockerfile in the repo has a base image that is not on this Mac: the update does not cover it. In the Docker group summary, dockerfiles counts the Dockerfiles that have a base image entry, so a Dockerfile whose only images are not on this Mac is in not_pulled and not counted there." + whenNote}, s.update, true, join(scanField, pageField, fields{"update": "object", "findings": "array", "entries": "array", "done_update": "object", "message": "string", "advisory_count": "integer", "images_not_checked": "array", "images_not_checked_count": "integer", "images_not_checked_note": "string"})},
+		{&mcp.Tool{Name: "flare_advisories", Annotations: read, InputSchema: schema(
+			text("area", "Only the advisories of this area: mac, code or docker.", false),
+			text("update_id", "Only the advisories of this update or place ID (for example repo|<path>, app|<path>, homebrew, or docker for all Docker advisories).", false),
+			limitParam, cursorParam),
+			Description: "The advisories with no upgrade to run (flaws where Flare cannot tell whether the installed copy is affected, or where it is affected and the data names no upgrade target yet), one page at a time. Each item groups the advisories of one app, repo, Docker entry or Homebrew formula, with its key, update_id (shared by all Homebrew formulas and used to link from flare_updates), area, name, version, location and flaws. Each flaw gives its flaw details, whether it is confirmed, the plain-English reason Flare has no update for it, and the finding_keys to inspect with flare_finding or flare_findings, or mark with flare_mark_irrelevant. flaw_count is the total number of advisory flaws across all matching items. Advisories do not count as updates and have no fix command to run."}, s.advisories, true, join(scanField, pageField, fields{"advisories": "array", "flaw_count": "integer"})},
 		{&mcp.Tool{Name: "flare_findings", Annotations: read, InputSchema: schema(param{name: "keys", required: true, schema: map[string]any{
 			"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": maxKeys,
-			"description": "1 to 50 finding keys, as flare_update or flare_actions gives them."}}),
+			"description": "1 to 50 finding keys, as flare_update, flare_actions or flare_advisories gives them."}}),
 			Description: "Up to 50 findings with all their fields, as flare_finding gives one, in the order of the keys, and the keys that the last scan does not have in not_found. An answer is at most 24,000 bytes: when the findings do not fit, the keys left out are in not_given; ask for them again."}, s.findings, true, join(scanField, fields{"findings": "array", "not_found": "array", "not_given": "array", "page_note": "string"})},
 		{&mcp.Tool{Name: "flare_repo_plan", Annotations: read, InputSchema: schema(text("update_id", repoParam, true), detailParam, planLimitParam, cursorParam),
 			Description: "The fix plan of one repo, a few project folders at a time (5 when limit is left out): for each project folder (one lock file, go.mod or Dockerfile folder, most urgent first), the folder, its tool and lock file, and its steps in order (remove, update, refresh, major, other). Each step has its commands, notes, the optional checks to run after the change (a pip check runs in the virtual environment of the project; the last step of an npm or pnpm folder has the test and build scripts of its package.json), the cooldown_commands of an npm step of a repo whose Dependabot file asks for a cooldown (the same commands with --before, to keep the cooldown of cooldown_days; run one form, not both), the override snippet of a refresh step, and its packages with the installed and fixed versions, the parent that brings an indirect package in (via) and the parents that ask for it (via_all, with via_more counting the rest), the manifest line of a direct package, the release notes link of a new major, and for an advisory package fix_unknown, last_affected and advisory_url. The short form (the default) gives only the urgent packages of each step (tier notify and top, plus all packages of an other step) and counts the others, and gives the notes that matter for them, each once on a page; send detail full for every package and note. Then the Dependabot page of the repo when it has a GitHub remote. When a Dockerfile in the repo has a base image that is not on this Mac, images_not_checked lists it (at most 10, with images_not_checked_count): the plan does not cover that image. Flare never runs a command: show it to the user or run it only when the user asks."}, s.repoPlan, true, join(scanField, pageField, fields{"update_id": "string", "name": "string", "location": "string", "plan": "array", "dependabot_url": "string", "detail": "string", "detail_note": "string", "images_not_checked": "array", "images_not_checked_count": "integer", "images_not_checked_note": "string"})},
@@ -351,6 +358,10 @@ func (s *server) statusOf(out finding.Output, st edb.Settings) (map[string]any, 
 	if err != nil && !errors.Is(err, edb.ErrNoDatabase) {
 		return nil, err
 	}
+	advisories, err := advisoriesOf(out.Advisories)
+	if err != nil {
+		return nil, err
+	}
 	data := map[string]any{
 		"last_scan":                 out.Generated,
 		"feed_seq":                  seq,
@@ -365,6 +376,7 @@ func (s *server) statusOf(out finding.Output, st edb.Settings) (map[string]any, 
 		"not_checked":               len(out.NotChecked),
 		"not_checked_unmapped_apps": unmappedApps(out.NotChecked),
 		"actions":                   len(out.Actions),
+		"advisories":                len(advisories),
 	}
 	if len(out.AreaScans) > 0 {
 		data["area_scans"] = out.AreaScans
@@ -617,6 +629,10 @@ func (s *server) updates(_ context.Context, a toolArgs) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
+	advisories, err := advisoriesOf(out.Advisories)
+	if err != nil {
+		return nil, err
+	}
 	p, err := pageOf(a, scanStamp(out))
 	if err != nil {
 		return nil, err
@@ -637,7 +653,7 @@ func (s *server) updates(_ context.Context, a toolArgs) (map[string]any, error) 
 				m[name] = v
 			}
 		}
-		if err := addCounts(m, t, false); err != nil {
+		if err := addCounts(m, t, advisories, false); err != nil {
 			return nil, err
 		}
 		small = append(small, m)
@@ -780,17 +796,21 @@ func planOf(t map[string]json.RawMessage) []things.PlanFolder {
 	return plan
 }
 
-// addCounts adds to the agent's form of an update the number of its findings
-// and, for a repo, the number of steps of its plan and its first command
-// (ruling R449), with the step it comes from, and the last step of the
-// highest tier of the plan when it is another one (R715). The steps are numbered from 1 over every folder of the
+// addCounts adds to the agent's form of an update the number of its findings,
+// the count of its advisory flaws when it has any, and, for a repo, the number
+// of steps of its plan and its first command (ruling R449), with the step it
+// comes from, and the last step of the highest tier of the plan when it is
+// another one (R715). The steps are numbered from 1 over every folder of the
 // plan, in plan order, the same count as plan_steps. The agent then sees the
 // next command without the plan, which flare_repo_plan gives. The scan
 // output does not change: the app reads the plan itself. It fails only for a
 // Docker group that does not decode, whose entry count would read as no
 // entry.
-func addCounts(m map[string]any, t map[string]json.RawMessage, whole bool) error {
+func addCounts(m map[string]any, t map[string]json.RawMessage, advisories []things.Advisory, whole bool) error {
 	m["finding_count"] = len(keysOf(t))
+	if n := advisoryFlawCountFor(advisories, field(t, "id")); n > 0 {
+		m["advisory_count"] = n
+	}
 	if field(t, "kind") == things.KindDocker {
 		_, g, err := groupEntries(t)
 		if err != nil {
@@ -917,6 +937,10 @@ func (s *server) update(_ context.Context, a toolArgs) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	advisories, err := advisoriesOf(out.Advisories)
+	if err != nil {
+		return nil, err
+	}
 	t := thingByID(list, id)
 	if t == nil {
 		t = thingByID(flat, id)
@@ -937,9 +961,15 @@ func (s *server) update(_ context.Context, a toolArgs) (map[string]any, error) {
 			return nil, err
 		}
 		if !ok {
+			if advisoryFlawCountFor(advisories, id) > 0 {
+				return nil, fail(codeNotFound, "the last scan has %q only as an advisory with no upgrade to run; call flare_advisories with this update_id", id)
+			}
 			return nil, noThing(id)
 		}
 		done := map[string]any{"last_scan": out.Generated, "done_update": d, "message": doneMessage(d)}
+		if n := advisoryFlawCountFor(advisories, d.ID); n > 0 {
+			done["advisory_count"] = n
+		}
 		// The harm of an unchecked Dockerfile is after the fix, when the
 		// repo reads as done.
 		if d.Kind == things.KindRepo {
@@ -948,7 +978,7 @@ func (s *server) update(_ context.Context, a toolArgs) (map[string]any, error) {
 		return done, nil
 	}
 	if field(t, "kind") == things.KindDocker {
-		return s.dockerGroup(a, out, t)
+		return s.dockerGroup(a, out, t, advisories)
 	}
 	m := map[string]any{}
 	for name, v := range t {
@@ -977,7 +1007,7 @@ func (s *server) update(_ context.Context, a toolArgs) (map[string]any, error) {
 		m["action_count"] = len(actions)
 		m["actions"] = actions[:min(len(actions), thingActions)]
 	}
-	if err := addCounts(m, t, true); err != nil {
+	if err := addCounts(m, t, advisories, true); err != nil {
 		return nil, err
 	}
 
@@ -993,6 +1023,160 @@ func (s *server) update(_ context.Context, a toolArgs) (map[string]any, error) {
 	if field(t, "kind") == things.KindRepo {
 		addImagesNotChecked(fields, out, id)
 	}
+	return fields, nil
+}
+
+// advisoryAreas are the scan area codes that flare_advisories accepts.
+var advisoryAreas = []string{"mac", "code", "docker"}
+
+// advisoryEntry is one item of flare_advisories: the engine's things.Advisory
+// with thing_id renamed to update_id so the MCP surface never says "thing".
+type advisoryEntry struct {
+	Key      string             `json:"key"`
+	UpdateID string             `json:"update_id"`
+	Area     string             `json:"area"`
+	Context  string             `json:"context,omitempty"`
+	Name     string             `json:"name"`
+	Version  string             `json:"version,omitempty"`
+	Location string             `json:"location,omitempty"`
+	Flaws    []advisoryFlawItem `json:"flaws"`
+}
+
+// advisoryFlawItem is one flaw of an advisory item with the keys of its
+// underlying findings, so the agent can inspect them with flare_finding or
+// mark one irrelevant without a separate lookup.
+type advisoryFlawItem struct {
+	Flaw        things.Flaw `json:"flaw"`
+	Confirmed   bool        `json:"confirmed,omitempty"`
+	Reason      string      `json:"reason"`
+	FindingKeys []string    `json:"finding_keys,omitempty"`
+}
+
+// advisoriesOf decodes the advisories of the saved scan, giving an empty list
+// for an older scan that has none. A corrupt field is an error so it never
+// reads as zero advisories (doubt-means-not-sure).
+func advisoriesOf(raw json.RawMessage) ([]things.Advisory, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return []things.Advisory{}, nil
+	}
+	var list []things.Advisory
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, fmt.Errorf("read the advisories of the saved scan: %w", err)
+	}
+	if list == nil {
+		return []things.Advisory{}, nil
+	}
+	return list, nil
+}
+
+// advisoryMatchesUpdate reports whether adv belongs to the update ID id. The
+// Docker group ID matches every Docker advisory so the count on docker and
+// flare_advisories with update_id "docker" agree, including Docker images
+// that have only advisories and no open update.
+func advisoryMatchesUpdate(adv things.Advisory, id string) bool {
+	if id == things.KindDocker {
+		return adv.Area == "docker" || adv.ThingID == things.KindDocker
+	}
+	return adv.ThingID == id
+}
+
+// advisoryFlawCountFor returns the number of advisory flaws linked to id.
+func advisoryFlawCountFor(rows []things.Advisory, id string) int {
+	n := 0
+	for _, adv := range rows {
+		if advisoryMatchesUpdate(adv, id) {
+			n += len(adv.Flaws)
+		}
+	}
+	return n
+}
+
+// advisoryFindingKeys maps each (advisory item key, vulnerability ID) pair to
+// the finding keys of its active advisory findings, preserving scan order.
+func advisoryFindingKeys(fs []finding.Finding) map[[2]string][]string {
+	out := map[[2]string][]string{}
+	for _, f := range fs {
+		if !things.IsAdvisory(f) {
+			continue
+		}
+		k := [2]string{things.AdvisoryKey(f), f.VulnID}
+		if !slices.Contains(out[k], f.Key) {
+			out[k] = append(out[k], f.Key)
+		}
+	}
+	return out
+}
+
+// advisories returns the advisory items of the saved scan, one page at a time,
+// filtered by area or update_id when requested.
+func (s *server) advisories(_ context.Context, a toolArgs) (map[string]any, error) {
+	if err := oneOf("area", a.Area, advisoryAreas); err != nil {
+		return nil, err
+	}
+	out, err := s.lastOutput(a)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := advisoriesOf(out.Advisories)
+	if err != nil {
+		return nil, err
+	}
+	p, err := pageOf(a, scanStamp(out))
+	if err != nil {
+		return nil, err
+	}
+	if a.UpdateID != "" {
+		list, err := thingsOf(orEmpty(out.Things, `[]`))
+		if err != nil {
+			return nil, err
+		}
+		flat, err := flattenRaw(list)
+		if err != nil {
+			return nil, err
+		}
+		known := thingByID(list, a.UpdateID) != nil || thingByID(flat, a.UpdateID) != nil ||
+			slices.ContainsFunc(rows, func(adv things.Advisory) bool { return advisoryMatchesUpdate(adv, a.UpdateID) })
+		if !known {
+			return nil, fail(codeNotFound, "the last scan has no update or advisory with ID %q; call flare_updates or flare_advisories for the IDs", a.UpdateID)
+		}
+	}
+	var picked []things.Advisory
+	flawCount := 0
+	for _, adv := range rows {
+		if a.Area != "" && adv.Area != a.Area {
+			continue
+		}
+		if a.UpdateID != "" && !advisoryMatchesUpdate(adv, a.UpdateID) {
+			continue
+		}
+		picked = append(picked, adv)
+		flawCount += len(adv.Flaws)
+	}
+	page, fields := paged(picked, p)
+	keysByFlaw := advisoryFindingKeys(out.Findings)
+	entries := make([]advisoryEntry, 0, len(page))
+	for _, adv := range page {
+		flaws := make([]advisoryFlawItem, 0, len(adv.Flaws))
+		for _, fl := range adv.Flaws {
+			flaws = append(flaws, advisoryFlawItem{
+				Flaw:        fl.Flaw,
+				Confirmed:   fl.Confirmed,
+				Reason:      fl.Reason,
+				FindingKeys: keysByFlaw[[2]string{adv.Key, fl.Flaw.ID}],
+			})
+		}
+		entries = append(entries, advisoryEntry{
+			Key:      adv.Key,
+			UpdateID: adv.ThingID,
+			Area:     adv.Area,
+			Context:  adv.Context,
+			Name:     adv.Name,
+			Version:  adv.Version,
+			Location: adv.Location,
+			Flaws:    flaws,
+		})
+	}
+	fields["last_scan"], fields["advisories"], fields["flaw_count"] = out.Generated, entries, flawCount
 	return fields, nil
 }
 
@@ -1190,7 +1374,7 @@ const notPulledLimit = 20
 // the units the person fixes, so an agent that wants every finding of one
 // asks flare_update with the entry ID. Commands are the ones that the engine
 // built from checked values (R562); the agent only reads them.
-func (s *server) dockerGroup(a toolArgs, out finding.Output, g map[string]json.RawMessage) (map[string]any, error) {
+func (s *server) dockerGroup(a toolArgs, out finding.Output, g map[string]json.RawMessage, advisories []things.Advisory) (map[string]any, error) {
 	p, err := pageSized(a, scanStamp(out), entryLimit, entryMaxLimit)
 	if err != nil {
 		return nil, err
@@ -1208,7 +1392,7 @@ func (s *server) dockerGroup(a toolArgs, out finding.Output, g map[string]json.R
 	var actions []json.RawMessage
 	_ = json.Unmarshal(g["actions"], &actions)
 	m["action_count"] = len(actions)
-	if err := addCounts(m, g, true); err != nil {
+	if err := addCounts(m, g, advisories, true); err != nil {
 		return nil, err
 	}
 	m["docker_off"] = string(dockerPart(g, "docker_off")) == "true"
@@ -1224,7 +1408,7 @@ func (s *server) dockerGroup(a toolArgs, out finding.Output, g map[string]json.R
 	page, fields := paged(entries, p)
 	list := make([]map[string]any, 0, len(page))
 	for _, e := range page {
-		list = append(list, entryOf(e, byKey))
+		list = append(list, entryOf(e, byKey, advisories))
 	}
 	fields["last_scan"], fields["update"], fields["entries"] = out.Generated, m, list
 	return fields, nil
@@ -1234,7 +1418,7 @@ func (s *server) dockerGroup(a toolArgs, out finding.Output, g map[string]json.R
 // of an update, its section, the title of its action, its commands apart from
 // the rest of what the entry says, its actions (as many as flare_update gives
 // of any update) and its three most urgent findings.
-func entryOf(e groupEntry, byKey map[string]finding.Finding) map[string]any {
+func entryOf(e groupEntry, byKey map[string]finding.Finding, advisories []things.Advisory) map[string]any {
 	t := e.thing
 	m := map[string]any{"section": e.section}
 	for _, name := range smallFields {
@@ -1255,6 +1439,9 @@ func entryOf(e groupEntry, byKey map[string]finding.Finding) map[string]any {
 	m["action_count"] = len(actions)
 	m["actions"] = actions[:min(len(actions), thingActions)]
 	m["finding_count"] = len(keysOf(t))
+	if n := advisoryFlawCountFor(advisories, field(t, "id")); n > 0 {
+		m["advisory_count"] = n
+	}
 	var fs []finding.Finding
 	for _, k := range keysOf(t) {
 		if f, ok := byKey[k]; ok {

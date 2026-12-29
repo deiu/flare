@@ -97,11 +97,11 @@ func inFolder(f finding.Finding, sub string) finding.Finding {
 // each tool answers from the sizes that a scan writes.
 func largeScan(t *testing.T) (engine.Options, finding.Output) {
 	t.Helper()
-	return scanOfSize(t, scanSize{folders: 60, smallApps: 250, repos: 25, packages: 300, bigApps: 25, flaws: 300})
+	return scanOfSize(t, scanSize{folders: 60, smallApps: 250, repos: 25, packages: 300, bigApps: 25, flaws: 300, advisories: 60})
 }
 
 // scanSize is the shape of a saved scan that scanOfSize builds.
-type scanSize struct{ folders, smallApps, repos, packages, bigApps, flaws int }
+type scanSize struct{ folders, smallApps, repos, packages, bigApps, flaws, advisories int }
 
 // mediumScan is a scan one sixteenth the size of largeScan: every tool still
 // has to cut its pages, but a call reads the saved scan quickly, so a test
@@ -109,7 +109,7 @@ type scanSize struct{ folders, smallApps, repos, packages, bigApps, flaws int }
 // detector.
 func mediumScan(t *testing.T) (engine.Options, finding.Output) {
 	t.Helper()
-	return scanOfSize(t, scanSize{folders: 12, smallApps: 60, repos: 3, packages: 100, bigApps: 2, flaws: 80})
+	return scanOfSize(t, scanSize{folders: 12, smallApps: 60, repos: 3, packages: 100, bigApps: 2, flaws: 80, advisories: 45})
 }
 
 // scanOfSize builds the scan that largeScan describes, with the sizes of sz.
@@ -139,6 +139,15 @@ func scanOfSize(t *testing.T, sz scanSize) (engine.Options, finding.Output) {
 	for a := range sz.bigApps {
 		for v := range sz.flaws {
 			fs = append(fs, appFinding(fmt.Sprintf("Browser %02d", a), fmt.Sprintf("CVE-2026-%02d%03d", a, v), finding.Top, feed.SeverityCritical))
+		}
+	}
+	for a := range sz.advisories {
+		c := inventory.Component{
+			Kind: inventory.KindApp, Ecosystem: "macOS-app", Name: fmt.Sprintf("AdvisoryApp %03d", a), Version: "1.0",
+			Location: inventory.Location{Path: fmt.Sprintf("/Applications/AdvisoryApp %03d.app", a)},
+		}
+		for v := range 2 {
+			fs = append(fs, advisoryFinding(c, fmt.Sprintf("CVE-2026-8%03d%d", a, v), feed.SeverityHigh, "not_sure", nil, ""))
 		}
 	}
 	o := testOptions(t)
@@ -230,7 +239,7 @@ func defaultArgs(t *testing.T, out finding.Output) map[string]map[string]any {
 // reason with the most inputs.
 func largestArgs(t *testing.T, out finding.Output) map[string]map[string]any {
 	args := defaultArgs(t, out)
-	for _, name := range []string{"flare_actions", "flare_updates", "flare_update", "flare_marked", "flare_notifications"} {
+	for _, name := range []string{"flare_actions", "flare_updates", "flare_update", "flare_advisories", "flare_marked", "flare_notifications"} {
 		if args[name] == nil {
 			args[name] = map[string]any{}
 		}
@@ -373,6 +382,7 @@ func TestACutPageStillWalksEveryEntryOnce(t *testing.T) {
 		{"flare_actions", "actions", map[string]any{"update_id": oneRepo}, true},
 		{"flare_updates", "updates", map[string]any{}, true},
 		{"flare_update", "findings", map[string]any{"update_id": oneRepo}, true},
+		{"flare_advisories", "advisories", map[string]any{}, true},
 		{"flare_not_checked", "not_checked", map[string]any{"reason": inventory.ReasonEcosystemNotInFeed}, false},
 		{"flare_repo_plan", "plan", map[string]any{"update_id": biggestPlan(t, out)}, true},
 	}
@@ -861,7 +871,8 @@ func TestTheServerAnnouncesTheAppIconAsDataURIs(t *testing.T) {
 func TestEveryToolHasATitleInPlainWords(t *testing.T) {
 	want := map[string]string{
 		"flare_status": "Flare status", "flare_actions": "Fix actions", "flare_updates": "Updates to do",
-		"flare_update": "Details of one update", "flare_findings": "Findings by key", "flare_repo_plan": "Repo fix plan",
+		"flare_update": "Details of one update", "flare_advisories": "Advisories",
+		"flare_findings": "Findings by key", "flare_repo_plan": "Repo fix plan",
 		"flare_finding": "Details of one finding", "flare_marked": "Marked findings",
 		"flare_not_checked": "What Flare could not check", "flare_notifications": "Flare notifications",
 		"flare_scan": "Run a Flare scan", "flare_mark_irrelevant": "Mark a finding as not relevant", "flare_unmark": "Remove a mark",

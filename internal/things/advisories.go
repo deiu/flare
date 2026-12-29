@@ -69,7 +69,7 @@ func Advisories(active []finding.Finding) []Advisory {
 		if !IsAdvisory(f) {
 			continue
 		}
-		k := advisoryKey(f)
+		k := AdvisoryKey(f)
 		if _, ok := byKey[k]; !ok {
 			order = append(order, k)
 		}
@@ -82,9 +82,9 @@ func Advisories(active []finding.Finding) []Advisory {
 	return rows
 }
 
-// advisoryKey is the item key of an advisory finding: its thing ID, with the
+// AdvisoryKey is the item key of an advisory finding: its thing ID, with the
 // formula name added for Homebrew, where one thing holds every formula.
-func advisoryKey(f finding.Finding) string {
+func AdvisoryKey(f finding.Finding) string {
 	id, _, kind := IDOf(f)
 	if kind == KindHomebrew {
 		return id + "|" + f.Component.Name
