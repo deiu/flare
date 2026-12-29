@@ -457,14 +457,14 @@ func theTileOfTheStatusViewHasTheColorOfTheLampAndCanBeSeen(scheme: ColorScheme)
 // (`drawTextWithoutSmoothing`), so the weights of `Theme.font` have the stems
 // of the prototype. With smoothing the stem of "Flare" in the wordmark is
 // about 0.35 pixels wider at scale 2, so a step of 0.1 tells the two apart.
-// The hosted word must have the stem of CoreText with smoothing turned off,
+// The SwiftUI word must have the stem of CoreText with smoothing turned off,
 // and CoreText with smoothing asked for must draw the same, because the
 // value of the process caps what a context may ask. A value of
 // `AppleFontSmoothing` that the person set on this Mac, for every app or for
 // the test process, wins over the value that Flare registers, in the app
-// and here; this test fails on such a Mac, and its message says so.
+// and here.
 @MainActor
-@Test func textDrawsWithNoFontSmoothing() async throws {
+@Test func textDrawsWithNoFontSmoothing() throws {
     let ink = 0.1
     let ground = 0.93
     let word = Text("Flare").font(Theme.font(.wordmark, .semibold))
@@ -472,21 +472,22 @@ func theTileOfTheStatusViewHasTheColorOfTheLampAndCanBeSeen(scheme: ColorScheme)
         .padding(10)
         .frame(width: 100, height: 40, alignment: .topLeading)
         .background(Color(white: ground))
-    let host = await HostedPanel(word, size: CGSize(width: 100, height: 40), scheme: .light)
-    let hosted = stemWidth(try await host.image(), ink: ink, ground: ground)
+    // A window on a 1x screen can resample the glyph when captured at 2x.
+    // Draw both words directly into the same kind of 2x bitmap instead.
+    let image = try wordmarkBitmap { cg in
+        ImageRenderer(content: word).render(rasterizationScale: 2) { _, draw in draw(cg) }
+    }
+    let swiftUI = stemWidth(image, ink: ink, ground: ground)
     let plain = stemWidth(try coreTextWord(smooth: false, ink: ink, ground: ground), ink: ink, ground: ground)
     let smooth = stemWidth(try coreTextWord(smooth: true, ink: ink, ground: ground), ink: ink, ground: ground)
     #expect(plain > 2, "the measure found no stem: \(plain) pixels")
-    #expect(
-        abs(hosted - plain) < 0.1,
-        "the hosted stem is \(hosted) pixels, with no smoothing \(plain); a value of AppleFontSmoothing set on this Mac wins")
+    #expect(abs(swiftUI - plain) < 0.1, "the SwiftUI stem is \(swiftUI) pixels, with no smoothing \(plain)")
     #expect(abs(smooth - plain) < 0.1, "a context that asks for smoothing gets it: \(smooth) against \(plain)")
 }
 
-/// coreTextWord draws "Flare" in the wordmark font at scale 2 with CoreText,
-/// in a context that asks for font smoothing or turns it off.
+/// Both renderers need the same scale and color space to compare edge pixels.
 @MainActor
-private func coreTextWord(smooth: Bool, ink: Double, ground: Double) throws -> NSBitmapImageRep {
+private func wordmarkBitmap(_ draw: (CGContext) -> Void) throws -> NSBitmapImageRep {
     let rep = try #require(
         NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: 200, pixelsHigh: 80, bitsPerSample: 8, samplesPerPixel: 4,
@@ -497,18 +498,27 @@ private func coreTextWord(smooth: Bool, ink: Double, ground: Double) throws -> N
     NSGraphicsContext.current = context
     let cg = context.cgContext
     cg.scaleBy(x: 2, y: 2)
-    cg.setFillColor(NSColor(white: ground, alpha: 1).cgColor)
-    cg.fill(CGRect(x: 0, y: 0, width: 100, height: 40))
-    cg.setAllowsFontSmoothing(true)
-    cg.setShouldSmoothFonts(smooth)
-    NSAttributedString(
-        string: "Flare",
-        attributes: [
-            .font: NSFont.systemFont(ofSize: PanelTextSize.wordmark.points, weight: .semibold),
-            .foregroundColor: NSColor(white: ink, alpha: 1),
-        ]
-    ).draw(at: CGPoint(x: 10, y: 10))
+    draw(cg)
     return rep
+}
+
+/// coreTextWord draws "Flare" in the wordmark font at scale 2 with CoreText,
+/// in a context that asks for font smoothing or turns it off.
+@MainActor
+private func coreTextWord(smooth: Bool, ink: Double, ground: Double) throws -> NSBitmapImageRep {
+    try wordmarkBitmap { cg in
+        cg.setFillColor(NSColor(white: ground, alpha: 1).cgColor)
+        cg.fill(CGRect(x: 0, y: 0, width: 100, height: 40))
+        cg.setAllowsFontSmoothing(true)
+        cg.setShouldSmoothFonts(smooth)
+        NSAttributedString(
+            string: "Flare",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: PanelTextSize.wordmark.points, weight: .semibold),
+                .foregroundColor: NSColor(white: ink, alpha: 1),
+            ]
+        ).draw(at: CGPoint(x: 10, y: 10))
+    }
 }
 
 /// stemWidth gives the mean width in pixels of the ink of the stem of the
