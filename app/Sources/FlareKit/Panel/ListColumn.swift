@@ -297,28 +297,46 @@ struct ListColumn<Footer: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 if !checked.isEmpty {
                     Text(checkedAreasTitle)
-                        .font(Theme.font(.caption, .semibold))
-                        .foregroundStyle(Theme.t3)
+                        .font(Theme.font(.tiny, .semibold))
+                        .textCase(.uppercase)
+                        .tracking(0.7)
+                        .foregroundStyle(Theme.t2)
                         .padding(.horizontal, 8)
                         .frame(height: 22)
-                        .padding(.top, 6)
+                        .padding(.top, 8)
+                        .padding(.bottom, 2)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(checked) { row in
                         CheckedAreaLine(row: row)
                     }
                 }
                 if !rows.isEmpty {
+                    if !checked.isEmpty {
+                        Rectangle()
+                            .fill(Theme.line)
+                            .frame(height: 1)
+                            .padding(.horizontal, 8)
+                            .padding(.top, 10)
+                            .padding(.bottom, 6)
+                    }
                     HStack(spacing: 6) {
                         Text(fixedLatelyTitle)
-                            .font(Theme.font(.caption, .semibold))
+                            .font(Theme.font(.tiny, .semibold))
+                            .textCase(.uppercase)
+                            .tracking(0.7)
+                            .foregroundStyle(Theme.t2)
                         Text("\(rows.count)")
-                            .font(Theme.font(.caption, .medium))
+                            .font(Theme.font(.tiny, .semibold))
                             .monospacedDigit()
+                            .foregroundStyle(Theme.t2)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Theme.soft))
                     }
-                    .foregroundStyle(Theme.t3)
                     .padding(.horizontal, 8)
                     .frame(height: 22)
-                    .padding(.top, 6)
+                    .padding(.top, checked.isEmpty ? 8 : 2)
+                    .padding(.bottom, 2)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
                     ForEach(rows) { row in
