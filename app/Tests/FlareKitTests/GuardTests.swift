@@ -24,7 +24,7 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
 }
 
 @MainActor
-@Test func modeSwitchStaysHiddenOnUpdatesWhenGuardIsQuietAndShowsWhenFlaggedOrOpen() throws {
+@Test func modeSwitchStaysVisibleOnUpdatesAllClearAndGuardEvenWhenGuardIsQuiet() throws {
     let clean = try decodeOutputWithGuard([])
     let presenter = Presenter()
     let now = clean.generated.addingTimeInterval(60)
@@ -32,22 +32,13 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
     let model = PanelModel()
     settlePanel(model, presenter: presenter)
 
-    #expect(presenter.panelSight(model: model, held: nil, notice: false).showsModeSwitch == false)
-
-    // Opening Guard from the menu shows the switch so Updates is one click away.
-    pressGuard(model: model, checks: nil)
     #expect(presenter.panelSight(model: model, held: nil, notice: false).showsModeSwitch == true)
 
-    // With a flagged Guard item, the switch also shows while on Updates.
+    pressGuard(model: model, checks: nil)
+    #expect(presenter.panelSight(model: model, held: nil, notice: false).showsModeSwitch == true)
+    #expect(presenter.panelSight(model: model, held: nil, notice: false).list == .guardList)
+
     pressUpdates(model: model, checks: nil)
-    let flagged = try decodeOutputWithGuard([
-        [
-            "id": "docker-exposure|dev-toolbox", "kind": "exposure", "area": "docker", "verdict": "passive",
-            "target": "~/.ssh", "origin": "container · dev-toolbox", "badge": "Advisory",
-            "summary": "Sensitive host path mounted.",
-        ],
-    ])
-    presenter.apply(.output(flagged), now: now)
     #expect(presenter.panelSight(model: model, held: nil, notice: false).showsModeSwitch == true)
 }
 

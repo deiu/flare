@@ -1864,12 +1864,9 @@ extension Presenter {
         case .guardList: stepFrom = pickedGuard
         default: stepFrom = pane.selection
         }
-        // Quiet when all is well: the Updates | Guard switch appears when Guard
-        // has anything flagged or while the person is viewing Guard. When Guard
-        // is quiet, it stays reachable from the menu without adding chrome to
-        // the Updates list.
-        let showsModeSwitch =
-            list == .guardList || ((list == .updates || list == .allClear) && !guardItems.isEmpty)
+        // Keep the Updates | Guard switch visible on Updates, All clear and
+        // Guard so Guard is always one click away even when nothing is flagged.
+        let showsModeSwitch = list == .updates || list == .allClear || list == .guardList
         var lookKeys = keys
         lookKeys.statusShows = statusShows
         lookKeys.settingsShows = settingsShows
