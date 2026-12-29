@@ -45,7 +45,6 @@ struct GuardPane: View {
     }
 
     private func flowCard(tone: GuardTone) -> some View {
-        let ends = guardFlowEndpoints(for: item)
         let whenText = guardRowTime(for: item, now: now)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 8) {
@@ -58,12 +57,11 @@ struct GuardPane: View {
                 }
             }
 
-            HStack(alignment: .center, spacing: 10) {
-                endpointBox(role: guardOriginRole(for: item), title: ends.left, sub: ends.leftSub)
-                flowArrow(tone: tone)
-                endpointBox(role: guardTargetRole(for: item), title: ends.right, sub: ends.rightSub)
+            if item.kind == "exposure" {
+                exposureBody
+            } else {
+                eventFlowBody(tone: tone)
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
         .background(
@@ -74,6 +72,97 @@ struct GuardPane: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(cardBorder(tone), lineWidth: 1)
         )
+    }
+
+    /// exposureBody draws a passive leak-surface card with the subject on top
+    /// and the exposed paths or runtime privilege below, without an arrow that
+    /// would imply active data transfer.
+    private var exposureBody: some View {
+        let subject = guardSubject(for: item)
+        let label = guardExposureLabel(for: item)
+        let tag = guardExposureTag(for: item)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: item.area == "docker" ? "shippingbox" : "doc.text")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Theme.t2)
+                    .frame(width: 30, height: 30)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Theme.ink2)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Theme.line, lineWidth: 1)
+                    )
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(subject.title)
+                        .font(Theme.mono(.body))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Theme.t1)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .textSelection(.enabled)
+                    if !subject.sub.isEmpty {
+                        Text(subject.sub)
+                            .font(Theme.font(.caption))
+                            .foregroundStyle(Theme.t3)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+
+            Rectangle()
+                .fill(Theme.line)
+                .frame(height: 1)
+
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(label)
+                        .font(Theme.font(.tiny, .semibold))
+                        .foregroundStyle(Theme.t3)
+                    Text(item.target)
+                        .font(Theme.mono(.caption))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Theme.t1)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+                Spacer(minLength: 8)
+                if !tag.isEmpty {
+                    Text(tag)
+                        .font(Theme.mono(.tiny))
+                        .fontWeight(.medium)
+                        .foregroundStyle(Theme.aging)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(Theme.agingTint)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .strokeBorder(Theme.agingLine, lineWidth: 1)
+                        )
+                }
+            }
+        }
+    }
+
+    /// eventFlowBody stacks Origin and Target at full card width with a clean
+    /// centered status divider so long paths and hostnames never wrap inside
+    /// narrow side-by-side boxes.
+    private func eventFlowBody(tone: GuardTone) -> some View {
+        let ends = guardFlowEndpoints(for: item)
+        return VStack(alignment: .leading, spacing: 8) {
+            endpointBox(role: guardOriginRole(for: item), title: ends.left, sub: ends.leftSub)
+            flowDivider(tone: tone)
+            endpointBox(role: guardTargetRole(for: item), title: ends.right, sub: ends.rightSub)
+        }
     }
 
     private func verdictPill(tone: GuardTone) -> some View {
@@ -113,9 +202,9 @@ struct GuardPane: View {
                     .textSelection(.enabled)
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 11)
         .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(Theme.ink2)
@@ -126,33 +215,41 @@ struct GuardPane: View {
         )
     }
 
-    private func flowArrow(tone: GuardTone) -> some View {
+    private func flowDivider(tone: GuardTone) -> some View {
         let color = toneForeground(tone)
-        return VStack(spacing: 3) {
-            if !item.flowLabel.isEmpty {
-                Text(item.flowLabel)
-                    .font(Theme.font(.tiny, .semibold))
+        let symbol = tone == .blocked ? "xmark.circle.fill" : "arrow.down.circle.fill"
+        let parts = [item.flowLabel, item.flowMeta].filter { !$0.isEmpty }
+        return HStack(spacing: 8) {
+            Rectangle()
+                .fill(Theme.line)
+                .frame(height: 1)
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(color)
-                    .lineLimit(1)
+                if !parts.isEmpty {
+                    Text(parts.joined(separator: " · "))
+                        .font(Theme.font(.tiny, .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(color)
+                        .lineLimit(1)
+                }
             }
-            HStack(spacing: 3) {
-                Rectangle()
-                    .fill(color)
-                    .frame(width: 20, height: 1.5)
-                Image(systemName: tone == .blocked ? "xmark" : "chevron.right")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(color)
-            }
-            .accessibilityHidden(true)
-            if !item.flowMeta.isEmpty {
-                Text(item.flowMeta)
-                    .font(Theme.font(.tiny))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.t3)
-                    .lineLimit(1)
-            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(
+                Capsule()
+                    .fill(toneFill(tone))
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(toneBorder(tone), lineWidth: 1)
+            )
+            .fixedSize()
+            Rectangle()
+                .fill(Theme.line)
+                .frame(height: 1)
         }
-        .fixedSize()
     }
 
     private var traceSection: some View {

@@ -94,38 +94,67 @@ func guardVerdictPill(for item: GuardItem) -> String {
     }
 }
 
-/// guardOriginRole gives the short role label above the left endpoint of the
-/// flow card.
+/// guardOriginRole gives the short role label above the origin section of a
+/// runtime event flow card.
 func guardOriginRole(for item: GuardItem) -> String {
-    if item.kind == "exposure", item.area == "docker" { return "Host paths" }
     if item.area == "docker" { return "Container" }
-    if item.kind == "exposure" { return "Package hook" }
     return "Origin"
 }
 
-/// guardTargetRole gives the short role label above the right endpoint of the
-/// flow card.
+/// guardTargetRole gives the short role label above the destination section of
+/// a runtime event flow card.
 func guardTargetRole(for item: GuardItem) -> String {
-    if item.kind == "exposure", item.area == "docker" { return "Container" }
-    if item.kind == "exposure" { return "Signals" }
     return item.verdict == "blocked" ? "Target" : "Destination"
 }
 
-/// guardFlowEndpoints returns `(leftTitle, leftSub, rightTitle, rightSub)` so
-/// Docker host mounts read naturally from host paths into the container, while
-/// outbound events read from origin command/container to external destination.
-func guardFlowEndpoints(for item: GuardItem) -> (left: String, leftSub: String, right: String, rightSub: String) {
-    if item.kind == "exposure", item.area == "docker" {
-        let containerName = item.origin.replacingOccurrences(of: "container · ", with: "")
-        return (left: item.target, leftSub: item.targetSub, right: containerName, rightSub: item.originSub)
+/// guardSubject returns the headline subject `(role, title, subtitle)` for a
+/// passive exposure card, stripping the `"container · "` list prefix so the
+/// container name reads cleanly as the card title.
+func guardSubject(for item: GuardItem) -> (role: String, title: String, sub: String) {
+    if item.area == "docker" {
+        let name = item.origin.replacingOccurrences(of: "container · ", with: "")
+        return (role: "Running container", title: name, sub: item.originSub)
     }
-    return (left: item.origin, leftSub: item.originSub, right: item.target, rightSub: item.targetSub)
+    return (role: "Package hook", title: item.origin, sub: item.originSub)
+}
+
+/// guardExposureLabel gives the short label for what a passive exposure grants,
+/// distinguishing bind mounts from runtime flags like host networking.
+func guardExposureLabel(for item: GuardItem) -> String {
+    if item.area == "docker" {
+        let hasMounts = item.flowLabel == "mounted in"
+        let hasRuntimeFlag = item.target.contains("--privileged") || item.target.contains("host network")
+        if hasMounts && hasRuntimeFlag { return "Host access" }
+        if hasMounts { return "Host mounts" }
+        return "Runtime access"
+    }
+    return "Signals"
+}
+
+/// guardExposureTag returns a compact trailing mode badge (such as `ro / rw`)
+/// when it adds information not already stated in the target text.
+func guardExposureTag(for item: GuardItem) -> String {
+    let meta = item.flowMeta.trimmingCharacters(in: .whitespacesAndNewlines)
+    if meta.isEmpty || meta == "runtime" { return "" }
+    return meta
+}
+
+/// guardFlowEndpoints returns `(leftTitle, leftSub, rightTitle, rightSub)` for
+/// a runtime event flow card.
+func guardFlowEndpoints(for item: GuardItem) -> (left: String, leftSub: String, right: String, rightSub: String) {
+    (left: item.origin, leftSub: item.originSub, right: item.target, rightSub: item.targetSub)
 }
 
 /// guardRowTime gives the compact trailing time or tag on line 1 of a Guard row.
 func guardRowTime(for item: GuardItem, now: Date) -> String {
     if item.kind == "exposure" {
-        return item.area == "docker" ? "Mounted" : "Hook"
+        if item.area == "docker" {
+            if item.flowLabel == "mounted in" { return "Mounted" }
+            if item.target == "host network" { return "Host net" }
+            if item.target == "--privileged" { return "Privileged" }
+            return "Access"
+        }
+        return "Hook"
     }
     guard let seen = item.seenAt else { return "" }
     let seconds = max(0, Int(now.timeIntervalSince(seen)))

@@ -82,11 +82,34 @@ private func makeGuardPanel(_ output: ScanOutput, model: PanelModel) -> PanelVie
                 ["label": "Image", "value": "local/dev-toolbox:latest"],
             ],
         ],
+        [
+            "id": "docker-exposure|spannercg-omni",
+            "kind": "exposure",
+            "area": "docker",
+            "verdict": "passive",
+            "target": "host network",
+            "target_sub": "Host network",
+            "origin": "container · spannercg-omni",
+            "origin_sub": "spannercg-omni:local",
+            "flow_label": "granted to",
+            "flow_meta": "runtime",
+            "badge": "Advisory",
+            "summary": "No outbound leak has been observed. Running container spannercg-omni can use the host network stack if compromised.",
+            "seen_at": "2026-12-29T14:00:00Z",
+            "details": [
+                ["label": "Host network", "value": "Shares the Docker VM network stack directly", "tone": "warn"],
+                ["label": "Image", "value": "spannercg-omni:local"],
+            ],
+        ],
     ])
     let model = PanelModel()
     let view = makeGuardPanel(output, model: model)
     model.showGuard(selecting: "docker-exposure|dev-toolbox")
     try await renderPanel(view, name: "guard-docker-exposure")
+    model.showGuard(selecting: "docker-exposure|spannercg-omni")
+    try await renderPanel(view, name: "guard-docker-host-network")
+    model.showGuard(selecting: "guard-event|1")
+    try await renderPanel(view, name: "guard-runtime-event")
 }
 
 @MainActor
