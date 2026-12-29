@@ -74,7 +74,7 @@ func panelOutputRows(_ presenter: Presenter) -> [UrgencyTab: [Thing.ID]] {
 func settlePanel(_ model: PanelModel, presenter: Presenter) {
     model.settle(rows: panelOutputRows(presenter))
     model.settleAdvisories(presenter.advisoryKeys)
-    model.settleGuard(presenter.guardKeys)
+    model.settleNetwork(presenter.networkKeys)
     if let search = model.search {
         let preview: String?
         if model.mode == .advisories {
@@ -321,9 +321,9 @@ func pressAdvisories(selecting key: Advisory.ID? = nil, model: PanelModel, check
 }
 
 @MainActor
-func pressGuard(selecting id: GuardItem.ID? = nil, model: PanelModel, checks: CheckController?) {
+func pressNetwork(selecting id: NetworkItem.ID? = nil, model: PanelModel, checks: CheckController?) {
     checks?.dismissHeld()
-    model.showGuard(selecting: id)
+    model.showNetwork(selecting: id)
 }
 
 @MainActor
@@ -402,8 +402,8 @@ func pressStep(
         model.pickResult(row.id)
     } else if row.advisory {
         model.selectAdvisory(row.id)
-    } else if row.guardItem {
-        model.selectGuard(row.id)
+    } else if row.networkItem {
+        model.selectNetwork(row.id)
     } else {
         pressRow(row.id, tab: row.tab, model: model, checks: checks, presenter: presenter)
     }
@@ -411,7 +411,7 @@ func pressStep(
 
 /// pressEscape is the key Escape, in the order of M22 and R838 point 4: it
 /// closes the search first, then Settings, then the status view, then leaves
-/// the Ignored, Advisories or Guard list. While it is off (`isEnabled`) the panel
+/// the Ignored, Advisories or Network list. While it is off (`isEnabled`) the panel
 /// gets the key and closes, as today.
 @MainActor
 func pressEscape(keys: PanelKeyState, model: PanelModel) {

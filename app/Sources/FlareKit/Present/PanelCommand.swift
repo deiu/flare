@@ -237,7 +237,7 @@ func panelKeyState(
     state.searchShows = searchShows
     state.searchFocused = searchFocused
     state.tabs =
-        list == .updates || ((list == .ignored || list == .advisories || list == .guardList) && under == .updates)
+        list == .updates || ((list == .ignored || list == .advisories || list == .networkList) && under == .updates)
     state.mode = mode
     return state
 }
@@ -245,20 +245,20 @@ func panelKeyState(
 /// PanelKeyRow is one row that the keys up and down move through: its tab
 /// and its ID, whether it is a result of the search (a step moves the
 /// preview rather than the tab selection), and whether it is an advisory or
-/// Guard row.
+/// Network row.
 struct PanelKeyRow: Equatable {
     let tab: UrgencyTab
     let id: Thing.ID
     var result = false
     var advisory = false
-    var guardItem = false
+    var networkItem = false
 }
 
 /// panelKeyRows gives the rows that up and down move through, the rows that
 /// the list draws and a person can select: the results of the search when it
 /// shows a query (`search`), in their order, else the rows of the shown tab
 /// (`rows`, with a held row at its place, `panelGroups`), or the grouped
-/// advisory or Guard rows. The Ignored list, whose rows
+/// advisory or Network rows. The Ignored list, whose rows
 /// are not selectable (B13), the all clear list, the dim rows of the first
 /// scan and a list column with no list give none, and so does a search that
 /// found nothing, so up and down never move a selection that the person
@@ -266,7 +266,7 @@ struct PanelKeyRow: Equatable {
 func panelKeyRows(
     list: PanelList, search: PanelSearchList, tab: UrgencyTab, rows: [Thing.ID],
     advisoryRows: [Advisory.ID] = [], advisorySearch: AdvisorySearchList = .off,
-    guardRows: [GuardItem.ID] = []
+    networkRows: [NetworkItem.ID] = []
 ) -> [PanelKeyRow] {
     switch list {
     case .updates:
@@ -284,8 +284,8 @@ func panelKeyRows(
         case .off:
             return advisoryRows.map { PanelKeyRow(tab: tab, id: $0, advisory: true) }
         }
-    case .guardList:
-        return guardRows.map { PanelKeyRow(tab: tab, id: $0, guardItem: true) }
+    case .networkList:
+        return networkRows.map { PanelKeyRow(tab: tab, id: $0, networkItem: true) }
     case .ignored, .allClear, .placeholder, .none:
         return []
     }

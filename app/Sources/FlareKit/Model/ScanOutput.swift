@@ -50,8 +50,8 @@ public struct ScanOutput: Decodable, Sendable {
     /// engine. Empty when absent or null (an older engine or no advisory).
     public internal(set) var advisories: [Advisory]
     /// Outgoing network events and passive leak-surface checks shown in the
-    /// Guard view, kept apart from CVE updates. Empty when absent or null.
-    public internal(set) var guardItems: [GuardItem]
+    /// Network view, kept apart from CVE updates. Empty when absent or null.
+    public internal(set) var networkItems: [NetworkItem]
     /// The plain sentence of each reason and not checked code in this output.
     public let texts: [String: String]
     public let notChecked: [NotCheckedEntry]
@@ -89,7 +89,7 @@ public struct ScanOutput: Decodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case schema, generated, things, advisories, texts, errors, banner, notifications, stale, ignored, progress, done,
             check
-        case guardItems = "guard"
+        case networkItems = "network"
         case areaScans = "area_scans"
         case feedSeq = "feed_seq"
         case feedGenerated = "feed_generated"
@@ -140,19 +140,19 @@ public struct ScanOutput: Decodable, Sendable {
         // Advisories are optional in schema 4: an older output or null reads
         // as none.
         advisories = try c.decodeIfPresent([Advisory].self, forKey: .advisories) ?? []
-        // Guard items are optional in schema 4: an older output or null reads
+        // Network items are optional in schema 4: an older output or null reads
         // as none.
-        guardItems = try c.decodeIfPresent([GuardItem].self, forKey: .guardItems) ?? []
+        networkItems = try c.decodeIfPresent([NetworkItem].self, forKey: .networkItems) ?? []
     }
 }
 
-/// GuardItem is one outgoing network event or passive leak-surface finding
-/// decoded from `Output.Guard` (`internal/guard/item.go`). Keeping it separate
-/// from `Thing` lets the Guard view draw flow rows and a flow pane without
-/// blending into CVE updates.
-public struct GuardItem: Decodable, Identifiable, Equatable, Sendable {
+/// NetworkItem is one outgoing network event or passive leak-surface finding
+/// decoded from `Output.Network` (`internal/network/item.go`). Keeping it
+/// separate from `Thing` lets the Network view draw flow rows and a flow pane
+/// without blending into CVE updates.
+public struct NetworkItem: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
-    /// `"event"` for runtime guarded runs, `"exposure"` for passive checks.
+    /// `"event"` for runtime monitored runs, `"exposure"` for passive checks.
     public let kind: String
     /// Scan area (`"docker"`, `"code"`, `"mac"`).
     public let area: String
@@ -169,7 +169,7 @@ public struct GuardItem: Decodable, Identifiable, Equatable, Sendable {
     public let badge: String
     public let summary: String
     public let seenAt: Date?
-    public let details: [GuardDetail]
+    public let details: [NetworkDetail]
     public let steps: [String]
     public let snippet: String
     public let host: String
@@ -207,7 +207,7 @@ public struct GuardItem: Decodable, Identifiable, Equatable, Sendable {
         badge = try c.decodeIfPresent(String.self, forKey: .badge) ?? ""
         summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
         seenAt = try c.decodeIfPresent(Date.self, forKey: .seenAt)
-        details = try c.decodeIfPresent([GuardDetail].self, forKey: .details) ?? []
+        details = try c.decodeIfPresent([NetworkDetail].self, forKey: .details) ?? []
         steps = try c.decodeIfPresent([String].self, forKey: .steps) ?? []
         snippet = try c.decodeIfPresent(String.self, forKey: .snippet) ?? ""
         host = try c.decodeIfPresent(String.self, forKey: .host) ?? ""
@@ -217,8 +217,8 @@ public struct GuardItem: Decodable, Identifiable, Equatable, Sendable {
     }
 }
 
-/// GuardDetail is one structured trace step or fact row in the Guard detail pane.
-public struct GuardDetail: Decodable, Equatable, Sendable {
+/// NetworkDetail is one structured trace step or fact row in the Network detail pane.
+public struct NetworkDetail: Decodable, Equatable, Sendable {
     public let label: String
     public let value: String
     /// `""`, `"stop"`, or `"warn"`.

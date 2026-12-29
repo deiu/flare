@@ -1,7 +1,7 @@
-// Package guard builds Guard findings for outgoing network monitoring and
+// Package network builds Network findings for outgoing network monitoring and
 // passive leak-surface checks. Everything stays local to this Mac and sends
 // no request off the Mac (docs/conventions/inventory-stays-on-the-mac.md).
-package guard
+package network
 
 import (
 	"slices"
@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Kind constants separate runtime events captured by a guarded run from
+// Kind constants separate runtime events captured by a monitored run from
 // passive leak-surface checks discovered during a normal scan.
 const (
 	KindEvent    = "event"
@@ -17,14 +17,14 @@ const (
 )
 
 // Area constants match the engine's scan areas so one-area merges can replace
-// only the checked area's Guard items.
+// only the checked area's Network items.
 const (
 	AreaDocker = "docker"
 	AreaCode   = "code"
 	AreaMac    = "mac"
 )
 
-// Verdict constants describe the state of a Guard item so the app renders the
+// Verdict constants describe the state of a Network item so the app renders the
 // right icon, badge and tone without inspecting prose.
 const (
 	VerdictBlocked  = "blocked"
@@ -40,7 +40,7 @@ const (
 	ToneWarn = "warn"
 )
 
-// Item is one row in the Guard view of the app and its flow detail pane.
+// Item is one row in the Network view of the app and its flow detail pane.
 // Runtime events (blocked secret reads, unexpected outbound hosts) and passive
 // leak-surface checks (sensitive Docker host mounts, risky install scripts)
 // share this contract so the panel renders them consistently while keeping
@@ -71,16 +71,16 @@ type Item struct {
 }
 
 // Detail is one structured fact or trace line shown below the flow card in the
-// Guard detail pane.
+// Network detail pane.
 type Detail struct {
 	Label string `json:"label"`
 	Value string `json:"value"`
 	Tone  string `json:"tone,omitempty"`
 }
 
-// MergeByArea replaces the Guard items of one scan area with those from a
+// MergeByArea replaces the Network items of one scan area with those from a
 // fresh check while preserving items from other areas, sorted deterministically
-// so the Guard list never shuffles between scans.
+// so the Network list never shuffles between scans.
 func MergeByArea(saved, check []Item, area string) []Item {
 	out := make([]Item, 0, len(saved)+len(check))
 	for _, item := range saved {

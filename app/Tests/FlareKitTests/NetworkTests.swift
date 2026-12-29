@@ -3,29 +3,30 @@ import Testing
 
 @testable import FlareKit
 
-// Unit tests for Guard decoding, section grouping, alert dot rules, flow
-// endpoint orientation, selection settling and prompt generation.
+// Unit tests for Network decoding, section grouping, alert dot rules, flow
+// endpoint orientation, selection settling, Ignore fingerprinting and prompt
+// generation.
 
-private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> ScanOutput {
+private func decodeOutputWithNetwork(_ networkItems: [[String: Any]]?) throws -> ScanOutput {
     var body: [String: Any] = [
         "schema": 4,
         "generated": "2026-12-29T14:00:00Z",
         "things": [],
     ]
-    if let guardItems {
-        body["guard"] = guardItems
+    if let networkItems {
+        body["network"] = networkItems
     }
     return try decodeScanOutput(JSONSerialization.data(withJSONObject: body))
 }
 
-@Test func scanOutputDecodesMissingGuardFieldAsEmpty() throws {
-    let output = try decodeOutputWithGuard(nil)
-    #expect(output.guardItems.isEmpty)
+@Test func scanOutputDecodesMissingNetworkFieldAsEmpty() throws {
+    let output = try decodeOutputWithNetwork(nil)
+    #expect(output.networkItems.isEmpty)
 }
 
 @MainActor
-@Test func modeSwitchStaysVisibleOnUpdatesAllClearAndGuardEvenWhenGuardIsQuiet() throws {
-    let clean = try decodeOutputWithGuard([])
+@Test func modeSwitchStaysVisibleOnUpdatesAllClearAndNetworkEvenWhenNetworkIsQuiet() throws {
+    let clean = try decodeOutputWithNetwork([])
     let presenter = Presenter()
     let now = clean.generated.addingTimeInterval(60)
     presenter.apply(.output(clean), now: now)
@@ -34,16 +35,16 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
 
     #expect(presenter.panelSight(model: model, held: nil, notice: false).showsModeSwitch == true)
 
-    pressGuard(model: model, checks: nil)
+    pressNetwork(model: model, checks: nil)
     #expect(presenter.panelSight(model: model, held: nil, notice: false).showsModeSwitch == true)
-    #expect(presenter.panelSight(model: model, held: nil, notice: false).list == .guardList)
+    #expect(presenter.panelSight(model: model, held: nil, notice: false).list == .networkList)
 
     pressUpdates(model: model, checks: nil)
     #expect(presenter.panelSight(model: model, held: nil, notice: false).showsModeSwitch == true)
 }
 
-@Test func guardSectionsOrderRuntimeEventsBeforePassiveExposureAndAlertOnlyOnBlockedOrUrgent() throws {
-    let output = try decodeOutputWithGuard([
+@Test func networkSectionsOrderRuntimeEventsBeforePassiveExposureAndAlertOnlyOnBlockedOrUrgent() throws {
+    let output = try decodeOutputWithNetwork([
         [
             "id": "docker-exposure|dev-toolbox",
             "kind": "exposure",
@@ -59,7 +60,7 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
             "summary": "No outbound leak has been observed.",
         ],
         [
-            "id": "guard-event|1",
+            "id": "network-event|1",
             "kind": "event",
             "area": "code",
             "verdict": "blocked",
@@ -71,29 +72,29 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
         ],
     ])
 
-    let sections = guardSections(output.guardItems)
+    let sections = networkSections(output.networkItems)
     #expect(sections.count == 2)
     #expect(sections[0].id == "event")
     #expect(sections[0].urgent == true)
     #expect(sections[1].id == "exposure")
     #expect(sections[1].urgent == false)
-    #expect(guardHasAlert(output.guardItems) == true)
+    #expect(networkHasAlert(output.networkItems) == true)
 
     // Passive Docker exposure alone must not light the red alert dot.
-    let passiveOnly = output.guardItems.filter { $0.kind == "exposure" }
-    #expect(guardHasAlert(passiveOnly) == false)
+    let passiveOnly = output.networkItems.filter { $0.kind == "exposure" }
+    #expect(networkHasAlert(passiveOnly) == false)
 
     // Docker mount exposure reads cleanly as subject + Host mounts + ro/rw tag.
-    let subject = guardSubject(for: passiveOnly[0])
+    let subject = networkSubject(for: passiveOnly[0])
     #expect(subject.title == "dev-toolbox")
     #expect(subject.sub == "local/dev-toolbox:latest")
-    #expect(guardExposureLabel(for: passiveOnly[0]) == "Host mounts")
-    #expect(guardExposureTag(for: passiveOnly[0]) == "ro / rw")
-    #expect(guardRowTime(for: passiveOnly[0], now: output.generated) == "Mounted")
+    #expect(networkExposureLabel(for: passiveOnly[0]) == "Host mounts")
+    #expect(networkExposureTag(for: passiveOnly[0]) == "ro / rw")
+    #expect(networkRowTime(for: passiveOnly[0], now: output.generated) == "Mounted")
 }
 
 @Test func dockerRuntimeFlagsShowRuntimeAccessAndSuppressRedundantRuntimeTag() throws {
-    let output = try decodeOutputWithGuard([
+    let output = try decodeOutputWithNetwork([
         [
             "id": "docker-exposure|spannercg-omni",
             "kind": "exposure",
@@ -109,18 +110,18 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
             "summary": "No outbound leak has been observed.",
         ],
     ])
-    let item = output.guardItems[0]
-    #expect(guardSubject(for: item).title == "spannercg-omni")
-    #expect(guardExposureLabel(for: item) == "Runtime access")
-    #expect(guardExposureTag(for: item) == "")
-    #expect(guardRowTime(for: item, now: output.generated) == "Host net")
+    let item = output.networkItems[0]
+    #expect(networkSubject(for: item).title == "spannercg-omni")
+    #expect(networkExposureLabel(for: item) == "Runtime access")
+    #expect(networkExposureTag(for: item) == "")
+    #expect(networkRowTime(for: item, now: output.generated) == "Host net")
 }
 
 @MainActor
-@Test func panelModelSwitchesBetweenUpdatesAndGuardAndStepsWithArrows() throws {
-    let output = try decodeOutputWithGuard([
+@Test func panelModelSwitchesBetweenUpdatesAndNetworkAndStepsWithArrows() throws {
+    let output = try decodeOutputWithNetwork([
         [
-            "id": "guard-event|1", "kind": "event", "area": "code", "verdict": "blocked", "urgent": true,
+            "id": "network-event|1", "kind": "event", "area": "code", "verdict": "blocked", "urgent": true,
             "target": "~/.ssh/id_ed25519", "origin": "npm install · checkout-web", "badge": "Blocked",
             "summary": "Blocked secret read.",
         ],
@@ -136,21 +137,21 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
     let model = PanelModel()
     settlePanel(model, presenter: presenter)
 
-    pressGuard(model: model, checks: nil)
+    pressNetwork(model: model, checks: nil)
     let sight = presenter.panelSight(model: model, held: nil, notice: false)
-    #expect(sight.list == .guardList)
-    #expect(sight.selectedGuard == "guard-event|1")
+    #expect(sight.list == .networkList)
+    #expect(sight.selectedNetwork == "network-event|1")
 
     pressStep(.down, sight: sight, model: model, checks: nil, presenter: presenter)
-    #expect(model.selectedGuard == "docker-exposure|dev-toolbox")
+    #expect(model.selectedNetwork == "docker-exposure|dev-toolbox")
 
-    // Escape leaves Guard and returns to Updates.
+    // Escape leaves Network and returns to Updates.
     pressEscape(keys: sight.keys, model: model)
     #expect(model.mode == .updates)
 }
 
-@Test func guardPromptIncludesOriginTargetAndDetails() throws {
-    let output = try decodeOutputWithGuard([
+@Test func networkPromptIncludesOriginTargetAndDetails() throws {
+    let output = try decodeOutputWithNetwork([
         [
             "id": "docker-exposure|dev-toolbox",
             "kind": "exposure",
@@ -168,16 +169,16 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
             ],
         ],
     ])
-    let prompt = guardPrompt(for: output.guardItems[0])
+    let prompt = networkPrompt(for: output.networkItems[0])
     #expect(prompt.contains("container · dev-toolbox"))
     #expect(prompt.contains("~/.ssh -> /root/.ssh (ro)"))
     #expect(prompt.contains("Recreate the container without mounting sensitive host folders."))
 }
 
 @MainActor
-@Test func guardIgnoreHidesMatchingFingerprintPersistsRestoresAndResurfacesOnNewMount() throws {
+@Test func networkIgnoreHidesMatchingFingerprintPersistsRestoresAndResurfacesOnNewMount() throws {
     let store = DictStore()
-    let base = try decodeOutputWithGuard([
+    let base = try decodeOutputWithNetwork([
         [
             "id": "docker-exposure|dev-toolbox",
             "kind": "exposure",
@@ -193,23 +194,23 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
             ],
         ],
     ])
-    let controller = GuardIgnoreController(store: store, sleep: { _ in try await Task.sleep(for: .seconds(60)) })
+    let controller = NetworkIgnoreController(store: store, sleep: { _ in try await Task.sleep(for: .seconds(60)) })
     let presenter = Presenter()
     let now = base.generated.addingTimeInterval(60)
     presenter.apply(.output(base), now: now)
 
-    controller.ignore(base.guardItems[0])
-    presenter.setGuardIgnores(controller.entries)
-    #expect(presenter.guardItems.isEmpty)
-    #expect(presenter.ignoredGuardItems.count == 1)
+    controller.ignore(base.networkItems[0])
+    presenter.setNetworkIgnores(controller.entries)
+    #expect(presenter.networkItems.isEmpty)
+    #expect(presenter.ignoredNetworkItems.count == 1)
     #expect(controller.note?.undo == "docker-exposure|dev-toolbox")
 
     // Reloading from ChoiceStore keeps the item hidden across relaunch.
-    let reloaded = GuardIgnoreController(store: store, sleep: { _ in })
+    let reloaded = NetworkIgnoreController(store: store, sleep: { _ in })
     #expect(reloaded.entries.count == 1)
 
     // Adding a new sensitive mount changes the fingerprint so the container resurfaces.
-    let expanded = try decodeOutputWithGuard([
+    let expanded = try decodeOutputWithNetwork([
         [
             "id": "docker-exposure|dev-toolbox",
             "kind": "exposure",
@@ -226,17 +227,17 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
         ],
     ])
     presenter.apply(.output(expanded), now: now)
-    #expect(presenter.guardItems.count == 1)
+    #expect(presenter.networkItems.count == 1)
 
     // Undo / Show again clears the ignore rule.
     controller.undo("docker-exposure|dev-toolbox")
-    presenter.setGuardIgnores(controller.entries)
-    #expect(presenter.ignoredGuardItems.isEmpty)
+    presenter.setNetworkIgnores(controller.entries)
+    #expect(presenter.ignoredNetworkItems.isEmpty)
     #expect(controller.note == nil)
 }
 
-@Test func agentGuardPressBuildsDeeplinksForClaudeCodexAndCursor() throws {
-    let output = try decodeOutputWithGuard([
+@Test func agentNetworkPressBuildsDeeplinksForClaudeCodexAndCursor() throws {
+    let output = try decodeOutputWithNetwork([
         [
             "id": "docker-exposure|dev-toolbox",
             "kind": "exposure",
@@ -248,7 +249,7 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
             "summary": "Running container can read SSH keys.",
         ],
     ])
-    let item = output.guardItems[0]
+    let item = output.networkItems[0]
     let claude = AgentApp(kind: .claudeDesktop, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
     let cursor = AgentApp(kind: .cursor, name: "Cursor", url: URL(fileURLWithPath: "/Applications/Cursor.app"))
     final class FakeFolders: FolderMaking, @unchecked Sendable {
@@ -257,7 +258,7 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
     }
     let folders = FakeFolders()
 
-    let claudePress = agentGuardPress(for: item, agent: claude, home: "/Users/alice", folders: folders)
+    let claudePress = agentNetworkPress(for: item, agent: claude, home: "/Users/alice", folders: folders)
     guard case .openLink(let claudeURL, _, _) = claudePress else {
         Issue.record("expected Claude deeplink, got \(claudePress)")
         return
@@ -265,7 +266,7 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
     #expect(claudeURL.scheme == "claude")
     #expect(folders.created.count == 1)
 
-    let cursorPress = agentGuardPress(for: item, agent: cursor, home: "/Users/alice", folders: folders)
+    let cursorPress = agentNetworkPress(for: item, agent: cursor, home: "/Users/alice", folders: folders)
     guard case .openLink(let cursorURL, _, _) = cursorPress else {
         Issue.record("expected Cursor deeplink, got \(cursorPress)")
         return
@@ -276,7 +277,7 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
 }
 
 @Test func codeInstallScriptExposureFormatsSubjectTagAndResurfacesWhenSnippetChanges() throws {
-    let first = try decodeOutputWithGuard([
+    let first = try decodeOutputWithNetwork([
         [
             "id": "code-exposure|/Users/alice/dev/sketchy/package.json|postinstall",
             "kind": "exposure",
@@ -297,14 +298,14 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
             ],
         ],
     ])
-    let item = first.guardItems[0]
-    #expect(guardSubject(for: item).title == "sketchy")
-    #expect(guardSubject(for: item).sub == "~/dev/sketchy/package.json")
-    #expect(guardExposureLabel(for: item) == "Signals")
-    #expect(guardExposureTag(for: item) == "postinstall")
-    #expect(guardRowTime(for: item, now: first.generated) == "postinstall")
+    let item = first.networkItems[0]
+    #expect(networkSubject(for: item).title == "sketchy")
+    #expect(networkSubject(for: item).sub == "~/dev/sketchy/package.json")
+    #expect(networkExposureLabel(for: item) == "Signals")
+    #expect(networkExposureTag(for: item) == "postinstall")
+    #expect(networkRowTime(for: item, now: first.generated) == "postinstall")
 
-    let changed = try decodeOutputWithGuard([
+    let changed = try decodeOutputWithNetwork([
         [
             "id": "code-exposure|/Users/alice/dev/sketchy/package.json|postinstall",
             "kind": "exposure",
@@ -323,5 +324,5 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
             ],
         ],
     ])
-    #expect(guardIgnoreFingerprint(for: item) != guardIgnoreFingerprint(for: changed.guardItems[0]))
+    #expect(networkIgnoreFingerprint(for: item) != networkIgnoreFingerprint(for: changed.networkItems[0]))
 }

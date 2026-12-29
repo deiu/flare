@@ -171,7 +171,7 @@ func mergeArea(saved, check finding.Output, area string) (finding.Output, error)
 	if err := fillThings(&out, list, done, things.IgnoredThings(marked, shown), nc); err != nil {
 		return finding.Output{}, err
 	}
-	if err := mergeGuard(&out, saved.Guard, check, area, failed); err != nil {
+	if err := mergeNetwork(&out, saved.Network, check, area, failed); err != nil {
 		return finding.Output{}, err
 	}
 	out.Texts = things.Texts(reasonCodes(active, marked, list, nc))

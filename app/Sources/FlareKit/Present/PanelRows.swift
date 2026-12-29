@@ -239,8 +239,8 @@ enum PanelList: Equatable {
     case ignored
     /// The Advisories list (`PanelModel.Mode.advisories`).
     case advisories
-    /// The Guard list (`PanelModel.Mode.guardMode`).
-    case guardList
+    /// The Network list (`PanelModel.Mode.network`).
+    case networkList
     /// Nothing: the notice of a bundle with no engine, an engine that needs
     /// an update, and a first scan that does not run have no list to show.
     case none
@@ -269,7 +269,7 @@ func panelList(mode: PanelModel.Mode, screen: Screen, notice: Bool, rows: [Thing
     if mode == .ignored { return .ignored }
     if notice { return .none }
     if mode == .advisories { return .advisories }
-    if mode == .guardMode { return .guardList }
+    if mode == .network { return .networkList }
     switch screen.state {
     case .firstScan: return firstScanRuns(screen) ? .placeholder : .none
     case .needsUpdate: return .none
@@ -316,7 +316,7 @@ func panelHeaderOffer(
     let search: Bool
     switch mode {
     case .advisories: search = advisories
-    case .guardMode: search = false
+    case .network: search = false
     case .updates, .ignored: search = state == .things
     }
     return PanelHeaderOffer(search: search, scan: true, ignored: ignored, advisories: advisories)
@@ -1258,7 +1258,7 @@ extension Presenter {
             return statusBar(
                 offers: offersScanNow(page: reading.page, problems: reading.problems, now: now),
                 scanning: screen.scanning, notice: notice, reduceMotion: reduceMotion)
-        case .update, .checking, .advisory, .guardItem, .guardEmpty, .empty, .notice, .firstScan, .needsUpdate,
+        case .update, .checking, .advisory, .networkItem, .networkEmpty, .empty, .notice, .firstScan, .needsUpdate,
             .allClear, .nothing:
             return PanelActions(left: [], main: nil)
         }
@@ -1543,10 +1543,10 @@ struct PanelSight {
     /// The selected advisory key in the Advisories list, or nil when covered
     /// by a look or when nothing matches.
     let selectedAdvisory: Advisory.ID?
-    /// Grouped Guard items and selection for the dedicated Guard view.
-    let guardSections: [GuardSection]
-    let selectedGuard: GuardItem.ID?
-    /// True when the list column shows the Updates | Guard mode switch under
+    /// Grouped Network items and selection for the dedicated Network view.
+    let networkSections: [NetworkSection]
+    let selectedNetwork: NetworkItem.ID?
+    /// True when the list column shows the Updates | Network mode switch under
     /// the header (only on live results, never over a notice or first scan).
     let showsModeSwitch: Bool
     /// The tab of the list (`panelTab`).
@@ -1613,7 +1613,7 @@ struct PaneSight {
         case .update(let thing), .checking(let thing): row(showing: thing)
         // The status view, Settings and an advisory act on no update row: a
         // press there claims none.
-        case .status, .settings, .advisory, .guardItem, .guardEmpty: nil
+        case .status, .settings, .advisory, .networkItem, .networkEmpty: nil
         default: selection
         }
     }
@@ -1633,11 +1633,11 @@ enum PaneShown {
     /// The selected advisory in the Advisories list: neutral details with no
     /// action prompts.
     case advisory(Advisory)
-    /// The selected Guard item in the dedicated Guard view: flow card and
+    /// The selected Network item in the dedicated Network view: flow card and
     /// trace details kept visually apart from CVE updates.
-    case guardItem(GuardItem)
-    /// Calm empty state shown when the person opens Guard and nothing is flagged.
-    case guardEmpty
+    case networkItem(NetworkItem)
+    /// Calm empty state shown when the person opens Network and nothing is flagged.
+    case networkEmpty
     /// The update of a "Check again" of the pane that still runs while the
     /// tab of the press no longer lists it (it was fixed, left the list, or
     /// moved to another tab): the update as it was shown
@@ -1789,13 +1789,13 @@ extension Presenter {
         let advisorySearch: AdvisorySearchList =
             list == .advisories && searchShows ? advisorySearchList(model.search?.query, advisories: advisories) : .off
         let advisoryRows = allAdvisoryGroups.flatMap { $0.advisories.map(\.key) }
-        let allGuardSections = list == .guardList ? FlareKit.guardSections(guardItems) : []
-        let guardRowIDs = allGuardSections.flatMap { $0.items.map(\.id) }
+        let allNetworkSections = list == .networkList ? FlareKit.networkSections(networkItems) : []
+        let networkRowIDs = allNetworkSections.flatMap { $0.items.map(\.id) }
         let pane: PaneSight
         let pickedAdvisory: Advisory.ID?
-        let pickedGuard: GuardItem.ID?
+        let pickedNetwork: NetworkItem.ID?
         if list == .advisories {
-            pickedGuard = nil
+            pickedNetwork = nil
             switch advisorySearch {
             case .off:
                 pickedAdvisory = model.selectedAdvisory.flatMap { advisoryRows.contains($0) ? $0 : nil }
@@ -1805,14 +1805,14 @@ extension Presenter {
             }
             let shown = advisories.first { $0.key == pickedAdvisory }.map(PaneShown.advisory) ?? .nothing
             pane = PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: shown, preview: nil)
-        } else if list == .guardList {
+        } else if list == .networkList {
             pickedAdvisory = nil
-            pickedGuard = model.selectedGuard.flatMap { guardRowIDs.contains($0) ? $0 : nil } ?? guardRowIDs.first
-            let shown = guardItems.first { $0.id == pickedGuard }.map(PaneShown.guardItem) ?? .guardEmpty
+            pickedNetwork = model.selectedNetwork.flatMap { networkRowIDs.contains($0) ? $0 : nil } ?? networkRowIDs.first
+            let shown = networkItems.first { $0.id == pickedNetwork }.map(PaneShown.networkItem) ?? .networkEmpty
             pane = PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: shown, preview: nil)
         } else {
             pickedAdvisory = nil
-            pickedGuard = nil
+            pickedNetwork = nil
             switch search {
             case .off:
                 let selection = panelSelection(
@@ -1830,13 +1830,13 @@ extension Presenter {
         }
         let keyRows = panelKeyRows(
             list: list, search: search, tab: tab, rows: rows, advisoryRows: advisoryRows,
-            advisorySearch: advisorySearch, guardRows: guardRowIDs)
+            advisorySearch: advisorySearch, networkRows: networkRowIDs)
         var gone: Int?
         switch pane.shown {
         case .gone, .noDockerEntryLeft(_, gone: true): gone = model.gone[tab]?.index
         default: gone = nil
         }
-        // The list under the Ignored, Advisories or Guard list, which a tab key would show.
+        // The list under the Ignored, Advisories or Network list, which a tab key would show.
         let under = panelList(mode: .updates, screen: screen, notice: notice, rows: rows)
         let keys = panelKeyState(
             list: list, under: under, offer: offer, keyRows: keyRows, searchShows: searchShows,
@@ -1857,23 +1857,23 @@ extension Presenter {
         let shownPane =
             look.map { PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: $0, preview: nil) } ?? pane
         let visibleAdvisory = look == nil ? pickedAdvisory : nil
-        let visibleGuard = look == nil ? pickedGuard : nil
+        let visibleNetwork = look == nil ? pickedNetwork : nil
         let stepFrom: String?
         switch list {
         case .advisories: stepFrom = pickedAdvisory
-        case .guardList: stepFrom = pickedGuard
+        case .networkList: stepFrom = pickedNetwork
         default: stepFrom = pane.selection
         }
-        // Keep the Updates | Guard switch visible on Updates, All clear and
-        // Guard so Guard is always one click away even when nothing is flagged.
-        let showsModeSwitch = list == .updates || list == .allClear || list == .guardList
+        // Keep the Updates | Network switch visible on Updates, All clear and
+        // Network so Network is always one click away even when nothing is flagged.
+        let showsModeSwitch = list == .updates || list == .allClear || list == .networkList
         var lookKeys = keys
         lookKeys.statusShows = statusShows
         lookKeys.settingsShows = settingsShows
         return PanelSight(
             list: list, offer: offer, searchShows: searchShows, search: search,
             advisoryGroups: allAdvisoryGroups, advisorySearch: advisorySearch, selectedAdvisory: visibleAdvisory,
-            guardSections: allGuardSections, selectedGuard: visibleGuard, showsModeSwitch: showsModeSwitch,
+            networkSections: allNetworkSections, selectedNetwork: visibleNetwork, showsModeSwitch: showsModeSwitch,
             tab: tab, raisedTab: raised,
             groups: groups, rows: rows, selection: shownPane.selection, stepFrom: stepFrom,
             statusShows: statusShows, settingsShows: settingsShows, pane: shownPane, keyRows: keyRows, gone: gone,

@@ -24,7 +24,6 @@ import (
 	"github.com/deiu/flare/internal/feed"
 	"github.com/deiu/flare/internal/feedsync"
 	"github.com/deiu/flare/internal/finding"
-	"github.com/deiu/flare/internal/guard"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/inventory/appleos"
 	"github.com/deiu/flare/internal/inventory/docker"
@@ -36,6 +35,7 @@ import (
 	"github.com/deiu/flare/internal/inventory/runtimes"
 	"github.com/deiu/flare/internal/lock"
 	"github.com/deiu/flare/internal/match"
+	"github.com/deiu/flare/internal/network"
 	"github.com/deiu/flare/internal/things"
 )
 
@@ -117,8 +117,8 @@ type areaResult struct {
 	// the area could not list (ruling R292). Run adds them to its folders
 	// before the coverage, the things step and the cleanup.
 	unread inventory.Folders
-	// guardItems holds passive Guard leak-surface findings built by the area.
-	guardItems []guard.Item
+	// networkItems holds passive Network leak-surface findings built by the area.
+	networkItems []network.Item
 }
 
 // dockerCoverage says which part of the docker area ran with no error:
@@ -388,7 +388,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		chosen = inventory.ResolveFolders(settings.Folders)
 	}
 	var dockerRaw dockerRaw
-	var guardItems []guard.Item
+	var networkItems []network.Item
 	env := scanEnv{cache: &inputCache{db: db, hits: map[inputKey]bool{}}, folders: folders}
 	kindArea := map[string]string{}
 	var comps []inventory.Component
@@ -426,7 +426,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 		// keeps each folder once.
 		folders = folders.With(res.unread)
 		comps = append(comps, res.Components...)
-		guardItems = append(guardItems, res.guardItems...)
+		networkItems = append(networkItems, res.networkItems...)
 		out.NotChecked = append(out.NotChecked, res.NotChecked...)
 		inputs = append(inputs, res.Inputs...)
 		for _, e := range res.Errors {
@@ -759,7 +759,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err := fillThings(&out, list, done, things.IgnoredThings(marked, shown), out.NotChecked); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
-	if err := fillGuard(&out, dockerRaw, guardItems, o.Home); err != nil {
+	if err := fillNetwork(&out, dockerRaw, networkItems, o.Home); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
 	out.Texts = things.Texts(reasonCodes(active, marked, list, out.NotChecked))
@@ -1254,12 +1254,12 @@ func scanCode(ctx context.Context, o Options, env scanEnv) (areaResult, error) {
 	if err != nil {
 		return areaResult{}, err
 	}
-	codeGuard, err := guard.CodeExposure(ctx, env.folders, o.Home, time.Time{})
+	codeNet, err := network.CodeExposure(ctx, env.folders, o.Home, time.Time{})
 	if err != nil {
 		return areaResult{}, err
 	}
 	partial := notAllRead(env.folders)
-	return areaResult{Components: res.Components, NotChecked: res.NotChecked, Errors: res.Errors, Inputs: res.Inputs, partial: partial, unread: res.Unread, guardItems: codeGuard}, nil
+	return areaResult{Components: res.Components, NotChecked: res.NotChecked, Errors: res.Errors, Inputs: res.Inputs, partial: partial, unread: res.Unread, networkItems: codeNet}, nil
 }
 
 // notAllRead says whether a folder was not read for a reason that is not an

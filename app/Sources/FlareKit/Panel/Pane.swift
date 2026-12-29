@@ -48,9 +48,9 @@ struct Pane: View {
     /// Runs Ignore, Undo and Show again and gives the small note; nil gives
     /// no "Ignore".
     let ignore: IgnoreController?
-    /// Runs local Ignore, Undo and Show again for Guard items; nil hides
-    /// "Ignore" on Guard panes.
-    let guardIgnore: GuardIgnoreController?
+    /// Runs local Ignore, Undo and Show again for Network items; nil hides
+    /// "Ignore" on Network panes.
+    let networkIgnore: NetworkIgnoreController?
     /// Shows another tab, for the way out of an empty tab.
     let choose: (UrgencyTab) -> Void
     /// The notice of a bundle with no engine, which the pane shows in place
@@ -110,12 +110,12 @@ struct Pane: View {
             case .advisory(let advisory):
                 AdvisoryPane(advisory: advisory)
                 note
-            case .guardItem(let item):
-                GuardPane(item: item, now: now, guardIgnore: guardIgnore, agents: agents, pickAgent: pickAgent)
+            case .networkItem(let item):
+                NetworkPane(item: item, now: now, networkIgnore: networkIgnore, agents: agents, pickAgent: pickAgent)
                 note
-            case .guardEmpty:
-                GuardEmptyPane()
-                GuardSmallNoteSlot(guardIgnore: guardIgnore)
+            case .networkEmpty:
+                NetworkEmptyPane()
+                NetworkSmallNoteSlot(networkIgnore: networkIgnore)
                 note
             case .gone(let id):
                 gonePane(id)

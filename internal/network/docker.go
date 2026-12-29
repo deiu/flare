@@ -1,4 +1,4 @@
-package guard
+package network
 
 import (
 	"fmt"
@@ -28,7 +28,7 @@ var sensitiveHomePaths = []struct {
 	{rel: "Library/Keychains", label: "macOS Keychains"},
 }
 
-// DockerExposure builds passive Guard exposure items for running Docker
+// DockerExposure builds passive Network exposure items for running Docker
 // containers that hold sensitive host bind mounts or --privileged mode.
 // Stopped containers are skipped because they cannot leak data while stopped,
 // and standalone --network host is skipped on macOS because it shares only the
