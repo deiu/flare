@@ -24,8 +24,15 @@ struct PanelModeSwitch: View {
                 count: guardCount > 0 ? guardCount : nil, action: chooseGuard)
         }
         .padding(3)
-        .frame(height: 28)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.soft))
+        .frame(height: 30)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Theme.well)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(Theme.line, lineWidth: 1)
+        )
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
         .accessibilityElement(children: .contain)
@@ -44,21 +51,25 @@ struct PanelModeSwitch: View {
                         .accessibilityHidden(true)
                 }
                 Text(title)
-                    .font(Theme.font(.caption, .medium))
-                    .foregroundStyle(selected ? Theme.t1 : Theme.t2)
+                    .font(Theme.font(.caption, selected ? .semibold : .medium))
+                    .foregroundStyle(selected ? Theme.t1 : Theme.t3)
                 if let count {
                     Text("\(count)")
-                        .font(Theme.font(.tiny, .medium))
+                        .font(Theme.font(.tiny, .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(selected ? Theme.t2 : Theme.t3)
+                        .foregroundStyle(selected ? Theme.t1 : Theme.t3)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(selected ? Theme.ink2 : .clear)
-                    .shadow(color: selected ? Theme.segShadow : .clear, radius: 2, y: 1)
-            )
+            .background {
+                if selected {
+                    RaisedSegment(radius: 6)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(Theme.line2, lineWidth: 1)
+                        )
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -268,7 +279,7 @@ private struct GuardRow: View {
                             Text(timeLabel)
                                 .font(Theme.font(.tiny))
                                 .monospacedDigit()
-                                .foregroundStyle(Theme.t3)
+                                .foregroundStyle(selected ? Theme.t2 : Theme.t3)
                                 .fixedSize()
                         }
                     }
@@ -293,12 +304,11 @@ private struct GuardRow: View {
             .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(selected ? Theme.ink2 : hovered ? Theme.hover : .clear)
-                    .shadow(color: selected ? Theme.segShadow : .clear, radius: 2, y: 1)
+                    .fill(selected ? Theme.accentTint : hovered ? Theme.ink2 : Theme.ink1)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(selected ? Theme.line2 : .clear, lineWidth: 1)
+                    .strokeBorder(selected ? Theme.accentLine : Theme.line, lineWidth: 1)
             )
             .contentShape(Rectangle())
         }

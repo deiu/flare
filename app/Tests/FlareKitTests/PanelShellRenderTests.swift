@@ -153,7 +153,7 @@ func sliceOutput(extra: Int = 0) throws -> ScanOutput {
 
 /// edgeHeight is a height of the slice, in points, where the list column and
 /// the pane show only their grounds near the edge of the list.
-private let edgeHeight: CGFloat = 400
+private let edgeHeight: CGFloat = 460
 
 /// listEdge gives the x, in points, of the one point between 280 and 340
 /// whose color differs from both its neighbors at height `y`: the edge line

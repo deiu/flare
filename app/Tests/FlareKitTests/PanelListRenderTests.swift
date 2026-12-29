@@ -791,9 +791,10 @@ func theGlowShowsWithNoUrgentUpdate(scheme: ColorScheme) async throws {
     }
     // Points of plain ground in both states: left of the mark, and at the
     // bottom of the header, halfway to the end of the light; in all clear
-    // the column under the header is empty, so the light shows there too.
+    // the column under the Updates | Guard switch is empty, so the light
+    // shows there too.
     let header = [CGPoint(x: 6, y: 24), CGPoint(x: 100, y: 45)]
-    let below = [CGPoint(x: 40, y: 70), CGPoint(x: 26, y: 100)]
+    let below = [CGPoint(x: 40, y: 96), CGPoint(x: 8, y: 100)]
     for ((presenter, now), points) in [(low, header), (clear, header + below)] {
         #expect(!panelTabLit(.urgent, tabs: presenter.screen.tabs))
         let picture = try await HostedPanel(panel(presenter, now: now), scheme: scheme).image()
