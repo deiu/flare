@@ -402,5 +402,24 @@
       "The \"...\" menu now has a \"Check for updates\" item right after Settings.",
       "Flare now checks for updates right when it starts, while automatic checks are on."
     ]
+  },
+  {
+    "version": "0.8.0",
+    "build": 1195,
+    "commit": "v0.7.1-7-g6cb13212",
+    "date": "2026-12-29T12:56:19.795587Z",
+    "length": 18390816,
+    "sha256": "a7a0f8af5555a3dbe43b10c7793ff50072802d33d9fd2fb9b4625b1f0f9ba541",
+    "ed_signature": "NoaPkXizN3I3CRDoHsCwQNWyh57GVcplFm1L9GlDbAbAlo/IEIYiamLJeovZh2xjlwViG+Nuo4SFLEy65CNqCA==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "Flaws with no upgrade to run (unverified, or confirmed with no upgrade target yet) now appear in their own searchable Advisories view instead of in the urgency tabs, fix plans or reminders.",
+      "Advisories group by app, repo, Docker entry or Homebrew formula, list each flaw with its reason, and link from related updates.",
+      "The MCP server now exposes advisory items through flare_advisories, counts them in flare_status, and links them from updates with advisory_count."
+    ]
   }
 ]

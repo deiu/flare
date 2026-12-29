@@ -1,0 +1,3 @@
+Flaws with no upgrade to run (unverified, or confirmed with no upgrade target yet) now appear in their own searchable Advisories view instead of in the urgency tabs, fix plans or reminders.
+Advisories group by app, repo, Docker entry or Homebrew formula, list each flaw with its reason, and link from related updates.
+The MCP server now exposes advisory items through flare_advisories, counts them in flare_status, and links them from updates with advisory_count.
