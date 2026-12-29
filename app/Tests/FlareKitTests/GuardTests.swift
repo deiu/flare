@@ -172,9 +172,114 @@ private func decodeOutputWithGuard(_ guardItems: [[String: Any]]?) throws -> Sca
             "details": [
                 ["label": "SSH keys", "value": "~/.ssh -> /root/.ssh (ro)", "tone": "warn"],
             ],
+            "steps": [
+                "Recreate the container without mounting sensitive host folders.",
+            ],
         ],
     ])
     let prompt = guardPrompt(for: output.guardItems[0])
     #expect(prompt.contains("container · dev-toolbox"))
     #expect(prompt.contains("~/.ssh -> /root/.ssh (ro)"))
+    #expect(prompt.contains("Recreate the container without mounting sensitive host folders."))
+}
+
+@MainActor
+@Test func guardIgnoreHidesMatchingFingerprintPersistsRestoresAndResurfacesOnNewMount() throws {
+    let store = DictStore()
+    let base = try decodeOutputWithGuard([
+        [
+            "id": "docker-exposure|dev-toolbox",
+            "kind": "exposure",
+            "area": "docker",
+            "verdict": "passive",
+            "target": "~/.ssh",
+            "origin": "container · dev-toolbox",
+            "badge": "Advisory",
+            "summary": "Running container can read SSH keys.",
+            "details": [
+                ["label": "SSH keys", "value": "~/.ssh -> /root/.ssh (ro)", "tone": "warn"],
+                ["label": "Image", "value": "local/dev-toolbox:v1"],
+            ],
+        ],
+    ])
+    let controller = GuardIgnoreController(store: store, sleep: { _ in try await Task.sleep(for: .seconds(60)) })
+    let presenter = Presenter()
+    let now = base.generated.addingTimeInterval(60)
+    presenter.apply(.output(base), now: now)
+
+    controller.ignore(base.guardItems[0])
+    presenter.setGuardIgnores(controller.entries)
+    #expect(presenter.guardItems.isEmpty)
+    #expect(presenter.ignoredGuardItems.count == 1)
+    #expect(controller.note?.undo == "docker-exposure|dev-toolbox")
+
+    // Reloading from ChoiceStore keeps the item hidden across relaunch.
+    let reloaded = GuardIgnoreController(store: store, sleep: { _ in })
+    #expect(reloaded.entries.count == 1)
+
+    // Adding a new sensitive mount changes the fingerprint so the container resurfaces.
+    let expanded = try decodeOutputWithGuard([
+        [
+            "id": "docker-exposure|dev-toolbox",
+            "kind": "exposure",
+            "area": "docker",
+            "verdict": "passive",
+            "target": "~/.ssh, /var/run/docker.sock",
+            "origin": "container · dev-toolbox",
+            "badge": "Advisory",
+            "summary": "Running container can read sensitive host files.",
+            "details": [
+                ["label": "SSH keys", "value": "~/.ssh -> /root/.ssh (ro)", "tone": "warn"],
+                ["label": "Docker socket", "value": "/var/run/docker.sock -> /var/run/docker.sock (rw)", "tone": "warn"],
+            ],
+        ],
+    ])
+    presenter.apply(.output(expanded), now: now)
+    #expect(presenter.guardItems.count == 1)
+
+    // Undo / Show again clears the ignore rule.
+    controller.undo("docker-exposure|dev-toolbox")
+    presenter.setGuardIgnores(controller.entries)
+    #expect(presenter.ignoredGuardItems.isEmpty)
+    #expect(controller.note == nil)
+}
+
+@Test func agentGuardPressBuildsDeeplinksForClaudeCodexAndCursor() throws {
+    let output = try decodeOutputWithGuard([
+        [
+            "id": "docker-exposure|dev-toolbox",
+            "kind": "exposure",
+            "area": "docker",
+            "verdict": "passive",
+            "target": "~/.ssh",
+            "origin": "container · dev-toolbox",
+            "badge": "Advisory",
+            "summary": "Running container can read SSH keys.",
+        ],
+    ])
+    let item = output.guardItems[0]
+    let claude = AgentApp(kind: .claudeDesktop, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
+    let cursor = AgentApp(kind: .cursor, name: "Cursor", url: URL(fileURLWithPath: "/Applications/Cursor.app"))
+    final class FakeFolders: FolderMaking, @unchecked Sendable {
+        var created: [String] = []
+        func makeFolder(_ path: String) throws { created.append(path) }
+    }
+    let folders = FakeFolders()
+
+    let claudePress = agentGuardPress(for: item, agent: claude, home: "/Users/alice", folders: folders)
+    guard case .openLink(let claudeURL, _, _) = claudePress else {
+        Issue.record("expected Claude deeplink, got \(claudePress)")
+        return
+    }
+    #expect(claudeURL.scheme == "claude")
+    #expect(folders.created.count == 1)
+
+    let cursorPress = agentGuardPress(for: item, agent: cursor, home: "/Users/alice", folders: folders)
+    guard case .openLink(let cursorURL, _, _) = cursorPress else {
+        Issue.record("expected Cursor deeplink, got \(cursorPress)")
+        return
+    }
+    #expect(cursorURL.scheme == "cursor")
+    // Cursor takes prompt only and never creates an agent folder on disk.
+    #expect(folders.created.count == 1)
 }

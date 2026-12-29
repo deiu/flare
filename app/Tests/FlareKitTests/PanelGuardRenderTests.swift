@@ -27,13 +27,22 @@ private func renderGuardOutput(guardItems: [[String: Any]]) throws -> ScanOutput
 }
 
 @MainActor
-private func makeGuardPanel(_ output: ScanOutput, model: PanelModel) -> PanelView {
+private func makeGuardPanel(
+    _ output: ScanOutput, model: PanelModel, guardIgnore: GuardIgnoreController? = nil
+) -> PanelView {
     let presenter = Presenter()
     let now = output.generated.addingTimeInterval(240)
     presenter.apply(.output(output), now: now)
+    if let guardIgnore {
+        presenter.setGuardIgnores(guardIgnore.entries)
+    }
     settlePanel(model, presenter: presenter)
+    let claude = AgentApp(kind: .claudeDesktop, name: "Claude", url: URL(fileURLWithPath: "/Applications/Claude.app"))
+    let cursor = AgentApp(kind: .cursor, name: "Cursor", url: URL(fileURLWithPath: "/Applications/Cursor.app"))
     var view = PanelView(
-        presenter: presenter, model: model, now: now, scanNow: {}, noCodeFolders: false, codeFolders: 2)
+        presenter: presenter, model: model, now: now, scanNow: {},
+        agentChooser: testAgentChooser([claude, cursor]),
+        guardIgnore: guardIgnore, noCodeFolders: false, codeFolders: 2)
     view.exists = { _ in true }
     return view
 }
@@ -81,33 +90,18 @@ private func makeGuardPanel(_ output: ScanOutput, model: PanelModel) -> PanelVie
                 ["label": "Docker socket", "value": "/var/run/docker.sock -> /var/run/docker.sock (rw)", "tone": "warn"],
                 ["label": "Image", "value": "local/dev-toolbox:latest"],
             ],
-        ],
-        [
-            "id": "docker-exposure|spannercg-omni",
-            "kind": "exposure",
-            "area": "docker",
-            "verdict": "passive",
-            "target": "host network",
-            "target_sub": "Host network",
-            "origin": "container · spannercg-omni",
-            "origin_sub": "spannercg-omni:local",
-            "flow_label": "granted to",
-            "flow_meta": "runtime",
-            "badge": "Advisory",
-            "summary": "No outbound leak has been observed. Running container spannercg-omni can use the host network stack if compromised.",
-            "seen_at": "2026-12-29T14:00:00Z",
-            "details": [
-                ["label": "Host network", "value": "Shares the Docker VM network stack directly", "tone": "warn"],
-                ["label": "Image", "value": "spannercg-omni:local"],
+            "steps": [
+                "Remove the docker.sock bind mount from your container config, or put a read-only Docker socket proxy in front of it.",
+                "Recreate the container without mounting sensitive host folders. If it needs one credential, pass a scoped token or mount only that file read-only.",
             ],
         ],
     ])
+    let guardIgnore = GuardIgnoreController(
+        store: DictStore(), sleep: { _ in try await Task.sleep(for: .seconds(60)) })
     let model = PanelModel()
-    let view = makeGuardPanel(output, model: model)
+    let view = makeGuardPanel(output, model: model, guardIgnore: guardIgnore)
     model.showGuard(selecting: "docker-exposure|dev-toolbox")
     try await renderPanel(view, name: "guard-docker-exposure")
-    model.showGuard(selecting: "docker-exposure|spannercg-omni")
-    try await renderPanel(view, name: "guard-docker-host-network")
     model.showGuard(selecting: "guard-event|1")
     try await renderPanel(view, name: "guard-runtime-event")
 }

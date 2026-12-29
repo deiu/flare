@@ -9,7 +9,21 @@ import SwiftUI
 struct GuardPane: View {
     let item: GuardItem
     let now: Date
+    let guardIgnore: GuardIgnoreController?
+    let agents: [AgentApp]
+    let pickAgent: (AgentApp) -> Void
     private var copied = CopiedFlag(for: .seconds(2))
+
+    init(
+        item: GuardItem, now: Date, guardIgnore: GuardIgnoreController? = nil,
+        agents: [AgentApp] = [], pickAgent: @escaping (AgentApp) -> Void = { _ in }
+    ) {
+        self.item = item
+        self.now = now
+        self.guardIgnore = guardIgnore
+        self.agents = agents
+        self.pickAgent = pickAgent
+    }
 
     var body: some View {
         let tone = guardTone(of: item)
@@ -28,6 +42,9 @@ struct GuardPane: View {
                     if !item.details.isEmpty {
                         traceSection
                     }
+                    if !item.steps.isEmpty {
+                        stepsSection
+                    }
                     if !item.snippet.isEmpty {
                         snippetSection
                     }
@@ -40,6 +57,7 @@ struct GuardPane: View {
             .scrollEdgeFade()
             .id(item.id)
 
+            GuardSmallNoteSlot(guardIgnore: guardIgnore)
             actionBar
         }
     }
@@ -292,6 +310,30 @@ struct GuardPane: View {
         }
     }
 
+    private var stepsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeading(words: GuardCopy.howToFix)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(item.steps.enumerated()), id: \.offset) { index, step in
+                    HStack(alignment: .top, spacing: 8) {
+                        Text("\(index + 1).")
+                            .font(Theme.font(.caption, .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.t3)
+                            .frame(width: 16, alignment: .trailing)
+                            .padding(.top, 1)
+                        Text(step)
+                            .font(Theme.font(.small))
+                            .foregroundStyle(Theme.t1)
+                            .lineBox(.small)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+        }
+    }
+
     private var snippetSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeading(words: "Matched line")
@@ -314,21 +356,61 @@ struct GuardPane: View {
 
     private var actionBar: some View {
         HStack(spacing: 8) {
-            Spacer(minLength: 0)
-            Button {
-                Opener.copy(guardPrompt(for: item))
-                copied.show()
-            } label: {
-                CopyLabel(words: GuardCopy.copyPrompt, symbol: "sparkles", isOn: copied.isOn)
-                    .font(Theme.font(.small, .semibold))
-                    .foregroundStyle(Theme.onAccent)
-                    .padding(.horizontal, 13)
-                    .frame(height: 30)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.accent))
-                    .contentShape(Rectangle())
+            if let guardIgnore {
+                GuardIgnoreButton {
+                    guardIgnore.ignore(item)
+                }
             }
-            .buttonStyle(.plain)
-            .help("Copy details for your agent")
+            Spacer(minLength: 0)
+            if let leading = agents.first {
+                let others = Array(agents.dropFirst())
+                let title = "Open in \(leading.name)"
+                HStack(spacing: 0) {
+                    PrimaryButton(
+                        words: title, symbol: "sparkles", copied: copied.isOn, key: false, trailing: .split
+                    ) {
+                        openInAgent(leading)
+                    }
+                    .help("Open this Guard finding in \(leading.name)")
+                    .accessibilityLabel(copied.isOn ? CopyLabel.copied : title)
+                    Menu {
+                        ForEach(others) { other in
+                            Button("Open in \(other.name)") {
+                                pickAgent(other)
+                                openInAgent(other)
+                            }
+                        }
+                        if !others.isEmpty { Divider() }
+                        Button(GuardCopy.copyPrompt) { copyPrompt() }
+                    } label: {
+                        Image(systemName: "chevron.up")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Theme.onAccent)
+                            .frame(width: 26, height: 30)
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .background(
+                        UnevenRoundedRectangle(
+                            cornerRadii: RectangleCornerRadii(bottomTrailing: 8, topTrailing: 8), style: .continuous
+                        )
+                        .fill(Theme.accent)
+                    )
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(Theme.onAccent.opacity(0.22)).frame(width: 1)
+                    }
+                    .help(others.isEmpty ? "Copy a prompt for your agent" : "Open in another agent, or copy the prompt")
+                    .accessibilityLabel(others.isEmpty ? "More: Copy prompt" : "More: other agents or copy prompt")
+                }
+            } else {
+                PrimaryButton(words: GuardCopy.copyPrompt, symbol: "sparkles", copied: copied.isOn) {
+                    copyPrompt()
+                }
+                .help("Copy details for your agent")
+            }
         }
         .padding(.horizontal, 14)
         .frame(height: ActionBar.height)
@@ -336,6 +418,20 @@ struct GuardPane: View {
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.line).frame(height: 1)
         }
+    }
+
+    private func openInAgent(_ agent: AgentApp) {
+        let press = agentGuardPress(for: item, agent: agent)
+        Task {
+            let didCopy = await Opener.performAgent(
+                press, with: agent, on: WorkspacePlaces(), copy: Opener.copy)
+            if didCopy { copied.show() }
+        }
+    }
+
+    private func copyPrompt() {
+        Opener.copy(guardPrompt(for: item))
+        copied.show()
     }
 
     private func toneForeground(_ tone: GuardTone) -> Color {
@@ -379,6 +475,57 @@ struct GuardPane: View {
         case "stop": Theme.attack
         case "warn": Theme.aging
         default: Theme.t4
+        }
+    }
+}
+
+/// GuardIgnoreButton is the quiet secondary "Ignore" button at the left of the
+/// Guard action bar, matching the quiet tone of Ignore on CVE update panes.
+private struct GuardIgnoreButton: View {
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(GuardCopy.ignore)
+                .font(Theme.font(.small, .medium))
+                .foregroundStyle(hovered ? Theme.t1 : Theme.t2)
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(hovered ? Theme.soft : .clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help("Hide this Guard item until its exposure changes")
+    }
+}
+
+/// GuardSmallNoteSlot shows the timed Undo note for a Guard ignore above the
+/// action bar (or at the bottom of the empty pane when ignoring cleared Guard).
+struct GuardSmallNoteSlot: View {
+    let guardIgnore: GuardIgnoreController?
+
+    var body: some View {
+        if let guardIgnore {
+            Reader(guardIgnore: guardIgnore)
+        }
+    }
+
+    private struct Reader: View {
+        @ObservedObject var guardIgnore: GuardIgnoreController
+
+        var body: some View {
+            if let note = guardIgnore.note {
+                SmallNote(look: smallNote(note)) { id in
+                    guardIgnore.undo(id)
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 8)
+            }
         }
     }
 }

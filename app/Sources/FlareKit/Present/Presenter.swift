@@ -139,6 +139,9 @@ public enum IconState: Sendable, Equatable {
     /// The calendar of the local day that the progress line counts ignores
     /// in (ruling R548).
     private let calendar: Calendar
+    /// Guard items ignored locally by the person, keyed by ID + exposure
+    /// fingerprint so a new sensitive mount resurfaces automatically.
+    private var guardIgnores: [IgnoredGuardItem] = []
 
     // The feed is old after 3 days: the pipeline publishes daily, so a feed
     // this old means that the sync is stuck or that the publisher has not
@@ -204,14 +207,25 @@ public enum IconState: Sendable, Equatable {
         advisoryGroups(advisories).flatMap { $0.advisories.map(\.key) }
     }
 
-    /// guardItems are the outgoing network events and passive leak-surface
-    /// findings of the last accepted output, or empty before a readable output.
+    /// guardItems are the active outgoing network events and passive
+    /// leak-surface findings of the last accepted output, excluding items the
+    /// person ignored whose exposure fingerprint has not changed.
     var guardItems: [GuardItem] {
         guard screen.state != .needsUpdate else { return [] }
-        return output?.guardItems ?? []
+        let all = output?.guardItems ?? []
+        if guardIgnores.isEmpty { return all }
+        let byID = Dictionary(guardIgnores.map { ($0.id, $0.fingerprint) }, uniquingKeysWith: { first, _ in first })
+        return all.filter { item in
+            guard let ignoredFP = byID[item.id] else { return true }
+            return guardIgnoreFingerprint(for: item) != ignoredFP
+        }
     }
 
-    /// guardCount is the number of rows shown in the Guard view.
+    /// ignoredGuardItems are the Guard items the person chose to ignore so the
+    /// Guard list can offer "Show again" even when all active items are clear.
+    var ignoredGuardItems: [IgnoredGuardItem] { guardIgnores }
+
+    /// guardCount is the number of active rows shown in the Guard view.
     var guardCount: Int { guardItems.count }
 
     /// guardHasAlert is true when Guard holds a blocked or urgent event.
@@ -219,6 +233,13 @@ public enum IconState: Sendable, Equatable {
 
     /// guardKeys are the Guard IDs in the section order that GuardList draws.
     var guardKeys: [GuardItem.ID] { FlareKit.guardKeys(guardItems) }
+
+    /// setGuardIgnores updates the ignored Guard entries and refreshes the view.
+    public func setGuardIgnores(_ entries: [IgnoredGuardItem]) {
+        guard entries != guardIgnores else { return }
+        objectWillChange.send()
+        guardIgnores = entries
+    }
 
     /// pendingIgnores gives the pending entries to the lists of ignored
     /// things, which draw the ones that no scan has applied yet (R552).

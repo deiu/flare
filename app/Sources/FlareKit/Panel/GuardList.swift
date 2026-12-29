@@ -69,78 +69,172 @@ struct PanelModeSwitch: View {
 
 /// GuardList draws the grouped Guard flow rows (runtime events first, then
 /// passive leak-surface checks) and scrolls the selected item into sight.
+/// Ignored Guard items sit in a quiet collapsible drawer at the bottom so they
+/// can always be restored without cluttering the Updates menu.
 struct GuardList: View {
     let sections: [GuardSection]
     let selected: GuardItem.ID?
     let now: Date
+    let ignored: [IgnoredGuardItem]
     let select: (GuardItem.ID) -> Void
+    let showAgain: (GuardItem.ID) -> Void
+    @State private var showingIgnored = false
+
+    init(
+        sections: [GuardSection], selected: GuardItem.ID?, now: Date,
+        ignored: [IgnoredGuardItem] = [], select: @escaping (GuardItem.ID) -> Void,
+        showAgain: @escaping (GuardItem.ID) -> Void = { _ in }
+    ) {
+        self.sections = sections
+        self.selected = selected
+        self.now = now
+        self.ignored = ignored
+        self.select = select
+        self.showAgain = showAgain
+    }
 
     var body: some View {
-        if sections.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(GuardCopy.emptyTitle)
-                    .font(Theme.font(.body, .medium))
-                    .foregroundStyle(Theme.t1)
-                Text("Nothing flagged. Clean runs stay quiet.")
-                    .font(Theme.font(.caption))
-                    .foregroundStyle(Theme.t2)
-                    .lineBox(.caption)
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        } else {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
-                            if index > 0 {
-                                Rectangle()
-                                    .fill(Theme.line)
-                                    .frame(height: 1)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 6)
-                            }
-                            HStack(spacing: 6) {
-                                Text(section.title)
-                                    .font(Theme.font(.tiny, .semibold))
-                                    .foregroundStyle(section.urgent ? Theme.attack : Theme.t3)
-                                Spacer(minLength: 0)
-                                Text("\(section.items.count)")
-                                    .font(Theme.font(.tiny, .medium))
-                                    .monospacedDigit()
-                                    .foregroundStyle(section.urgent ? Theme.attack : Theme.t3)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.top, index == 0 ? 4 : 2)
-                            .padding(.bottom, 3)
-
-                            ForEach(section.items) { item in
-                                GuardRow(item: item, selected: selected == item.id, now: now) {
-                                    select(item.id)
+        VStack(spacing: 0) {
+            if sections.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(GuardCopy.emptyTitle)
+                        .font(Theme.font(.body, .medium))
+                        .foregroundStyle(Theme.t1)
+                    Text("Nothing flagged. Clean runs stay quiet.")
+                        .font(Theme.font(.caption))
+                        .foregroundStyle(Theme.t2)
+                        .lineBox(.caption)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 3) {
+                            ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                                if index > 0 {
+                                    Rectangle()
+                                        .fill(Theme.line)
+                                        .frame(height: 1)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 6)
                                 }
-                                .id(item.id)
+                                HStack(spacing: 6) {
+                                    Text(section.title)
+                                        .font(Theme.font(.tiny, .semibold))
+                                        .foregroundStyle(section.urgent ? Theme.attack : Theme.t3)
+                                    Spacer(minLength: 0)
+                                    Text("\(section.items.count)")
+                                        .font(Theme.font(.tiny, .medium))
+                                        .monospacedDigit()
+                                        .foregroundStyle(section.urgent ? Theme.attack : Theme.t3)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.top, index == 0 ? 4 : 2)
+                                .padding(.bottom, 3)
+
+                                ForEach(section.items) { item in
+                                    GuardRow(item: item, selected: selected == item.id, now: now) {
+                                        select(item.id)
+                                    }
+                                    .id(item.id)
+                                }
                             }
                         }
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 12)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 12)
-                }
-                .scrollIndicators(.automatic)
-                .scrollEdgeFade()
-                .onFirstAppear {
-                    if let selected { proxy.scrollTo(selected) }
-                }
-                .onChange(of: selected) { old, id in
-                    guard let id else { return }
-                    if selectionScrollAnimates(from: old) {
-                        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
-                    } else {
-                        proxy.scrollTo(id)
+                    .scrollIndicators(.automatic)
+                    .scrollEdgeFade()
+                    .onFirstAppear {
+                        if let selected { proxy.scrollTo(selected) }
+                    }
+                    .onChange(of: selected) { old, id in
+                        guard let id else { return }
+                        if selectionScrollAnimates(from: old) {
+                            withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+                        } else {
+                            proxy.scrollTo(id)
+                        }
                     }
                 }
+                .frame(maxHeight: .infinity)
             }
-            .frame(maxHeight: .infinity)
+
+            if !ignored.isEmpty {
+                ignoredDrawer
+            }
+        }
+        .onChange(of: ignored.isEmpty) { _, empty in
+            if empty { showingIgnored = false }
+        }
+    }
+
+    private var ignoredDrawer: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Rectangle()
+                .fill(Theme.line)
+                .frame(height: 1)
+            Button {
+                showingIgnored.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "eye.slash")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.t3)
+                    Text("\(ignored.count) ignored")
+                        .font(Theme.font(.caption, .medium))
+                        .foregroundStyle(Theme.t2)
+                    Spacer(minLength: 0)
+                    Image(systemName: showingIgnored ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.t3)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showingIgnored {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(ignored) { entry in
+                        HStack(alignment: .center, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(entry.title)
+                                    .font(Theme.mono(.tiny))
+                                    .fontWeight(.medium)
+                                    .foregroundStyle(Theme.t2)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                Text(entry.target)
+                                    .font(Theme.font(.tiny))
+                                    .foregroundStyle(Theme.t3)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                            Spacer(minLength: 4)
+                            Button {
+                                showAgain(entry.id)
+                            } label: {
+                                Text(GuardCopy.showAgain)
+                                    .font(Theme.font(.tiny, .semibold))
+                                    .foregroundStyle(Theme.accent)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .fill(Theme.accentTint)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 14)
+                    }
+                }
+                .padding(.bottom, 10)
+            }
         }
     }
 }

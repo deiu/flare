@@ -62,6 +62,7 @@ type Item struct {
 	Summary   string     `json:"summary"`
 	SeenAt    *time.Time `json:"seen_at,omitempty"`
 	Details   []Detail   `json:"details,omitempty"`
+	Steps     []string   `json:"steps,omitempty"`
 	Snippet   string     `json:"snippet,omitempty"`
 	Host      string     `json:"host,omitempty"`
 	BytesSent int64      `json:"bytes_sent,omitempty"`

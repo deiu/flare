@@ -326,7 +326,7 @@ private struct GhostButton: View {
 /// and, unless it is the left part of a split button, the sign of Return.
 /// With `copied` its words say "Copied" for the time of the flag, in the
 /// same width (`CopyLabel`).
-private struct PrimaryButton: View {
+struct PrimaryButton: View {
     enum Trailing { case rounded, split }
 
     let words: String
