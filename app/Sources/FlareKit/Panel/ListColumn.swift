@@ -31,6 +31,7 @@ struct ListColumn<Footer: View>: View {
     let held: HeldCard?
     let checks: CheckController?
     let ignore: IgnoreController?
+    let guardIgnore: GuardIgnoreController?
     /// True when the list ends with the row "Flare checks no code yet."
     /// (`showsNoCodeRow`, which the app reads).
     let noCodeFolders: Bool
@@ -144,7 +145,9 @@ struct ListColumn<Footer: View>: View {
             case .guardList:
                 GuardList(
                     sections: sight.guardSections, selected: sight.selectedGuard, now: now,
-                    select: { model.selectGuard($0) })
+                    ignored: presenter.ignoredGuardItems,
+                    select: { model.selectGuard($0) },
+                    showAgain: { guardIgnore?.showAgain($0) })
             }
             footer
         }

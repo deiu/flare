@@ -13,6 +13,9 @@ enum GuardCopy {
     static let emptyTitle = "Guard is quiet"
     static let emptyBody =
         "No unexpected network activity or sensitive Docker mounts were found. Clean runs stay invisible here."
+    static let howToFix = "How to fix"
+    static let ignore = "Ignore"
+    static let showAgain = "Show again"
     static let copyPrompt = "Copy prompt"
 }
 
@@ -184,10 +187,53 @@ func guardPrompt(for item: GuardItem) -> String {
             lines.append("- \(d.label): \(d.value)")
         }
     }
+    if !item.steps.isEmpty {
+        lines.append("")
+        lines.append("Suggested steps:")
+        for step in item.steps {
+            lines.append("- \(step)")
+        }
+    }
     if !item.snippet.isEmpty {
         lines.append("")
         lines.append("Snippet:")
         lines.append(item.snippet)
     }
     return lines.joined(separator: "\n")
+}
+
+/// agentGuardPress builds the deeplink or copy fallback for "Open in <Agent>"
+/// on a Guard pane, matching the Updates action bar rules: folder-taking agents
+/// (Claude Desktop, Codex) use Flare's agent folder, while Grok Build and
+/// Cursor take the prompt directly and touch no disk.
+func agentGuardPress(
+    for item: GuardItem, agent: AgentApp, home: String = NSHomeDirectory(),
+    folders: some FolderMaking = DiskFolders()
+) -> AgentPress {
+    let prompt = guardPrompt(for: item)
+    let folder = claudeAgentFolder(home: home)
+    if agent.kind.takesFolderInLink {
+        do {
+            try folders.makeFolder(folder)
+        } catch {
+            return .copy(prompt)
+        }
+    }
+    switch agent.kind {
+    case .claudeDesktop:
+        if let link = ClaudeLink.code(prompt: prompt, folder: folder) {
+            return .openLink(link, fallbackFolder: folder, copyFallback: prompt)
+        }
+        return .copy(prompt)
+    case .codex:
+        if let link = CodexLink.newThread(prompt: prompt, folder: folder) {
+            return .openLink(link, fallbackFolder: nil, copyFallback: prompt)
+        }
+        return .copy(prompt)
+    case .grokBuild, .cursor:
+        if let link = CursorPromptLink.prompt(prompt) {
+            return .openLink(link, fallbackFolder: nil, copyFallback: prompt)
+        }
+        return .copy(prompt)
+    }
 }

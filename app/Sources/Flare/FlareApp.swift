@@ -107,6 +107,7 @@ struct PopoverContent: View {
                             appearanceChanged: { AppearanceSetting.apply($0, to: NSApp) },
                             update: model.update),
                         ignore: model.ignore,
+                        guardIgnore: model.guardIgnore,
                         checks: model.check,
                         // Docker.app is found by its fixed bundle ID,
                         // each time the panel shows (R761).
@@ -399,6 +400,8 @@ final class AppModel: ObservableObject {
     /// Ignore and Undo of the panel's action bar and note; nil
     /// when the engine is missing, because then no mark can be written.
     let ignore: IgnoreController?
+    /// Local Ignore, Undo and Show again for Guard items.
+    let guardIgnore: GuardIgnoreController
     /// The sentence that the panel shows in place of the lists when no
     /// scan can run; nil when the engine is in the bundle.
     let notice: String?
@@ -507,6 +510,14 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 _ = AppDelegate.menuBar.show()
             }
+        }
+        let guardIgnore = GuardIgnoreController(
+            store: DefaultsChoiceStore(), now: Date.init,
+            sleep: { try await ContinuousClock().sleep(for: $0) })
+        self.guardIgnore = guardIgnore
+        presenter.setGuardIgnores(guardIgnore.entries)
+        guardIgnoreChanges = guardIgnore.$entries.dropFirst().sink { [presenter] entries in
+            presenter.setGuardIgnores(entries)
         }
         // scripts/build-app.sh puts the engine next to the app binary in
         // Contents/MacOS. A `swift run` build has no bundle and no engine.
@@ -854,6 +865,7 @@ final class AppModel: ObservableObject {
 
     private var presenterChanges: AnyCancellable?
     private var ignoreChanges: AnyCancellable?
+    private var guardIgnoreChanges: AnyCancellable?
     /// The subscription that keeps the menu bar icon with the presenter's
     /// icon state, kept for the life of the app.
     private var iconChanges: AnyCancellable?

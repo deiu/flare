@@ -75,13 +75,21 @@ func TestDockerExposureFlagsSensitiveHostAccessAndSkipsNormalMounts(t *testing.T
 			wantMeta:   "rw",
 		},
 		{
-			name: "privileged container with host network is flagged even without mounts",
+			name: "standalone host network container on macOS is skipped",
+			containers: []docker.Container{{
+				Name: "spannercg-omni", State: "running", ImageRef: "spannercg-omni:local",
+				NetworkMode: "host",
+			}},
+			wantCount: 0,
+		},
+		{
+			name: "privileged container with host network is flagged with steps and secondary host-network detail",
 			containers: []docker.Container{{
 				Name: "net-debug", State: "running", ImageRef: "nicolaka/netshoot:latest",
 				Privileged: true, NetworkMode: "host",
 			}},
 			wantCount:  1,
-			wantTarget: "--privileged, host network",
+			wantTarget: "--privileged",
 			wantMeta:   "runtime",
 		},
 	}
@@ -107,6 +115,9 @@ func TestDockerExposureFlagsSensitiveHostAccessAndSkipsNormalMounts(t *testing.T
 			}
 			if item.SeenAt == nil || !item.SeenAt.Equal(at) {
 				t.Errorf("SeenAt = %v, want %v", item.SeenAt, at)
+			}
+			if len(item.Steps) == 0 {
+				t.Errorf("Steps is empty, want concrete remediation guidance")
 			}
 		})
 	}

@@ -29,9 +29,10 @@ var sensitiveHomePaths = []struct {
 }
 
 // DockerExposure builds passive Guard exposure items for running Docker
-// containers that hold sensitive host bind mounts, --privileged mode, or host
-// networking. Stopped containers are skipped because they cannot leak data
-// while stopped.
+// containers that hold sensitive host bind mounts or --privileged mode.
+// Stopped containers are skipped because they cannot leak data while stopped,
+// and standalone --network host is skipped on macOS because it shares only the
+// Docker VM network namespace and is common for local dev tools.
 func DockerExposure(containers []docker.Container, home string, seenAt time.Time) []Item {
 	cleanHome := normalizeHostPath(home)
 	var items []Item
@@ -52,7 +53,7 @@ func containerExposure(ct docker.Container, cleanHome string, seenAt time.Time) 
 	var targets []string
 	var details []Detail
 	seenTarget := map[string]bool{}
-	var hasRW, hasRO bool
+	var hasRW, hasRO, hasSocket, hasPath bool
 
 	for _, m := range ct.Mounts {
 		if m.Type != "bind" || m.Source == "" {
@@ -61,6 +62,11 @@ func containerExposure(ct docker.Container, cleanHome string, seenAt time.Time) 
 		short, label, risky := classifyHostMount(m.Source, cleanHome)
 		if !risky {
 			continue
+		}
+		if label == "Docker socket" {
+			hasSocket = true
+		} else {
+			hasPath = true
 		}
 		mode := "ro"
 		if m.RW {
@@ -92,20 +98,15 @@ func containerExposure(ct docker.Container, cleanHome string, seenAt time.Time) 
 		})
 	}
 
-	if ct.NetworkMode == "host" {
-		if !seenTarget["host network"] {
-			seenTarget["host network"] = true
-			targets = append(targets, "host network")
-		}
-		details = append(details, Detail{
-			Label: "Host network",
-			Value: "Shares the Docker VM network stack directly",
-			Tone:  ToneWarn,
-		})
-	}
-
 	if len(details) == 0 {
 		return Item{}, false
+	}
+
+	if ct.NetworkMode == "host" {
+		details = append(details, Detail{
+			Label: "Host network",
+			Value: "Also shares the Docker VM network stack directly",
+		})
 	}
 
 	name := ct.Name
@@ -144,15 +145,16 @@ func containerExposure(ct docker.Container, cleanHome string, seenAt time.Time) 
 		Area:      AreaDocker,
 		Verdict:   VerdictPassive,
 		Target:    targetSummary,
-		TargetSub: hostTargetSub(hasRO, hasRW, ct.Privileged, ct.NetworkMode == "host"),
+		TargetSub: hostTargetSub(hasRO, hasRW, ct.Privileged),
 		Origin:    "container · " + name,
 		OriginSub: image,
 		FlowLabel: flowLabel,
 		FlowMeta:  flowMeta,
 		Badge:     "Advisory",
-		Summary:   exposureSummary(name, hasRO || hasRW, ct.Privileged, ct.NetworkMode == "host"),
+		Summary:   exposureSummary(name, hasRO || hasRW, ct.Privileged),
 		SeenAt:    at,
 		Details:   details,
+		Steps:     exposureSteps(hasSocket, hasPath, ct.Privileged),
 	}, true
 }
 
@@ -233,7 +235,7 @@ func accessModeLabel(hasRO, hasRW bool) string {
 	}
 }
 
-func hostTargetSub(hasRO, hasRW, privileged, hostNet bool) string {
+func hostTargetSub(hasRO, hasRW, privileged bool) string {
 	var parts []string
 	if hasRO || hasRW {
 		parts = append(parts, "Sensitive host mount")
@@ -241,13 +243,10 @@ func hostTargetSub(hasRO, hasRW, privileged, hostNet bool) string {
 	if privileged {
 		parts = append(parts, "Privileged")
 	}
-	if hostNet {
-		parts = append(parts, "Host network")
-	}
 	return strings.Join(parts, " · ")
 }
 
-func exposureSummary(name string, hasMount, privileged, hostNet bool) string {
+func exposureSummary(name string, hasMount, privileged bool) string {
 	var parts []string
 	if hasMount {
 		parts = append(parts, "read sensitive host files")
@@ -255,13 +254,27 @@ func exposureSummary(name string, hasMount, privileged, hostNet bool) string {
 	if privileged {
 		parts = append(parts, "run with full container privileges")
 	}
-	if hostNet {
-		parts = append(parts, "use the host network stack")
-	}
 	return fmt.Sprintf(
 		"No outbound leak has been observed. Running container %s can %s if compromised.",
 		name, joinWords(parts),
 	)
+}
+
+func exposureSteps(hasSocket, hasPath, privileged bool) []string {
+	var steps []string
+	if hasSocket {
+		steps = append(steps,
+			"Remove the docker.sock bind mount from your container config, or put a read-only Docker socket proxy in front of it.")
+	}
+	if hasPath {
+		steps = append(steps,
+			"Recreate the container without mounting sensitive host folders. If it needs one credential, pass a scoped token or mount only that file read-only.")
+	}
+	if privileged {
+		steps = append(steps,
+			"Recreate the container without --privileged and grant only the specific Linux capabilities it needs (--cap-add).")
+	}
+	return steps
 }
 
 func joinWords(parts []string) string {

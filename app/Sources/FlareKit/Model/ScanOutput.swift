@@ -170,6 +170,7 @@ public struct GuardItem: Decodable, Identifiable, Equatable, Sendable {
     public let summary: String
     public let seenAt: Date?
     public let details: [GuardDetail]
+    public let steps: [String]
     public let snippet: String
     public let host: String
     public let bytesSent: Int64
@@ -177,7 +178,7 @@ public struct GuardItem: Decodable, Identifiable, Equatable, Sendable {
     public let thingID: String
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, area, verdict, urgent, target, origin, badge, summary, details, snippet, host
+        case id, kind, area, verdict, urgent, target, origin, badge, summary, details, steps, snippet, host
         case notSure = "not_sure"
         case originSub = "origin_sub"
         case targetSub = "target_sub"
@@ -207,6 +208,7 @@ public struct GuardItem: Decodable, Identifiable, Equatable, Sendable {
         summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
         seenAt = try c.decodeIfPresent(Date.self, forKey: .seenAt)
         details = try c.decodeIfPresent([GuardDetail].self, forKey: .details) ?? []
+        steps = try c.decodeIfPresent([String].self, forKey: .steps) ?? []
         snippet = try c.decodeIfPresent(String.self, forKey: .snippet) ?? ""
         host = try c.decodeIfPresent(String.self, forKey: .host) ?? ""
         bytesSent = try c.decodeIfPresent(Int64.self, forKey: .bytesSent) ?? 0

@@ -26,6 +26,7 @@ public struct PanelView: View {
     /// shows only the tabs that need nothing of it.
     let settings: SettingsParts?
     let ignore: IgnoreController?
+    let guardIgnore: GuardIgnoreController?
     let checks: CheckController?
     /// Finds Docker.app for "Launch Docker" (R761); asked only when the
     /// panel shows, as `findClaude`.
@@ -95,6 +96,7 @@ public struct PanelView: View {
         notice: String? = nil, chooser: EditorChooser? = nil, agentChooser: AgentChooser? = nil,
         teller: Teller? = nil, notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
         settings: SettingsParts? = nil, ignore: IgnoreController? = nil,
+        guardIgnore: GuardIgnoreController? = nil,
         checks: CheckController? = nil, findDocker: (() -> URL?)? = nil, dockerLaunch: DockerLaunch? = nil,
         chromeAccess: ChromeAccessCheck? = nil,
         update: String? = nil, updatesOn: Bool = false, canCheckForUpdates: Bool = false,
@@ -114,6 +116,7 @@ public struct PanelView: View {
         self.notificationsButton = notificationsButton
         self.settings = settings
         self.ignore = ignore
+        self.guardIgnore = guardIgnore
         self.checks = checks
         self.findDocker = findDocker
         self.dockerLaunch = dockerLaunch
@@ -220,7 +223,8 @@ public struct PanelView: View {
             ) { line, zone in
                 ListColumn(
                     presenter: presenter, model: model, sight: sight, held: held,
-                    checks: checks, ignore: ignore, noCodeFolders: noCodeFolders, codeFolders: codeFolders,
+                    checks: checks, ignore: ignore, guardIgnore: guardIgnore,
+                    noCodeFolders: noCodeFolders, codeFolders: codeFolders,
                     noCodeRowHeight: noCodeRowHeight(zone: line),
                     addFolders: { pressAddFolders(model: model) },
                     update: update,
@@ -275,7 +279,7 @@ public struct PanelView: View {
                     agentChooser?.remember(agent)
                     agentApps = agentChooser?.agents() ?? [agent]
                 },
-                chooser: chooser, checks: checks, ignore: ignore,
+                chooser: chooser, checks: checks, ignore: ignore, guardIgnore: guardIgnore,
                 choose: { choice in
                     // A way out of an empty tab shows the updates of that
                     // tab, also when the list showed the Ignored list
