@@ -2,8 +2,7 @@ import Foundation
 
 // The search of the two-part panel (plan of the two-part panel, Task 8; M11,
 // B10). As in the prototype, the search looks at the names of every update
-// of the three tabs, the name that each row shows, and not at places: the
-// words under the results say "Flare searches the names of all N updates".
+// of the three tabs, the name that each row shows, and not at places.
 // The results show in one list with the tab names as headings (B10), not in
 // the reason groups of a tab, because a person who searches looks for one
 // update by name and not by urgency. The search has its own selection, the
@@ -49,22 +48,20 @@ enum PanelSearchList {
     case off
     /// The results, by tab.
     case results([(tab: UrgencyTab, ids: [Thing.ID])])
-    /// Nothing matches: "No update has this name", with the count of all
-    /// the updates that the search looked at (`total`).
-    case noMatch(total: Int)
+    /// A nonempty query with no matches must not show the unfiltered tab.
+    case noMatch
 }
 
 /// panelSearchList gives what the list shows for the search `query` (nil
-/// while the search does not show): the results, or the words of no match
-/// with the count of the updates of every tab, or the list of the tab for an
-/// empty query.
+/// while the search does not show): the results, a no-match message or the
+/// list of the tab for an empty query.
 func panelSearchList(
     _ query: String?, tabs: [UrgencyTab: [Thing.ID]], thing: (Thing.ID) -> Thing?,
     groups: (Thing.ID) -> ShownDockerGroup?
 ) -> PanelSearchList {
     guard let query, !query.trimmingCharacters(in: .whitespaces).isEmpty else { return .off }
     let results = panelSearch(query, tabs: tabs, thing: thing, groups: groups)
-    return results.isEmpty ? .noMatch(total: tabs.values.reduce(0) { $0 + $1.count }) : .results(results)
+    return results.isEmpty ? .noMatch : .results(results)
 }
 
 extension Presenter {
@@ -91,31 +88,26 @@ func panelPreview(_ pick: Thing.ID?, in list: PanelSearchList) -> PanelKeyRow? {
 }
 
 /// panelSearchShows says whether the search field shows: the person opened
-/// the search (`search`), the list column shows the updates, and the header
-/// offers the search (`panelHeaderOffer`, only while the scan lists updates).
-/// A search that is open when the scan has no list any more (the last update
-/// was fixed) stays open in the model and shows again with the next list,
-/// so no view has to close it.
+/// the search (`search`), the list column shows updates or advisories, and
+/// the header offers the search (`panelHeaderOffer`). A search that is open
+/// when the scan has no list any more stays open in the model and shows again
+/// with the next list, so no view has to close it.
 func panelSearchShows(search: String?, list: PanelList, offer: PanelHeaderOffer) -> Bool {
-    search != nil && list == .updates && offer.search
+    search != nil && (list == .updates || list == .advisories) && offer.search
 }
 
 /// PanelSearchWords are the words of the search, from the prototype.
 enum PanelSearchWords {
     /// The words in the empty field.
     static let placeholder = "Search every update"
+    /// The words in the empty field while searching advisories.
+    static let advisoriesPlaceholder = "Search advisories"
     /// The title of a search that found nothing.
     static let noMatch = "No update has this name"
+    /// The title of an advisory search that found nothing.
+    static let noAdvisoryMatch = "No matching advisories"
     /// The hint at the right side of the field: Escape closes the search,
     /// which also empties it (`pressEscape`, `PanelModel.closeSearch`), so
     /// "close" is the true word, not "clear".
     static let escapeHint = "Esc to close"
-
-    /// The line under the title of a search that found nothing. The
-    /// prototype says "all N updates"; for one update that is not English,
-    /// so it names the one update.
-    static func searched(_ total: Int) -> String {
-        total == 1
-            ? "Flare searches the name of 1 update." : "Flare searches the names of all \(total) updates."
-    }
 }

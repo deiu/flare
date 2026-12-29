@@ -1207,7 +1207,7 @@ func liftLockstep(rows []*planRow) {
 // LockstepLifts gives the moves of holders that the repo plans of these
 // findings make (R645), for the engine to check against the records of each
 // holder and to give to the actions (finding.ApplyLockstep, R718). It reads
-// the findings as the things do: a hidden finding is in no plan.
+// the findings as the things do: hidden findings and advisories are in no plan.
 func LockstepLifts(fs []finding.Finding) []finding.LockstepLift {
 	// Build gives each thing its findings most urgent first, and buildPlan
 	// adds the rows in that order, so the same order here makes the action
@@ -1217,7 +1217,7 @@ func LockstepLifts(fs []finding.Finding) []finding.LockstepLift {
 	groups := map[string]*planGroup{}
 	var order []*planGroup
 	for _, f := range sorted {
-		if f.Tier == finding.Hidden || f.Component.Kind != inventory.KindPackage {
+		if f.Tier == finding.Hidden || f.Component.Kind != inventory.KindPackage || IsAdvisory(f) {
 			continue
 		}
 		key, g := groupOf(f)

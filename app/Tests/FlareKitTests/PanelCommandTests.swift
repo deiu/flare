@@ -292,7 +292,7 @@ func upAndDownMoveInTheRowsThatTheListDraws(row: String) {
         #expect(rows.map(\.id) == ["a", "h1", "h2"])
         #expect(rows.map(\.tab) == [.urgent, .high, .high])
     case "a search with no match":
-        #expect(panelKeyRows(list: .updates, search: .noMatch(total: 3), tab: .urgent, rows: ["a"]).isEmpty)
+        #expect(panelKeyRows(list: .updates, search: .noMatch, tab: .urgent, rows: ["a"]).isEmpty)
     default:
         for list in [PanelList.ignored, .allClear, .placeholder, .none] {
             #expect(panelKeyRows(list: list, search: .off, tab: .urgent, rows: ["a"]).isEmpty, "\(list)")

@@ -89,8 +89,7 @@ private func searchPanel(_ presenter: Presenter, model: PanelModel, now: Date) -
     #expect(presenter.shownTab == .urgent)
 }
 
-// A search that finds nothing says so with the count of the updates that it
-// looked at, beside a blank pane with no action bar.
+// A search that finds nothing says so beside a blank pane with no action bar.
 @MainActor
 @Test func aSearchWithNoMatchRenders() async throws {
     let (presenter, now) = try searchRender()

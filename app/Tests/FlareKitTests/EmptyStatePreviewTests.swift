@@ -40,6 +40,14 @@ private func previewOutput(dockerWhen: String? = nil) throws -> ScanOutput {
             "when": "today", "ignored_at": "2026-12-01T10:00:00Z", "by_agent": false,
         ]
     ]
+    base["advisories"] = [
+        [
+            "key": "adv-1", "thing_id": "repo|/Users/example/dev/web", "area": "code",
+            "name": "path-router", "version": "2.8.1", "location": "package-lock.json",
+            "context": "web", "reason": "No fixed version is listed yet.",
+            "flaw": ["id": "CVE-2026-1001", "title": "Path traversal", "level": "high", "url": "https://example.com/1"],
+        ]
+    ]
     base["area_scans"] = ["mac": "2026-12-06T10:00:00Z", "code": "2026-12-06T11:00:00Z"]
     base["failed_areas"] = ["docker"]
     base["errors"] = ["one scanner failed"]
@@ -108,6 +116,7 @@ func thePreviewHidesOnlyItsThings(row: PreviewRow) throws {
     let shownIDs = Set(shown.things.map(\.id))
     #expect(shown.things.map(\.id) == output.things.map(\.id).filter(shownIDs.contains))
     #expect(shown.ignored.map(\.id) == (row.keepsIgnored ? output.ignored.map(\.id) : []))
+    #expect(shown.advisories.map(\.key) == (row.preview == .allClear ? [] : output.advisories.map(\.key)))
     // Every other field is the real scan's.
     #expect(shown.generated == output.generated)
     #expect(shown.areaScans == output.areaScans)

@@ -51,7 +51,8 @@ struct ListHeader: View {
             if offer.scan {
                 ScanButton(scanning: scanning, action: scanNow)
             }
-            MoreMenu(update: update, ignoredOn: offer.ignored, actions: menu)
+            MoreMenu(
+                update: update, advisoriesOn: offer.advisories, ignoredOn: offer.ignored, actions: menu)
         }
         .padding(.leading, 16)
         .padding(.trailing, 10)
@@ -64,6 +65,9 @@ struct ListHeader: View {
 /// content to the other surface, the update item and Quit.
 struct PanelMenuActions {
     let settings: () -> Void
+    var advisories: () -> Void = {}
+    /// The SF Symbol of "Advisories".
+    static let advisoriesSymbol = "info.circle"
     let ignored: () -> Void
     /// "Flare status": opens the status view at its top
     /// (`pressStatusItem`).
@@ -229,6 +233,8 @@ extension EnvironmentValues {
 /// show it.
 private struct MoreMenu: View {
     let update: String?
+    /// "Advisories" is on (`PanelHeaderOffer.advisories`).
+    let advisoriesOn: Bool
     /// "Ignored updates" is on (`PanelHeaderOffer.ignored`).
     let ignoredOn: Bool
     let actions: PanelMenuActions
@@ -244,6 +250,8 @@ private struct MoreMenu: View {
                 }
                 .disabled(!item.enabled)
             }
+            Button(action: actions.advisories) { Label("Advisories", systemImage: PanelMenuActions.advisoriesSymbol) }
+                .disabled(!advisoriesOn)
             Button(action: actions.ignored) { Label("Ignored updates", systemImage: "eye.slash") }
                 .disabled(!ignoredOn)
             Button(action: actions.status) { Label("Flare status", systemImage: PanelMenuActions.statusSymbol) }

@@ -740,7 +740,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// output gets the things, because a mark that holds sets TomorrowUntil.
 	// Only the notifications lose the findings of a thing put aside: the
 	// findings list and the action groups keep them for the detail view.
-	forNotify, returning, endedMarks, err := tomorrowStep(db, list, active, out.Generated, carry)
+	out.Findings, out.Marked = active, marked
+	updates := updateFindings(active)
+	forNotify, returning, endedMarks, err := tomorrowStep(db, list, updates, out.Generated, carry)
 	if err != nil {
 		return finding.Output{}, Stats{}, err
 	}
@@ -783,8 +785,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 			}
 		}
 	}
-	out.Findings, out.Marked = active, marked
-	out.Actions = actionGroups(list, active)
+	out.Actions = actionGroups(list, updates)
 	// The same condition as the shard prune: only a scan that saw the whole
 	// Mac has a complete findings list, so only then does a missing key mean
 	// "fixed" (ruling R63). A folder that the scan did not read keeps its

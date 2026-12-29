@@ -360,9 +360,9 @@ func repoOf(c inventory.Component) string {
 }
 
 // Build makes the things of the active findings, in the order the app shows
-// them. Hidden findings make no thing and do not count. The result depends
-// only on the findings, not on their order. It knows no scan time, so a plan
-// gives no command that keeps a cooldown (BuildAt).
+// them. Hidden findings and unverified advisories make no thing and do not
+// count. The result depends only on the findings, not on their order. It
+// knows no scan time, so a plan gives no command that keeps a cooldown (BuildAt).
 func Build(active []finding.Finding) []Thing {
 	return BuildAt(active, time.Time{})
 }
@@ -373,7 +373,7 @@ func Build(active []finding.Finding) []Thing {
 func BuildAt(active []finding.Finding, now time.Time) []Thing {
 	byID := map[string][]finding.Finding{}
 	for _, f := range active {
-		if f.Tier == finding.Hidden {
+		if f.Tier == finding.Hidden || IsAdvisory(f) {
 			continue
 		}
 		id, _, _ := IDOf(f)

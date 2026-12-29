@@ -64,9 +64,9 @@ private func inkReach(_ rep: NSBitmapImageRep, from start: (Int, Int), ground: [
     return reached
 }
 
-// The mark alone, at the 20 points of the header and the 64 points of the
-// all clear pane, lit and not lit, and the outline form of the all clear
-// pane, in both schemes, to read next to the menu bar icon. In the drawn
+// The mark alone at header size and enlarged, lit and not lit, and the
+// outline fallback for the all clear pane, in both schemes, to read next
+// to the menu bar icon. In the drawn
 // mark of the header the trail runs into the spark, as on the menu bar icon
 // (R833), so the ink of the spark and the ink of the tail of
 // the trail are one shape, lit and not lit, in both schemes. A pixel is ink

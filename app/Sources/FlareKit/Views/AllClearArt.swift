@@ -23,9 +23,7 @@ struct AllClearArt: View {
                     .resizable()
                     .aspectRatio(image.size, contentMode: .fit)
             } else {
-                // AppKit could not read the drawing: the pane keeps the mark
-                // that it showed before the art, so it never has no picture.
-                PanelMark(lit: false, size: 64, outline: true)
+                PanelFlare()
             }
         }
         .accessibilityHidden(true)
@@ -71,5 +69,23 @@ struct AllClearArt: View {
             if opacity < 1 { rule += ";\(paint)-opacity:\(opacity)" }
             return rule + "}"
         }.joined()
+    }
+}
+
+/// The flare from the app icon has no tile, so the smoke fades into the
+/// panel in either appearance. It makes no claim about the scan result.
+struct PanelFlare: View {
+    private static let image = Data(base64Encoded: PanelFlareData.png).flatMap { NSImage(data: $0) }
+
+    var body: some View {
+        if let image = Self.image {
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 112, height: 112)
+                .accessibilityHidden(true)
+        } else {
+            PanelMark(lit: false, size: 64, outline: true)
+        }
     }
 }

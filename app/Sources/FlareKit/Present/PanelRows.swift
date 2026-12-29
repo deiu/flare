@@ -223,8 +223,8 @@ extension UrgentProgress {
     }
 }
 
-/// panelEmptyTab gives the tab whose calm block shows in the list and in
-/// the pane, or nil for none: an empty tab of a scan that lists updates in
+/// panelEmptyTab gives the tab whose calm block shows in the pane,
+/// or nil for none: an empty tab of a scan that lists updates in
 /// another tab (Part B row 40, R549, R804). The all clear state, the first
 /// scan and an engine that needs an update have their own blocks
 /// (`PaneShown`, `panelList`), so their empty tabs give none, as the old main
@@ -237,14 +237,16 @@ func panelEmptyTab(_ tab: UrgencyTab, state: Screen.State, rows: [Thing.ID]) -> 
 enum PanelList: Equatable {
     /// The Ignored list (`PanelModel.Mode.ignored`).
     case ignored
+    /// The Advisories list (`PanelModel.Mode.advisories`).
+    case advisories
     /// Nothing: the notice of a bundle with no engine, an engine that needs
     /// an update, and a first scan that does not run have no list to show.
     case none
     /// The dim rows of the first scan (prototype `#first`), which stand for
     /// the list that the running scan will give.
     case placeholder
-    /// The all clear list: "Checked", "Fixed lately", "Ignored N" and the
-    /// no-code row (M11, B12).
+    /// The all clear list: "Checked", "Fixed lately", "Advisories N",
+    /// "Ignored N" and the no-code row (M11, B12).
     case allClear
     /// The tabs, the progress line and the rows of the shown tab.
     case updates
@@ -252,18 +254,19 @@ enum PanelList: Equatable {
 
 /// panelList gives what the list column shows (M21, R804). The Ignored
 /// list wins in every state, because the more menu opens it in every state
-/// (B16) and its back row is the way out. A notice comes next: no scan can
-/// run, so there is no list. The first scan has the dim rows only while it
-/// runs and has not failed (`firstScanRuns`, the condition of the turning
-/// ring of its tile with no Reduce motion): dim rows say that a list
-/// comes, which is not true after a failure or before the scan starts. In
-/// the all clear state a held result that draws its row (`rows`, the rows
-/// that the list draws, `panelGroups`) keeps the tabs, so the row of a fixed
-/// update stays at its place until the result goes (R800); after that the
-/// list shows the all clear list.
+/// (B16) and its back row is the way out. Advisories works the same way when
+/// no notice blocks the panel. A notice comes next: no scan can run, so there
+/// is no list. The first scan has the dim rows only while it runs and has not
+/// failed (`firstScanRuns`, the condition of the turning ring of its tile with
+/// no Reduce motion): dim rows say that a list comes, which is not true after
+/// a failure or before the scan starts. In the all clear state a held result
+/// that draws its row (`rows`, the rows that the list draws, `panelGroups`)
+/// keeps the tabs, so the row of a fixed update stays at its place until the
+/// result goes (R800); after that the list shows the all clear list.
 func panelList(mode: PanelModel.Mode, screen: Screen, notice: Bool, rows: [Thing.ID]) -> PanelList {
     if mode == .ignored { return .ignored }
     if notice { return .none }
+    if mode == .advisories { return .advisories }
     switch screen.state {
     case .firstScan: return firstScanRuns(screen) ? .placeholder : .none
     case .needsUpdate: return .none
@@ -281,6 +284,8 @@ struct PanelHeaderOffer: Equatable {
     let scan: Bool
     /// The item "Ignored updates" of the more menu is on.
     let ignored: Bool
+    /// The item "Advisories" of the more menu is on.
+    var advisories: Bool = false
 }
 
 /// panelTabLit says whether `tab` is lit: only the Urgent tab, and only
@@ -296,15 +301,17 @@ func panelTabLit(_ tab: UrgencyTab, tabs: [UrgencyTab: [Thing.ID]]) -> Bool {
 
 /// panelHeaderOffer gives the buttons of the header. With a notice no scan
 /// can run, so there is neither (Part B row 1, as the old header had no
-/// "Scan now" then). The search shows only while the scan lists updates: the
-/// first scan, all clear and an engine that needs an update have nothing to
-/// search. The item "Ignored updates" is on only while something is ignored
-/// (`ignoredCount`, also a pending Ignore), in every state, because the
-/// Ignored list with no row has no words (the old gear had no way to it).
-func panelHeaderOffer(state: Screen.State, notice: Bool, ignoredCount: Int) -> PanelHeaderOffer {
+/// "Scan now" then). The search shows while the scan lists updates, or while
+/// viewing Advisories with at least one advisory. The items "Ignored updates"
+/// and "Advisories" are on only while there is at least one entry.
+func panelHeaderOffer(
+    state: Screen.State, notice: Bool, ignoredCount: Int, advisoryCount: Int = 0, mode: PanelModel.Mode = .updates
+) -> PanelHeaderOffer {
     let ignored = ignoredLinkCount(ignoredCount) != nil
-    if notice { return PanelHeaderOffer(search: false, scan: false, ignored: ignored) }
-    return PanelHeaderOffer(search: state == .things, scan: true, ignored: ignored)
+    let advisories = advisoriesLinkCount(advisoryCount) != nil
+    if notice { return PanelHeaderOffer(search: false, scan: false, ignored: ignored, advisories: false) }
+    let search = mode == .advisories ? advisories : state == .things
+    return PanelHeaderOffer(search: search, scan: true, ignored: ignored, advisories: advisories)
 }
 
 /// ignoredRowNote gives the second line of a row of the Ignored list: the
@@ -1243,7 +1250,7 @@ extension Presenter {
             return statusBar(
                 offers: offersScanNow(page: reading.page, problems: reading.problems, now: now),
                 scanning: screen.scanning, notice: notice, reduceMotion: reduceMotion)
-        case .update, .checking, .empty, .notice, .firstScan, .needsUpdate, .allClear, .nothing:
+        case .update, .checking, .advisory, .empty, .notice, .firstScan, .needsUpdate, .allClear, .nothing:
             return PanelActions(left: [], main: nil)
         }
     }
@@ -1520,6 +1527,13 @@ struct PanelSight {
     /// What the list shows for the search (`panelSearchList`): `.off`
     /// while the field does not show.
     let search: PanelSearchList
+    /// Grouped advisories for the Advisories list, and the filtered search
+    /// state while searching inside Advisories.
+    let advisoryGroups: [AdvisoryGroup]
+    let advisorySearch: AdvisorySearchList
+    /// The selected advisory key in the Advisories list, or nil when covered
+    /// by a look or when nothing matches.
+    let selectedAdvisory: Advisory.ID?
     /// The tab of the list (`panelTab`).
     let tab: UrgencyTab
     /// The tab that the tab bar raises: the tab of the list, and none while
@@ -1582,9 +1596,9 @@ struct PaneSight {
     var row: Thing.ID? {
         switch shown {
         case .update(let thing), .checking(let thing): row(showing: thing)
-        // The status view and Settings act on no row: a press there claims
-        // none.
-        case .status, .settings: nil
+        // The status view, Settings and an advisory act on no update row: a
+        // press there claims none.
+        case .status, .settings, .advisory: nil
         default: selection
         }
     }
@@ -1601,6 +1615,9 @@ struct PaneSight {
 enum PaneShown {
     /// The selected update, as `mainCard` gives it.
     case update(Thing)
+    /// The selected advisory in the Advisories list: neutral details with no
+    /// action prompts.
+    case advisory(Advisory)
     /// The update of a "Check again" of the pane that still runs while the
     /// tab of the press no longer lists it (it was fixed, left the list, or
     /// moved to another tab): the update as it was shown
@@ -1743,31 +1760,53 @@ extension Presenter {
         let groups = panelGroups(of: tab, held: held, presses: model.presses)
         let rows = groups.flatMap(\.ids)
         let list = panelList(mode: model.mode, screen: screen, notice: notice, rows: rows)
-        let offer = panelHeaderOffer(state: screen.state, notice: notice, ignoredCount: ignoredCount)
+        let offer = panelHeaderOffer(
+            state: screen.state, notice: notice, ignoredCount: ignoredCount, advisoryCount: advisoryCount,
+            mode: model.mode)
         let searchShows = panelSearchShows(search: model.search?.query, list: list, offer: offer)
-        let search = searchShows ? panelSearchList(model.search?.query) : .off
+        let search: PanelSearchList = list == .updates && searchShows ? panelSearchList(model.search?.query) : .off
+        let allAdvisoryGroups = list == .advisories ? advisoryGroups(advisories) : []
+        let advisorySearch: AdvisorySearchList =
+            list == .advisories && searchShows ? advisorySearchList(model.search?.query, advisories: advisories) : .off
+        let advisoryRows = allAdvisoryGroups.flatMap { $0.advisories.map(\.key) }
         let pane: PaneSight
-        switch search {
-        case .off:
-            let selection = panelSelection(
-                tab: tab, selected: model.selected[tab], held: held, state: screen.state, rows: rows,
-                kept: panelKept(in: tab, model: model)?.row)
-            pane = PaneSight(
-                tab: tab, rows: rows, selection: selection, held: held,
-                shown: paneShown(tab: tab, selection: selection, rows: rows, held: held, model: model, notice: notice),
-                preview: nil)
-        case .results:
-            pane = panePreview(panelPreview(model.search?.pick, in: search), tab: tab, notice: notice)
-        case .noMatch:
-            pane = PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: .nothing, preview: nil)
+        let pickedAdvisory: Advisory.ID?
+        if list == .advisories {
+            switch advisorySearch {
+            case .off:
+                pickedAdvisory = model.selectedAdvisory.flatMap { advisoryRows.contains($0) ? $0 : nil }
+                    ?? advisoryRows.first
+            case .results, .noMatch:
+                pickedAdvisory = advisoryPreview(model.search?.pick, in: advisorySearch)
+            }
+            let shown = advisories.first { $0.key == pickedAdvisory }.map(PaneShown.advisory) ?? .nothing
+            pane = PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: shown, preview: nil)
+        } else {
+            pickedAdvisory = nil
+            switch search {
+            case .off:
+                let selection = panelSelection(
+                    tab: tab, selected: model.selected[tab], held: held, state: screen.state, rows: rows,
+                    kept: panelKept(in: tab, model: model)?.row)
+                pane = PaneSight(
+                    tab: tab, rows: rows, selection: selection, held: held,
+                    shown: paneShown(tab: tab, selection: selection, rows: rows, held: held, model: model, notice: notice),
+                    preview: nil)
+            case .results:
+                pane = panePreview(panelPreview(model.search?.pick, in: search), tab: tab, notice: notice)
+            case .noMatch:
+                pane = PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: .nothing, preview: nil)
+            }
         }
-        let keyRows = panelKeyRows(list: list, search: search, tab: tab, rows: rows)
+        let keyRows = panelKeyRows(
+            list: list, search: search, tab: tab, rows: rows, advisoryRows: advisoryRows,
+            advisorySearch: advisorySearch)
         var gone: Int?
         switch pane.shown {
         case .gone, .noDockerEntryLeft(_, gone: true): gone = model.gone[tab]?.index
         default: gone = nil
         }
-        // The list under the Ignored list, which a tab key would show.
+        // The list under the Ignored or Advisories list, which a tab key would show.
         let under = panelList(mode: .updates, screen: screen, notice: notice, rows: rows)
         let keys = panelKeyState(
             list: list, under: under, offer: offer, keyRows: keyRows, searchShows: searchShows,
@@ -1787,12 +1826,16 @@ extension Presenter {
         let look: PaneShown? = settingsShows ? .settings : statusShows ? .status : nil
         let shownPane =
             look.map { PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: $0, preview: nil) } ?? pane
+        let visibleAdvisory = look == nil ? pickedAdvisory : nil
+        let stepFrom = list == .advisories ? pickedAdvisory : pane.selection
         var lookKeys = keys
         lookKeys.statusShows = statusShows
         lookKeys.settingsShows = settingsShows
         return PanelSight(
-            list: list, offer: offer, searchShows: searchShows, search: search, tab: tab, raisedTab: raised,
-            groups: groups, rows: rows, selection: shownPane.selection, stepFrom: pane.selection,
+            list: list, offer: offer, searchShows: searchShows, search: search,
+            advisoryGroups: allAdvisoryGroups, advisorySearch: advisorySearch, selectedAdvisory: visibleAdvisory,
+            tab: tab, raisedTab: raised,
+            groups: groups, rows: rows, selection: shownPane.selection, stepFrom: stepFrom,
             statusShows: statusShows, settingsShows: settingsShows, pane: shownPane, keyRows: keyRows, gone: gone,
             keys: lookKeys)
     }
@@ -2060,7 +2103,6 @@ func dockerRepoTitles(_ repo: DockerRepo) -> DockerRepoTitles {
 /// B row 25), the words of the old group view.
 enum NoDockerEntryWords {
     static let title = "No Docker entry is left to show"
-    static let line = "Entries that you ignored are in the Ignored list."
 }
 
 /// noDockerEntryActions gives the action bar of a Docker group with no entry

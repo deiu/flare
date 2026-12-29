@@ -85,12 +85,10 @@ func theSearchFindsUpdatesByTheNameOfTheirRow(row: String) throws {
         #expect(found("db:1") == ["Urgent: docker"])
     case "no match":
         #expect(found("nothing like this").isEmpty)
-        guard case .noMatch(let total) = presenter.panelSearchList("nothing like this") else {
+        guard case .noMatch = presenter.panelSearchList("nothing like this") else {
             Issue.record("a search with no match must say so")
             return
         }
-        // Every update of the three tabs; the group counts as one.
-        #expect(total == 7)
     case "empty query":
         #expect(found("").isEmpty)
         #expect(found("   ").isEmpty)

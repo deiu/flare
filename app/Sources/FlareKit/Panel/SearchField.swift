@@ -21,6 +21,8 @@ import SwiftUI
 struct SearchField: View {
     @Binding var query: String
     var focused: FocusState<Bool>.Binding
+    /// Placeholder text and accessibility label for the field.
+    var placeholder: String = PanelSearchWords.placeholder
     /// Runs a key that the field takes: up, down or Escape.
     let key: (PanelCommand) -> Void
     /// Return in the field: the main button of the bar.
@@ -48,13 +50,13 @@ struct SearchField: View {
                 .accessibilityHidden(true)
             TextField(
                 "", text: $query,
-                prompt: Text(PanelSearchWords.placeholder).foregroundStyle(Self.placeholderColor)
+                prompt: Text(placeholder).foregroundStyle(Self.placeholderColor)
             )
             .textFieldStyle(.plain)
             .font(Theme.font(.body))
             .foregroundStyle(Theme.t1)
             .focused(focused)
-            .accessibilityLabel(PanelSearchWords.placeholder)
+            .accessibilityLabel(placeholder)
             .onKeyPress(.upArrow) {
                 key(.up)
                 return .handled

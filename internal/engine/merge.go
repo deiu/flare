@@ -118,8 +118,16 @@ func mergeArea(saved, check finding.Output, area string) (finding.Output, error)
 	}
 	for _, f := range slices.Concat(check.Findings, check.Marked) {
 		inCheck[thingIDOf(f)] = true
+		checkKeys[f.Key] = true
 	}
-	carry := func(f finding.Finding) bool { return carried[f.Key] || keepSaved[thingIDOf(f)] }
+	// An advisory has no stored update to carry it through an unread
+	// place. Keep it until the check can say whether it still applies.
+	carry := func(f finding.Finding) bool {
+		if things.IsAdvisory(f) {
+			return !checkKeys[f.Key] && (keepSaved[thingIDOf(f)] || placeUnread(check, area, f))
+		}
+		return carried[f.Key] || keepSaved[thingIDOf(f)]
+	}
 	carryMarked := func(f finding.Finding) bool {
 		return carry(f) || (!inCheck[thingIDOf(f)] && placeUnread(check, area, f))
 	}
@@ -150,7 +158,8 @@ func mergeArea(saved, check finding.Output, area string) (finding.Output, error)
 	// group view; without this sort a check that changed nothing could
 	// change the main entry of the group, and so its words and action.
 	slices.SortFunc(list, func(a, b things.Thing) int { return strings.Compare(a.ID, b.ID) })
-	list = things.Order(list, active)
+	updates := updateFindings(active)
+	list = things.Order(list, updates)
 
 	out := saved
 	out.Check = nil
@@ -163,7 +172,7 @@ func mergeArea(saved, check finding.Output, area string) (finding.Output, error)
 		return finding.Output{}, err
 	}
 	out.Texts = things.Texts(reasonCodes(active, marked, list, nc))
-	out.Actions = actionGroups(list, active)
+	out.Actions = actionGroups(list, updates)
 	out.Notifications = check.Notifications
 	if out.Notifications == nil {
 		out.Notifications = []finding.Notification{}

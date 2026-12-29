@@ -866,9 +866,13 @@ func TestTheOutputHasSchema4AndTheTexts(t *testing.T) {
 	o := codeOptions(t, builtFeed(t, "seq1"))
 	o.Areas = []string{AreaMac}
 	apps := filepath.Join(o.Root, "Applications")
-	// A Chrome whose version cannot be compared gives not sure findings,
-	// and an app with no Info.plist gives a not checked entry.
-	writeChrome(t, o.Root, "1.0 (beta)")
+	// The beta gives advisories, the older release gives an update, and
+	// the app with no Info.plist gives a not checked entry.
+	beta := writeChrome(t, o.Root, "1.0 (beta)")
+	if err := os.Rename(beta, filepath.Join(apps, "Chrome Beta.app")); err != nil {
+		t.Fatal(err)
+	}
+	writeChrome(t, o.Root, "100.0.4896.60")
 	if err := os.MkdirAll(filepath.Join(apps, "Empty.app", "Contents"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -889,13 +893,16 @@ func TestTheOutputHasSchema4AndTheTexts(t *testing.T) {
 	if string(fields["schema"]) != "4" {
 		t.Errorf("schema = %s, want 4", fields["schema"])
 	}
-	for name, open := range map[string]byte{"things": '[', "done": '[', "progress": '{', "texts": '{'} {
+	for name, open := range map[string]byte{"things": '[', "advisories": '[', "done": '[', "progress": '{', "texts": '{'} {
 		if v := fields[name]; len(v) == 0 || v[0] != open {
 			t.Errorf("field %s = %s, want a JSON value that starts with %c", name, v, open)
 		}
 	}
 
 	list, _, _ := outThings(t, out)
+	if len(list) != 1 || list[0].Version != "100.0.4896.60" || len(advisoryRows(t, out)) == 0 {
+		t.Fatalf("expected one release update and separate beta advisories, got %s and %s", out.Things, out.Advisories)
+	}
 	codes := []string{match.ReasonVersionNotComparable}
 	for _, e := range out.NotChecked {
 		codes = append(codes, e.Reason)
@@ -1173,7 +1180,7 @@ func TestATomorrowMarkFollowsItsThingToANewID(t *testing.T) {
 func TestTheTextsHoldTheReasonOfEveryThing(t *testing.T) {
 	o := codeOptions(t, builtFeed(t, "seq1"))
 	o.Areas = []string{AreaMac}
-	writeChrome(t, o.Root, "1.0 (beta)")
+	writeChrome(t, o.Root, "100.0.4896.60")
 	out := mustRun(t, o)
 	list, _, _ := outThings(t, out)
 	if len(list) == 0 {

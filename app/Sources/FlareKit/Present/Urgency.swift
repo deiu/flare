@@ -118,7 +118,7 @@ extension UrgencyTab {
     /// The title of the calm block of this tab when it has no thing (the
     /// block of ruling R549). The words say only that the tab is empty, not
     /// that things were there and left, because a new person may never have
-    /// had an update in the tab. The line under it is `emptyLine`.
+    /// had an update in the tab.
     var emptyTitle: String {
         switch self {
         case .urgent: "No urgent updates."
@@ -126,11 +126,6 @@ extension UrgencyTab {
         case .low: "No updates in Low."
         }
     }
-
-    /// The line under the title of an empty tab, the same for every tab. It
-    /// says what fills the tab, which is true whether the tab was never full
-    /// or the person fixed or ignored its updates.
-    static let emptyLine = "A new update shows here after a scan finds it."
 }
 
 /// emptyTabLink gives the tab that the calm block of an empty tab links to

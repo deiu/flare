@@ -64,26 +64,31 @@ func firstScanRuns(_ screen: Screen) -> Bool {
 /// allClearWords gives the title and the line of the all clear block. Board
 /// D's words ("Nothing urgent today. Done, or moved to tomorrow.") are for a
 /// day whose This week and Later lists still have things; here every list is
-/// empty, so the words say that (plan task 6). When the person ignored
-/// things, Flare does not say "up to date": the title is "Nothing to fix",
-/// with no second line, and the link to the ignored things, so "Show again"
-/// can always be reached (spec 3.2, ruling R549). With no code folder, Flare
-/// checks no code, so the words speak of the Mac only; the quiet row "Flare
-/// checks no code yet." says that Flare checks no code, so the block does not
-/// say it too (welcome design, section 8, R746).
-func allClearWords(ignoredCount: Int, noCodeFolders: Bool) -> (title: String, line: String?) {
+/// empty, so the words say that (plan task 6). When advisories remain, Flare
+/// does not claim the Mac is up to date: it says "Nothing to fix right now"
+/// with the advisory count so the person can view them. When the person
+/// ignored things, Flare also does not say "up to date": the title is
+/// "Nothing to fix", with no second line, and the link to the ignored things,
+/// so "Show again" can always be reached (spec 3.2, ruling R549). With no
+/// code folder, Flare checks no code, so the words speak of the Mac only;
+/// the quiet row "Flare checks no code yet." says that Flare checks no code,
+/// so the block does not say it too (welcome design, section 8, R746).
+func allClearWords(ignoredCount: Int, advisoryCount: Int = 0, noCodeFolders: Bool) -> (title: String, line: String?) {
+    if advisoryCount > 0 {
+        return ("Nothing to fix right now", AdvisoryCopy.allClearLine(count: advisoryCount))
+    }
     if ignoredCount > 0 { return ("Nothing to fix", nil) }
     if noCodeFolders { return ("Nothing to do on your Mac", "Your Mac is up to date as far as Flare can see.") }
     return ("Nothing to do", "Your Mac and code are up to date as far as Flare can see.")
 }
 
 /// allClearShowsArt says whether the all clear block shows the illustration
-/// (a shield with a check mark over a laptop) in place of the plain mark.
-/// It shows only when the person ignores nothing: with ignored updates the
-/// title is "Nothing to fix" (`allClearWords`), and a check mark on a shield
+/// (a shield with a check mark over a laptop) in place of the flare.
+/// It shows only when the person ignores nothing and no advisories remain:
+/// with ignored updates or unverified advisories, a check mark on a shield
 /// would claim more than Flare knows (DESIGN principle 3).
-func allClearShowsArt(ignoredCount: Int) -> Bool {
-    ignoredCount == 0
+func allClearShowsArt(ignoredCount: Int, advisoryCount: Int = 0) -> Bool {
+    ignoredCount == 0 && advisoryCount == 0
 }
 
 /// showsNoCodeRow says whether the list column ends with the quiet row (B12).

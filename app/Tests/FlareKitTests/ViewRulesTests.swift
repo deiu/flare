@@ -136,10 +136,9 @@ func anEmptyTabLinksToTheNearestTabWithThings(name: String, shown: UrgencyTab, c
     ("Low", .low, "Low"),
 ] as [(String, UrgencyTab, String)])
 func theWordsOfAnEmptyTabClaimNoPastUpdate(name: String, tab: UrgencyTab, tabWord: String) {
-    let words = [tab.emptyTitle, UrgencyTab.emptyLine]
     #expect(tab.emptyTitle.contains(tabWord), "\(name)")
     for word in ["left", "fixed", "ignored"] {
-        #expect(!words.joined(separator: " ").lowercased().contains(word), "\(name): \(word)")
+        #expect(!tab.emptyTitle.lowercased().contains(word), "\(name): \(word)")
     }
 }
 

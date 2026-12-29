@@ -422,6 +422,15 @@ func reasonCodes(active, marked []finding.Finding, list []things.Thing, nc []inv
 	return slices.Sorted(maps.Keys(set))
 }
 
+// updateFindings keeps advisories out of actions and reminders. The scan
+// still needs every key to distinguish a change in confidence from a fix.
+func updateFindings(active []finding.Finding) []finding.Finding {
+	if !slices.ContainsFunc(active, things.IsAdvisory) {
+		return active
+	}
+	return slices.DeleteFunc(slices.Clone(active), things.IsAdvisory)
+}
+
 // fillThings puts the things, the done things and the progress into the
 // output as JSON. package finding cannot name the things types (things
 // imports finding), so Output holds them raw. Only here do the entries of
@@ -433,6 +442,14 @@ func reasonCodes(active, marked []finding.Finding, list []things.Thing, nc []inv
 // not pulled and the Docker not running line.
 func fillThings(out *finding.Output, list []things.Thing, done []things.Done, ignored []things.Ignored, nc []inventory.NotChecked) error {
 	var err error
+	// A merge starts with the saved output. Clear its last advisory too
+	// when the check finally found a fix.
+	out.Advisories = nil
+	if rows := things.Advisories(out.Findings); len(rows) > 0 {
+		if out.Advisories, err = json.Marshal(rows); err != nil {
+			return err
+		}
+	}
 	if out.Things, err = json.Marshal(things.Compose(list, nc)); err != nil {
 		return err
 	}

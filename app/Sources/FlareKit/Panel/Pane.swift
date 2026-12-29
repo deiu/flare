@@ -104,13 +104,16 @@ struct Pane: View {
             switch shown {
             case .update(let thing), .checking(let thing):
                 updatePane(thing, offer: offer(shown))
+            case .advisory(let advisory):
+                AdvisoryPane(advisory: advisory)
+                note
             case .gone(let id):
                 gonePane(id)
             case .noDockerEntryLeft:
                 // Every entry of the group is ignored or put aside; they are
                 // in the Ignored list, and "Next" goes on when the row left.
                 CalmPane(
-                    title: NoDockerEntryWords.title, line: NoDockerEntryWords.line,
+                    title: NoDockerEntryWords.title,
                     ignored: ignoredLinkCount(presenter.ignoredCount), openIgnored: model.showIgnored)
                 note
                 let actions = bar(shown)
@@ -123,7 +126,9 @@ struct Pane: View {
                 let tabs = presenter.screen.tabs
                 CalmPane(
                     tab: empty, link: emptyTabLink(from: empty, tabs: tabs).map { ($0, tabs[$0]?.count ?? 0) },
+                    advisories: advisoriesLinkCount(presenter.advisoryCount),
                     ignored: ignoredLinkCount(presenter.ignoredCount), choose: choose,
+                    openAdvisories: { pressAdvisories(model: model, checks: checks) },
                     openIgnored: model.showIgnored)
                 note
             case .notice:
@@ -136,7 +141,10 @@ struct Pane: View {
                 NeedsUpdatePane()
                 note
             case .allClear:
-                AllClearPane(ignoredCount: presenter.ignoredCount, noCodeFolders: noCodeFolders)
+                AllClearPane(
+                    ignoredCount: presenter.ignoredCount, advisoryCount: presenter.advisoryCount,
+                    noCodeFolders: noCodeFolders,
+                    openAdvisories: { pressAdvisories(model: model, checks: checks) })
                 note
             case .nothing:
                 Spacer(minLength: 0)
@@ -461,6 +469,11 @@ private struct UpdateContent: View {
                     showAll: { panePress { model.showAllFlaws(of: thing.id) } },
                     fold: { panePress { model.foldFlaws(of: thing.id) } })
             }
+            if parts.fix, let advisoryLink = mixedAdvisoryLink {
+                ThingAdvisoryLinkRow(link: advisoryLink) { key in
+                    pressAdvisories(selecting: key, model: model, checks: checks)
+                }
+            }
         }
         .task(id: repoPlace(for: thing, open: open)) {
             loadEditors()
@@ -468,6 +481,17 @@ private struct UpdateContent: View {
         // A new plan starts on its start folder (planStartFolder), as the
         // plan starts again; an old index could name another folder.
         .onChange(of: thing.plan) { folding = PlanFolding() }
+    }
+
+    /// Quiet link to advisories for this item (or closed/group Docker entries
+    /// whose advisories are not already shown inside the open Docker entry).
+    private var mixedAdvisoryLink: ThingAdvisoryLink? {
+        if let group {
+            let openEntry = dockerShownOpen(model.dockerState(of: row).open, in: group)
+            return dockerGroupAdvisoryLink(
+                for: thing, group: group, openEntry: openEntry, advisories: presenter.advisories)
+        }
+        return thingAdvisoryLink(for: thing, advisories: presenter.advisories)
     }
 
     /// dockerPane gives the sections of the Docker group, with the presses of
@@ -515,7 +539,9 @@ private struct UpdateContent: View {
                     }
                 }
             },
-            reveal: reveal, sentence: presenter.sentence(for:))
+            reveal: reveal, sentence: presenter.sentence(for:),
+            advisories: presenter.advisories,
+            openAdvisory: { key in pressAdvisories(selecting: key, model: model, checks: checks) })
     }
 
     /// paneEditor gives the editor button of a repo with an editor, else

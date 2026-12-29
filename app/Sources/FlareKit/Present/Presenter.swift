@@ -187,6 +187,22 @@ public enum IconState: Sendable, Equatable {
         return Set(screen.ignored.map(\.id)).union(pendingIDs).count
     }
 
+    /// advisories are the advisories of the last accepted output, or empty
+    /// when the engine needs an update or no output has arrived yet.
+    var advisories: [Advisory] {
+        guard screen.state != .needsUpdate else { return [] }
+        return output?.advisories ?? []
+    }
+
+    /// advisoryCount is the number of advisories in the last output.
+    var advisoryCount: Int { advisories.count }
+
+    /// advisoryKeys are the advisory keys in the grouped order that the
+    /// Advisories list draws, used to settle the advisory selection on refresh.
+    var advisoryKeys: [Advisory.ID] {
+        advisoryGroups(advisories).flatMap { $0.advisories.map(\.key) }
+    }
+
     /// pendingIgnores gives the pending entries to the lists of ignored
     /// things, which draw the ones that no scan has applied yet (R552).
     var pendingIgnores: [PendingIgnore] { pending }

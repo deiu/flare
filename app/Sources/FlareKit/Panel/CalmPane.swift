@@ -2,10 +2,8 @@ import SwiftUI
 
 // The pane of an empty tab (Part B row 40; M21, R804): today's calm block with
 // its ways out, in the prototype's `.rest` look, centered in the pane. The
-// title and the line are the tab's (`UrgencyTab.emptyTitle` and
-// `UrgencyTab.emptyLine`), and the rows go to the nearest tab with updates
-// (`emptyTabLink`) and to the Ignored list (`ignoredLinkCount`), as the
-// empty tab block of the old popover did.
+// title names the empty tab. The rows lead to the nearest tab with updates
+// (`emptyTabLink`), Advisories and Ignored.
 // The Docker group with no entry left to show has the same block, with the
 // words of the old group view (`NoDockerEntryWords`) and the row to the
 // Ignored list, where its entries are. The states with no list (M21, R804)
@@ -18,56 +16,68 @@ import SwiftUI
 /// left to show.
 struct CalmPane: View {
     let title: String
-    let line: String
     /// The tab to link to and its count, or nil for no row.
     let link: (tab: UrgencyTab, count: Int)?
+    /// The count of "Advisories", or nil for no row.
+    let advisories: Int?
     /// The count of "Ignored", or nil for no row.
     let ignored: Int?
     let choose: (UrgencyTab) -> Void
+    let openAdvisories: () -> Void
     let openIgnored: () -> Void
+    private var isEmptyTab = false
 
     /// Makes the pane of the empty tab `tab`.
     init(
-        tab: UrgencyTab, link: (tab: UrgencyTab, count: Int)?, ignored: Int?, choose: @escaping (UrgencyTab) -> Void,
+        tab: UrgencyTab, link: (tab: UrgencyTab, count: Int)?, advisories: Int? = nil, ignored: Int?,
+        choose: @escaping (UrgencyTab) -> Void, openAdvisories: @escaping () -> Void = {},
         openIgnored: @escaping () -> Void
     ) {
         self.init(
-            title: tab.emptyTitle, line: UrgencyTab.emptyLine, link: link, ignored: ignored, choose: choose,
-            openIgnored: openIgnored)
+            title: tab.emptyTitle, link: link, advisories: advisories, ignored: ignored,
+            choose: choose, openAdvisories: openAdvisories, openIgnored: openIgnored)
+        isEmptyTab = true
     }
 
     /// Makes the block with its own words.
     init(
-        title: String, line: String, link: (tab: UrgencyTab, count: Int)? = nil, ignored: Int?,
-        choose: @escaping (UrgencyTab) -> Void = { _ in }, openIgnored: @escaping () -> Void
+        title: String, link: (tab: UrgencyTab, count: Int)? = nil, advisories: Int? = nil, ignored: Int?,
+        choose: @escaping (UrgencyTab) -> Void = { _ in }, openAdvisories: @escaping () -> Void = {},
+        openIgnored: @escaping () -> Void
     ) {
         self.title = title
-        self.line = line
         self.link = link
+        self.advisories = advisories
         self.ignored = ignored
         self.choose = choose
+        self.openAdvisories = openAdvisories
         self.openIgnored = openIgnored
     }
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: "checkmark.circle")
-                .font(.system(size: 34, weight: .light))
-                .foregroundStyle(Theme.ok)
-                .accessibilityHidden(true)
+            if isEmptyTab {
+                PanelFlare()
+            } else {
+                Image(systemName: "checkmark.circle")
+                    .font(.system(size: 34, weight: .light))
+                    .foregroundStyle(Theme.ok)
+                    .accessibilityHidden(true)
+            }
             Text(title)
                 .font(Theme.font(.heading, .semibold))
                 .tracking(-0.3)
                 .foregroundStyle(Theme.t1)
                 .padding(.top, 6)
-            Text(line)
-                .font(Theme.font(.body))
-                .foregroundStyle(Theme.t2)
-            if link != nil || ignored != nil {
+            if link != nil || advisories != nil || ignored != nil {
                 VStack(spacing: 2) {
                     if let link {
                         WayOut(title: link.tab.title, count: link.count, quiet: false) { choose(link.tab) }
                             .help("Go to the \(link.tab.title) tab")
+                    }
+                    if let advisories {
+                        WayOut(title: "Advisories", count: advisories, quiet: true, action: openAdvisories)
+                            .help("Show advisories Flare cannot verify yet")
                     }
                     if let ignored {
                         WayOut(title: "Ignored", count: ignored, quiet: true, action: openIgnored)
@@ -127,6 +137,7 @@ private struct WayOut: View {
 private struct RestBlock<Mark: View>: View {
     let title: String
     let line: String?
+    var openAdvisories: (() -> Void)? = nil
     @ViewBuilder let mark: () -> Mark
 
     var body: some View {
@@ -148,11 +159,14 @@ private struct RestBlock<Mark: View>: View {
                     // read at a glance.
                     .frame(maxWidth: 260)
             }
+            if let openAdvisories {
+                ViewAdvisoriesLink(open: openAdvisories)
+            }
         }
         .multilineTextAlignment(.center)
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: openAdvisories == nil ? .combine : .contain)
     }
 }
 
@@ -222,24 +236,57 @@ struct NeedsUpdatePane: View {
 }
 
 /// AllClearPane is the all clear block (`allClearWords`): today's words,
-/// which never say "up to date" while the person ignores updates (R549),
-/// and speak of the Mac only with no code folder (R746). Above them is the
-/// illustration, or the prototype's big mark while updates are ignored
-/// (`allClearShowsArt`); "Ignored N" and the no-code row are in the list (B12).
+/// which never say "up to date" while the person ignores updates (R549) or
+/// while unverified advisories remain, and speak of the Mac only with no code
+/// folder (R746). Above them is the illustration, or the flare from the app icon
+/// while updates are ignored or advisories remain (`allClearShowsArt`);
+/// "Advisories N", "Ignored N" and the no-code row are in the list (B12).
 struct AllClearPane: View {
     let ignoredCount: Int
+    var advisoryCount: Int = 0
     let noCodeFolders: Bool
+    var openAdvisories: () -> Void = {}
 
     var body: some View {
-        let words = allClearWords(ignoredCount: ignoredCount, noCodeFolders: noCodeFolders)
-        RestBlock(title: words.title, line: words.line) {
-            if allClearShowsArt(ignoredCount: ignoredCount) {
+        let words = allClearWords(
+            ignoredCount: ignoredCount, advisoryCount: advisoryCount, noCodeFolders: noCodeFolders)
+        RestBlock(
+            title: words.title, line: words.line,
+            openAdvisories: advisoryCount > 0 ? openAdvisories : nil
+        ) {
+            if allClearShowsArt(ignoredCount: ignoredCount, advisoryCount: advisoryCount) {
                 // 340 points fill most of the pane's width and keep the
                 // words in view in the shortest panel (`panelMinHeight`).
                 AllClearArt().frame(width: 340)
             } else {
-                PanelMark(lit: false, size: 64, outline: true)
+                PanelFlare()
             }
         }
+    }
+}
+
+private struct ViewAdvisoriesLink: View {
+    let open: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 5) {
+                Text(AdvisoryCopy.viewAdvisories)
+                    .underline(hovered)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+            .font(Theme.font(.body, .medium))
+            .foregroundStyle(Theme.accent)
+            .padding(.vertical, 4)
+            .padding(.horizontal, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 4)
+        .onHover { hovered = $0 }
+        .help("Show advisories Flare cannot verify yet")
     }
 }

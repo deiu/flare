@@ -337,6 +337,15 @@ func theWordsUnderTheLightOfTheCornerKeepTheirContrast(scheme: ColorScheme) thro
             "the hovered back row of the Ignored list", underHeader, [P.ink0, P.hover],
             [P.t1, IgnoredBackRow.countColor], 4.5
         ),
+        ("the back row of the Advisories list", underHeader, [P.ink0], [P.t1, AdvisoriesBackRow.countColor], 4.5),
+        (
+            "the hovered back row of the Advisories list", underHeader, [P.ink0, P.hover],
+            [P.t1, AdvisoriesBackRow.countColor], 4.5
+        ),
+        (
+            "the note of the Advisories list", CGPoint(x: center.x, y: 50 + 34), [P.ink0],
+            [AdvisoriesList.noteColor], 4.5
+        ),
         // The marks, at the center of the light, the strongest point: the
         // glyphs of the header buttons, at rest, under the pointer and
         // pressed; the glyph of the search field; the dot of the Urgent tab

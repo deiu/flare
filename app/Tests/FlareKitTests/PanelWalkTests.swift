@@ -232,6 +232,8 @@ final class PanelWalk {
         switch shown {
         case .update(let thing):
             return describe(thing, kept: false)
+        case .advisory(let advisory):
+            return "advisory \(advisory.key)"
         case .checking(let thing):
             return describe(thing, kept: true)
         case .gone(let id):

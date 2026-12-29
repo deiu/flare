@@ -42,10 +42,13 @@ public struct ScanOutput: Decodable, Sendable {
     /// the reason for each. Their records may be old, so the engine counts
     /// the scan as not complete; the Health page says so.
     public let stale: [String: String]
-    /// `things` and `ignored` can be set only inside FlareKit, so that
-    /// `previewed(_:as:now:)` can make a copy with fewer things and every
-    /// other field as the engine gave it, also a field added later.
+    /// `things`, `ignored` and `advisories` can be set only inside FlareKit,
+    /// so that `previewed(_:as:now:)` can make a copy with fewer things and
+    /// every other field as the engine gave it, also a field added later.
     public internal(set) var things: [Thing]
+    /// The findings that Flare cannot verify yet, excluded from `things` by
+    /// the engine. Empty when absent or null (an older engine or no advisory).
+    public internal(set) var advisories: [Advisory]
     /// The plain sentence of each reason and not checked code in this output.
     public let texts: [String: String]
     public let notChecked: [NotCheckedEntry]
@@ -81,7 +84,8 @@ public struct ScanOutput: Decodable, Sendable {
     // a key strategy of JSONDecoder may also rewrite the keys of the texts
     // map, which are reason codes such as "may_be_behind".
     enum CodingKeys: String, CodingKey {
-        case schema, generated, things, texts, errors, banner, notifications, stale, ignored, progress, done, check
+        case schema, generated, things, advisories, texts, errors, banner, notifications, stale, ignored, progress, done,
+            check
         case areaScans = "area_scans"
         case feedSeq = "feed_seq"
         case feedGenerated = "feed_generated"
@@ -129,6 +133,39 @@ public struct ScanOutput: Decodable, Sendable {
         // Things stay required: an output without them would show the
         // all-clear view for a scan that the app cannot read.
         things = try c.decode([Thing].self, forKey: .things)
+        // Advisories are optional in schema 4: an older output or null reads
+        // as none.
+        advisories = try c.decodeIfPresent([Advisory].self, forKey: .advisories) ?? []
+    }
+}
+
+/// Advisory is a known vulnerability that Flare cannot verify yet against the
+/// installed version or build on this Mac. The engine excludes these from
+/// `things` and supplies them here, so the app shows them in their own
+/// neutral list and never reclassifies them.
+public struct Advisory: Decodable, Identifiable, Sendable {
+    public let key: String
+    /// Matches `Thing.id` (or a Docker entry's `id`) when the same item also
+    /// has actionable updates in `things`.
+    public let thingID: String
+    /// The scan area (`mac`, `code`, `docker`).
+    public let area: String
+    /// The component or package name.
+    public let name: String
+    public let version: String
+    /// Where Flare found the component (a lockfile path, app path, or image).
+    public let location: String
+    /// The thing name this component belongs to (for example a repo name).
+    public let context: String
+    /// The engine's plain-language explanation of why Flare cannot verify it.
+    public let reason: String
+    public let flaw: Flaw
+
+    public var id: String { key }
+
+    enum CodingKeys: String, CodingKey {
+        case key, area, name, version, location, context, reason, flaw
+        case thingID = "thing_id"
     }
 }
 

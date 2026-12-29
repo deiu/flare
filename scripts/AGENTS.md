@@ -33,7 +33,8 @@ Builds `build/Flare.mcpb` (an MCP Bundle) from `app/Resources/mcpb/manifest.json
 
 ## Icons and pictures
 
-- `make-app-icon.sh`: writes every icon file from the master `app/Resources/AppIcon-1024.png`. Run it only after a new master, and commit what it writes.
+- `make-app-icon.sh`: writes the app icons from the master `app/Resources/AppIcon-1024.png`. Run it only after a new master, and commit what it writes.
+- `extract-panel-flare.py`: takes the flare and smoke from the master without the tile and writes `app/Sources/FlareKit/Views/PanelFlareData.swift`. After a new master, check the mask in the script and the panel renders in both schemes.
 - `extract-icons.py`: cuts the master out of the owner's design image `app/Resources/icon-design.png` and writes the menu bar glyph masks into `app/Sources/FlareKit/Views/MenuGlyphData.swift`. Its numbers were measured on that image, so run it only for a new design image or a change to the traced glyph, then run `make-app-icon.sh`. Command: `uv run -q --with pillow --with numpy python -I scripts/extract-icons.py app/Resources/icon-design.png`.
 - `embed-art.py`: writes the text of `app/Resources/art/all-clear.svg`, the all clear illustration that the owner edits, into `app/Sources/FlareKit/Views/AllClearArtData.swift`. Run it after each edit of the file: `python3 -I scripts/embed-art.py`. A test fails while the two differ.
 - `make-share-image.py`: writes the same preview to `site/images/share.png` and `docs/github-social-preview.png`, and makes `site/images/apple-touch-icon.png`. Run it after a change to the list picture or the words: `uv run -q --with pillow python -I scripts/make-share-image.py`. GitHub needs a manual upload when the preview changes.

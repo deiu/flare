@@ -15,15 +15,14 @@ import Foundation
 public enum EmptyStatePreview: String, Sendable, CaseIterable {
     /// No update and nothing ignored: the art and the "Checked" lines.
     case allClear = "all-clear"
-    /// No update, with the ignored list as the engine gave it: the Flare mark
-    /// and "Nothing to fix" when the owner has ignored updates.
+    /// No update, with ignored items and advisories as the engine gave them.
     case allClearIgnored = "all-clear-ignored"
     /// No update in the Urgent tab; High and Low keep theirs.
     case emptyTab = "empty-tab"
 }
 
 /// previewed gives `output` as the preview shows it: without the things that
-/// the preview hides, and for `.allClear` without the ignored list. Every
+/// the preview hides, and for `.allClear` without ignored items or advisories. Every
 /// other field stays as the engine gave it, so the scan times keep the
 /// "Checked" lines true, and the banner and its alerts, which the engine
 /// recorded as sent, are still posted. Only a build with FLARE_PREVIEW calls
@@ -40,6 +39,7 @@ public func previewed(_ output: ScanOutput, as preview: EmptyStatePreview, now: 
     case .allClear:
         copy.things = []
         copy.ignored = []
+        copy.advisories = []
     case .allClearIgnored:
         copy.things = []
     case .emptyTab:

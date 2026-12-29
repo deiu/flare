@@ -128,10 +128,20 @@ import Foundation
         /// The Ignored list (R549). Its rows are not selectable, so the pane
         /// keeps the selection of the shown tab (B13).
         case ignored
+        /// The Advisories list: unverified findings excluded from `things`.
+        /// Its rows are selectable and show a neutral advisory pane while
+        /// preserving the tab selections underneath.
+        case advisories
     }
 
     /// What the list column shows.
     @Published private(set) var mode: Mode = .updates
+    /// The selected advisory in the Advisories list, preserved across mode
+    /// switches and refreshes.
+    @Published private(set) var selectedAdvisory: Advisory.ID?
+    /// The grouped advisory keys from the last settle, so a disappearing
+    /// selection steps cleanly to its neighbour.
+    private var lastAdvisories: [Advisory.ID] = []
     /// Search is the search of the list column while it is open (Task 8,
     /// B10): its words, and the result that the person picked.
     struct Search: Equatable {
@@ -494,12 +504,62 @@ import Foundation
         search = nil
     }
 
-    /// openSearch shows the search field, with the query that it has, and
-    /// the updates under it: the prototype leaves the Ignored list for the
-    /// search. The status view and Settings close, because the pane shows
-    /// one look at a time (R838, point 2).
+    /// showAdvisories opens the Advisories list and optionally focuses a
+    /// specific advisory (for example from a mixed update's quiet link).
+    /// Because Advisories has its own detail pane, status, Settings and any
+    /// open search close so the person lands straight on the advisory.
+    func showAdvisories(selecting key: Advisory.ID? = nil) {
+        mode = .advisories
+        search = nil
+        status = nil
+        closeSettings()
+        if let key {
+            selectedAdvisory = key
+        }
+    }
+
+    /// selectAdvisory selects an advisory row in the Advisories list and
+    /// closes any covering look (status or Settings).
+    func selectAdvisory(_ key: Advisory.ID) {
+        status = nil
+        closeSettings()
+        selectedAdvisory = key
+    }
+
+    /// settleAdvisories keeps the selected advisory valid across refreshes:
+    /// a key that stays keeps the selection; a key that left moves to its
+    /// neighbour in the grouped order; when advisories drop from non-empty to
+    /// empty while viewing Advisories, the list returns to updates.
+    func settleAdvisories(_ keys: [Advisory.ID]) {
+        defer { lastAdvisories = keys }
+        if keys.isEmpty {
+            selectedAdvisory = nil
+            if mode == .advisories, !lastAdvisories.isEmpty {
+                mode = .updates
+                search = nil
+            }
+            return
+        }
+        if let current = selectedAdvisory {
+            if !keys.contains(current) {
+                if let index = lastAdvisories.firstIndex(of: current) {
+                    selectedAdvisory = Self.row(at: index, in: keys)
+                } else {
+                    selectedAdvisory = keys.first
+                }
+            }
+        } else {
+            selectedAdvisory = keys.first
+        }
+    }
+
+    /// openSearch shows the search field, with the query that it has. From
+    /// the Ignored list it returns to updates, because Ignored has no search;
+    /// in Advisories it stays in Advisories to search advisories. The status
+    /// view and Settings close, because the pane shows one look at a time
+    /// (R838, point 2).
     func openSearch() {
-        mode = .updates
+        if mode == .ignored { mode = .updates }
         status = nil
         closeSettings()
         if search == nil { search = Search(query: "") }
@@ -531,9 +591,10 @@ import Foundation
     }
 
     /// showUpdates shows the updates of the shown tab again (the back row of
-    /// the Ignored list).
+    /// the Ignored and Advisories lists) and closes any search of that list.
     func showUpdates() {
         mode = .updates
+        search = nil
     }
 
     /// leaveIgnoredWhenEmpty shows the updates again when the Ignored list

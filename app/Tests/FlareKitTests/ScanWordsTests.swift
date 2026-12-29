@@ -110,7 +110,7 @@ func theAllClearWordsSpeakOfCodeOnlyWhileFlareChecksCode(
 
 // The illustration of the all clear block shows a shield with a check mark,
 // so it shows only when nothing is ignored; with ignored updates the title
-// is "Nothing to fix" and the plain mark stays (DESIGN principle 3).
+// is "Nothing to fix" and the flare takes its place (DESIGN principle 3).
 @Test(arguments: [
     ("nothing ignored", 0, true),
     ("one ignored", 1, false),

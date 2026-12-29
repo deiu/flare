@@ -226,7 +226,9 @@ public struct PanelView: View {
                     update: update,
                     installUpdate: installUpdate, scanNow: scanNow,
                     menu: PanelMenuActions(
-                        settings: { pressSettingsItem(model: model) }, ignored: model.showIgnored,
+                        settings: { pressSettingsItem(model: model) },
+                        advisories: { pressAdvisories(model: model, checks: checks) },
+                        ignored: model.showIgnored,
                         status: { pressStatusItem(model: model) },
                         surface: panelSurfaceItem(on: surface, canMove: moveSurface != nil),
                         move: { target in
@@ -307,6 +309,11 @@ public struct PanelView: View {
         // A click on a notification that waited for the first output
         // resolves here (M15).
         .onChange(of: panelOutputRows(presenter), initial: true) { _, _ in
+            settleAndShow(model: model, checks: checks, presenter: presenter)
+        }
+        // Advisories can change on a scan even when update rows stay the same
+        // (for example all clear staying all clear while an advisory clears).
+        .onChange(of: presenter.advisoryKeys, initial: true) { _, _ in
             settleAndShow(model: model, checks: checks, presenter: presenter)
         }
         // A click that waits for the results of a scan resolves when the

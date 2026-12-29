@@ -49,4 +49,5 @@ func theMoreMenuMovesTheContentToTheOtherSurface(
 @MainActor
 @Test func theGlyphOfFlareStatusIsDrawn() {
     #expect(NSImage(systemSymbolName: PanelMenuActions.statusSymbol, accessibilityDescription: nil) != nil)
+    #expect(NSImage(systemSymbolName: PanelMenuActions.advisoriesSymbol, accessibilityDescription: nil) != nil)
 }

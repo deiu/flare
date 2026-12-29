@@ -67,14 +67,14 @@ func (s scanOf) output(t *testing.T) finding.Output {
 		shown[list[i].ID] = true
 	}
 	nc := append([]inventory.NotChecked{}, s.nc...)
+	out.Findings = append([]finding.Finding{}, s.active...)
 	if err := fillThings(&out, list, append([]things.Done{}, s.done...), things.IgnoredThings(s.marked, shown), nc); err != nil {
 		t.Fatal(err)
 	}
 	out.Texts = things.Texts(reasonCodes(s.active, s.marked, list, nc))
-	out.Findings = append([]finding.Finding{}, s.active...)
 	out.Marked = append([]finding.Finding{}, s.marked...)
 	out.NotChecked = nc
-	out.Actions = actionGroups(list, s.active)
+	out.Actions = actionGroups(list, updateFindings(s.active))
 	return roundTrip(t, out)
 }
 

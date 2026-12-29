@@ -18,7 +18,9 @@ func shortEffort(_ effort: CodedLabel) -> String {
     case "app_store": "App Store"
     case "download": "Download"
     case "check_update": "Check"
-    case "check_advisory": "Advisory"
+    // An affected version can still need review when there is no upgrade
+    // target. Reserve “Advisories” for the separate list of unverified matches.
+    case "check_advisory": "Review"
     // The efforts of the Docker entries (ruling R563).
     case "pull": "Pull"
     case "remove": "Remove"

@@ -12,9 +12,8 @@ import SwiftUI
 
 /// PanelMark is the spark and the trail. A lit mark has an ember spark with a
 /// glow: the panel lights it while the Urgent tab has updates, as the
-/// prototype's "lit" header does. The outline mark is the big mark of the
-/// all clear pane (prototype `.bigmark`): a thin accent spark with a soft
-/// glow over a quiet trail.
+/// prototype's "lit" header does. The all clear pane uses the outline
+/// only if AppKit cannot read the flare from the app icon.
 struct PanelMark: View {
     let lit: Bool
     var size: CGFloat = 20

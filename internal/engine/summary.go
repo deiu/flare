@@ -63,6 +63,7 @@ func Summary(o Options, record bool, now time.Time) (finding.Summary, error) {
 		if err != nil {
 			return err
 		}
+		active = updateFindings(active)
 		// A thing put aside with "Tomorrow" stays out of the summary until
 		// its mark ends (things design, section 5), so its findings are not
 		// shown, not counted as open and get no summary row: the first

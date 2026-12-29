@@ -204,9 +204,8 @@ func siteListPanel() throws -> PanelView {
     #expect(showsProgress(progress) && progress.ignoredToday == 1)
 }
 
-// An empty Urgent tab: the list says the tab's calm title, and the pane shows
-// the same block with the way to the High tab and to the Ignored list (Part
-// B row 40, M21).
+// Show all three links beneath the flare so the render catches crowding
+// when both advisories and ignored items remain.
 @MainActor
 @Test func anEmptyTabRenders() async throws {
     let output = try listOutput(
@@ -216,6 +215,7 @@ func siteListPanel() throws -> PanelView {
             listThing("app|fonts", name: "Example Fonts", when: "later", reason: ("security_fix", "Security fix")),
         ],
         extra: [
+            "advisories": sampleAdvisories(),
             "ignored": [
                 ["id": "app|old", "place": "mac", "kind": "app", "name": "Example Old", "location": "",
                  "when": "today", "ignored_at": "2026-11-26T08:00:00Z", "by_agent": false],

@@ -20,7 +20,7 @@ private func thing(kind: String = "app", location: String = "", reason: String =
 @Test(arguments: [
     ("relaunch", "1 min"), ("update", "A few min"), ("restart", "20 min"), ("one_command", "1 command"),
     ("code_change", "Code change"), ("rebuild", "Rebuild"), ("no_fix", "No fix yet"), ("app_store", "App Store"),
-    ("download", "Download"), ("check_update", "Check"), ("check_advisory", "Advisory"),
+    ("download", "Download"), ("check_update", "Check"), ("check_advisory", "Review"),
     ("pull", "Pull"), ("remove", "Remove"),
     ("move_tag", "Move tag"), ("wait_rebuild", "Wait"),
     ("brand_new", "The engine's words"),

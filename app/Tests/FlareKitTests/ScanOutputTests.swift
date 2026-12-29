@@ -420,3 +420,46 @@ func anAppThingDecodesItsDescriptionAndReleaseNotes(name: String, extra: String,
     #expect(output.done.map(\.findingCount) == [4, 2, nil])
     #expect(output.done.map(\.notRecorded) == [true, false, false])
 }
+
+// Schema 4 outputs can include an optional `advisories` array; absent or null
+// decodes as empty, and present entries decode all fields including `flaw`.
+@Test func anOutputWithAdvisoriesDecodesAllFields() throws {
+    let data = Data(
+        """
+        {"schema": 4, "generated": "2026-11-16T09:00:00Z", "things": [],
+         "advisories": [
+           {"key": "adv|path-router|CVE-2026-1111",
+            "thing_id": "repo|/Users/example/dev/atlas-web",
+            "area": "code",
+            "name": "path-router",
+            "version": "2.8.1",
+            "location": "package-lock.json",
+            "context": "atlas-web",
+            "reason": "The advisory does not list a fixed version yet.",
+            "flaw": {"id": "CVE-2026-1111", "title": "Path traversal in path-router",
+                     "level": "high", "url": "https://example.com/advisory/1111"}}
+         ]}
+        """.utf8)
+    let output = try decodeScanOutput(data)
+    #expect(output.advisories.count == 1)
+    let advisory = try #require(output.advisories.first)
+    #expect(advisory.key == "adv|path-router|CVE-2026-1111")
+    #expect(advisory.thingID == "repo|/Users/example/dev/atlas-web")
+    #expect(advisory.area == "code")
+    #expect(advisory.name == "path-router")
+    #expect(advisory.version == "2.8.1")
+    #expect(advisory.location == "package-lock.json")
+    #expect(advisory.context == "atlas-web")
+    #expect(advisory.reason == "The advisory does not list a fixed version yet.")
+    #expect(advisory.flaw.id == "CVE-2026-1111")
+    #expect(advisory.flaw.title == "Path traversal in path-router")
+    #expect(advisory.flaw.url == "https://example.com/advisory/1111")
+
+    let absent = try decodeScanOutput(Data(
+        #"{"schema": 4, "generated": "2026-11-16T09:00:00Z", "things": []}"#.utf8))
+    #expect(absent.advisories.isEmpty)
+
+    let nullList = try decodeScanOutput(Data(
+        #"{"schema": 4, "generated": "2026-11-16T09:00:00Z", "things": [], "advisories": null}"#.utf8))
+    #expect(nullList.advisories.isEmpty)
+}

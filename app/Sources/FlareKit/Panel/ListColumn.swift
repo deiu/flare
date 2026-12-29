@@ -88,8 +88,8 @@ struct ListColumn<Footer: View>: View {
                     updates
                 case .results(let results):
                     searchResults(results)
-                case .noMatch(let total):
-                    ListNote(title: PanelSearchWords.noMatch, line: PanelSearchWords.searched(total))
+                case .noMatch:
+                    ListNote(title: PanelSearchWords.noMatch)
                     Spacer(minLength: 0)
                 }
                 if noCodeFolders {
@@ -113,6 +113,26 @@ struct ListColumn<Footer: View>: View {
                     .onChange(of: rows.count) { _, count in
                         model.leaveIgnoredWhenEmpty(rowsLeft: count)
                     }
+            case .advisories:
+                if sight.searchShows {
+                    SearchField(
+                        query: query, focused: searchFocused, placeholder: PanelSearchWords.advisoriesPlaceholder,
+                        key: key, submit: submit)
+                }
+                AdvisoriesBackRow(count: presenter.advisoryCount, back: model.showUpdates)
+                switch sight.advisorySearch {
+                case .off:
+                    AdvisoriesList(
+                        groups: sight.advisoryGroups, selected: sight.selectedAdvisory, showNote: true,
+                        select: { model.selectAdvisory($0) })
+                case .results(let filtered):
+                    AdvisoriesList(
+                        groups: filtered, selected: sight.selectedAdvisory, showNote: false,
+                        select: { model.pickResult($0) })
+                case .noMatch:
+                    ListNote(title: PanelSearchWords.noAdvisoryMatch)
+                    Spacer(minLength: 0)
+                }
             }
             footer
         }
@@ -136,8 +156,8 @@ struct ListColumn<Footer: View>: View {
         }
     }
 
-    /// The groups of the shown tab with their rows, the calm block of an
-    /// empty tab, and "Ignored N" at the end. The list scrolls the selected
+    /// The groups of the shown tab with their rows and quiet links. Only
+    /// the pane names an empty tab. The list scrolls the selected
     /// row into view when the selection changes, so a key or a notification
     /// click never selects a row that the person cannot see; the margins of
     /// `scrollEdgeFade` stop that scroll with the row clear of the fades. Only
@@ -147,9 +167,6 @@ struct ListColumn<Footer: View>: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let empty = panelEmptyTab(tab, state: presenter.screen.state, rows: groups.flatMap(\.ids)) {
-                        ListNote(title: empty.emptyTitle, line: UrgencyTab.emptyLine)
-                    }
                     ForEach(groups, id: \.sign.code) { group in
                         ListHeading(title: group.title, count: group.ids.count, color: color(of: group))
                         ForEach(group.ids, id: \.self) { id in
@@ -165,9 +182,7 @@ struct ListColumn<Footer: View>: View {
                             }
                         }
                     }
-                    if let count = ignoredLinkCount(presenter.ignoredCount) {
-                        PanelIgnoredLink(count: count, open: model.showIgnored)
-                    }
+                    quietLinks
                 }
                 .padding(.horizontal, 8)
             }
@@ -295,14 +310,41 @@ struct ListColumn<Footer: View>: View {
                         FixedLatelyLine(row: row)
                     }
                 }
-                if let count = ignoredLinkCount(presenter.ignoredCount) {
-                    PanelIgnoredLink(count: count, open: model.showIgnored)
-                }
+                quietLinks
             }
             .padding(.horizontal, 8)
         }
         .scrollEdgeFade()
         .frame(maxHeight: .infinity)
+    }
+
+    /// Quiet links at the end of the updates and all-clear lists: Advisories
+    /// (when unverified advisories exist) and Ignored (when items are ignored).
+    @ViewBuilder private var quietLinks: some View {
+        let advisories = advisoriesLinkCount(presenter.advisoryCount)
+        let ignored = ignoredLinkCount(presenter.ignoredCount)
+        if advisories != nil || ignored != nil {
+            VStack(alignment: .leading, spacing: 2) {
+                if let count = advisories {
+                    PanelQuietLink(
+                        title: "Advisories", symbol: PanelMenuActions.advisoriesSymbol, count: count,
+                        help: "Show advisories Flare cannot verify yet"
+                    ) {
+                        pressAdvisories(model: model, checks: checks)
+                    }
+                }
+                if let count = ignored {
+                    PanelQuietLink(
+                        title: "Ignored", symbol: "eye.slash", count: count,
+                        help: "Show the ignored items", open: model.showIgnored)
+                }
+            }
+            .padding(.top, 6)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Theme.line).frame(height: 1)
+            }
+            .padding(.top, 10)
+        }
     }
 
     /// select is a click on a row (`pressRow`): the person's choice (M13),
@@ -581,7 +623,7 @@ private struct PanelProgressLine: View {
 /// the engine's reason label of a group, or the name of a tab over the
 /// results of the search. The count is `t3`, not the prototype's `t4`,
 /// which is for marks only.
-private struct ListHeading: View {
+struct ListHeading: View {
     let title: String
     let count: Int
     let color: Color
@@ -607,44 +649,38 @@ private struct ListHeading: View {
     }
 }
 
-/// ListNote is a calm block of the list (prototype `.q-empty`): the calm
-/// block of an empty tab, with the tab's title and line (the pane shows the
-/// same block with its ways out, `CalmPane`), or the words of a search that
-/// found nothing.
+/// ListNote distinguishes a search with no matches from an empty tab.
 private struct ListNote: View {
     let title: String
-    let line: String
 
     var body: some View {
-        VStack(spacing: 10) {
-            Text(title)
-                .font(Theme.font(.body, .semibold))
-                .foregroundStyle(Theme.t1)
-            Text(line)
-                .font(Theme.font(.small))
-                .foregroundStyle(Theme.t3)
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 28)
-        .padding(.horizontal, 16)
+        Text(title)
+            .font(Theme.font(.body, .semibold))
+            .foregroundStyle(Theme.t1)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 28)
+            .padding(.horizontal, 16)
     }
 }
 
-/// PanelIgnoredLink is "Ignored N" at the end of the list (prototype `.q-link`):
-/// a click shows the Ignored list in the column.
-private struct PanelIgnoredLink: View {
+/// Advisories and Ignored use the same quiet row so neither count looks
+/// like an update that needs attention.
+private struct PanelQuietLink: View {
+    let title: String
+    let symbol: String
     let count: Int
+    let help: String
     let open: () -> Void
     @State private var hovered = false
 
     var body: some View {
         Button(action: open) {
             HStack(spacing: 8) {
-                Image(systemName: "eye.slash")
+                Image(systemName: symbol)
                     .font(.system(size: 12))
                     .accessibilityHidden(true)
-                Text("Ignored")
+                Text(title)
                 Text("\(count)")
                     .monospacedDigit()
                 Spacer(minLength: 0)
@@ -662,10 +698,9 @@ private struct PanelIgnoredLink: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.top, 6)
         .onHover { hovered = $0 }
-        .help("Show the ignored items")
-        .accessibilityLabel("Ignored, \(count)")
+        .help(help)
+        .accessibilityLabel("\(title), \(count)")
     }
 }
 

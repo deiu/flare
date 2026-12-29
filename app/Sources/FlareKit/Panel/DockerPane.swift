@@ -55,6 +55,10 @@ struct DockerPane: View {
     /// The engine's sentence of a code (`Presenter.sentence(for:)`), for the
     /// reason of an open entry (`dockerEntryReason`).
     let sentence: (String) -> String?
+    /// Advisories from the last scan, for quiet links on mixed Docker entries.
+    var advisories: [Advisory] = []
+    /// Opens the Advisories list focused on a matching advisory key.
+    var openAdvisory: (Advisory.ID) -> Void = { _ in }
 
     /// entryID names the head row of an entry, for `reveal`. The scroll
     /// brings the row into sight and not the whole open entry: an open entry
@@ -144,7 +148,9 @@ struct DockerPane: View {
                 }
             },
             ignore: ignore.map { ignore in { ignore(entry) } },
-            checkAgain: { checkAgain(entry) }
+            checkAgain: { checkAgain(entry) },
+            advisoryLink: dockerEntryAdvisoryLink(for: entry, advisories: advisories),
+            openAdvisory: openAdvisory
         )
     }
 }
@@ -185,6 +191,8 @@ private struct DockerEntryView: View {
     let toggle: () -> Void
     let ignore: (() -> Void)?
     let checkAgain: () -> Void
+    let advisoryLink: ThingAdvisoryLink?
+    let openAdvisory: (Advisory.ID) -> Void
     @State private var hovered = false
 
     var body: some View {
@@ -205,7 +213,7 @@ private struct DockerEntryView: View {
             if isOpen {
                 DockerEntryBody(
                     entry: entry, reason: reason, check: check, now: now, canCheck: canCheck, ignore: ignore,
-                    checkAgain: checkAgain)
+                    checkAgain: checkAgain, advisoryLink: advisoryLink, openAdvisory: openAdvisory)
             }
         }
         .overlay(alignment: .top) {
@@ -305,6 +313,8 @@ private struct DockerEntryBody: View {
     let canCheck: Bool
     let ignore: (() -> Void)?
     let checkAgain: () -> Void
+    let advisoryLink: ThingAdvisoryLink?
+    let openAdvisory: (Advisory.ID) -> Void
     @State private var showsAllFlaws = false
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.panelReduceMotion) private var renderReduceMotion
@@ -340,6 +350,9 @@ private struct DockerEntryBody: View {
                 showsAll: showsAllFlaws, showAll: { press { showsAllFlaws = true } }, fold: { showsAllFlaws = false }
             )
             .padding(.top, 4)
+            if let advisoryLink {
+                ThingAdvisoryLinkRow(link: advisoryLink, open: openAdvisory)
+            }
         }
         .padding(.top, 2)
         .padding(.bottom, 16)

@@ -73,8 +73,14 @@ func panelOutputRows(_ presenter: Presenter) -> [UrgencyTab: [Thing.ID]] {
 @MainActor
 func settlePanel(_ model: PanelModel, presenter: Presenter) {
     model.settle(rows: panelOutputRows(presenter))
+    model.settleAdvisories(presenter.advisoryKeys)
     if let search = model.search {
-        let preview = panelPreview(search.pick, in: presenter.panelSearchList(search.query))?.id
+        let preview: String?
+        if model.mode == .advisories {
+            preview = advisoryPreview(search.pick, in: advisorySearchList(search.query, advisories: presenter.advisories))
+        } else {
+            preview = panelPreview(search.pick, in: presenter.panelSearchList(search.query))?.id
+        }
         if preview != search.pick { model.pickResult(preview) }
     }
 }
@@ -307,6 +313,12 @@ func pressSearchButton(sight: PanelSight, model: PanelModel) {
     }
 }
 
+@MainActor
+func pressAdvisories(selecting key: Advisory.ID? = nil, model: PanelModel, checks: CheckController?) {
+    checks?.dismissHeld()
+    model.showAdvisories(selecting: key)
+}
+
 /// typeSearch keeps the words of the search field: the first result of the
 /// new words becomes the pick (`PanelModel.setQuery`), as the prototype's
 /// `selectFirst` at each input, so a later scan that adds a result above it
@@ -316,7 +328,13 @@ func pressSearchButton(sight: PanelSight, model: PanelModel) {
 /// nil until a settle finds a result.
 @MainActor
 func typeSearch(_ query: String, model: PanelModel, presenter: Presenter) {
-    model.setQuery(query, pick: panelPreview(nil, in: presenter.panelSearchList(query))?.id)
+    let pick: String?
+    if model.mode == .advisories {
+        pick = advisoryPreview(nil, in: advisorySearchList(query, advisories: presenter.advisories))
+    } else {
+        pick = panelPreview(nil, in: presenter.panelSearchList(query))?.id
+    }
+    model.setQuery(query, pick: pick)
 }
 
 /// commitPreview is the first step of a press that acts on the result that
@@ -369,6 +387,8 @@ func pressStep(
     }
     if row.result {
         model.pickResult(row.id)
+    } else if row.advisory {
+        model.selectAdvisory(row.id)
     } else {
         pressRow(row.id, tab: row.tab, model: model, checks: checks, presenter: presenter)
     }
@@ -376,8 +396,8 @@ func pressStep(
 
 /// pressEscape is the key Escape, in the order of M22 and R838 point 4: it
 /// closes the search first, then Settings, then the status view, then leaves
-/// the Ignored list. While it is off (`isEnabled`) the panel gets the key
-/// and closes, as today.
+/// the Ignored or Advisories list. While it is off (`isEnabled`) the panel
+/// gets the key and closes, as today.
 @MainActor
 func pressEscape(keys: PanelKeyState, model: PanelModel) {
     guard PanelCommand.escape.isEnabled(keys) else { return }
@@ -387,7 +407,7 @@ func pressEscape(keys: PanelKeyState, model: PanelModel) {
         model.closeSettings()
     } else if keys.statusShows {
         model.closeStatus()
-    } else if model.mode == .ignored {
+    } else if model.mode == .ignored || model.mode == .advisories {
         model.showUpdates()
     }
 }

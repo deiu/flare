@@ -236,36 +236,52 @@ func panelKeyState(
     state.canSearch = offer.search
     state.searchShows = searchShows
     state.searchFocused = searchFocused
-    state.tabs = list == .updates || (list == .ignored && under == .updates)
+    state.tabs = list == .updates || ((list == .ignored || list == .advisories) && under == .updates)
     state.mode = mode
     return state
 }
 
 /// PanelKeyRow is one row that the keys up and down move through: its tab
-/// and its ID, and whether it is a result of the search, which can be in
-/// another tab than the one that shows: a step to a result moves the preview
-/// of the search, not the selection of a tab (B10).
+/// and its ID, whether it is a result of the search (a step moves the
+/// preview rather than the tab selection), and whether it is an advisory row.
 struct PanelKeyRow: Equatable {
     let tab: UrgencyTab
     let id: Thing.ID
     var result = false
+    var advisory = false
 }
 
 /// panelKeyRows gives the rows that up and down move through, the rows that
 /// the list draws and a person can select: the results of the search when it
 /// shows a query (`search`), in their order, else the rows of the shown tab
-/// (`rows`, with a held row at its place, `panelGroups`). The Ignored list,
-/// whose rows are not selectable (B13), the all clear list, the dim rows of the
-/// first scan and a list column with no list give none, and so does a search
-/// that found nothing, so up and down never move a selection that the person
+/// (`rows`, with a held row at its place, `panelGroups`), or the grouped
+/// advisory rows when in the Advisories list. The Ignored list, whose rows
+/// are not selectable (B13), the all clear list, the dim rows of the first
+/// scan and a list column with no list give none, and so does a search that
+/// found nothing, so up and down never move a selection that the person
 /// cannot see.
-func panelKeyRows(list: PanelList, search: PanelSearchList, tab: UrgencyTab, rows: [Thing.ID]) -> [PanelKeyRow] {
-    guard list == .updates else { return [] }
-    switch search {
-    case .results(let groups):
-        return groups.flatMap { group in group.ids.map { PanelKeyRow(tab: group.tab, id: $0, result: true) } }
-    case .noMatch: return []
-    case .off: return rows.map { PanelKeyRow(tab: tab, id: $0) }
+func panelKeyRows(
+    list: PanelList, search: PanelSearchList, tab: UrgencyTab, rows: [Thing.ID],
+    advisoryRows: [Advisory.ID] = [], advisorySearch: AdvisorySearchList = .off
+) -> [PanelKeyRow] {
+    switch list {
+    case .updates:
+        switch search {
+        case .results(let groups):
+            return groups.flatMap { group in group.ids.map { PanelKeyRow(tab: group.tab, id: $0, result: true) } }
+        case .noMatch: return []
+        case .off: return rows.map { PanelKeyRow(tab: tab, id: $0) }
+        }
+    case .advisories:
+        switch advisorySearch {
+        case .results:
+            return advisorySearch.keys.map { PanelKeyRow(tab: tab, id: $0, result: true, advisory: true) }
+        case .noMatch: return []
+        case .off:
+            return advisoryRows.map { PanelKeyRow(tab: tab, id: $0, advisory: true) }
+        }
+    case .ignored, .allClear, .placeholder, .none:
+        return []
     }
 }
 
