@@ -26,7 +26,7 @@ public struct PanelView: View {
     /// shows only the tabs that need nothing of it.
     let settings: SettingsParts?
     let ignore: IgnoreController?
-    let guardIgnore: GuardIgnoreController?
+    let networkIgnore: NetworkIgnoreController?
     let checks: CheckController?
     /// Finds Docker.app for "Launch Docker" (R761); asked only when the
     /// panel shows, as `findClaude`.
@@ -96,7 +96,7 @@ public struct PanelView: View {
         notice: String? = nil, chooser: EditorChooser? = nil, agentChooser: AgentChooser? = nil,
         teller: Teller? = nil, notificationsButton: @escaping (NotificationsOff) -> Void = { _ in },
         settings: SettingsParts? = nil, ignore: IgnoreController? = nil,
-        guardIgnore: GuardIgnoreController? = nil,
+        networkIgnore: NetworkIgnoreController? = nil,
         checks: CheckController? = nil, findDocker: (() -> URL?)? = nil, dockerLaunch: DockerLaunch? = nil,
         chromeAccess: ChromeAccessCheck? = nil,
         update: String? = nil, updatesOn: Bool = false, canCheckForUpdates: Bool = false,
@@ -116,7 +116,7 @@ public struct PanelView: View {
         self.notificationsButton = notificationsButton
         self.settings = settings
         self.ignore = ignore
-        self.guardIgnore = guardIgnore
+        self.networkIgnore = networkIgnore
         self.checks = checks
         self.findDocker = findDocker
         self.dockerLaunch = dockerLaunch
@@ -223,7 +223,7 @@ public struct PanelView: View {
             ) { line, zone in
                 ListColumn(
                     presenter: presenter, model: model, sight: sight, held: held,
-                    checks: checks, ignore: ignore, guardIgnore: guardIgnore,
+                    checks: checks, ignore: ignore, networkIgnore: networkIgnore,
                     noCodeFolders: noCodeFolders, codeFolders: codeFolders,
                     noCodeRowHeight: noCodeRowHeight(zone: line),
                     addFolders: { pressAddFolders(model: model) },
@@ -232,7 +232,7 @@ public struct PanelView: View {
                     menu: PanelMenuActions(
                         settings: { pressSettingsItem(model: model) },
                         advisories: { pressAdvisories(model: model, checks: checks) },
-                        guardView: { pressGuard(model: model, checks: checks) },
+                        networkView: { pressNetwork(model: model, checks: checks) },
                         ignored: model.showIgnored,
                         status: { pressStatusItem(model: model) },
                         surface: panelSurfaceItem(on: surface, canMove: moveSurface != nil),
@@ -279,7 +279,7 @@ public struct PanelView: View {
                     agentChooser?.remember(agent)
                     agentApps = agentChooser?.agents() ?? [agent]
                 },
-                chooser: chooser, checks: checks, ignore: ignore, guardIgnore: guardIgnore,
+                chooser: chooser, checks: checks, ignore: ignore, networkIgnore: networkIgnore,
                 choose: { choice in
                     // A way out of an empty tab shows the updates of that
                     // tab, also when the list showed the Ignored list
@@ -316,12 +316,12 @@ public struct PanelView: View {
         .onChange(of: panelOutputRows(presenter), initial: true) { _, _ in
             settleAndShow(model: model, checks: checks, presenter: presenter)
         }
-        // Advisories and Guard items can change on a scan even when update
+        // Advisories and Network items can change on a scan even when update
         // rows stay the same.
         .onChange(of: presenter.advisoryKeys, initial: true) { _, _ in
             settleAndShow(model: model, checks: checks, presenter: presenter)
         }
-        .onChange(of: presenter.guardKeys, initial: true) { _, _ in
+        .onChange(of: presenter.networkKeys, initial: true) { _, _ in
             settleAndShow(model: model, checks: checks, presenter: presenter)
         }
         // A click that waits for the results of a scan resolves when the

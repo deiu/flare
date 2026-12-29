@@ -791,7 +791,7 @@ func theGlowShowsWithNoUrgentUpdate(scheme: ColorScheme) async throws {
     }
     // Points of plain ground in both states: left of the mark, and at the
     // bottom of the header, halfway to the end of the light; in all clear
-    // the column under the Updates | Guard switch is empty, so the light
+    // the column under the Updates | Network switch is empty, so the light
     // shows there too.
     let header = [CGPoint(x: 6, y: 24), CGPoint(x: 100, y: 45)]
     let below = [CGPoint(x: 40, y: 96), CGPoint(x: 8, y: 100)]

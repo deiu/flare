@@ -1,35 +1,35 @@
 import Foundation
 
-// Pure rules and copy for the Guard view: outgoing network events and passive
-// leak-surface checks kept apart from CVE updates. Views read these functions
-// and never inspect raw verdict or kind strings on their own.
+// Pure rules and copy for the Network view: outgoing network events and
+// passive leak-surface checks kept apart from CVE updates. Views read these
+// functions and never inspect raw verdict or kind strings on their own.
 
-/// Fixed wording for the Guard list and empty state.
-enum GuardCopy {
+/// Fixed wording for the Network list and empty state.
+enum NetworkCopy {
     static let modeUpdates = "Updates"
-    static let modeGuard = "Guard"
+    static let modeNetwork = "Network"
     static let runtimeHeading = "Runtime events"
     static let passiveHeading = "Leak surface · Passive"
-    static let emptyTitle = "Guard is quiet"
+    static let emptyTitle = "Network is quiet"
     static let emptyBody =
-        "No unexpected network activity, sensitive Docker mounts, or risky install scripts were found. Clean runs stay invisible here."
+        "No unexpected network activity, sensitive Docker mounts, or risky install scripts were found. Clean network traffic stays invisible here."
     static let howToFix = "How to fix"
     static let ignore = "Ignore"
     static let showAgain = "Show again"
     static let copyPrompt = "Copy prompt"
 }
 
-/// GuardTone maps an item's verdict to one visual role so list icons, badges
+/// NetworkTone maps an item's verdict to one visual role so list icons, badges
 /// and flow cards stay consistent without repeating verdict string checks.
-enum GuardTone: Equatable {
+enum NetworkTone: Equatable {
     case blocked
     case observed
     case allowed
     case passive
 }
 
-/// guardTone gives the visual tone of `item`.
-func guardTone(of item: GuardItem) -> GuardTone {
+/// networkTone gives the visual tone of `item`.
+func networkTone(of item: NetworkItem) -> NetworkTone {
     switch item.verdict {
     case "blocked": .blocked
     case "observed": .observed
@@ -38,54 +38,54 @@ func guardTone(of item: GuardItem) -> GuardTone {
     }
 }
 
-/// GuardSection is one section of the Guard list: runtime events first, then
-/// passive leak-surface checks.
-struct GuardSection: Identifiable, Equatable {
+/// NetworkSection is one section of the Network list: runtime events first,
+/// then passive leak-surface checks.
+struct NetworkSection: Identifiable, Equatable {
     let id: String
     let title: String
     let urgent: Bool
-    let items: [GuardItem]
+    let items: [NetworkItem]
 }
 
-/// guardSections buckets items into runtime events and passive leak-surface
+/// networkSections buckets items into runtime events and passive leak-surface
 /// checks in deterministic order, omitting empty sections.
-func guardSections(_ items: [GuardItem]) -> [GuardSection] {
+func networkSections(_ items: [NetworkItem]) -> [NetworkSection] {
     let events = items.filter { $0.kind == "event" }
     let exposures = items.filter { $0.kind != "event" }
-    var out: [GuardSection] = []
+    var out: [NetworkSection] = []
     if !events.isEmpty {
         out.append(
-            GuardSection(
-                id: "event", title: GuardCopy.runtimeHeading,
+            NetworkSection(
+                id: "event", title: NetworkCopy.runtimeHeading,
                 urgent: events.contains { $0.urgent || $0.verdict == "blocked" },
                 items: events))
     }
     if !exposures.isEmpty {
         out.append(
-            GuardSection(
-                id: "exposure", title: GuardCopy.passiveHeading,
+            NetworkSection(
+                id: "exposure", title: NetworkCopy.passiveHeading,
                 urgent: false,
                 items: exposures))
     }
     return out
 }
 
-/// guardKeys gives the ordered IDs across all Guard sections so selection
+/// networkKeys gives the ordered IDs across all Network sections so selection
 /// settling and arrow keys follow the drawn list order.
-func guardKeys(_ items: [GuardItem]) -> [GuardItem.ID] {
-    guardSections(items).flatMap { $0.items.map(\.id) }
+func networkKeys(_ items: [NetworkItem]) -> [NetworkItem.ID] {
+    networkSections(items).flatMap { $0.items.map(\.id) }
 }
 
-/// guardHasAlert says whether the Guard mode switch shows a warm red dot:
+/// networkHasAlert says whether the Network mode switch shows a warm red dot:
 /// true only for a blocked or urgent runtime event, never for passive
 /// advisories alone (quiet when all is well).
-func guardHasAlert(_ items: [GuardItem]) -> Bool {
+func networkHasAlert(_ items: [NetworkItem]) -> Bool {
     items.contains { $0.urgent || $0.verdict == "blocked" }
 }
 
-/// guardVerdictPill gives the pill label at the top of the flow card.
-func guardVerdictPill(for item: GuardItem) -> String {
-    switch guardTone(of: item) {
+/// networkVerdictPill gives the pill label at the top of the flow card.
+func networkVerdictPill(for item: NetworkItem) -> String {
+    switch networkTone(of: item) {
     case .blocked:
         return "Blocked"
     case .observed:
@@ -97,23 +97,23 @@ func guardVerdictPill(for item: GuardItem) -> String {
     }
 }
 
-/// guardOriginRole gives the short role label above the origin section of a
+/// networkOriginRole gives the short role label above the origin section of a
 /// runtime event flow card.
-func guardOriginRole(for item: GuardItem) -> String {
+func networkOriginRole(for item: NetworkItem) -> String {
     if item.area == "docker" { return "Container" }
     return "Origin"
 }
 
-/// guardTargetRole gives the short role label above the destination section of
-/// a runtime event flow card.
-func guardTargetRole(for item: GuardItem) -> String {
+/// networkTargetRole gives the short role label above the destination section
+/// of a runtime event flow card.
+func networkTargetRole(for item: NetworkItem) -> String {
     return item.verdict == "blocked" ? "Target" : "Destination"
 }
 
-/// guardSubject returns the headline subject `(role, title, subtitle)` for a
+/// networkSubject returns the headline subject `(role, title, subtitle)` for a
 /// passive exposure card, stripping the `"container · "`, `"hook · "`, or
 /// `"script · "` list prefix so the subject name reads cleanly as the title.
-func guardSubject(for item: GuardItem) -> (role: String, title: String, sub: String) {
+func networkSubject(for item: NetworkItem) -> (role: String, title: String, sub: String) {
     if item.area == "docker" {
         let name = item.origin.replacingOccurrences(of: "container · ", with: "")
         return (role: "Running container", title: name, sub: item.originSub)
@@ -127,9 +127,9 @@ func guardSubject(for item: GuardItem) -> (role: String, title: String, sub: Str
     return (role: "Package hook", title: item.origin, sub: item.originSub)
 }
 
-/// guardExposureLabel gives the short label for what a passive exposure grants,
-/// distinguishing bind mounts from runtime flags like host networking.
-func guardExposureLabel(for item: GuardItem) -> String {
+/// networkExposureLabel gives the short label for what a passive exposure
+/// grants, distinguishing bind mounts from runtime flags like host networking.
+func networkExposureLabel(for item: NetworkItem) -> String {
     if item.area == "docker" {
         let hasMounts = item.flowLabel == "mounted in"
         let hasRuntimeFlag = item.target.contains("--privileged") || item.target.contains("host network")
@@ -140,22 +140,23 @@ func guardExposureLabel(for item: GuardItem) -> String {
     return "Signals"
 }
 
-/// guardExposureTag returns a compact trailing mode badge (such as `ro / rw`)
+/// networkExposureTag returns a compact trailing mode badge (such as `ro / rw`)
 /// when it adds information not already stated in the target text.
-func guardExposureTag(for item: GuardItem) -> String {
+func networkExposureTag(for item: NetworkItem) -> String {
     let meta = item.flowMeta.trimmingCharacters(in: .whitespacesAndNewlines)
     if meta.isEmpty || meta == "runtime" { return "" }
     return meta
 }
 
-/// guardFlowEndpoints returns `(leftTitle, leftSub, rightTitle, rightSub)` for
-/// a runtime event flow card.
-func guardFlowEndpoints(for item: GuardItem) -> (left: String, leftSub: String, right: String, rightSub: String) {
+/// networkFlowEndpoints returns `(leftTitle, leftSub, rightTitle, rightSub)`
+/// for a runtime event flow card.
+func networkFlowEndpoints(for item: NetworkItem) -> (left: String, leftSub: String, right: String, rightSub: String) {
     (left: item.origin, leftSub: item.originSub, right: item.target, rightSub: item.targetSub)
 }
 
-/// guardRowTime gives the compact trailing time or tag on line 1 of a Guard row.
-func guardRowTime(for item: GuardItem, now: Date) -> String {
+/// networkRowTime gives the compact trailing time or tag on line 1 of a
+/// Network row.
+func networkRowTime(for item: NetworkItem, now: Date) -> String {
     if item.kind == "exposure" {
         if item.area == "docker" {
             if item.flowLabel == "mounted in" { return "Mounted" }
@@ -174,15 +175,15 @@ func guardRowTime(for item: GuardItem, now: Date) -> String {
     return "\(seconds / 86_400)d"
 }
 
-/// guardPrompt builds a plain review prompt for the person to paste into an
-/// agent when investigating a Guard finding. The app never sends it on its own.
-func guardPrompt(for item: GuardItem) -> String {
+/// networkPrompt builds a plain review prompt for the person to paste into an
+/// agent when investigating a Network finding. The app never sends it on its own.
+func networkPrompt(for item: NetworkItem) -> String {
     var lines: [String] = [
-        "Flare Guard flagged an item on this Mac. Please help me review whether it is expected or a data-leak risk:",
+        "Flare Network flagged an item on this Mac. Please help me review whether it is expected or a data-leak risk:",
         "",
         "- Origin: \(item.origin)\(item.originSub.isEmpty ? "" : " (\(item.originSub))")",
         "- Target: \(item.target)\(item.targetSub.isEmpty ? "" : " (\(item.targetSub))")",
-        "- Status: \(guardVerdictPill(for: item))",
+        "- Status: \(networkVerdictPill(for: item))",
     ]
     if !item.summary.isEmpty {
         lines.append("- Summary: \(item.summary)")
@@ -209,15 +210,15 @@ func guardPrompt(for item: GuardItem) -> String {
     return lines.joined(separator: "\n")
 }
 
-/// agentGuardPress builds the deeplink or copy fallback for "Open in <Agent>"
-/// on a Guard pane, matching the Updates action bar rules: folder-taking agents
-/// (Claude Desktop, Codex) use Flare's agent folder, while Grok Build and
-/// Cursor take the prompt directly and touch no disk.
-func agentGuardPress(
-    for item: GuardItem, agent: AgentApp, home: String = NSHomeDirectory(),
+/// agentNetworkPress builds the deeplink or copy fallback for "Open in <Agent>"
+/// on a Network pane, matching the Updates action bar rules: folder-taking
+/// agents (Claude Desktop, Codex) use Flare's agent folder, while Grok Build
+/// and Cursor take the prompt directly and touch no disk.
+func agentNetworkPress(
+    for item: NetworkItem, agent: AgentApp, home: String = NSHomeDirectory(),
     folders: some FolderMaking = DiskFolders()
 ) -> AgentPress {
-    let prompt = guardPrompt(for: item)
+    let prompt = networkPrompt(for: item)
     let folder = claudeAgentFolder(home: home)
     if agent.kind.takesFolderInLink {
         do {

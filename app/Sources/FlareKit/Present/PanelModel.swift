@@ -132,9 +132,9 @@ import Foundation
         /// Its rows are selectable and show a neutral advisory pane while
         /// preserving the tab selections underneath.
         case advisories
-        /// The Guard view: outgoing network events and passive leak-surface
+        /// The Network view: outgoing network events and passive leak-surface
         /// checks, visually separated from CVE updates.
-        case guardMode
+        case network
     }
 
     /// What the list column shows.
@@ -145,11 +145,11 @@ import Foundation
     /// The grouped advisory keys from the last settle, so a disappearing
     /// selection steps cleanly to its neighbour.
     private var lastAdvisories: [Advisory.ID] = []
-    /// The selected item in the Guard view, preserved across mode switches.
-    @Published private(set) var selectedGuard: GuardItem.ID?
-    /// Ordered Guard keys from the last settle, so a disappearing selection
+    /// The selected item in the Network view, preserved across mode switches.
+    @Published private(set) var selectedNetwork: NetworkItem.ID?
+    /// Ordered Network keys from the last settle, so a disappearing selection
     /// steps cleanly to its neighbour.
-    private var lastGuardItems: [GuardItem.ID] = []
+    private var lastNetworkItems: [NetworkItem.ID] = []
     /// Search is the search of the list column while it is open (Task 8,
     /// B10): its words, and the result that the person picked.
     struct Search: Equatable {
@@ -561,53 +561,53 @@ import Foundation
         }
     }
 
-    /// showGuard switches the panel to the Guard view, closing any open search
-    /// or covering pane look.
-    func showGuard(selecting id: GuardItem.ID? = nil) {
-        mode = .guardMode
+    /// showNetwork switches the panel to the Network view, closing any open
+    /// search or covering pane look.
+    func showNetwork(selecting id: NetworkItem.ID? = nil) {
+        mode = .network
         search = nil
         status = nil
         closeSettings()
         if let id {
-            selectedGuard = id
+            selectedNetwork = id
         }
     }
 
-    /// selectGuard selects one Guard row and closes any covering look.
-    func selectGuard(_ id: GuardItem.ID) {
+    /// selectNetwork selects one Network row and closes any covering look.
+    func selectNetwork(_ id: NetworkItem.ID) {
         status = nil
         closeSettings()
-        selectedGuard = id
+        selectedNetwork = id
     }
 
-    /// settleGuard keeps the selected Guard row valid across refreshes. Unlike
-    /// Advisories, an empty Guard view stays open when the person opened it so
-    /// they can read its quiet state.
-    func settleGuard(_ keys: [GuardItem.ID]) {
-        defer { lastGuardItems = keys }
+    /// settleNetwork keeps the selected Network row valid across refreshes.
+    /// Unlike Advisories, an empty Network view stays open when the person
+    /// opened it so they can read its quiet state.
+    func settleNetwork(_ keys: [NetworkItem.ID]) {
+        defer { lastNetworkItems = keys }
         if keys.isEmpty {
-            selectedGuard = nil
+            selectedNetwork = nil
             return
         }
-        if let current = selectedGuard {
+        if let current = selectedNetwork {
             if !keys.contains(current) {
-                if let index = lastGuardItems.firstIndex(of: current) {
-                    selectedGuard = Self.row(at: index, in: keys)
+                if let index = lastNetworkItems.firstIndex(of: current) {
+                    selectedNetwork = Self.row(at: index, in: keys)
                 } else {
-                    selectedGuard = keys.first
+                    selectedNetwork = keys.first
                 }
             }
         } else {
-            selectedGuard = keys.first
+            selectedNetwork = keys.first
         }
     }
 
     /// openSearch shows the search field, with the query that it has. From
-    /// the Ignored or Guard view it returns to updates; in Advisories it stays
-    /// in Advisories to search advisories. The status view and Settings close,
-    /// because the pane shows one look at a time (R838, point 2).
+    /// the Ignored or Network view it returns to updates; in Advisories it
+    /// stays in Advisories to search advisories. The status view and Settings
+    /// close, because the pane shows one look at a time (R838, point 2).
     func openSearch() {
-        if mode == .ignored || mode == .guardMode { mode = .updates }
+        if mode == .ignored || mode == .network { mode = .updates }
         status = nil
         closeSettings()
         if search == nil { search = Search(query: "") }

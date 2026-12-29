@@ -1,4 +1,4 @@
-package guard
+package network
 
 import (
 	"context"
@@ -19,7 +19,7 @@ import (
 // huge generated file never blows the engine's memory or scan-time budget.
 const maxInstallScriptBytes = 128 << 10
 
-// maxSnippetRunes caps the matched code line shown in the Guard detail pane.
+// maxSnippetRunes caps the matched code line shown in the Network detail pane.
 const maxSnippetRunes = 200
 
 // npmInstallHooks are the package.json lifecycle scripts that package managers
@@ -77,7 +77,7 @@ var (
 	reBlockCmt  = regexp.MustCompile(`(?s)/\*.*?\*/`)
 )
 
-// CodeExposure walks the resolved code folders and builds passive Guard
+// CodeExposure walks the resolved code folders and builds passive Network
 // exposure items for high-signal install-script patterns in package.json
 // lifecycle hooks (plus local scripts they directly invoke) and Python
 // setup.py files. It follows the same walk rules as lockfiles (never follows
@@ -119,7 +119,7 @@ func CodeExposure(ctx context.Context, folders inventory.Folders, home string, s
 	return items, nil
 }
 
-// CodeExposurePath extracts the file path from a code-exposure Guard item ID
+// CodeExposurePath extracts the file path from a code-exposure Network item ID
 // so one-area merges can preserve items under folders that could not be read.
 func CodeExposurePath(id string) (string, bool) {
 	rest, ok := strings.CutPrefix(id, "code-exposure|")

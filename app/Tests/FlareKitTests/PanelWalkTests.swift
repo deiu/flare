@@ -234,10 +234,10 @@ final class PanelWalk {
             return describe(thing, kept: false)
         case .advisory(let advisory):
             return "advisory \(advisory.key)"
-        case .guardItem(let item):
-            return "guard \(item.id)"
-        case .guardEmpty:
-            return "guard empty"
+        case .networkItem(let item):
+            return "network \(item.id)"
+        case .networkEmpty:
+            return "network empty"
         case .checking(let thing):
             return describe(thing, kept: true)
         case .gone(let id):

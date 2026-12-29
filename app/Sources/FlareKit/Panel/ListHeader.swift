@@ -68,9 +68,9 @@ struct PanelMenuActions {
     var advisories: () -> Void = {}
     /// The SF Symbol of "Advisories".
     static let advisoriesSymbol = "info.circle"
-    var guardView: () -> Void = {}
-    /// The SF Symbol of "Guard".
-    static let guardSymbol = "shield"
+    var networkView: () -> Void = {}
+    /// The SF Symbol of "Network".
+    static let networkSymbol = "network"
     let ignored: () -> Void
     /// "Flare status": opens the status view at its top
     /// (`pressStatusItem`).
@@ -255,7 +255,7 @@ private struct MoreMenu: View {
             }
             Button(action: actions.advisories) { Label("Advisories", systemImage: PanelMenuActions.advisoriesSymbol) }
                 .disabled(!advisoriesOn)
-            Button(action: actions.guardView) { Label("Guard", systemImage: PanelMenuActions.guardSymbol) }
+            Button(action: actions.networkView) { Label("Network", systemImage: PanelMenuActions.networkSymbol) }
             Button(action: actions.ignored) { Label("Ignored updates", systemImage: "eye.slash") }
                 .disabled(!ignoredOn)
             Button(action: actions.status) { Label("Flare status", systemImage: PanelMenuActions.statusSymbol) }

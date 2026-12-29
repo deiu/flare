@@ -72,10 +72,10 @@ type Output struct {
 	// each app, repo or formula. The findings stay in Findings but make no
 	// update.
 	Advisories json.RawMessage `json:"advisories,omitempty"`
-	// Guard holds the guard.Item list for outgoing network events and passive
-	// leak-surface checks shown in the Guard view of the app. Optional so
-	// schema 4 stays backwards-compatible.
-	Guard json.RawMessage `json:"guard,omitempty"`
+	// Network holds the network.Item list for outgoing network events and
+	// passive leak-surface checks shown in the Network view of the app.
+	// Optional so schema 4 stays backwards-compatible.
+	Network json.RawMessage `json:"network,omitempty"`
 	// Ignored holds the JSON of the things.Ignored list: the things that a
 	// person marked whole and that have no active finding (R540).
 	Ignored json.RawMessage `json:"ignored"`

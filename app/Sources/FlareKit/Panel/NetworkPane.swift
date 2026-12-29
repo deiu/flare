@@ -1,32 +1,33 @@
 import SwiftUI
 
-// The flow-first detail pane for a selected Guard item: an Origin -> Target
-// flow card with verdict pill, followed by a chronological trace/details list,
-// optional code snippet, plain summary, and a bottom action bar with Copy
-// prompt. Kept visually distinct from CVE upgrade panes.
+// The flow-first detail pane for a selected Network item: an exposure or
+// Origin -> Target flow card with verdict pill, optional matched line,
+// chronological trace/details list, fix steps, and a bottom action bar with
+// Ignore and Open in <Agent> / Copy prompt. Kept visually distinct from CVE
+// upgrade panes.
 
-/// GuardPane draws the detail view of one selected `GuardItem`.
-struct GuardPane: View {
-    let item: GuardItem
+/// NetworkPane draws the detail view of one selected `NetworkItem`.
+struct NetworkPane: View {
+    let item: NetworkItem
     let now: Date
-    let guardIgnore: GuardIgnoreController?
+    let networkIgnore: NetworkIgnoreController?
     let agents: [AgentApp]
     let pickAgent: (AgentApp) -> Void
     private var copied = CopiedFlag(for: .seconds(2))
 
     init(
-        item: GuardItem, now: Date, guardIgnore: GuardIgnoreController? = nil,
+        item: NetworkItem, now: Date, networkIgnore: NetworkIgnoreController? = nil,
         agents: [AgentApp] = [], pickAgent: @escaping (AgentApp) -> Void = { _ in }
     ) {
         self.item = item
         self.now = now
-        self.guardIgnore = guardIgnore
+        self.networkIgnore = networkIgnore
         self.agents = agents
         self.pickAgent = pickAgent
     }
 
     var body: some View {
-        let tone = guardTone(of: item)
+        let tone = networkTone(of: item)
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -57,13 +58,13 @@ struct GuardPane: View {
             .scrollEdgeFade()
             .id(item.id)
 
-            GuardSmallNoteSlot(guardIgnore: guardIgnore)
+            NetworkSmallNoteSlot(networkIgnore: networkIgnore)
             actionBar
         }
     }
 
-    private func flowCard(tone: GuardTone) -> some View {
-        let whenText = guardRowTime(for: item, now: now)
+    private func flowCard(tone: NetworkTone) -> some View {
+        let whenText = networkRowTime(for: item, now: now)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 8) {
                 verdictPill(tone: tone)
@@ -93,12 +94,12 @@ struct GuardPane: View {
     }
 
     /// exposureBody draws a passive leak-surface card with the subject on top
-    /// and the exposed paths or runtime privilege below, without an arrow that
-    /// would imply active data transfer.
+    /// and the exposed paths or signals below, without an arrow that would
+    /// imply active data transfer.
     private var exposureBody: some View {
-        let subject = guardSubject(for: item)
-        let label = guardExposureLabel(for: item)
-        let tag = guardExposureTag(for: item)
+        let subject = networkSubject(for: item)
+        let label = networkExposureLabel(for: item)
+        let tag = networkExposureTag(for: item)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: item.area == "docker" ? "shippingbox" : "doc.text")
@@ -174,17 +175,17 @@ struct GuardPane: View {
     /// eventFlowBody stacks Origin and Target at full card width with a clean
     /// centered status divider so long paths and hostnames never wrap inside
     /// narrow side-by-side boxes.
-    private func eventFlowBody(tone: GuardTone) -> some View {
-        let ends = guardFlowEndpoints(for: item)
+    private func eventFlowBody(tone: NetworkTone) -> some View {
+        let ends = networkFlowEndpoints(for: item)
         return VStack(alignment: .leading, spacing: 8) {
-            endpointBox(role: guardOriginRole(for: item), title: ends.left, sub: ends.leftSub)
+            endpointBox(role: networkOriginRole(for: item), title: ends.left, sub: ends.leftSub)
             flowDivider(tone: tone)
-            endpointBox(role: guardTargetRole(for: item), title: ends.right, sub: ends.rightSub)
+            endpointBox(role: networkTargetRole(for: item), title: ends.right, sub: ends.rightSub)
         }
     }
 
-    private func verdictPill(tone: GuardTone) -> some View {
-        Text(guardVerdictPill(for: item))
+    private func verdictPill(tone: NetworkTone) -> some View {
+        Text(networkVerdictPill(for: item))
             .font(Theme.font(.tiny, .semibold))
             .foregroundStyle(toneForeground(tone))
             .padding(.horizontal, 8)
@@ -233,7 +234,7 @@ struct GuardPane: View {
         )
     }
 
-    private func flowDivider(tone: GuardTone) -> some View {
+    private func flowDivider(tone: NetworkTone) -> some View {
         let color = toneForeground(tone)
         let symbol = tone == .blocked ? "xmark.circle.fill" : "arrow.down.circle.fill"
         let parts = [item.flowLabel, item.flowMeta].filter { !$0.isEmpty }
@@ -312,7 +313,7 @@ struct GuardPane: View {
 
     private var stepsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(words: GuardCopy.howToFix)
+            SectionHeading(words: NetworkCopy.howToFix)
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(item.steps.enumerated()), id: \.offset) { index, step in
                     HStack(alignment: .top, spacing: 8) {
@@ -356,9 +357,9 @@ struct GuardPane: View {
 
     private var actionBar: some View {
         HStack(spacing: 8) {
-            if let guardIgnore {
-                GuardIgnoreButton {
-                    guardIgnore.ignore(item)
+            if let networkIgnore {
+                NetworkIgnoreButton {
+                    networkIgnore.ignore(item)
                 }
             }
             Spacer(minLength: 0)
@@ -371,7 +372,7 @@ struct GuardPane: View {
                     ) {
                         openInAgent(leading)
                     }
-                    .help("Open this Guard finding in \(leading.name)")
+                    .help("Open this Network finding in \(leading.name)")
                     .accessibilityLabel(copied.isOn ? CopyLabel.copied : title)
                     Menu {
                         ForEach(others) { other in
@@ -381,7 +382,7 @@ struct GuardPane: View {
                             }
                         }
                         if !others.isEmpty { Divider() }
-                        Button(GuardCopy.copyPrompt) { copyPrompt() }
+                        Button(NetworkCopy.copyPrompt) { copyPrompt() }
                     } label: {
                         Image(systemName: "chevron.up")
                             .font(.system(size: 11, weight: .bold))
@@ -406,7 +407,7 @@ struct GuardPane: View {
                     .accessibilityLabel(others.isEmpty ? "More: Copy prompt" : "More: other agents or copy prompt")
                 }
             } else {
-                PrimaryButton(words: GuardCopy.copyPrompt, symbol: "sparkles", copied: copied.isOn) {
+                PrimaryButton(words: NetworkCopy.copyPrompt, symbol: "sparkles", copied: copied.isOn) {
                     copyPrompt()
                 }
                 .help("Copy details for your agent")
@@ -421,7 +422,7 @@ struct GuardPane: View {
     }
 
     private func openInAgent(_ agent: AgentApp) {
-        let press = agentGuardPress(for: item, agent: agent)
+        let press = agentNetworkPress(for: item, agent: agent)
         Task {
             let didCopy = await Opener.performAgent(
                 press, with: agent, on: WorkspacePlaces(), copy: Opener.copy)
@@ -430,11 +431,11 @@ struct GuardPane: View {
     }
 
     private func copyPrompt() {
-        Opener.copy(guardPrompt(for: item))
+        Opener.copy(networkPrompt(for: item))
         copied.show()
     }
 
-    private func toneForeground(_ tone: GuardTone) -> Color {
+    private func toneForeground(_ tone: NetworkTone) -> Color {
         switch tone {
         case .blocked: Theme.attack
         case .observed: Theme.aging
@@ -443,7 +444,7 @@ struct GuardPane: View {
         }
     }
 
-    private func toneFill(_ tone: GuardTone) -> Color {
+    private func toneFill(_ tone: NetworkTone) -> Color {
         switch tone {
         case .blocked: Theme.attackTint
         case .observed: Theme.agingTint
@@ -452,7 +453,7 @@ struct GuardPane: View {
         }
     }
 
-    private func toneBorder(_ tone: GuardTone) -> Color {
+    private func toneBorder(_ tone: NetworkTone) -> Color {
         switch tone {
         case .blocked: Theme.attackLine
         case .observed: Theme.agingLine
@@ -461,7 +462,7 @@ struct GuardPane: View {
         }
     }
 
-    private func cardBorder(_ tone: GuardTone) -> Color {
+    private func cardBorder(_ tone: NetworkTone) -> Color {
         switch tone {
         case .blocked: Theme.attackLine
         case .observed: Theme.agingLine
@@ -479,15 +480,15 @@ struct GuardPane: View {
     }
 }
 
-/// GuardIgnoreButton is the quiet secondary "Ignore" button at the left of the
-/// Guard action bar, matching the quiet tone of Ignore on CVE update panes.
-private struct GuardIgnoreButton: View {
+/// NetworkIgnoreButton is the quiet secondary "Ignore" button at the left of
+/// the Network action bar, matching the quiet tone of Ignore on CVE update panes.
+private struct NetworkIgnoreButton: View {
     let action: () -> Void
     @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
-            Text(GuardCopy.ignore)
+            Text(NetworkCopy.ignore)
                 .font(Theme.font(.small, .medium))
                 .foregroundStyle(hovered ? Theme.t1 : Theme.t2)
                 .padding(.horizontal, 10)
@@ -500,28 +501,29 @@ private struct GuardIgnoreButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help("Hide this Guard item until its exposure changes")
+        .help("Hide this Network item until its exposure changes")
     }
 }
 
-/// GuardSmallNoteSlot shows the timed Undo note for a Guard ignore above the
-/// action bar (or at the bottom of the empty pane when ignoring cleared Guard).
-struct GuardSmallNoteSlot: View {
-    let guardIgnore: GuardIgnoreController?
+/// NetworkSmallNoteSlot shows the timed Undo note for a Network ignore above
+/// the action bar (or at the bottom of the empty pane when ignoring cleared
+/// Network).
+struct NetworkSmallNoteSlot: View {
+    let networkIgnore: NetworkIgnoreController?
 
     var body: some View {
-        if let guardIgnore {
-            Reader(guardIgnore: guardIgnore)
+        if let networkIgnore {
+            Reader(networkIgnore: networkIgnore)
         }
     }
 
     private struct Reader: View {
-        @ObservedObject var guardIgnore: GuardIgnoreController
+        @ObservedObject var networkIgnore: NetworkIgnoreController
 
         var body: some View {
-            if let note = guardIgnore.note {
+            if let note = networkIgnore.note {
                 SmallNote(look: smallNote(note)) { id in
-                    guardIgnore.undo(id)
+                    networkIgnore.undo(id)
                 }
                 .padding(.horizontal, 22)
                 .padding(.vertical, 8)
@@ -530,19 +532,19 @@ struct GuardSmallNoteSlot: View {
     }
 }
 
-/// GuardEmptyPane is shown in the right pane when the person opens Guard and
-/// no network event or passive leak-surface issue is flagged. Uses the same
-/// Flare mark (`PanelFlare`) and calm layout as the empty Updates panes.
-struct GuardEmptyPane: View {
+/// NetworkEmptyPane is shown in the right pane when the person opens Network
+/// and no network event or passive leak-surface issue is flagged. Uses the
+/// same Flare mark (`PanelFlare`) and calm layout as the empty Updates panes.
+struct NetworkEmptyPane: View {
     var body: some View {
         VStack(spacing: 10) {
             PanelFlare()
-            Text(GuardCopy.emptyTitle)
+            Text(NetworkCopy.emptyTitle)
                 .font(Theme.font(.heading, .semibold))
                 .tracking(-0.3)
                 .foregroundStyle(Theme.t1)
                 .padding(.top, 6)
-            Text(GuardCopy.emptyBody)
+            Text(NetworkCopy.emptyBody)
                 .font(Theme.font(.body))
                 .foregroundStyle(Theme.t2)
                 .multilineTextAlignment(.center)

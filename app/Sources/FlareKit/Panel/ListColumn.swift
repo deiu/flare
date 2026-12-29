@@ -31,7 +31,7 @@ struct ListColumn<Footer: View>: View {
     let held: HeldCard?
     let checks: CheckController?
     let ignore: IgnoreController?
-    let guardIgnore: GuardIgnoreController?
+    let networkIgnore: NetworkIgnoreController?
     /// True when the list ends with the row "Flare checks no code yet."
     /// (`showsNoCodeRow`, which the app reads).
     let noCodeFolders: Bool
@@ -77,11 +77,11 @@ struct ListColumn<Footer: View>: View {
                 menu: menu)
             if sight.showsModeSwitch {
                 PanelModeSwitch(
-                    isGuard: sight.list == .guardList,
-                    guardCount: presenter.guardCount,
-                    guardAlert: presenter.guardHasAlert,
+                    isNetwork: sight.list == .networkList,
+                    networkCount: presenter.networkCount,
+                    networkAlert: presenter.networkHasAlert,
                     chooseUpdates: { pressUpdates(model: model, checks: checks) },
-                    chooseGuard: { pressGuard(model: model, checks: checks) })
+                    chooseNetwork: { pressNetwork(model: model, checks: checks) })
             }
             switch sight.list {
             case .updates:
@@ -142,12 +142,12 @@ struct ListColumn<Footer: View>: View {
                     ListNote(title: PanelSearchWords.noAdvisoryMatch)
                     Spacer(minLength: 0)
                 }
-            case .guardList:
-                GuardList(
-                    sections: sight.guardSections, selected: sight.selectedGuard, now: now,
-                    ignored: presenter.ignoredGuardItems,
-                    select: { model.selectGuard($0) },
-                    showAgain: { guardIgnore?.showAgain($0) })
+            case .networkList:
+                NetworkList(
+                    sections: sight.networkSections, selected: sight.selectedNetwork, now: now,
+                    ignored: presenter.ignoredNetworkItems,
+                    select: { model.selectNetwork($0) },
+                    showAgain: { networkIgnore?.showAgain($0) })
             }
             footer
         }

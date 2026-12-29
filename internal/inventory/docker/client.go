@@ -110,7 +110,7 @@ type Image struct {
 // reference that the container was started from. Project, WorkingDir and
 // ConfigFiles are the Compose labels of the container. Mounts, NetworkMode
 // and Privileged describe the host access of the container, used by passive
-// Guard leak-surface checks.
+// Network leak-surface checks.
 type Container struct {
 	ID          string
 	Name        string
