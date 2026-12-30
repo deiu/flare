@@ -1,3 +1,4 @@
+import AppKit
 import FlareNetwork
 import Foundation
 import SwiftUI
@@ -125,6 +126,37 @@ private func makeNetworkPanel(
         requestExtension: {}, apply: { _, _ in }, close: {})
     try await renderPanel(
         withIP.background(Theme.ink1), name: "network-ip-rule", size: CGSize(width: 388, height: 580))
+}
+
+@MainActor
+@Test func clickingTheNetworkDisclosureTextAndTrailingSpaceTogglesDetails() async throws {
+    var showing = false
+    let view = NetworkDisclosure {
+        Text("Coverage and privacy")
+    } details: {
+        Text("Details").onAppear { showing = true }.onDisappear { showing = false }
+    }
+    let size = CGSize(width: 360, height: 100)
+    let host = await HostedPanel(
+        view.frame(width: size.width, height: size.height, alignment: .topLeading), size: size)
+    // AppKit delivers button clicks only to an ordered window. Keep it off screen.
+    let window = host.window
+    window.isReleasedWhenClosed = false
+    window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
+    window.orderFrontRegardless()
+    defer { window.close() }
+    await host.turns()
+    for (x, expected) in [(70.0, true), (260.0, false)] {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: x, y: size.height - 12), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+        }
+        await host.turns()
+        #expect(showing == expected, "Click at x = \(x)")
+    }
 }
 
 @MainActor
