@@ -120,6 +120,11 @@ private func makeNetworkPanel(
     try await renderPanel(view, name: "network-runtime-event")
     model.openNetworkSettings()
     try await renderPanel(view, name: "network-protection")
+    let withIP = NetworkSettingsPane(
+        state: .observing, currentAddress: "2001:db8:1234:5678:90ab:cdef:1234:5678",
+        requestExtension: {}, apply: { _, _ in }, close: {})
+    try await renderPanel(
+        withIP.background(Theme.ink1), name: "network-ip-rule", size: CGSize(width: 388, height: 580))
 }
 
 @MainActor
