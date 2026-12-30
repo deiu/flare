@@ -238,6 +238,12 @@ public struct NetworkDetail: Decodable, Equatable, Sendable {
         case label, value, tone
     }
 
+    public init(label: String, value: String, tone: String = "") {
+        self.label = label
+        self.value = value
+        self.tone = tone
+    }
+
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         label = try c.decode(String.self, forKey: .label)

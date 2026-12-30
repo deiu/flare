@@ -123,10 +123,10 @@ public final class FlareFilterProvider: NEFilterDataProvider, @unchecked Sendabl
                 peekOutboundBytes: peekBytes
             )
         case .observe(let event):
-            recordAndPush(event, under: engine.policy)
+            recordAndPush(enrich(event, from: socketFlow), under: engine.policy)
             return .allow()
         case .drop(let event):
-            recordAndPush(event, under: engine.policy)
+            recordAndPush(enrich(event, from: socketFlow), under: engine.policy)
             return .drop()
         }
     }
@@ -151,12 +151,20 @@ public final class FlareFilterProvider: NEFilterDataProvider, @unchecked Sendabl
         case .allow, .needOutboundData:
             return .allow()
         case .observe(let event):
-            recordAndPush(event, under: engine.policy)
+            recordAndPush(enrich(event, from: socketFlow), under: engine.policy)
             return .allow()
         case .drop(let event):
-            recordAndPush(event, under: engine.policy)
+            recordAndPush(enrich(event, from: socketFlow), under: engine.policy)
             return .drop()
         }
+    }
+
+    private func enrich(_ event: LiveNetworkEvent, from socketFlow: NEFilterSocketFlow) -> LiveNetworkEvent {
+        // Inspect rich process context only after a flow matches so routine
+        // traffic never pays sysctl or libproc overhead.
+        let source = socketFlow.sourceAppAuditToken ?? socketFlow.sourceProcessAuditToken
+        let context = ProcessContext.inspect(auditTokenData: source)
+        return event.withContext(context)
     }
 
     public override func handleOutboundDataComplete(for flow: NEFilterFlow) -> NEFilterDataVerdict {

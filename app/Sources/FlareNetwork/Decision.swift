@@ -345,19 +345,24 @@ public final class EventRingBuffer: Sendable {
         self.storage = OSAllocatedUnfairLock(initialState: [])
     }
 
-    /// Keep only the highest count if two flow callbacks finish out of order.
+    /// Keep only the highest count if two flow callbacks finish out of order,
+    /// preserving earlier process context if a fast retry exited before inspection.
     @discardableResult
     public func append(_ event: LiveNetworkEvent) -> Bool {
         let cap = capacity
         return storage.withLock { items in
+            var incoming = event
             if let index = items.lastIndex(where: { $0.id == event.id }) {
                 guard items[index].attemptCount < event.attemptCount else { return false }
+                if incoming.context == nil, let prior = items[index].context {
+                    incoming = incoming.withContext(prior)
+                }
                 items.remove(at: index)
             }
             if items.count >= cap {
                 items.removeFirst(items.count - cap + 1)
             }
-            items.append(event)
+            items.append(incoming)
             return true
         }
     }
@@ -387,7 +392,12 @@ public final class EventRingBuffer: Sendable {
 
         for event in existing + incoming {
             if let index = positions[event.id] {
-                if event.attemptCount > combined[index].attemptCount { combined[index] = event }
+                if event.attemptCount > combined[index].attemptCount {
+                    combined[index] = event.context == nil ? event.withContext(combined[index].context) : event
+                } else if event.attemptCount == combined[index].attemptCount,
+                          combined[index].context == nil, event.context != nil {
+                    combined[index] = event
+                }
             } else {
                 positions[event.id] = combined.count
                 combined.append(event)
