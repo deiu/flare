@@ -125,10 +125,29 @@ struct NetworkPane: View {
     private var destinationList: some View {
         let activeID = item.id
         return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(group.origin).font(Theme.mono(.body)).foregroundStyle(Theme.t1)
-                Spacer()
-                Text(group.flowLabel).font(Theme.font(.caption)).foregroundStyle(Theme.t2)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(group.origin)
+                        .font(Theme.mono(.body))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Theme.t1)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                    Spacer(minLength: 4)
+                    Text(group.flowLabel)
+                        .font(Theme.font(.caption))
+                        .foregroundStyle(Theme.t2)
+                        .fixedSize()
+                }
+                if !group.originSub.isEmpty {
+                    Text(group.originSub)
+                        .font(Theme.mono(.tiny))
+                        .foregroundStyle(Theme.t3)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
             }
             .padding(.bottom, 4)
             ForEach(group.destinations) { destination in
@@ -309,8 +328,9 @@ struct NetworkPane: View {
                 Text(sub)
                     .font(Theme.font(.tiny))
                     .foregroundStyle(Theme.t3)
-                    .lineLimit(1)
+                    .lineLimit(item.occurrences.isEmpty ? 1 : 2)
                     .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: !item.occurrences.isEmpty)
                     .textSelection(.enabled)
             }
         }
@@ -366,7 +386,11 @@ struct NetworkPane: View {
 
     private var traceSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(words: item.kind == "event" ? "Why this was flagged" : "Details")
+            SectionHeading(
+                words: !item.occurrences.isEmpty
+                    ? "Process details"
+                    : item.kind == "event" ? "Why this was flagged" : "Details"
+            )
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(item.details.enumerated()), id: \.offset) { index, detail in
                     HStack(alignment: .top, spacing: 10) {
@@ -675,6 +699,13 @@ private struct LiveConnectionActions: View {
                 .font(Theme.mono(.caption))
                 .lineLimit(2)
                 .textSelection(.enabled)
+            if !item.originSub.isEmpty {
+                Text(item.originSub)
+                    .font(Theme.mono(.tiny))
+                    .foregroundStyle(Theme.t3)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+            }
             Text(isAddress
                 ? "Compare this time with your app logs. Check which service you expected to reach. Several sites can share an IP."
                 : "Compare this time with your terminal history and build logs. Look for this hostname in scripts and dependency install hooks before you run them again.")

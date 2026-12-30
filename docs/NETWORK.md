@@ -51,8 +51,8 @@ complete first TLS ClientHello if available. Bound the peek to one record.
 Do not inspect application messages, store the bytes, or hold a partial
 handshake waiting for more. Fragmented or encrypted names may be missed.
 Allow traffic that cannot be matched. No hostname is not proof that the
-caller used a literal IP. Do not infer a project, parent process, file read,
-byte count or secret theft from a connection.
+caller used a literal IP. Do not infer a file read, byte count or secret theft
+from a connection.
 
 This is a connection filter, not one verdict per HTTP request. It cannot
 guarantee coverage of existing connections, traffic behind another process,
@@ -76,10 +76,12 @@ Save only explicit destination choices (up to 128) with the filter policy.
 Keep them when switching modes or turning filtering off. Carry a previously
 saved IP forward as a Block decision without changing the mode.
 Clear buffered and queued events on a change of owner. Send only the
-count, time, process, destination, port, transport, rule and verdict needed for
-review. No URLs, contents, arguments, credentials or outside lookups.
-No engine database writes or automatic agent access. Losing the event
-channel must not change the verdict.
+count, time, process, safe process context (PID, binary path, enclosing app,
+script path or subcommand, working directory, parent process), destination,
+port, transport, rule and verdict needed for review. Never read environment
+variables or forward URLs, contents, inline code, arbitrary flags, credentials
+or outside lookups. No engine database writes or automatic agent access.
+Losing the event channel must not change the verdict.
 
 ## Panel (builder)
 

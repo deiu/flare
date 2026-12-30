@@ -121,11 +121,19 @@ private func makeNetworkPanel(
     model.showNetwork(selecting: try #require(presenter.networkItems.first { $0.kind == "event" }).id)
     try await renderPanel(view, name: "network-runtime-event")
     let hosts = ["build.example.org", "api.example.org", "api2.example.org", "downloads.example.org"]
+    let sampleCtx = ProcessContext(
+        pid: 48212,
+        executablePath: "/opt/homebrew/bin/node",
+        appName: "Cursor",
+        script: "/tmp/flare-network-qa/qa-probe.mjs",
+        workingDirectory: "/tmp/flare-network-qa",
+        parentProcess: "Cursor → zsh"
+    )
     presenter.receiveConnections(hosts.enumerated().map { index, host in
         LiveNetworkEvent(
             time: output.generated.addingTimeInterval(Double(index * 78)), process: "node", destination: host,
             port: 443, transport: "tcp", reason: "Flare flagged this destination when it was new for this tool.",
-            blocked: false, attemptCount: index == 3 ? 5 : 1)
+            blocked: false, attemptCount: index == 3 ? 5 : 1, context: sampleCtx)
     })
     try await renderPanel(view, name: "network-destinations", size: CGSize(width: 692, height: 580))
     model.openNetworkSettings()

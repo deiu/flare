@@ -508,3 +508,43 @@ private func decodeOutputWithNetwork(_ networkItems: [[String: Any]]?) throws ->
     #expect(networkSubject(for: configItem).title == "lure")
     #expect(networkRowTime(for: configItem, now: output.generated) == "folder open")
 }
+
+@MainActor
+@Test func liveConnectionsDisplayScriptAppProcessFolderAndParentAndSeparateDistinctScripts() throws {
+    let presenter = Presenter(networkStore: DictStore())
+    let probeCtx = ProcessContext(
+        pid: 48212,
+        executablePath: "/opt/homebrew/bin/node",
+        appName: "Cursor",
+        script: "/tmp/flare-network-qa/qa-probe.mjs",
+        workingDirectory: "/tmp/flare-network-qa",
+        parentProcess: "Cursor → zsh"
+    )
+    let otherCtx = ProcessContext(
+        pid: 51000,
+        executablePath: "/opt/homebrew/bin/node",
+        script: "/tmp/other/server.js",
+        workingDirectory: "/tmp/other",
+        parentProcess: "zsh"
+    )
+    let e1 = LiveNetworkEvent(
+        time: Date(timeIntervalSince1970: 100), process: "node",
+        destination: "198.51.100.177", port: 22800, transport: "tcp",
+        reason: "New destination", blocked: false, attemptCount: 11, context: probeCtx
+    )
+    let e2 = LiveNetworkEvent(
+        time: Date(timeIntervalSince1970: 110), process: "node",
+        destination: "203.0.113.10", port: 9001, transport: "tcp",
+        reason: "New destination", blocked: false, attemptCount: 1, context: otherCtx
+    )
+    presenter.receiveConnections([e1, e2])
+    #expect(presenter.networkItems.count == 2)
+
+    let probeRow = try #require(presenter.networkItems.first { $0.origin.contains("qa-probe.mjs") })
+    #expect(probeRow.origin == "node · qa-probe.mjs")
+    #expect(probeRow.originSub.contains("/tmp/flare-network-qa/qa-probe.mjs"))
+    #expect(probeRow.originSub.contains("PID 48212"))
+    let labels = probeRow.details.map(\.label)
+    #expect(labels == ["Script", "App", "Process", "Folder", "Started by"])
+    #expect(probeRow.details.first { $0.label == "Started by" }?.value == "Cursor → zsh")
+}

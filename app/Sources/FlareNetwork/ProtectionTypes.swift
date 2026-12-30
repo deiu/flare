@@ -54,7 +54,8 @@ public enum ProtectionState: Equatable, Sendable {
 /// One report from the filter. Repeat sightings can update the same report.
 ///
 /// Only matched metadata leaves the provider. It never sends handshake
-/// bytes, application messages, URLs, arguments or credentials to the app.
+/// bytes, application messages, URLs, inline code, environment variables, or
+/// credentials to the app.
 public struct LiveNetworkEvent: Identifiable, Codable, Equatable, Sendable {
     /// Stable identifier assigned once by the provider so reconnect replay deduplicates cleanly.
     public let id: UUID
@@ -64,8 +65,11 @@ public struct LiveNetworkEvent: Identifiable, Codable, Equatable, Sendable {
     private let total: UInt32?
     /// A reconnect replaces a count for the same UUID, never adds to it.
     public var attemptCount: Int { Int(total ?? 1) }
-    /// A process label keeps the path to the executable private.
+    /// Short executable name (for example `"node"` or `"curl"`).
     public let process: String
+    /// Safe local process context (PID, binary path, script/app, folder, parent),
+    /// captured only on matched flows.
+    public let context: ProcessContext?
     /// Matched remote hostname or canonical remote IP address.
     public let destination: String
     /// Remote TCP or UDP port number (0 when unknown).
@@ -87,17 +91,35 @@ public struct LiveNetworkEvent: Identifiable, Codable, Equatable, Sendable {
         transport: String,
         reason: String,
         blocked: Bool,
-        attemptCount: UInt32 = 1
+        attemptCount: UInt32 = 1,
+        context: ProcessContext? = nil
     ) {
         self.id = id
         self.time = time
         self.total = attemptCount > 1 ? attemptCount : nil
         self.process = process
+        self.context = context
         self.destination = destination
         self.port = port
         self.transport = transport
         self.reason = reason
         self.blocked = blocked
+    }
+
+    /// Returns a copy of this event enriched with `context`.
+    public func withContext(_ context: ProcessContext?) -> LiveNetworkEvent {
+        LiveNetworkEvent(
+            id: id,
+            time: time,
+            process: process,
+            destination: destination,
+            port: port,
+            transport: transport,
+            reason: reason,
+            blocked: blocked,
+            attemptCount: UInt32(max(1, attemptCount)),
+            context: context
+        )
     }
 }
 
