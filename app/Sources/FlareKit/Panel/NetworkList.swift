@@ -336,7 +336,11 @@ private struct NetworkRow: View {
             fg = Theme.ok
             bg = Theme.okTint
         case .passive:
-            symbol = item.area == "docker" ? "externaldrive" : "chevron.left.forwardslash.chevron.right"
+            switch item.area {
+            case "docker": symbol = "externaldrive"
+            case "mac": symbol = "network"
+            default: symbol = "chevron.left.forwardslash.chevron.right"
+            }
             fg = Theme.t2
             bg = Theme.soft
         }

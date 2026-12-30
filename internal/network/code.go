@@ -79,8 +79,9 @@ var (
 
 // CodeExposure walks the resolved code folders and builds passive Network
 // exposure items for high-signal install-script patterns in package.json
-// lifecycle hooks (plus local scripts they directly invoke) and Python
-// setup.py files. It follows the same walk rules as lockfiles (never follows
+// lifecycle hooks (plus local scripts they directly invoke), Python setup.py
+// files, VS Code folderOpen tasks in .vscode/tasks.json, and risky .npmrc
+// settings. It follows the same walk rules as lockfiles (never follows
 // symlinks, skips node_modules, vendor, testdata, build, dist, excluded
 // folders and linked worktrees) and never executes any command.
 func CodeExposure(ctx context.Context, folders inventory.Folders, home string, seenAt time.Time) ([]Item, error) {
@@ -103,6 +104,14 @@ func CodeExposure(ctx context.Context, folders inventory.Folders, home string, s
 			items = append(items, found...)
 		case "setup.py":
 			if item, ok := inspectSetupPy(path, cleanHome, seenAt); ok {
+				items = append(items, item)
+			}
+		case "tasks.json":
+			if item, ok := inspectVSCodeTasks(path, cleanHome, seenAt); ok {
+				items = append(items, item)
+			}
+		case ".npmrc":
+			if item, ok := inspectNpmrc(path, cleanHome, seenAt); ok {
 				items = append(items, item)
 			}
 		}

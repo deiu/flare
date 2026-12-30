@@ -93,6 +93,14 @@ struct NetworkPane: View {
         )
     }
 
+    private var exposureSymbol: String {
+        switch item.area {
+        case "docker": "shippingbox"
+        case "mac": "network"
+        default: "doc.text"
+        }
+    }
+
     /// exposureBody draws a passive leak-surface card with the subject on top
     /// and the exposed paths or signals below, without an arrow that would
     /// imply active data transfer.
@@ -102,7 +110,7 @@ struct NetworkPane: View {
         let tag = networkExposureTag(for: item)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
-                Image(systemName: item.area == "docker" ? "shippingbox" : "doc.text")
+                Image(systemName: exposureSymbol)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.t2)
                     .frame(width: 30, height: 30)
