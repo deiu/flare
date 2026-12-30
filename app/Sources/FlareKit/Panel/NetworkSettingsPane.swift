@@ -1,4 +1,5 @@
 import FlareNetwork
+import ServiceManagement
 import SwiftUI
 
 /// Keep the actual filter state visible even when there are no events.
@@ -41,13 +42,14 @@ struct NetworkStatusRow: View {
 struct NetworkSettingsPane: View {
     let state: ProtectionState
     let currentAddress: String
+    let requestExtension: () -> Void
     let apply: (ProtectionMode, String) -> Void
     let close: () -> Void
     @State private var draft: ProtectionMode?
     @State private var editedAddress: String?
 
     private var mode: ProtectionMode {
-        if state == .off || (draft == .protect && !connected) { return .observe }
+        if state.setup != nil || (draft == .protect && !connected) { return .observe }
         return draft ?? (state == .protecting ? .protect : .observe)
     }
 
@@ -63,15 +65,10 @@ struct NetworkSettingsPane: View {
         mode == .off || address.isEmpty || NetworkProtection.validAddress(address)
     }
 
-    private var busy: Bool {
-        state == .starting || state == .approval
-    }
-
     private var changed: Bool {
         switch state {
         case .protecting: mode != .protect || address != currentAddress
         case .observing: mode != .observe || address != currentAddress
-        case .off: mode == .observe
         case .failed, .interrupted: true
         default: false
         }
@@ -80,7 +77,7 @@ struct NetworkSettingsPane: View {
     private var applyLabel: String {
         switch mode {
         case .off: "Turn off"
-        case .observe: state == .observing ? "Save rule" : "Start observing"
+        case .observe: connected ? (state == .observing ? "Save rule" : "Start observing") : "Set up again"
         case .protect: state == .protecting ? "Save rule" : "Start protecting"
         }
     }
@@ -92,22 +89,25 @@ struct NetworkSettingsPane: View {
                     HStack {
                         Text("Real-time protection")
                             .font(Theme.font(.title, .semibold))
+                            .foregroundStyle(Theme.t1)
                         Spacer()
                         Text(state.statusLabel)
                             .font(Theme.font(.caption, .medium))
                             .foregroundStyle(state.needsAttention ? Theme.aging : Theme.t2)
                     }
-                    Text(state.explanation)
-                    if state != .unavailable {
-                        controls.disabled(busy)
-                        if state == .off || state == .approval {
-                            Text(
-                                "macOS will ask you to approve Flare’s network extension and content filter. Start in Observe. You can choose Protect after the filter connects."
-                            )
-                        }
+                    if let setup = state.setup {
+                        permissionGuide(setup)
+                        if setup.step == .contentFilter && setup.canStart { setupRules }
+                    } else {
+                        Text(state.explanation)
+                        if state != .unavailable && state != .starting { controls }
+                    }
+                    if state != .unavailable && state != .approval {
                         Text(
                             "Flare checks new connections, not each request. It can use a public TLS server name, but may miss hidden names. It never decrypts traffic or saves messages."
                         )
+                        .font(Theme.font(.caption))
+                        .foregroundStyle(Theme.t3)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -124,9 +124,11 @@ struct NetworkSettingsPane: View {
                 Spacer()
                 if changed && valid {
                     PrimaryButton(words: applyLabel, symbol: "shield", key: false) {
-                        apply(mode, mode == .off ? "" : address)
-                        draft = nil
-                        editedAddress = nil
+                        if !connected && mode == .observe {
+                            requestExtension()
+                        } else {
+                            applyDraft()
+                        }
                     }
                     .keyboardShortcut(.return, modifiers: .command)
                     .help("\(applyLabel) (⌘↩)")
@@ -140,22 +142,126 @@ struct NetworkSettingsPane: View {
         .tint(Theme.accent)
     }
 
-    @ViewBuilder private var controls: some View {
-        if state != .off {
-            Picker("Mode", selection: Binding(get: { mode }, set: { draft = $0 })) {
-                Text("Off").tag(ProtectionMode.off)
-                Text("Observe").tag(ProtectionMode.observe)
-                if connected {
-                    Text("Protect").tag(ProtectionMode.protect)
+    private func applyDraft() {
+        apply(mode, mode == .off ? "" : address)
+        draft = nil
+        editedAddress = nil
+    }
+
+    @ViewBuilder private var setupRules: some View {
+        if currentAddress.isEmpty {
+            DisclosureGroup {
+                rules.padding(.top, 10)
+            } label: {
+                if !valid {
+                    Text("Check the IP address").foregroundStyle(Theme.aging)
+                } else {
+                    Text(address.isEmpty ? "Review rules or add an IP address" : "Rules · \(address)")
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .help("Choose how to handle new matching connections")
+            .help("Review the collector domains and optional IP rule")
+        } else {
+            rules
         }
+    }
+
+    @ViewBuilder private func permissionGuide(_ setup: NetworkSetup) -> some View {
+        if state == .off {
+            Text("Flare needs two permissions to watch connections in real time. It starts in Observe and won’t block anything unless you choose Protect.")
+        } else if setup.action == .retry {
+            Text(state.explanation).foregroundStyle(Theme.aging)
+        } else {
+            Text(state.explanation)
+        }
+        VStack(alignment: .leading, spacing: 14) {
+            let enabled = setup.step == .contentFilter
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: enabled ? "checkmark.circle.fill" : "1.circle")
+                    .foregroundStyle(enabled ? Theme.ok : Theme.t1)
+                    .accessibilityLabel("Step 1")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(enabled ? "Network extension enabled" : "Network extension")
+                        .font(Theme.font(.body, .semibold))
+                        .foregroundStyle(Theme.t1)
+                    if setup.action == .openSettings {
+                        Text("System Settings › General › Login Items & Extensions")
+                            .font(Theme.font(.small))
+                        Text("Click the info button ⓘ next to **Network Extensions**. Turn on **Flare Network** and authenticate if asked.")
+                        PrimaryButton(words: "Open System Settings", symbol: "gearshape", key: false) {
+                            SMAppService.openSystemSettingsLoginItems()
+                        }
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .help("Open Login Items & Extensions in System Settings (⌘↩)")
+                    } else if !enabled && setup.canStart {
+                        Text("Ask macOS to enable Flare Network on this Mac.")
+                        PrimaryButton(
+                            words: setup.action == .retry ? "Retry extension" : "Enable extension",
+                            symbol: "puzzlepiece.extension", key: false, action: requestExtension)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .help("Request the Flare Network extension (⌘↩)")
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            Rectangle().fill(Theme.line).frame(height: 1)
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "2.circle")
+                    .foregroundStyle(enabled ? Theme.t1 : Theme.t3)
+                    .accessibilityLabel("Step 2")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Content filter")
+                        .font(Theme.font(.body, .semibold))
+                        .foregroundStyle(enabled ? Theme.t1 : Theme.t2)
+                    Text("Report connections from developer tools to known request collectors.")
+                    if !enabled || !valid {
+                        Label("Allow filter", systemImage: "lock")
+                            .font(Theme.font(.small, .medium))
+                            .foregroundStyle(Theme.t3)
+                            .padding(.horizontal, 12)
+                            .frame(height: 30)
+                            .background(Theme.soft, in: RoundedRectangle(cornerRadius: 8))
+                            .accessibilityValue(enabled ? "Check the IP address" : "Enable the network extension first")
+                            .help(enabled ? "Check the IP address" : "Enable the network extension first")
+                    } else if setup.canStart {
+                        PrimaryButton(
+                            words: setup.action == .retry ? "Retry filter" : "Allow filter",
+                            symbol: "shield", key: false, action: applyDraft)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .help("Request the content filter and start observing (⌘↩)")
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+        }
+        .font(Theme.font(.body))
+        .padding(16)
+        .background(Theme.ink2, in: RoundedRectangle(cornerRadius: 12))
+        if setup.action == .openSettings {
+            Text("Then return to Flare from the menu bar and click **Allow filter**.")
+            Text("If the switch is locked on a managed Mac, ask your administrator.")
+        }
+    }
+
+    @ViewBuilder private var controls: some View {
+        Picker("Mode", selection: Binding(get: { mode }, set: { draft = $0 })) {
+            Text("Off").tag(ProtectionMode.off)
+            Text("Observe").tag(ProtectionMode.observe)
+            if connected {
+                Text("Protect").tag(ProtectionMode.protect)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .help("Choose how to handle new matching connections")
         if mode == .off {
             Text("Stop filtering new connections. Regular scans will continue.")
         } else {
+            rules
+        }
+    }
+
+    private var rules: some View {
+        VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 SectionHeading(words: "Developer tools")
                 Text("Match outgoing connections from developer tools to known request collectors.")

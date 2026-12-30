@@ -137,7 +137,7 @@ public final class NetworkProtection: ObservableObject {
     /// and confirms live provider status if already enabled.
     ///
     /// Never submits a system extension approval request; approval happens only
-    /// on an explicit user call to `setMode(_:address:)`.
+    /// on an explicit user call to `requestExtension()`.
     public func start() {
         installCallbacksIfNeeded()
         cancelBackgroundWork()
@@ -160,14 +160,32 @@ public final class NetworkProtection: ObservableObject {
         }
     }
 
-    /// Updates protection mode and optional exact remote IP address (pass `""`
-    /// for no IP rule).
-    ///
-    /// Enabling Observe or Protect activates the bundled system extension if
-    /// needed, persists the policy in `vendorConfiguration`, and transitions to
-    /// `.observing` or `.protecting` only after the running provider acknowledges
-    /// the exact saved policy over authenticated XPC.
+    /// The system can take focus for approval. Stop after activation so the
+    /// person can return to Flare before requesting the content filter.
+    public func requestExtension() {
+        guard !isTransitionInFlight else { return }
+        switch state {
+        case .off, .setupFailed(.networkExtension, _), .interrupted, .failed: break
+        default: return
+        }
+        guard case .available = backend.availability() else {
+            state = .unavailable
+            return
+        }
+        cancelBackgroundWork()
+        let opID = nextOperationID()
+        expectedPolicy = nil
+        isTransitionInFlight = true
+        state = .activating
+        activeTask = Task { [weak self] in
+            await self?.runActivation(opID: opID)
+        }
+    }
+
+    /// Enabling the filter requires a separate press after activation. Only
+    /// the running provider can confirm the exact policy over authenticated XPC.
     public func setMode(_ mode: ProtectionMode, address: String) {
+        guard !isTransitionInFlight else { return }
         installCallbacksIfNeeded()
 
         guard case let .available(teamID, currentUID) = backend.availability() else {
@@ -192,7 +210,13 @@ public final class NetworkProtection: ObservableObject {
         let wasLive = (state == .observing || state == .protecting)
         // Requiring a live session here also covers a stale button press
         // while the user is returning from the system approval prompt.
-        guard !isTransitionInFlight, mode != .protect || wasLive else { return }
+        if !wasLive && mode != .off {
+            guard mode == .observe else { return }
+            switch state {
+            case .extensionEnabled, .setupFailed(.contentFilter, _): break
+            default: return
+            }
+        }
         self.address = canonicalAddress
         activeTeamID = teamID
         backend.startObservingConfigurationChanges()
@@ -225,14 +249,14 @@ public final class NetworkProtection: ObservableObject {
             revision: makeRevision()
         )
         expectedPolicy = targetPolicy
-        state = .starting
+        state = wasLive ? .starting : .filterApproval
 
         activeTask = Task { [weak self] in
             guard let self else { return }
             await self.runEnable(
                 targetPolicy: targetPolicy,
                 teamID: teamID,
-                skipActivation: wasLive,
+                wasLive: wasLive,
                 opID: opID
             )
         }
@@ -337,39 +361,38 @@ public final class NetworkProtection: ObservableObject {
         state = .off
     }
 
+    private func runActivation(opID: UInt64) async {
+        defer {
+            if isCurrent(opID) { isTransitionInFlight = false }
+        }
+        do {
+            let result = try await backend.activateExtension { [weak self] in
+                Task { @MainActor [weak self] in
+                    // The activation result can reach the main actor first.
+                    guard let self, self.isCurrent(opID), self.state == .activating else { return }
+                    self.state = .approval
+                }
+            }
+            guard isCurrent(opID) else { return }
+            switch result {
+            case .completed: state = .extensionEnabled
+            case .willCompleteAfterReboot:
+                state = .failed("Restart your Mac to finish activating real-time protection.")
+            }
+        } catch {
+            guard isCurrent(opID) else { return }
+            state = .setupFailed(.networkExtension, failureMessage(from: error))
+        }
+    }
+
     private func runEnable(
         targetPolicy: FilterPolicy,
         teamID: String,
-        skipActivation: Bool,
+        wasLive: Bool,
         opID: UInt64
     ) async {
         defer {
-            if isCurrent(opID) {
-                isTransitionInFlight = false
-            }
-        }
-
-        if !skipActivation {
-            do {
-                let result = try await backend.activateExtension { [weak self] in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.isCurrent(opID) else { return }
-                        self.state = .approval
-                    }
-                }
-                guard isCurrent(opID) else { return }
-                if result == .willCompleteAfterReboot {
-                    expectedPolicy = nil
-                    state = .failed("Restart your Mac to finish activating real-time protection.")
-                    return
-                }
-                state = .starting
-            } catch {
-                guard isCurrent(opID) else { return }
-                expectedPolicy = nil
-                state = .failed(failureMessage(from: error))
-                return
-            }
+            if isCurrent(opID) { isTransitionInFlight = false }
         }
 
         do {
@@ -377,12 +400,13 @@ public final class NetworkProtection: ObservableObject {
         } catch {
             guard isCurrent(opID) else { return }
             expectedPolicy = nil
-            state = .failed(failureMessage(from: error))
+            let reason = failureMessage(from: error)
+            state = wasLive ? .failed(reason) : .setupFailed(.contentFilter, reason)
             return
         }
 
         guard isCurrent(opID) else { return }
-
+        if !wasLive { state = .starting }
         await confirmLiveStatus(expected: targetPolicy, teamID: teamID, opID: opID)
     }
 

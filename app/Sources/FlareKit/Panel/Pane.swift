@@ -122,6 +122,7 @@ struct Pane: View {
             case .networkSettings:
                 NetworkSettingsPane(
                     state: presenter.protectionState, currentAddress: presenter.protection.address,
+                    requestExtension: presenter.protection.requestExtension,
                     apply: presenter.protection.setMode, close: model.closeSettings)
             case .gone(let id):
                 gonePane(id)

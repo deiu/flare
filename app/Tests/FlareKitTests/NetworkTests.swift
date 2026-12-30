@@ -20,6 +20,22 @@ private func decodeOutputWithNetwork(_ networkItems: [[String: Any]]?) throws ->
     return try decodeScanOutput(JSONSerialization.data(withJSONObject: body))
 }
 
+@Test func networkSetupOpensSettingsOnlyWhenMacOSRequestsExtensionApproval() {
+    let cases: [(ProtectionState, NetworkSetup?)] = [
+        (.off, .init(step: .networkExtension, action: .start)),
+        (.activating, .init(step: .networkExtension, action: .wait)),
+        (.approval, .init(step: .networkExtension, action: .openSettings)),
+        (.extensionEnabled, .init(step: .contentFilter, action: .start)),
+        (.filterApproval, .init(step: .contentFilter, action: .wait)),
+        (.setupFailed(.networkExtension, "cancelled"), .init(step: .networkExtension, action: .retry)),
+        (.setupFailed(.contentFilter, "denied"), .init(step: .contentFilter, action: .retry)),
+        (.starting, nil), (.observing, nil), (.protecting, nil), (.interrupted, nil), (.unavailable, nil),
+    ]
+    for (state, setup) in cases {
+        #expect(state.setup == setup, "Unexpected setup action for \(state)")
+    }
+}
+
 @Test func scanOutputDecodesMissingNetworkFieldAsEmpty() throws {
     let output = try decodeOutputWithNetwork(nil)
     #expect(output.networkItems.isEmpty)
