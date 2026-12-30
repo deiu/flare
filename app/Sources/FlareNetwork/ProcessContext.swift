@@ -410,16 +410,17 @@ public struct ProcessContext: Codable, Equatable, Sendable {
         guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0 else {
             return nil
         }
-        // Cap the read at 16 KB so a huge environment block never slows the callback.
-        let capped = min(size, 16 * 1024)
-        var data = Data(count: capped)
-        var actualSize = capped
+        // XNU zero-fills leading bytes if KERN_PROCARGS2 is called with a
+        // buffer smaller than the process's arg/env block, so allocate the
+        // queried size (bounded at 1 MB) and stop parsing immediately after
+        // argc so environment variables are never read.
+        guard size <= 1024 * 1024 else { return nil }
+        var data = Data(count: size)
+        var actualSize = size
         let result = data.withUnsafeMutableBytes { ptr -> Int32 in
             sysctl(&mib, UInt32(mib.count), ptr.baseAddress, &actualSize, nil, 0)
         }
-        // sysctl returns ENOMEM when truncating to capped size, still populating
-        // the leading argc + exec_path + argv bytes we need.
-        guard result == 0 || (result == -1 && errno == ENOMEM && actualSize >= MemoryLayout<Int32>.size) else {
+        guard result == 0, actualSize >= MemoryLayout<Int32>.size else {
             return nil
         }
         if actualSize < data.count {

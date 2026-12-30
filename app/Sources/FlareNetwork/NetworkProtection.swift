@@ -4,7 +4,7 @@ import Foundation
 /// Availability result for the bundled real-time network filter extension.
 enum ProtectionAvailability: Equatable, Sendable {
     /// Extension bundle and signing team ID are present for the current user.
-    case available(teamID: String, currentUID: UInt32)
+    case available(teamID: String, currentUID: UInt32, bundledExtensionVersion: String? = nil)
     /// Extension bundle, host bundle ID, or valid signing team ID is missing.
     case unavailable
 }
@@ -136,7 +136,7 @@ public final class NetworkProtection: ObservableObject {
         installCallbacksIfNeeded()
         cancelBackgroundWork()
 
-        guard case let .available(teamID, currentUID) = backend.availability() else {
+        guard case let .available(teamID, currentUID, bundledVersion) = backend.availability() else {
             expectedPolicy = nil
             activeTeamID = nil
             state = .unavailable
@@ -150,7 +150,12 @@ public final class NetworkProtection: ObservableObject {
         isTransitionInFlight = true
         activeTask = Task { [weak self] in
             guard let self else { return }
-            await self.runStart(teamID: teamID, currentUID: currentUID, opID: opID)
+            await self.runStart(
+                teamID: teamID,
+                currentUID: currentUID,
+                bundledExtensionVersion: bundledVersion,
+                opID: opID
+            )
         }
     }
 
@@ -209,7 +214,7 @@ public final class NetworkProtection: ObservableObject {
         guard !isTransitionInFlight else { return }
         installCallbacksIfNeeded()
 
-        guard case let .available(teamID, currentUID) = backend.availability() else {
+        guard case let .available(teamID, currentUID, _) = backend.availability() else {
             cancelBackgroundWork()
             expectedPolicy = nil
             activeTeamID = nil
@@ -310,7 +315,12 @@ public final class NetworkProtection: ObservableObject {
         opID == operationID && !Task.isCancelled
     }
 
-    private func runStart(teamID: String, currentUID: UInt32, opID: UInt64) async {
+    private func runStart(
+        teamID: String,
+        currentUID: UInt32,
+        bundledExtensionVersion: String?,
+        opID: UInt64
+    ) async {
         defer {
             if isCurrent(opID) {
                 isTransitionInFlight = false
@@ -346,7 +356,49 @@ public final class NetworkProtection: ObservableObject {
         expectedPolicy = savedPolicy
         state = .starting
 
-        await confirmLiveStatus(expected: savedPolicy, teamID: teamID, opID: opID)
+        let ack = await confirmLiveStatus(expected: savedPolicy, teamID: teamID, opID: opID)
+        guard isCurrent(opID) else { return }
+
+        // If a live provider responded with an older build version (for example
+        // after a rebuild or Sparkle update), ask macOS to replace the
+        // already-approved extension silently so new provider fixes take effect
+        // immediately without toggling protection off and on. Requiring a live
+        // ack guarantees start() never triggers a surprise approval prompt.
+        if let ack, let bundled = bundledExtensionVersion, !bundled.isEmpty,
+           ack.buildVersion != bundled {
+            await upgradeInstalledExtension(expected: savedPolicy, teamID: teamID, opID: opID)
+        }
+    }
+
+    private func upgradeInstalledExtension(
+        expected: FilterPolicy,
+        teamID: String,
+        opID: UInt64
+    ) async {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        backend.disconnectXPC()
+        state = .starting
+
+        do {
+            let result = try await backend.activateExtension { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, self.isCurrent(opID) else { return }
+                    self.state = .approval
+                }
+            }
+            guard isCurrent(opID) else { return }
+            switch result {
+            case .completed:
+                _ = await confirmLiveStatus(expected: expected, teamID: teamID, opID: opID)
+            case .willCompleteAfterReboot:
+                state = .failed("Restart your Mac to finish updating real-time protection.")
+            }
+        } catch {
+            guard isCurrent(opID) else { return }
+            // Keep trying to stay connected to the active provider if replacement failed.
+            _ = await confirmLiveStatus(expected: expected, teamID: teamID, opID: opID)
+        }
     }
 
     private func runDisable(policy: FilterPolicy, opID: UInt64) async {
@@ -419,18 +471,19 @@ public final class NetworkProtection: ObservableObject {
         await confirmLiveStatus(expected: targetPolicy, teamID: teamID, opID: opID)
     }
 
-    private func confirmLiveStatus(expected: FilterPolicy, teamID: String, opID: UInt64) async {
+    @discardableResult
+    private func confirmLiveStatus(expected: FilterPolicy, teamID: String, opID: UInt64) async -> ProviderStatusAck? {
         let attempts = confirmRetryDelays.count + 1
         for attempt in 0..<attempts {
-            guard isCurrent(opID) else { return }
+            guard isCurrent(opID) else { return nil }
 
             do {
                 let ack = try await backend.connectAndStatus(teamID: teamID)
-                guard isCurrent(opID) else { return }
+                guard isCurrent(opID) else { return nil }
 
                 if ack.running && ack.policy == expected {
                     applyConfirmedAck(ack)
-                    return
+                    return ack
                 }
             } catch {
                 // Transient startup failures are retried below before surfacing interrupted.
@@ -440,14 +493,15 @@ public final class NetworkProtection: ObservableObject {
                 do {
                     try await sleep(confirmRetryDelays[attempt])
                 } catch {
-                    return
+                    return nil
                 }
             }
         }
 
-        guard isCurrent(opID) else { return }
+        guard isCurrent(opID) else { return nil }
         state = .interrupted
         startReconnectLoop(expected: expected, teamID: teamID, opID: opID)
+        return nil
     }
 
     private func startReconnectLoop(expected: FilterPolicy, teamID: String, opID: UInt64) {
@@ -560,7 +614,7 @@ public final class NetworkProtection: ObservableObject {
 
     private func handleExternalConfigChange() {
         guard !isTransitionInFlight else { return }
-        guard case let .available(teamID, currentUID) = backend.availability() else { return }
+        guard case let .available(teamID, currentUID, _) = backend.availability() else { return }
 
         let opID = nextOperationID()
         reconnectTask?.cancel()

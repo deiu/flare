@@ -298,11 +298,20 @@ public struct ProviderStatusAck: Codable, Equatable, Sendable {
     public let policy: FilterPolicy
     /// Oldest-first snapshot of recent matched events kept for reconnect replay.
     public let events: [LiveNetworkEvent]
+    /// Provider `CFBundleVersion` so the host can silently replace a stale
+    /// system extension after an app update.
+    public let buildVersion: String?
 
     /// Creates a provider status acknowledgment payload.
-    public init(running: Bool, policy: FilterPolicy, events: [LiveNetworkEvent]) {
+    public init(
+        running: Bool,
+        policy: FilterPolicy,
+        events: [LiveNetworkEvent],
+        buildVersion: String? = nil
+    ) {
         self.running = running
         self.policy = policy
         self.events = events
+        self.buildVersion = buildVersion
     }
 }

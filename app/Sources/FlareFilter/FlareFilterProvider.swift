@@ -15,7 +15,9 @@ public final class FlareFilterProvider: NEFilterDataProvider, @unchecked Sendabl
     // across kernel flow callbacks and XPC queues without requiring non-Sendable
     // ObjC types to cross @Sendable lock closures.
     private let lock = NSLock()
-    private let session = ProviderSession()
+    private let session = ProviderSession(
+        buildVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+    )
     private var startID: UUID?
     private var listener: NSXPCListener?
     private var clients: [ObjectIdentifier: NSXPCConnection] = [:]
@@ -162,8 +164,20 @@ public final class FlareFilterProvider: NEFilterDataProvider, @unchecked Sendabl
     private func enrich(_ event: LiveNetworkEvent, from socketFlow: NEFilterSocketFlow) -> LiveNetworkEvent {
         // Inspect rich process context only after a flow matches so routine
         // traffic never pays sysctl or libproc overhead.
-        let source = socketFlow.sourceAppAuditToken ?? socketFlow.sourceProcessAuditToken
-        let context = ProcessContext.inspect(auditTokenData: source)
+        let creator = socketFlow.sourceProcessAuditToken
+        let source = socketFlow.sourceAppAuditToken ?? creator
+        var context = ProcessContext.inspect(auditTokenData: source)
+        if let creator, creator != source, context?.script == nil,
+           let creatorCtx = ProcessContext.inspect(auditTokenData: creator) {
+            context = ProcessContext(
+                pid: creatorCtx.pid ?? context?.pid,
+                executablePath: creatorCtx.executablePath ?? context?.executablePath,
+                appName: context?.appName ?? creatorCtx.appName,
+                script: creatorCtx.script ?? context?.script,
+                workingDirectory: creatorCtx.workingDirectory ?? context?.workingDirectory,
+                parentProcess: creatorCtx.parentProcess ?? context?.parentProcess
+            )
+        }
         return event.withContext(context)
     }
 

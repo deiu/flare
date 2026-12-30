@@ -67,7 +67,8 @@ final class LiveProtectionBackend: ProtectionBackend, @unchecked Sendable {
               (plist[FilterConstants.teamIDInfoKey] as? String) == teamID else {
             return .unavailable
         }
-        return .available(teamID: teamID, currentUID: currentUID)
+        let version = (plist["CFBundleVersion"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        return .available(teamID: teamID, currentUID: currentUID, bundledExtensionVersion: version)
     }
 
     func setCallbacks(_ callbacks: ProtectionBackendCallbacks) {
