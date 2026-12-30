@@ -268,13 +268,13 @@ func buildCodeItem(id, origin, name, hook, filePath, refScript, cleanHome string
 	}
 
 	summary := fmt.Sprintf(
-		"No outbound leak has been observed. The %s script in %s runs automatically during package install and matches a high-signal leak or dropper pattern.",
+		"The %s script in %s can run automatically during installation. Check what it runs before installing.",
 		hook, name,
 	)
 	steps := npmHookSteps(hook, shortFile)
 	if isSetupPy {
 		summary = fmt.Sprintf(
-			"No outbound leak has been observed. %s runs automatically during Python package installation and matches a high-signal leak or dropper pattern.",
+			"%s can run during Python package installation. Check what it runs before installing.",
 			shortFile,
 		)
 		steps = setupPySteps(shortFile)

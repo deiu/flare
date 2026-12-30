@@ -1,3 +1,4 @@
+import FlareNetwork
 import SwiftUI
 
 // The flow-first detail pane for a selected Network item: an exposure or
@@ -13,17 +14,22 @@ struct NetworkPane: View {
     let networkIgnore: NetworkIgnoreController?
     let agents: [AgentApp]
     let pickAgent: (AgentApp) -> Void
+    let review: (NetworkItem) -> Void
+    let showRules: () -> Void
     private var copied = CopiedFlag(for: .seconds(2))
 
     init(
         item: NetworkItem, now: Date, networkIgnore: NetworkIgnoreController? = nil,
-        agents: [AgentApp] = [], pickAgent: @escaping (AgentApp) -> Void = { _ in }
+        agents: [AgentApp] = [], pickAgent: @escaping (AgentApp) -> Void = { _ in },
+        review: @escaping (NetworkItem) -> Void, showRules: @escaping () -> Void
     ) {
         self.item = item
         self.now = now
         self.networkIgnore = networkIgnore
         self.agents = agents
         self.pickAgent = pickAgent
+        self.review = review
+        self.showRules = showRules
     }
 
     var body: some View {
@@ -281,7 +287,7 @@ struct NetworkPane: View {
 
     private var traceSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeading(words: item.kind == "event" ? "Event trace" : "Details")
+            SectionHeading(words: item.kind == "event" ? "Why this was flagged" : "Details")
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(item.details.enumerated()), id: \.offset) { index, detail in
                     HStack(alignment: .top, spacing: 10) {
@@ -365,60 +371,25 @@ struct NetworkPane: View {
 
     private var actionBar: some View {
         HStack(spacing: 8) {
-            if let networkIgnore {
-                NetworkIgnoreButton {
-                    networkIgnore.ignore(item)
-                }
-            }
-            Spacer(minLength: 0)
-            if let leading = agents.first {
-                let others = Array(agents.dropFirst())
-                let title = "Open in \(leading.name)"
-                HStack(spacing: 0) {
-                    PrimaryButton(
-                        words: title, symbol: "sparkles", copied: copied.isOn, key: false, trailing: .split
-                    ) {
-                        openInAgent(leading)
-                    }
-                    .help("Open this Network finding in \(leading.name)")
-                    .accessibilityLabel(copied.isOn ? CopyLabel.copied : title)
-                    Menu {
-                        ForEach(others) { other in
-                            Button("Open in \(other.name)") {
-                                pickAgent(other)
-                                openInAgent(other)
-                            }
-                        }
-                        if !others.isEmpty { Divider() }
-                        Button(NetworkCopy.copyPrompt) { copyPrompt() }
-                    } label: {
-                        Image(systemName: "chevron.up")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(Theme.onAccent)
-                            .frame(width: 26, height: 30)
-                            .contentShape(Rectangle())
-                    }
-                    .menuStyle(.button)
+            if !item.occurrences.isEmpty {
+                Button("Mark reviewed") { review(item) }
                     .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .background(
-                        UnevenRoundedRectangle(
-                            cornerRadii: RectangleCornerRadii(bottomTrailing: 8, topTrailing: 8), style: .continuous
-                        )
-                        .fill(Theme.accent)
-                    )
-                    .overlay(alignment: .leading) {
-                        Rectangle().fill(Theme.onAccent.opacity(0.22)).frame(width: 1)
-                    }
-                    .help(others.isEmpty ? "Copy a prompt for your agent" : "Open in another agent, or copy the prompt")
-                    .accessibilityLabel(others.isEmpty ? "More: Copy prompt" : "More: other agents or copy prompt")
-                }
+                    .font(Theme.font(.small, .medium))
+                    .foregroundStyle(Theme.t2)
+                    .keyboardShortcut("i", modifiers: .command)
+                    .help("Remove these attempts without changing any rule (⌘I)")
+                Spacer(minLength: 0)
+                PrimaryButton(words: "Review rules", symbol: "shield", action: showRules)
+                    .keyboardShortcut(.return, modifiers: [])
+                    .help("Review the active network rules (↩)")
             } else {
-                PrimaryButton(words: NetworkCopy.copyPrompt, symbol: "sparkles", copied: copied.isOn) {
-                    copyPrompt()
+                if let networkIgnore {
+                    NetworkIgnoreButton {
+                        networkIgnore.ignore(item)
+                    }
                 }
-                .help("Copy details for your agent")
+                Spacer(minLength: 0)
+                agentActions
             }
         }
         .padding(.horizontal, 14)
@@ -426,6 +397,58 @@ struct NetworkPane: View {
         .background(Theme.actionBarFill)
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.line).frame(height: 1)
+        }
+    }
+
+    @ViewBuilder private var agentActions: some View {
+        if let leading = agents.first {
+            let others = Array(agents.dropFirst())
+            let title = "Open in \(leading.name)"
+            HStack(spacing: 0) {
+                PrimaryButton(
+                    words: title, symbol: "sparkles", copied: copied.isOn, key: false, trailing: .split
+                ) {
+                    openInAgent(leading)
+                }
+                .help("Open this Network finding in \(leading.name)")
+                .accessibilityLabel(copied.isOn ? CopyLabel.copied : title)
+                Menu {
+                    ForEach(others) { other in
+                        Button("Open in \(other.name)") {
+                            pickAgent(other)
+                            openInAgent(other)
+                        }
+                    }
+                    if !others.isEmpty { Divider() }
+                    Button(NetworkCopy.copyPrompt) { copyPrompt() }
+                } label: {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Theme.onAccent)
+                        .frame(width: 26, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .background(
+                    UnevenRoundedRectangle(
+                        cornerRadii: RectangleCornerRadii(bottomTrailing: 8, topTrailing: 8), style: .continuous
+                    )
+                    .fill(Theme.accent)
+                )
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(Theme.onAccent.opacity(0.22)).frame(width: 1)
+                }
+                .help(others.isEmpty ? "Copy a prompt for your agent" : "Open in another agent, or copy the prompt")
+                .accessibilityLabel(others.isEmpty ? "More: Copy prompt" : "More: other agents or copy prompt")
+            }
+        } else {
+            PrimaryButton(words: NetworkCopy.copyPrompt, symbol: "sparkles", copied: copied.isOn) {
+                copyPrompt()
+            }
+            .help("Copy details for your agent")
         }
     }
 
@@ -445,8 +468,8 @@ struct NetworkPane: View {
 
     private func toneForeground(_ tone: NetworkTone) -> Color {
         switch tone {
-        case .blocked: Theme.attack
-        case .observed: Theme.aging
+        case .blocked: item.urgent ? Theme.attack : Theme.t1
+        case .observed: Theme.t2
         case .allowed: Theme.ok
         case .passive: Theme.t2
         }
@@ -454,8 +477,8 @@ struct NetworkPane: View {
 
     private func toneFill(_ tone: NetworkTone) -> Color {
         switch tone {
-        case .blocked: Theme.attackTint
-        case .observed: Theme.agingTint
+        case .blocked: item.urgent ? Theme.attackTint : Theme.soft
+        case .observed: Theme.soft
         case .allowed: Theme.okTint
         case .passive: Theme.soft
         }
@@ -463,8 +486,8 @@ struct NetworkPane: View {
 
     private func toneBorder(_ tone: NetworkTone) -> Color {
         switch tone {
-        case .blocked: Theme.attackLine
-        case .observed: Theme.agingLine
+        case .blocked: item.urgent ? Theme.attackLine : Theme.line2
+        case .observed: Theme.line2
         case .allowed: Theme.okLine
         case .passive: Theme.line
         }
@@ -472,8 +495,8 @@ struct NetworkPane: View {
 
     private func cardBorder(_ tone: NetworkTone) -> Color {
         switch tone {
-        case .blocked: Theme.attackLine
-        case .observed: Theme.agingLine
+        case .blocked: item.urgent ? Theme.attackLine : Theme.line2
+        case .observed: Theme.line2
         case .allowed: Theme.okLine
         case .passive: Theme.line2
         }
@@ -544,21 +567,32 @@ struct NetworkSmallNoteSlot: View {
 /// and no network event or passive leak-surface issue is flagged. Uses the
 /// same Flare mark (`PanelFlare`) and calm layout as the empty Updates panes.
 struct NetworkEmptyPane: View {
+    let state: ProtectionState
+    let showRules: () -> Void
+
     var body: some View {
         VStack(spacing: 10) {
             PanelFlare()
-            Text(NetworkCopy.emptyTitle)
+            Text(state.needsAttention ? "Check real-time protection" : "Nothing to review")
                 .font(Theme.font(.heading, .semibold))
                 .tracking(-0.3)
                 .foregroundStyle(Theme.t1)
                 .padding(.top, 6)
-            Text(NetworkCopy.emptyBody)
+            Text(state.explanation)
                 .font(Theme.font(.body))
                 .foregroundStyle(Theme.t2)
                 .multilineTextAlignment(.center)
                 .lineBox(.body)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 280)
+            if state != .unavailable {
+                Button(state == .off ? "Set up real-time monitoring" : "Review network settings", action: showRules)
+                    .buttonStyle(.plain)
+                    .font(Theme.font(.small, .medium))
+                    .foregroundStyle(Theme.accent)
+                    .keyboardShortcut(.return, modifiers: [])
+                    .help("Open network settings (↩)")
+            }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

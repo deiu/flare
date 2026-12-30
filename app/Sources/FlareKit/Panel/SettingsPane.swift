@@ -58,6 +58,7 @@ struct SettingsPane: View {
     /// What the tabs need; nil (a render test of the panel) shows only the
     /// tabs that need nothing of the app, Sources and About.
     let parts: SettingsParts?
+    var networkSettings: (() -> Void)? = nil
     /// The width of the pane, which decides whether the strip shows its
     /// glyphs (`settingsStripShowsGlyphs`). It starts at the widest pane, and
     /// the first layout gives the real width before the first draw.
@@ -98,7 +99,8 @@ struct SettingsPane: View {
                 GeneralTab(
                     store: parts.store, teller: parts.teller, login: parts.login,
                     notificationsButton: parts.notificationsButton, timeChanged: parts.timeChanged,
-                    scanOnChange: parts.scanOnChange, appearanceChanged: parts.appearanceChanged)
+                    scanOnChange: parts.scanOnChange, appearanceChanged: parts.appearanceChanged,
+                    networkSettings: networkSettings)
             }
         case .folders:
             if let folders = parts?.folders { FoldersTab(model: folders) }

@@ -1,3 +1,4 @@
+import FlareNetwork
 import Foundation
 import SwiftUI
 import Testing
@@ -28,9 +29,9 @@ private func renderNetworkOutput(networkItems: [[String: Any]]) throws -> ScanOu
 
 @MainActor
 private func makeNetworkPanel(
-    _ output: ScanOutput, model: PanelModel, networkIgnore: NetworkIgnoreController? = nil
+    _ output: ScanOutput, model: PanelModel, networkIgnore: NetworkIgnoreController? = nil,
+    presenter: Presenter = Presenter()
 ) -> PanelView {
-    let presenter = Presenter()
     let now = output.generated.addingTimeInterval(240)
     presenter.apply(.output(output), now: now)
     if let networkIgnore {
@@ -51,27 +52,6 @@ private func makeNetworkPanel(
 @Test func networkViewWithEventsAndPassiveExposureRendersInDarkAndLight() async throws {
     let output = try renderNetworkOutput(networkItems: [
         [
-            "id": "network-event|1",
-            "kind": "event",
-            "area": "code",
-            "verdict": "blocked",
-            "urgent": true,
-            "target": "~/.ssh/id_ed25519",
-            "target_sub": "-> paste.evil.example:443",
-            "origin": "npm install · checkout-web",
-            "origin_sub": "node · fast-img-helper",
-            "flow_label": "STOPPED",
-            "flow_meta": "0 B sent",
-            "badge": "Blocked",
-            "summary": "Seatbelt stopped a child process of npm install from reading your SSH key.",
-            "seen_at": "2026-12-29T14:00:00Z",
-            "details": [
-                ["label": "Monitored command started", "value": "npm install in ~/dev/checkout-web"],
-                ["label": "Secret read blocked", "value": "~/.ssh/id_ed25519", "tone": "stop"],
-                ["label": "Outbound request blocked", "value": "CONNECT paste.evil.example:443", "tone": "stop"],
-            ],
-        ],
-        [
             "id": "docker-exposure|dev-toolbox",
             "kind": "exposure",
             "area": "docker",
@@ -83,7 +63,7 @@ private func makeNetworkPanel(
             "flow_label": "mounted in",
             "flow_meta": "ro / rw",
             "badge": "Advisory",
-            "summary": "No outbound leak has been observed. Running container dev-toolbox can read sensitive host files if compromised.",
+            "summary": "Running container dev-toolbox can read sensitive host files if compromised.",
             "seen_at": "2026-12-29T14:00:00Z",
             "details": [
                 ["label": "SSH keys", "value": "~/.ssh -> /root/.ssh (ro)", "tone": "warn"],
@@ -107,7 +87,7 @@ private func makeNetworkPanel(
             "flow_label": "runs on",
             "flow_meta": "postinstall",
             "badge": "Advisory",
-            "summary": "No outbound leak has been observed. The postinstall script in sketchy-pkg runs automatically during package install and matches a high-signal leak or dropper pattern.",
+            "summary": "The postinstall script in sketchy-pkg can run automatically during installation.",
             "seen_at": "2026-12-29T14:00:00Z",
             "details": [
                 ["label": "Remote script piped to shell", "value": "Downloads remote code and pipes it directly into a shell or interpreter", "tone": "warn"],
@@ -124,20 +104,33 @@ private func makeNetworkPanel(
     let networkIgnore = NetworkIgnoreController(
         store: DictStore(), sleep: { _ in try await Task.sleep(for: .seconds(60)) })
     let model = PanelModel()
-    let view = makeNetworkPanel(output, model: model, networkIgnore: networkIgnore)
+    let presenter = Presenter()
+    presenter.protectionState = .protecting
+    presenter.receiveConnections((0..<3).map { index in
+        LiveNetworkEvent(
+            time: output.generated.addingTimeInterval(Double(index)), process: "node", destination: "192.0.2.10",
+            port: 443, transport: "TCP", reason: "This address matches your IP rule.", blocked: true)
+    })
+    let view = makeNetworkPanel(output, model: model, networkIgnore: networkIgnore, presenter: presenter)
     model.showNetwork(selecting: "docker-exposure|dev-toolbox")
     try await renderPanel(view, name: "network-docker-exposure")
     model.showNetwork(selecting: "code-exposure|/Users/alice/dev/sketchy-pkg/package.json|postinstall")
     try await renderPanel(view, name: "network-code-exposure")
-    model.showNetwork(selecting: "network-event|1")
+    model.showNetwork(selecting: try #require(presenter.networkItems.first { $0.kind == "event" }).id)
     try await renderPanel(view, name: "network-runtime-event")
+    model.openNetworkSettings()
+    try await renderPanel(view, name: "network-protection")
 }
 
 @MainActor
 @Test func networkEmptyViewRendersInDarkAndLight() async throws {
     let output = try renderNetworkOutput(networkItems: [])
     let model = PanelModel()
-    let view = makeNetworkPanel(output, model: model)
+    let presenter = Presenter()
+    presenter.protectionState = .off
+    let view = makeNetworkPanel(output, model: model, presenter: presenter)
     model.showNetwork()
     try await renderPanel(view, name: "network-empty")
+    presenter.protectionState = .interrupted
+    try await renderPanel(view, name: "network-interrupted")
 }

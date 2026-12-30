@@ -1,0 +1,560 @@
+import Combine
+import Foundation
+
+/// Availability result for the bundled real-time network filter extension.
+enum ProtectionAvailability: Equatable, Sendable {
+    /// Extension bundle and signing team ID are present for the current user.
+    case available(teamID: String, currentUID: UInt32)
+    /// Extension bundle, host bundle ID, or valid signing team ID is missing.
+    case unavailable
+}
+
+/// Snapshot read from `NEFilterManager` preferences.
+struct SavedFilterPreferences: Equatable, Sendable {
+    /// Whether `NEFilterManager.isEnabled` is true.
+    let isEnabled: Bool
+    /// Provider bundle identifier configured in `NEFilterProviderConfiguration`, if any.
+    let providerBundleID: String?
+    /// Decoded `FilterPolicy` from `vendorConfiguration`, if valid.
+    let policy: FilterPolicy?
+}
+
+/// Result of submitting `OSSystemExtensionRequest.activationRequest`.
+enum ExtensionActivationResult: Equatable, Sendable {
+    /// The extension is active and ready to run.
+    case completed
+    /// macOS requires a reboot to complete extension activation.
+    case willCompleteAfterReboot
+}
+
+/// User-facing failure returned by the macOS protection backend.
+struct ProtectionBackendError: Error, Equatable, Sendable, LocalizedError {
+    let message: String
+
+    var errorDescription: String? { message }
+}
+
+/// Callbacks pushed from the live provider and macOS filter configuration notifications.
+struct ProtectionBackendCallbacks: Sendable {
+    let onEvent: @MainActor @Sendable (LiveNetworkEvent) -> Void
+    let onStatusUpdate: @MainActor @Sendable (ProviderStatusAck) -> Void
+    let onConnectionLost: @MainActor @Sendable () -> Void
+    let onExternalConfigChange: @MainActor @Sendable () -> Void
+}
+
+/// Abstraction over macOS SystemExtensions, NetworkExtension, and XPC so the
+/// state machine in `NetworkProtection` can be verified without real system
+/// calls or sleeps.
+protocol ProtectionBackend: AnyObject, Sendable {
+    func availability() -> ProtectionAvailability
+    func setCallbacks(_ callbacks: ProtectionBackendCallbacks)
+    func startObservingConfigurationChanges()
+    func loadPreferences() async throws -> SavedFilterPreferences
+    func savePreferences(policy: FilterPolicy, enabled: Bool) async throws
+    func activateExtension(onApprovalNeeded: @escaping @Sendable () -> Void) async throws -> ExtensionActivationResult
+    func connectAndStatus(teamID: String) async throws -> ProviderStatusAck
+    func disconnectXPC()
+}
+
+/// Main-actor controller managing real-time macOS `NEFilterDataProvider`
+/// protection, live provider confirmation, and bounded event delivery.
+///
+/// Constructing `NetworkProtection` has no side effects. Call `start()` after
+/// launch to inspect availability and restore an already-enabled filter without
+/// prompting for system extension approval.
+@MainActor
+public final class NetworkProtection: ObservableObject {
+    /// Current confirmed protection lifecycle state.
+    @Published public private(set) var state: ProtectionState = .off
+    /// Bounded, oldest-first snapshot of matched live network events with stable UUIDs.
+    @Published public private(set) var events: [LiveNetworkEvent] = []
+    /// Canonical watched remote IP address, or empty when no IP rule is set.
+    @Published public private(set) var address: String = ""
+
+    private let backend: ProtectionBackend
+    private let confirmRetryDelays: [Duration]
+    private let reconnectDelays: [Duration]
+    private let sleep: @Sendable (Duration) async throws -> Void
+    private let makeRevision: @Sendable () -> String
+
+    private var operationID: UInt64 = 0
+    private var activeTask: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
+    private var expectedPolicy: FilterPolicy?
+    private var activeTeamID: String?
+    private var isTransitionInFlight = false
+    private var callbacksInstalled = false
+
+    /// Creates a host protection controller with no side effects.
+    public convenience init() {
+        self.init(
+            backend: LiveProtectionBackend(),
+            confirmRetryDelays: [
+                .milliseconds(250),
+                .milliseconds(500),
+                .seconds(1),
+                .seconds(2),
+                .seconds(3),
+            ],
+            reconnectDelays: [
+                .seconds(1),
+                .seconds(2),
+                .seconds(5),
+                .seconds(10),
+                .seconds(15),
+            ],
+            sleep: { duration in try await Task.sleep(for: duration) },
+            makeRevision: { UUID().uuidString }
+        )
+    }
+
+    init(
+        backend: ProtectionBackend,
+        confirmRetryDelays: [Duration],
+        reconnectDelays: [Duration],
+        sleep: @escaping @Sendable (Duration) async throws -> Void,
+        makeRevision: @escaping @Sendable () -> String = { UUID().uuidString }
+    ) {
+        self.backend = backend
+        self.confirmRetryDelays = confirmRetryDelays
+        self.reconnectDelays = reconnectDelays
+        self.sleep = sleep
+        self.makeRevision = makeRevision
+    }
+
+    deinit {
+        activeTask?.cancel()
+        reconnectTask?.cancel()
+    }
+
+    /// Returns true when `address` is a valid non-loopback, non-unspecified
+    /// literal IPv4 or IPv6 address suitable for the exact-IP watch/block rule.
+    public nonisolated static func validAddress(_ address: String) -> Bool {
+        RemoteAddress.canonicalWatchedAddress(address) != nil
+    }
+
+    /// Inspects build availability, loads existing `NEFilterManager` preferences,
+    /// and confirms live provider status if already enabled.
+    ///
+    /// Never submits a system extension approval request; approval happens only
+    /// on an explicit user call to `setMode(_:address:)`.
+    public func start() {
+        installCallbacksIfNeeded()
+        cancelBackgroundWork()
+
+        guard case let .available(teamID, currentUID) = backend.availability() else {
+            expectedPolicy = nil
+            activeTeamID = nil
+            state = .unavailable
+            return
+        }
+
+        activeTeamID = teamID
+        backend.startObservingConfigurationChanges()
+
+        let opID = nextOperationID()
+        isTransitionInFlight = true
+        activeTask = Task { [weak self] in
+            guard let self else { return }
+            await self.runStart(teamID: teamID, currentUID: currentUID, opID: opID)
+        }
+    }
+
+    /// Updates protection mode and optional exact remote IP address (pass `""`
+    /// for no IP rule).
+    ///
+    /// Enabling Observe or Protect activates the bundled system extension if
+    /// needed, persists the policy in `vendorConfiguration`, and transitions to
+    /// `.observing` or `.protecting` only after the running provider acknowledges
+    /// the exact saved policy over authenticated XPC.
+    public func setMode(_ mode: ProtectionMode, address: String) {
+        installCallbacksIfNeeded()
+
+        guard case let .available(teamID, currentUID) = backend.availability() else {
+            cancelBackgroundWork()
+            expectedPolicy = nil
+            activeTeamID = nil
+            state = .unavailable
+            return
+        }
+
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let canonicalAddress: String
+        if trimmed.isEmpty {
+            canonicalAddress = ""
+        } else if let valid = RemoteAddress.canonicalWatchedAddress(trimmed) {
+            canonicalAddress = valid
+        } else {
+            state = .failed("Enter a valid non-loopback IPv4 or IPv6 address.")
+            return
+        }
+
+        let wasLive = (state == .observing || state == .protecting)
+        // Requiring a live session here also covers a stale button press
+        // while the user is returning from the system approval prompt.
+        guard !isTransitionInFlight, mode != .protect || wasLive else { return }
+        self.address = canonicalAddress
+        activeTeamID = teamID
+        backend.startObservingConfigurationChanges()
+
+        cancelBackgroundWork()
+        let opID = nextOperationID()
+        isTransitionInFlight = true
+
+        if mode == .off {
+            expectedPolicy = nil
+            state = .starting
+            backend.disconnectXPC()
+            let offPolicy = FilterPolicy(
+                mode: .off,
+                address: canonicalAddress,
+                ownerUID: currentUID,
+                revision: makeRevision()
+            )
+            activeTask = Task { [weak self] in
+                guard let self else { return }
+                await self.runDisable(policy: offPolicy, opID: opID)
+            }
+            return
+        }
+
+        let targetPolicy = FilterPolicy(
+            mode: mode,
+            address: canonicalAddress,
+            ownerUID: currentUID,
+            revision: makeRevision()
+        )
+        expectedPolicy = targetPolicy
+        state = .starting
+
+        activeTask = Task { [weak self] in
+            guard let self else { return }
+            await self.runEnable(
+                targetPolicy: targetPolicy,
+                teamID: teamID,
+                skipActivation: wasLive,
+                opID: opID
+            )
+        }
+    }
+
+    // MARK: - Private orchestration
+
+    private func installCallbacksIfNeeded() {
+        guard !callbacksInstalled else { return }
+        callbacksInstalled = true
+        backend.setCallbacks(
+            ProtectionBackendCallbacks(
+                onEvent: { [weak self] event in
+                    self?.handleIncomingEvent(event)
+                },
+                onStatusUpdate: { [weak self] ack in
+                    self?.handleProviderStatusUpdate(ack)
+                },
+                onConnectionLost: { [weak self] in
+                    self?.handleConnectionLost()
+                },
+                onExternalConfigChange: { [weak self] in
+                    self?.handleExternalConfigChange()
+                }
+            )
+        )
+    }
+
+    private func nextOperationID() -> UInt64 {
+        operationID &+= 1
+        return operationID
+    }
+
+    private func cancelBackgroundWork() {
+        activeTask?.cancel()
+        activeTask = nil
+        reconnectTask?.cancel()
+        reconnectTask = nil
+    }
+
+    private func isCurrent(_ opID: UInt64) -> Bool {
+        opID == operationID && !Task.isCancelled
+    }
+
+    private func runStart(teamID: String, currentUID: UInt32, opID: UInt64) async {
+        defer {
+            if isCurrent(opID) {
+                isTransitionInFlight = false
+            }
+        }
+
+        let prefs: SavedFilterPreferences
+        do {
+            prefs = try await backend.loadPreferences()
+        } catch {
+            guard isCurrent(opID) else { return }
+            expectedPolicy = nil
+            state = .failed(failureMessage(from: error))
+            return
+        }
+
+        guard isCurrent(opID) else { return }
+
+        if let saved = prefs.policy, saved.ownerUID == currentUID {
+            address = saved.address
+        }
+
+        guard prefs.isEnabled,
+              prefs.providerBundleID == FilterConstants.filterBundleIdentifier,
+              let savedPolicy = prefs.policy,
+              savedPolicy.mode != .off,
+              savedPolicy.ownerUID == currentUID else {
+            expectedPolicy = nil
+            state = .off
+            return
+        }
+
+        // Preferences say enabled, but we must confirm with the live provider
+        // before claiming Observing or Protecting.
+        expectedPolicy = savedPolicy
+        state = .starting
+
+        await confirmLiveStatus(expected: savedPolicy, teamID: teamID, opID: opID)
+    }
+
+    private func runDisable(policy: FilterPolicy, opID: UInt64) async {
+        defer {
+            if isCurrent(opID) {
+                isTransitionInFlight = false
+            }
+        }
+
+        do {
+            try await backend.savePreferences(policy: policy, enabled: false)
+        } catch {
+            guard isCurrent(opID) else { return }
+            state = .failed(failureMessage(from: error))
+            return
+        }
+
+        guard isCurrent(opID) else { return }
+        state = .off
+    }
+
+    private func runEnable(
+        targetPolicy: FilterPolicy,
+        teamID: String,
+        skipActivation: Bool,
+        opID: UInt64
+    ) async {
+        defer {
+            if isCurrent(opID) {
+                isTransitionInFlight = false
+            }
+        }
+
+        if !skipActivation {
+            do {
+                let result = try await backend.activateExtension { [weak self] in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.isCurrent(opID) else { return }
+                        self.state = .approval
+                    }
+                }
+                guard isCurrent(opID) else { return }
+                if result == .willCompleteAfterReboot {
+                    expectedPolicy = nil
+                    state = .failed("Restart your Mac to finish activating real-time protection.")
+                    return
+                }
+                state = .starting
+            } catch {
+                guard isCurrent(opID) else { return }
+                expectedPolicy = nil
+                state = .failed(failureMessage(from: error))
+                return
+            }
+        }
+
+        do {
+            try await backend.savePreferences(policy: targetPolicy, enabled: true)
+        } catch {
+            guard isCurrent(opID) else { return }
+            expectedPolicy = nil
+            state = .failed(failureMessage(from: error))
+            return
+        }
+
+        guard isCurrent(opID) else { return }
+
+        await confirmLiveStatus(expected: targetPolicy, teamID: teamID, opID: opID)
+    }
+
+    private func confirmLiveStatus(expected: FilterPolicy, teamID: String, opID: UInt64) async {
+        let attempts = confirmRetryDelays.count + 1
+        for attempt in 0..<attempts {
+            guard isCurrent(opID) else { return }
+
+            do {
+                let ack = try await backend.connectAndStatus(teamID: teamID)
+                guard isCurrent(opID) else { return }
+
+                if ack.running && ack.policy == expected {
+                    applyConfirmedAck(ack)
+                    return
+                }
+            } catch {
+                // Transient startup failures are retried below before surfacing interrupted.
+            }
+
+            if attempt < confirmRetryDelays.count {
+                do {
+                    try await sleep(confirmRetryDelays[attempt])
+                } catch {
+                    return
+                }
+            }
+        }
+
+        guard isCurrent(opID) else { return }
+        state = .interrupted
+        startReconnectLoop(expected: expected, teamID: teamID, opID: opID)
+    }
+
+    private func startReconnectLoop(expected: FilterPolicy, teamID: String, opID: UInt64) {
+        reconnectTask?.cancel()
+        reconnectTask = Task { [weak self] in
+            guard let self else { return }
+            var backoff = self.reconnectDelays.makeIterator()
+            while let delay = backoff.next() ?? self.reconnectDelays.last {
+                do {
+                    try await self.sleep(delay)
+                } catch {
+                    return
+                }
+                guard self.isCurrent(opID), self.expectedPolicy == expected else { return }
+
+                // Never replay a stale blocking rule after a disable or
+                // policy change while the provider was unreachable.
+                guard let prefs = try? await self.backend.loadPreferences() else { continue }
+                guard self.isCurrent(opID), self.expectedPolicy == expected else { return }
+                if !prefs.isEnabled {
+                    self.expectedPolicy = nil
+                    self.backend.disconnectXPC()
+                    self.state = .off
+                    return
+                }
+                if prefs.policy != expected || prefs.providerBundleID != FilterConstants.filterBundleIdentifier {
+                    self.handleExternalConfigChange()
+                    return
+                }
+
+                do {
+                    let ack = try await self.backend.connectAndStatus(teamID: teamID)
+                    guard self.isCurrent(opID), self.expectedPolicy == expected else { return }
+                    if ack.running && ack.policy == expected {
+                        self.applyConfirmedAck(ack)
+                        return
+                    }
+                } catch {
+                    // Stay in .interrupted and try the next backoff slot.
+                }
+            }
+        }
+    }
+
+    private func applyConfirmedAck(_ ack: ProviderStatusAck) {
+        events = EventRingBuffer.merge(existing: events, incoming: ack.events)
+        address = ack.policy.address
+        switch ack.policy.mode {
+        case .off:
+            state = .off
+        case .observe:
+            state = .observing
+        case .protect:
+            state = .protecting
+        }
+    }
+
+    private func handleIncomingEvent(_ event: LiveNetworkEvent) {
+        guard expectedPolicy != nil else { return }
+        events = EventRingBuffer.merge(existing: events, incoming: [event])
+    }
+
+    private func handleProviderStatusUpdate(_ ack: ProviderStatusAck) {
+        guard !isTransitionInFlight, let expected = expectedPolicy else { return }
+
+        if ack.running && ack.policy == expected {
+            applyConfirmedAck(ack)
+        } else {
+            // A live but different policy is not a confirmation. Never merge
+            // the accompanying replay until both ownership and rules match.
+            state = .interrupted
+            if let teamID = activeTeamID {
+                startReconnectLoop(expected: expected, teamID: teamID, opID: operationID)
+            }
+        }
+    }
+
+    private func handleConnectionLost() {
+        guard !isTransitionInFlight, let expected = expectedPolicy, let teamID = activeTeamID else {
+            return
+        }
+
+        state = .interrupted
+        let opID = operationID
+        reconnectTask?.cancel()
+        reconnectTask = Task { [weak self] in
+            guard let self else { return }
+            if let prefs = try? await self.backend.loadPreferences(), !prefs.isEnabled {
+                guard self.isCurrent(opID) else { return }
+                self.expectedPolicy = nil
+                self.backend.disconnectXPC()
+                self.state = .off
+                return
+            }
+            guard self.isCurrent(opID), self.expectedPolicy == expected else { return }
+            self.startReconnectLoop(expected: expected, teamID: teamID, opID: opID)
+        }
+    }
+
+    private func handleExternalConfigChange() {
+        guard !isTransitionInFlight else { return }
+        guard case let .available(teamID, currentUID) = backend.availability() else { return }
+
+        let opID = nextOperationID()
+        reconnectTask?.cancel()
+        activeTask?.cancel()
+        activeTask = Task { [weak self] in
+            guard let self else { return }
+            guard let prefs = try? await self.backend.loadPreferences() else {
+                if self.isCurrent(opID), self.expectedPolicy != nil { self.handleConnectionLost() }
+                return
+            }
+            guard self.isCurrent(opID) else { return }
+
+            guard prefs.isEnabled,
+                  prefs.providerBundleID == FilterConstants.filterBundleIdentifier,
+                  let policy = prefs.policy,
+                  policy.mode != .off,
+                  policy.ownerUID == currentUID else {
+                self.expectedPolicy = nil
+                self.backend.disconnectXPC()
+                self.state = .off
+                return
+            }
+
+            if self.expectedPolicy == policy && (self.state == .observing || self.state == .protecting) {
+                return
+            }
+
+            self.expectedPolicy = policy
+            self.address = policy.address
+            self.state = .starting
+            await self.confirmLiveStatus(expected: policy, teamID: teamID, opID: opID)
+        }
+    }
+
+    private func failureMessage(from error: Error) -> String {
+        if let backendError = error as? ProtectionBackendError {
+            return backendError.message
+        }
+        return error.localizedDescription
+    }
+}

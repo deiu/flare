@@ -9,6 +9,7 @@ The Swift package of the macOS menu bar app. `swift test` here runs the tests. T
 - "Launch Docker" finds Docker.app by the fixed bundle ID `com.docker.docker`, and "Open Settings" of the Chrome note opens one fixed URL (Full Disk Access). Neither comes from text of the feed or of a scan.
 - The drag helper of "Open Settings" reads only the owner PID, the layer and the bounds of windows (never a window name), logs none of it, and offers the app bundle for a drag with copy only (`Watch/AccessHelper.swift`).
 - The installed app scans the owner's real engine database. Never run it during a task.
+- `app/Sources/FlareFilter/` is a macOS system extension. Never run, install or activate it during a task. Its policy and the host controller are in `app/Sources/FlareNetwork/`. Only the app starts the controller. Test with local fixtures, never live traffic.
 
 ## Map
 
@@ -20,7 +21,7 @@ Names are relative to `app/Sources/FlareKit/` unless they say otherwise. No guid
 | `Model/` | The decoded engine output. |
 | `Engine/` | `EngineRunner` (runs `flare-engine`) and `Scheduler` (one scan at a time). |
 | `Watch/` | File events, the feed check, the Docker launch, the Chrome access check and its drag helper. |
-| `Present/` | The rules of what the views show, as plain functions and small types with no view. |
+| `Present/` | The rules of what the views show. `ConnectionInbox.swift` groups live matches outside scan output so a scan cannot clear the inbox. |
 | `Panel/` | The views of the two-part panel: the list column and the pane. |
 | `MenuBar/` | Flare's own status item and panel, and the window of "Keep open in a window". |
 | `Views/` | Shared view pieces: `Theme.swift` (the only palette), buttons, form controls, the scroll fade, glyphs. |

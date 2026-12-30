@@ -1,3 +1,5 @@
+import Combine
+import FlareNetwork
 import Foundation
 
 // The presenter turns scan results into what the panel shows (app stages
@@ -142,6 +144,12 @@ public enum IconState: Sendable, Equatable {
     /// Network items ignored locally by the person, keyed by ID + exposure
     /// fingerprint so a new sensitive mount or changed script resurfaces.
     private var networkIgnores: [IgnoredNetworkItem] = []
+    /// The provider outlives individual scans and panel views. Its inbox must
+    /// remain available while there is no usable engine output.
+    let protection = NetworkProtection()
+    @Published var protectionState: ProtectionState = .unavailable
+    @Published private(set) var inbox: ConnectionInbox
+    private var connectionChanges: AnyCancellable?
 
     // The feed is old after 3 days: the pipeline publishes daily, so a feed
     // this old means that the sync is stuck or that the publisher has not
@@ -154,8 +162,30 @@ public enum IconState: Sendable, Equatable {
 
     /// Makes a presenter. `calendar` sets the local day of the progress
     /// line; a test gives a fixed one.
-    public init(calendar: Calendar = .autoupdatingCurrent) {
+    public init(calendar: Calendar = .autoupdatingCurrent, networkStore: (any ChoiceStore)? = nil) {
         self.calendar = calendar
+        inbox = ConnectionInbox(store: networkStore)
+    }
+
+    /// Restore an already approved filter at launch without waiting for the
+    /// first scan. Constructing a presenter for a test never contacts macOS.
+    public func startNetworkProtection() {
+        guard connectionChanges == nil else { return }
+        protection.$state.assign(to: &$protectionState)
+        connectionChanges = protection.$events.sink { [weak self] in self?.receiveConnections($0) }
+        protection.start()
+    }
+
+    func receiveConnections(_ events: [LiveNetworkEvent]) {
+        inbox.receive(events)
+    }
+
+    func reviewConnections(_ item: NetworkItem) {
+        inbox.review(item)
+    }
+
+    func undoNetworkReview() {
+        inbox.undo()
     }
 
     /// chooseTab shows `tab` because the person chose it. The choice holds
@@ -207,15 +237,13 @@ public enum IconState: Sendable, Equatable {
         advisoryGroups(advisories).flatMap { $0.advisories.map(\.key) }
     }
 
-    /// networkItems are the active outgoing network events and passive
-    /// leak-surface findings of the last accepted output, excluding items the
-    /// person ignored whose exposure fingerprint has not changed.
+    /// Scan ignores never change the live inbox or authorize a connection.
     var networkItems: [NetworkItem] {
-        guard screen.state != .needsUpdate else { return [] }
+        guard screen.state != .needsUpdate else { return inbox.items }
         let all = output?.networkItems ?? []
-        if networkIgnores.isEmpty { return all }
+        if networkIgnores.isEmpty { return inbox.items + all }
         let byID = Dictionary(networkIgnores.map { ($0.id, $0.fingerprint) }, uniquingKeysWith: { first, _ in first })
-        return all.filter { item in
+        return inbox.items + all.filter { item in
             guard let ignoredFP = byID[item.id] else { return true }
             return networkIgnoreFingerprint(for: item) != ignoredFP
         }
@@ -228,7 +256,7 @@ public enum IconState: Sendable, Equatable {
     /// networkCount is the number of active rows shown in the Network view.
     var networkCount: Int { networkItems.count }
 
-    /// networkHasAlert is true when Network holds a blocked or urgent event.
+    /// A local block by itself is not evidence of an attack.
     var networkHasAlert: Bool { FlareKit.networkHasAlert(networkItems) }
 
     /// networkKeys are the Network IDs in the section order that NetworkList draws.

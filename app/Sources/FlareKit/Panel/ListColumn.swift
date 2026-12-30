@@ -143,11 +143,24 @@ struct ListColumn<Footer: View>: View {
                     Spacer(minLength: 0)
                 }
             case .networkList:
+                NetworkStatusRow(state: presenter.protectionState, selected: model.networkSettings) {
+                    if model.networkSettings { model.closeSettings() } else { model.openNetworkSettings() }
+                }
                 NetworkList(
                     sections: sight.networkSections, selected: sight.selectedNetwork, now: now,
                     ignored: presenter.ignoredNetworkItems,
                     select: { model.selectNetwork($0) },
                     showAgain: { networkIgnore?.showAgain($0) })
+                if !presenter.inbox.lastReview.isEmpty && !sight.keys.settingsShows {
+                    Button("Undo review", action: presenter.undoNetworkReview)
+                        .buttonStyle(.plain)
+                        .font(Theme.font(.small, .medium))
+                        .foregroundStyle(Theme.accent)
+                        .keyboardShortcut("z", modifiers: [.command, .shift])
+                        .help("Restore the last reviewed attempts (⇧⌘Z)")
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                }
             }
             footer
         }

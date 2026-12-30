@@ -1,3 +1,4 @@
+import FlareNetwork
 import Foundation
 
 // Pure rules and copy for the Network view: outgoing network events and
@@ -8,15 +9,49 @@ import Foundation
 enum NetworkCopy {
     static let modeUpdates = "Updates"
     static let modeNetwork = "Network"
-    static let runtimeHeading = "Runtime events"
-    static let passiveHeading = "Leak surface · Passive"
-    static let emptyTitle = "Network is quiet"
-    static let emptyBody =
-        "No LAN-exposed services, sensitive Docker mounts, or risky repo scripts were found."
+    static let runtimeHeading = "Connections to review"
+    static let passiveHeading = "Scan findings"
     static let howToFix = "How to fix"
     static let ignore = "Ignore"
     static let showAgain = "Show again"
     static let copyPrompt = "Copy prompt"
+}
+
+extension ProtectionState {
+    /// Neither a preference nor a pending system approval proves that a
+    /// provider has started. Only the two confirmed states claim coverage.
+    var statusLabel: String {
+        switch self {
+        case .unavailable: "Unavailable"
+        case .off: "Off"
+        case .starting: "Connecting…"
+        case .approval: "Needs approval"
+        case .observing: "Observing"
+        case .protecting: "Protecting"
+        case .interrupted: "Interrupted"
+        case .failed: "Needs attention"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .unavailable: "This build has no network filter. Flare can still check for risks during scans."
+        case .off: "Live connections aren’t monitored. Scans still check your Mac, containers and code."
+        case .starting: "Waiting for the network filter to confirm the current rules."
+        case .approval: "Approve Flare in System Settings under General › Login Items & Extensions › Network Extensions."
+        case .observing: "Flare flags matching connections as they happen. It doesn’t block them."
+        case .protecting: "Flare blocks new connections that match the rules, even when you quit Flare."
+        case .interrupted: "Flare lost contact with the filter. It can’t confirm which rules are active."
+        case .failed(let reason): reason
+        }
+    }
+
+    var needsAttention: Bool {
+        switch self {
+        case .interrupted, .failed, .approval: true
+        default: false
+        }
+    }
 }
 
 /// NetworkTone maps an item's verdict to one visual role so list icons, badges
@@ -57,7 +92,7 @@ func networkSections(_ items: [NetworkItem]) -> [NetworkSection] {
         out.append(
             NetworkSection(
                 id: "event", title: NetworkCopy.runtimeHeading,
-                urgent: events.contains { $0.urgent || $0.verdict == "blocked" },
+                urgent: events.contains(where: \.urgent),
                 items: events))
     }
     if !exposures.isEmpty {
@@ -76,11 +111,10 @@ func networkKeys(_ items: [NetworkItem]) -> [NetworkItem.ID] {
     networkSections(items).flatMap { $0.items.map(\.id) }
 }
 
-/// networkHasAlert says whether the Network mode switch shows a warm red dot:
-/// true only for a blocked or urgent runtime event, never for passive
-/// advisories alone (quiet when all is well).
+/// The red dot needs evidence of urgency. A block may just be a test of
+/// the user's rule, and a scan finding says nothing about actual traffic.
 func networkHasAlert(_ items: [NetworkItem]) -> Bool {
-    items.contains { $0.urgent || $0.verdict == "blocked" }
+    items.contains { $0.kind == "event" && $0.urgent }
 }
 
 /// networkVerdictPill gives the pill label at the top of the flow card.
@@ -89,11 +123,11 @@ func networkVerdictPill(for item: NetworkItem) -> String {
     case .blocked:
         return "Blocked"
     case .observed:
-        return item.notSure ? "Not sure · Observed" : "Observed"
+        return item.notSure ? "Not sure · Observed" : "Observed · Not blocked"
     case .allowed:
         return "Allowed locally"
     case .passive:
-        return item.notSure ? "Passive · Not sure" : "Passive · Exposure"
+        return item.notSure ? "Scan finding · Not sure" : "Scan finding"
     }
 }
 

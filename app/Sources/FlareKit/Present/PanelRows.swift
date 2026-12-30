@@ -1258,7 +1258,7 @@ extension Presenter {
             return statusBar(
                 offers: offersScanNow(page: reading.page, problems: reading.problems, now: now),
                 scanning: screen.scanning, notice: notice, reduceMotion: reduceMotion)
-        case .update, .checking, .advisory, .networkItem, .networkEmpty, .empty, .notice, .firstScan, .needsUpdate,
+        case .update, .checking, .advisory, .networkItem, .networkEmpty, .networkSettings, .empty, .notice, .firstScan, .needsUpdate,
             .allClear, .nothing:
             return PanelActions(left: [], main: nil)
         }
@@ -1546,8 +1546,7 @@ struct PanelSight {
     /// Grouped Network items and selection for the dedicated Network view.
     let networkSections: [NetworkSection]
     let selectedNetwork: NetworkItem.ID?
-    /// True when the list column shows the Updates | Network mode switch under
-    /// the header (only on live results, never over a notice or first scan).
+    /// A live match can make Network available before the first scan finishes.
     let showsModeSwitch: Bool
     /// The tab of the list (`panelTab`).
     let tab: UrgencyTab
@@ -1613,7 +1612,7 @@ struct PaneSight {
         case .update(let thing), .checking(let thing): row(showing: thing)
         // The status view, Settings and an advisory act on no update row: a
         // press there claims none.
-        case .status, .settings, .advisory, .networkItem, .networkEmpty: nil
+        case .status, .settings, .advisory, .networkItem, .networkEmpty, .networkSettings: nil
         default: selection
         }
     }
@@ -1638,6 +1637,8 @@ enum PaneShown {
     case networkItem(NetworkItem)
     /// Calm empty state shown when the person opens Network and nothing is flagged.
     case networkEmpty
+    /// The filter has its own controls because its lifetime is independent of scans.
+    case networkSettings
     /// The update of a "Check again" of the pane that still runs while the
     /// tab of the press no longer lists it (it was fixed, left the list, or
     /// moved to another tab): the update as it was shown
@@ -1853,7 +1854,8 @@ extension Presenter {
         // the sight still gives one answer and the keys of one look.
         let settingsShows = model.settings != nil
         let statusShows = model.status != nil && !settingsShows
-        let look: PaneShown? = settingsShows ? .settings : statusShows ? .status : nil
+        let editingNetwork = list == .networkList && model.networkSettings
+        let look: PaneShown? = settingsShows ? .settings : statusShows ? .status : editingNetwork ? .networkSettings : nil
         let shownPane =
             look.map { PaneSight(tab: tab, rows: rows, selection: nil, held: nil, shown: $0, preview: nil) } ?? pane
         let visibleAdvisory = look == nil ? pickedAdvisory : nil
@@ -1864,12 +1866,13 @@ extension Presenter {
         case .networkList: stepFrom = pickedNetwork
         default: stepFrom = pane.selection
         }
-        // Keep the Updates | Network switch visible on Updates, All clear and
-        // Network so Network is always one click away even when nothing is flagged.
+        // A new connection is reviewable even if the scan hasn't returned yet.
         let showsModeSwitch = list == .updates || list == .allClear || list == .networkList
+            || (!notice && model.mode == .updates && !inbox.items.isEmpty)
         var lookKeys = keys
         lookKeys.statusShows = statusShows
-        lookKeys.settingsShows = settingsShows
+        // The address field must receive digits and arrows just like a field in Settings.
+        lookKeys.settingsShows = settingsShows || editingNetwork
         return PanelSight(
             list: list, offer: offer, searchShows: searchShows, search: search,
             advisoryGroups: allAdvisoryGroups, advisorySearch: advisorySearch, selectedAdvisory: visibleAdvisory,

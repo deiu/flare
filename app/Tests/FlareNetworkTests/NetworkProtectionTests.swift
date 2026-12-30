@@ -1,0 +1,433 @@
+import Foundation
+import Testing
+
+@testable import FlareNetwork
+
+/// Deterministic fake backend so `NetworkProtection` state transitions run with
+/// zero sleeps and no macOS NetworkExtension / SystemExtension side effects.
+private final class FakeProtectionBackend: ProtectionBackend, @unchecked Sendable {
+    private let lock = NSLock()
+
+    var currentAvailability: ProtectionAvailability = .available(teamID: "9NH9RD9DM5", currentUID: 501)
+    var savedPreferences = SavedFilterPreferences(isEnabled: false, providerBundleID: nil, policy: nil)
+    var loadError: Error?
+    var saveError: Error?
+    var activationBehavior: (@Sendable (@escaping @Sendable () -> Void) async throws -> ExtensionActivationResult)?
+    var connectBehavior: (@Sendable (String) async throws -> ProviderStatusAck)?
+
+    private(set) var callbacks: ProtectionBackendCallbacks?
+    private(set) var availabilityCalls = 0
+    private(set) var loadCalls = 0
+    private(set) var saveCalls: [(policy: FilterPolicy, enabled: Bool)] = []
+    private(set) var activationCalls = 0
+    private(set) var disconnectCalls = 0
+    private(set) var observeConfigCalls = 0
+
+    func availability() -> ProtectionAvailability {
+        lock.lock()
+        availabilityCalls += 1
+        let value = currentAvailability
+        lock.unlock()
+        return value
+    }
+
+    func setCallbacks(_ callbacks: ProtectionBackendCallbacks) {
+        lock.lock()
+        self.callbacks = callbacks
+        lock.unlock()
+    }
+
+    func startObservingConfigurationChanges() {
+        lock.lock()
+        observeConfigCalls += 1
+        lock.unlock()
+    }
+
+    func loadPreferences() async throws -> SavedFilterPreferences {
+        let (error, prefs) = lock.withLock { () -> (Error?, SavedFilterPreferences) in
+            loadCalls += 1
+            return (loadError, savedPreferences)
+        }
+        if let error { throw error }
+        return prefs
+    }
+
+    func savePreferences(policy: FilterPolicy, enabled: Bool) async throws {
+        let error: Error? = lock.withLock {
+            saveCalls.append((policy, enabled))
+            if saveError == nil {
+                savedPreferences = SavedFilterPreferences(
+                    isEnabled: enabled,
+                    providerBundleID: FilterConstants.filterBundleIdentifier,
+                    policy: policy
+                )
+            }
+            return saveError
+        }
+        if let error { throw error }
+    }
+
+    func activateExtension(
+        onApprovalNeeded: @escaping @Sendable () -> Void
+    ) async throws -> ExtensionActivationResult {
+        let behavior = lock.withLock { () -> (@Sendable (@escaping @Sendable () -> Void) async throws -> ExtensionActivationResult)? in
+            activationCalls += 1
+            return activationBehavior
+        }
+        if let behavior {
+            return try await behavior(onApprovalNeeded)
+        }
+        return .completed
+    }
+
+    func connectAndStatus(teamID: String) async throws -> ProviderStatusAck {
+        let (behavior, prefs) = lock.withLock { (connectBehavior, savedPreferences) }
+        if let behavior {
+            return try await behavior(teamID)
+        }
+        guard prefs.isEnabled, let policy = prefs.policy else {
+            throw ProtectionBackendError(message: "provider offline")
+        }
+        return ProviderStatusAck(running: true, policy: policy, events: [])
+    }
+
+    func disconnectXPC() {
+        lock.lock()
+        disconnectCalls += 1
+        lock.unlock()
+    }
+
+    func snapshotCounts() -> (availability: Int, load: Int, activation: Int, disconnect: Int, saves: [(policy: FilterPolicy, enabled: Bool)]) {
+        lock.lock()
+        let res = (availabilityCalls, loadCalls, activationCalls, disconnectCalls, saveCalls)
+        lock.unlock()
+        return res
+    }
+}
+
+/// Deterministic latch allowing tests to pause and resume async transitions
+/// without real timers or sleeps.
+private actor AsyncGate {
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var opened = false
+
+    func wait() async {
+        if opened { return }
+        await withCheckedContinuation { continuation in
+            waiting.append(continuation)
+        }
+    }
+
+    func open() {
+        opened = true
+        let list = waiting
+        waiting.removeAll()
+        for item in list {
+            item.resume()
+        }
+    }
+}
+
+@MainActor
+private func waitUntil(
+    maxTurns: Int = 200,
+    _ predicate: @MainActor () -> Bool
+) async {
+    for _ in 0..<maxTurns {
+        if predicate() { return }
+        await Task.yield()
+    }
+}
+
+@MainActor
+@Test func initHasNoSideEffectsAndUnavailableBuildStaysUnavailable() {
+    let backend = FakeProtectionBackend()
+    backend.currentAvailability = .unavailable
+
+    let controller = NetworkProtection(
+        backend: backend,
+        confirmRetryDelays: [],
+        reconnectDelays: [],
+        sleep: { _ in }
+    )
+
+    // Init performs no backend queries or side effects.
+    let beforeStart = backend.snapshotCounts()
+    #expect(beforeStart.availability == 0)
+    #expect(beforeStart.load == 0)
+    #expect(beforeStart.activation == 0)
+    #expect(controller.state == .off)
+    #expect(controller.events.isEmpty)
+    #expect(controller.address == "")
+
+    controller.start()
+    #expect(controller.state == .unavailable)
+
+    controller.setMode(.protect, address: "203.0.113.10")
+    #expect(controller.state == .unavailable)
+
+    let afterCalls = backend.snapshotCounts()
+    #expect(afterCalls.load == 0)
+    #expect(afterCalls.activation == 0)
+    #expect(afterCalls.saves.isEmpty)
+}
+
+@MainActor
+@Test func startRestoresSavedPolicyOnlyAfterLiveProviderAckAndNeverAutoApproves() async {
+    let backend = FakeProtectionBackend()
+    let saved = FilterPolicy(mode: .protect, address: "203.0.113.10", ownerUID: 501, revision: "rev-saved")
+    backend.savedPreferences = SavedFilterPreferences(
+        isEnabled: true,
+        providerBundleID: FilterConstants.filterBundleIdentifier,
+        policy: saved
+    )
+
+    let gate = AsyncGate()
+    let replayedEvent = LiveNetworkEvent(
+        id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!,
+        time: Date(timeIntervalSince1970: 1_798_545_600),
+        process: "curl",
+        destination: "203.0.113.10",
+        port: 443,
+        transport: "tcp",
+        reason: FilterEngine.watchedIPReason,
+        blocked: true
+    )
+    backend.connectBehavior = { _ in
+        await gate.wait()
+        return ProviderStatusAck(running: true, policy: saved, events: [replayedEvent])
+    }
+
+    let controller = NetworkProtection(
+        backend: backend,
+        confirmRetryDelays: [],
+        reconnectDelays: [],
+        sleep: { _ in }
+    )
+
+    controller.start()
+    await waitUntil { controller.state == .starting }
+
+    // Saved prefs alone must NEVER claim live protection before provider ack.
+    #expect(controller.state == .starting)
+    #expect(controller.address == "203.0.113.10")
+    #expect(backend.snapshotCounts().activation == 0)
+
+    await gate.open()
+    await waitUntil { controller.state == .protecting }
+
+    #expect(controller.state == .protecting)
+    #expect(controller.events == [replayedEvent])
+    #expect(backend.snapshotCounts().activation == 0)
+
+    // A running provider can change owners or policy. Neither a cached
+    // badge nor another user's replay should survive as a live confirmation.
+    let other = FilterPolicy(mode: .observe, address: "", ownerUID: 502, revision: "different")
+    let unrelated = LiveNetworkEvent(
+        time: replayedEvent.time, process: "node", destination: "192.0.2.1", port: 443,
+        transport: "tcp", reason: FilterEngine.watchedIPReason, blocked: false)
+    backend.callbacks?.onStatusUpdate(ProviderStatusAck(running: true, policy: other, events: [unrelated]))
+    #expect(controller.events == [replayedEvent])
+    #expect(controller.state == .interrupted)
+}
+
+@MainActor
+@Test func startReportsInterruptedWhenPreferencesEnabledButProviderDoesNotAck() async {
+    let backend = FakeProtectionBackend()
+    let saved = FilterPolicy(mode: .observe, address: "", ownerUID: 501, revision: "rev-1")
+    backend.savedPreferences = SavedFilterPreferences(
+        isEnabled: true,
+        providerBundleID: FilterConstants.filterBundleIdentifier,
+        policy: saved
+    )
+    backend.connectBehavior = { _ in
+        throw ProtectionBackendError(message: "unreachable")
+    }
+
+    let controller = NetworkProtection(
+        backend: backend,
+        confirmRetryDelays: [],
+        reconnectDelays: [],
+        sleep: { _ in }
+    )
+
+    controller.start()
+    await waitUntil { controller.state == .interrupted }
+
+    #expect(controller.state == .interrupted)
+    #expect(backend.snapshotCounts().activation == 0)
+}
+
+@MainActor
+@Test func setModeHandlesApprovalSavesPolicyAndConfirmsLiveAck() async {
+    let backend = FakeProtectionBackend()
+    let approvalGate = AsyncGate()
+
+    backend.activationBehavior = { onApprovalNeeded in
+        onApprovalNeeded()
+        await approvalGate.wait()
+        return .completed
+    }
+    let controller = NetworkProtection(
+        backend: backend,
+        confirmRetryDelays: [],
+        reconnectDelays: [],
+        sleep: { _ in },
+        makeRevision: { "rev-fixed" }
+    )
+
+    controller.setMode(.protect, address: "203.0.113.10")
+    #expect(controller.state == .off)
+    #expect(backend.snapshotCounts().activation == 0)
+    controller.setMode(.observe, address: "203.0.113.10")
+    await waitUntil { controller.state == .approval }
+    #expect(controller.state == .approval)
+
+    await approvalGate.open()
+    await waitUntil { controller.state == .observing }
+
+    #expect(controller.state == .observing)
+    #expect(controller.address == "203.0.113.10")
+
+    let counts = backend.snapshotCounts()
+    #expect(counts.activation == 1)
+    #expect(counts.saves.count == 1)
+    #expect(counts.saves[0].enabled == true)
+    #expect(counts.saves[0].policy.mode == .observe)
+    #expect(counts.saves[0].policy.address == "203.0.113.10")
+    #expect(counts.saves[0].policy.revision == "rev-fixed")
+
+    // Switching from live .observing to .protecting skips re-activating the extension.
+    controller.setMode(.protect, address: "")
+    await waitUntil { controller.state == .protecting }
+
+    #expect(controller.state == .protecting)
+    #expect(controller.address == "")
+    #expect(backend.snapshotCounts().activation == 1)
+
+    // Turning off disconnects XPC and disables NEFilterManager.
+    controller.setMode(.off, address: "")
+    await waitUntil { controller.state == .off }
+
+    #expect(controller.state == .off)
+    let finalCounts = backend.snapshotCounts()
+    #expect(finalCounts.disconnect >= 1)
+    #expect(finalCounts.saves.last?.enabled == false)
+    #expect(finalCounts.saves.last?.policy.mode == .off)
+}
+
+@MainActor
+@Test func setModeRejectsInvalidAddressAndSurfacesActivationFailure() async {
+    let backend = FakeProtectionBackend()
+    let controller = NetworkProtection(
+        backend: backend,
+        confirmRetryDelays: [],
+        reconnectDelays: [],
+        sleep: { _ in }
+    )
+
+    controller.setMode(.protect, address: "127.0.0.1")
+    guard case .failed = controller.state else {
+        Issue.record("Expected failed state for loopback address, got \(controller.state)")
+        return
+    }
+    #expect(backend.snapshotCounts().saves.isEmpty)
+    #expect(backend.snapshotCounts().activation == 0)
+
+    backend.activationBehavior = { _ in
+        throw ProtectionBackendError(message: "denied")
+    }
+    controller.setMode(.observe, address: "")
+    await waitUntil {
+        if case .failed = controller.state { return true }
+        return false
+    }
+    guard case .failed = controller.state else {
+        Issue.record("Expected failed state when activation is denied, got \(controller.state)")
+        return
+    }
+}
+
+@MainActor
+@Test func providerInterruptionRecoversAutomaticallyWithStableUUIDReplay() async {
+    let backend = FakeProtectionBackend()
+    let reconnectGate = AsyncGate()
+
+    let base = Date(timeIntervalSince1970: 1_798_545_600)
+    let e1 = LiveNetworkEvent(
+        id: UUID(uuidString: "22222222-2222-2222-2222-222222222221")!,
+        time: base,
+        process: "curl",
+        destination: "webhook.site",
+        port: 443,
+        transport: "tcp",
+        reason: FilterEngine.collectorHostnameReason,
+        blocked: true
+    )
+    let e2 = LiveNetworkEvent(
+        id: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!,
+        time: base.addingTimeInterval(5),
+        process: "node",
+        destination: "webhook.site",
+        port: 443,
+        transport: "tcp",
+        reason: FilterEngine.collectorHostnameReason,
+        blocked: true
+    )
+
+    let controller = NetworkProtection(
+        backend: backend,
+        confirmRetryDelays: [],
+        reconnectDelays: [.milliseconds(1)],
+        sleep: { _ in
+            await reconnectGate.wait()
+        },
+        makeRevision: { "rev-live" }
+    )
+
+    controller.setMode(.observe, address: "")
+    await waitUntil { controller.state == .observing }
+    controller.setMode(.protect, address: "")
+    await waitUntil { controller.state == .protecting }
+
+    // Push first live event.
+    backend.callbacks?.onEvent(e1)
+    #expect(controller.events == [e1])
+
+    // Simulate provider restart/disconnect: reconnect replay carries e1 (same UUID) + new e2.
+    let activePolicy = FilterPolicy(mode: .protect, address: "", ownerUID: 501, revision: "rev-live")
+    backend.connectBehavior = { _ in
+        ProviderStatusAck(running: true, policy: activePolicy, events: [e1, e2])
+    }
+
+    backend.callbacks?.onConnectionLost()
+    await waitUntil { controller.state == .interrupted }
+    #expect(controller.state == .interrupted)
+
+    await reconnectGate.open()
+    await waitUntil { controller.state == .protecting }
+
+    #expect(controller.state == .protecting)
+    #expect(controller.events.map(\.id) == [e1.id, e2.id])
+}
+
+@MainActor
+@Test func externalFilterDisableTransitionsLiveControllerToOff() async {
+    let backend = FakeProtectionBackend()
+    let controller = NetworkProtection(
+        backend: backend,
+        confirmRetryDelays: [],
+        reconnectDelays: [],
+        sleep: { _ in }
+    )
+
+    controller.setMode(.observe, address: "")
+    await waitUntil { controller.state == .observing }
+
+    // User turns filter off in System Settings -> Network -> Filters.
+    backend.savedPreferences = SavedFilterPreferences(isEnabled: false, providerBundleID: nil, policy: nil)
+    backend.callbacks?.onExternalConfigChange()
+    await waitUntil { controller.state == .off }
+
+    #expect(controller.state == .off)
+}

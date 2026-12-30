@@ -238,6 +238,8 @@ final class PanelWalk {
             return "network \(item.id)"
         case .networkEmpty:
             return "network empty"
+        case .networkSettings:
+            return "network settings"
         case .checking(let thing):
             return describe(thing, kept: true)
         case .gone(let id):

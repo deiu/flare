@@ -5,8 +5,9 @@ Each script checks its inputs and says what it refuses; read the script for the 
 ## `build-app.sh`: build `build/Flare.app`
 
 - It installs and launches nothing. It puts `build/Flare.mcpb` (from `scripts/build-mcpb.sh`), `LICENSE` and `app/Resources/THIRD_PARTY_NOTICES.txt` into the bundle before the signing, so the signature covers them.
-- Sparkle: `Sparkle.framework` goes into every build. Its inner parts are signed one by one in the order of Sparkle's "Sandboxing and code signing", then the framework, the engine and the app. Never `--deep`.
+- Sparkle: `Sparkle.framework` goes into every build. Its inner parts are signed one by one in the order of Sparkle's "Sandboxing and code signing", then the framework, the engine, the optional Network filter and the app. Never `--deep`.
 - Signing: the first "Apple Development" identity, else ad hoc, always with the hardened runtime. An ad hoc build needs the entitlement `com.apple.security.cs.disable-library-validation` to load Sparkle, and prints `library validation: off`. A build with an identity, or `--notarize`, must never carry it, and the script refuses one that does.
+- Both `FLARE_APP_PROFILE` and `FLARE_FILTER_PROFILE` opt the build into the Network filter. `scripts/network-bundle.py` checks the profiles before it stages the system extension. No profiles means scan only. See `docs/RELEASES.md`.
 - Feed URL: `FLARE_FEED_URL`, else the git-ignored `feed-url.local`, embedded with `-ldflags -X` on `internal/feedtrust`. With neither, it only prints and checks `feed_url` of `internal/feedtrust/trust.json`, because the engine reads that file itself. `--notarize` refuses an empty or non-`https://` URL.
 - Version: the newest tag `v<x.y.z>`, else 0.0.0 (`scripts/app-version.sh`); the build number is the commit count. The engine is built with `-s -w` in the one `-ldflags` that holds the `-X` value (owner decision, 2026-11-16).
 - Only a build with no option gets `-Xswiftc -DFLARE_PREVIEW` (the empty state preview of `app/AGENTS.md`), on every `swift build` call, also `--show-bin-path`. Tested by `scripts/appplist_test.go`.

@@ -1,3 +1,4 @@
+import FlareNetwork
 import Foundation
 import Testing
 
@@ -25,6 +26,69 @@ private func decodeOutputWithNetwork(_ networkItems: [[String: Any]]?) throws ->
 }
 
 @MainActor
+@Test func liveAttemptsArriveWithoutAScanAndReviewDoesNotHideTheNextAttempt() throws {
+    let store = DictStore()
+    let presenter = Presenter(networkStore: store)
+    let model = PanelModel()
+    let start = Date(timeIntervalSince1970: 100)
+    func event(_ offset: Double, blocked: Bool = false) -> LiveNetworkEvent {
+        LiveNetworkEvent(
+            time: start.addingTimeInterval(offset), process: "node", destination: "192.0.2.10", port: 443,
+            transport: "TCP", reason: "IP rule", blocked: blocked)
+    }
+    let first = event(0)
+    let second = event(0.01)
+    presenter.receiveConnections([first, second, first])
+    let item = try #require(presenter.networkItems.first)
+    #expect(presenter.output == nil)
+    #expect(presenter.networkCount == 1)
+    #expect(item.occurrences == [first.id, second.id])
+    #expect(item.seenAt == second.time)
+    #expect(presenter.panelSight(model: model, held: nil, notice: false).showsModeSwitch)
+    model.showNetwork(selecting: item.id)
+
+    let blocked = event(0.02, blocked: true)
+    presenter.receiveConnections([first, second, blocked])
+    presenter.apply(.output(try decodeOutputWithNetwork([])), now: start.addingTimeInterval(60))
+    settlePanel(model, presenter: presenter)
+    #expect(model.selectedNetwork == item.id)
+    #expect(presenter.networkCount == 2)
+    #expect(!presenter.networkHasAlert)
+
+    let next = event(0.03)
+    presenter.receiveConnections([first, second, blocked, next])
+    presenter.reviewConnections(item)
+    let reopened = Presenter(networkStore: store)
+    reopened.receiveConnections([first, second, blocked, next])
+    for inbox in [presenter, reopened] {
+        #expect(inbox.networkItems.map(\.occurrences) == [[next.id], [blocked.id]])
+        #expect(inbox.ignoredNetworkItems.isEmpty)
+    }
+    presenter.undoNetworkReview()
+    #expect(presenter.networkItems.first?.occurrences == [first.id, second.id, next.id])
+    presenter.receiveConnections([second, blocked, next])
+    #expect(presenter.networkItems.first?.id == item.id)
+}
+
+@MainActor
+@Test func networkControlsKeepTypingOutOfTheListAndEscapeRestoresTheSelection() throws {
+    let presenter = Presenter()
+    let model = PanelModel()
+    let output = try decodeOutputWithNetwork([
+        ["id": "port", "kind": "exposure", "area": "mac", "verdict": "passive", "origin": "db", "target": ":5432"]
+    ])
+    presenter.apply(.output(output), now: output.generated)
+    model.showNetwork(selecting: "port")
+    model.openNetworkSettings()
+    let editing = presenter.panelSight(model: model, held: nil, notice: false)
+    #expect(editing.selectedNetwork == nil)
+    #expect(!PanelCommand.up.isEnabled(editing.keys))
+    #expect(!PanelCommand.tab1.isEnabled(editing.keys))
+    pressEscape(keys: editing.keys, model: model)
+    #expect(presenter.panelSight(model: model, held: nil, notice: false).selectedNetwork == "port")
+}
+
+@MainActor
 @Test func modeSwitchStaysVisibleOnUpdatesAllClearAndNetworkEvenWhenNetworkIsQuiet() throws {
     let clean = try decodeOutputWithNetwork([])
     let presenter = Presenter()
@@ -43,7 +107,7 @@ private func decodeOutputWithNetwork(_ networkItems: [[String: Any]]?) throws ->
     #expect(presenter.panelSight(model: model, held: nil, notice: false).showsModeSwitch == true)
 }
 
-@Test func networkSectionsOrderRuntimeEventsBeforePassiveExposureAndAlertOnlyOnBlockedOrUrgent() throws {
+@Test func networkSectionsOrderRuntimeEventsBeforePassiveExposureAndAlertOnlyOnUrgentEvents() throws {
     let output = try decodeOutputWithNetwork([
         [
             "id": "docker-exposure|dev-toolbox",

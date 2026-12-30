@@ -147,6 +147,9 @@ import Foundation
     private var lastAdvisories: [Advisory.ID] = []
     /// The selected item in the Network view, preserved across mode switches.
     @Published private(set) var selectedNetwork: NetworkItem.ID?
+    /// The filter controls cover a selection without changing it, even
+    /// while the person leaves the panel to approve the extension in macOS.
+    @Published private(set) var networkSettings = false
     /// Ordered Network keys from the last settle, so a disappearing selection
     /// steps cleanly to its neighbour.
     private var lastNetworkItems: [NetworkItem.ID] = []
@@ -369,6 +372,7 @@ import Foundation
     public func openSettings(tab: SettingsTab?) {
         search = nil
         status = nil
+        networkSettings = false
         if let tab { lastSettingsTab = tab }
         if settings?.tab != lastSettingsTab {
             settings = SettingsViewState(tab: lastSettingsTab)
@@ -391,6 +395,7 @@ import Foundation
     /// the next open.
     func closeSettings() {
         settings = nil
+        networkSettings = false
     }
 
     /// takeClick gives the click that waits and forgets it, so it resolves
@@ -573,6 +578,11 @@ import Foundation
         }
     }
 
+    func openNetworkSettings() {
+        showNetwork()
+        networkSettings = true
+    }
+
     /// selectNetwork selects one Network row and closes any covering look.
     func selectNetwork(_ id: NetworkItem.ID) {
         status = nil
@@ -641,6 +651,7 @@ import Foundation
     /// showUpdates shows the updates of the shown tab again (the back row of
     /// the Ignored and Advisories lists) and closes any search of that list.
     func showUpdates() {
+        networkSettings = false
         mode = .updates
         search = nil
     }

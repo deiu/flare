@@ -360,7 +360,7 @@ struct UpdateObserver<Content: View>: View {
 /// AppModel owns the presenter and the scheduler for the life of the app.
 @MainActor
 final class AppModel: ObservableObject {
-    let presenter = Presenter()
+    let presenter = Presenter(networkStore: DefaultsChoiceStore())
     /// The selection of each tab of the panel, its gone results and what
     /// its list shows (R799). The model keeps it for the life of the app, so
     /// the panel opens where the person left it (M14).
@@ -519,6 +519,7 @@ final class AppModel: ObservableObject {
         networkIgnoreChanges = networkIgnore.$entries.dropFirst().sink { [presenter] entries in
             presenter.setNetworkIgnores(entries)
         }
+        presenter.startNetworkProtection()
         // scripts/build-app.sh puts the engine next to the app binary in
         // Contents/MacOS. A `swift run` build has no bundle and no engine.
         guard let engine = Bundle.main.url(forAuxiliaryExecutable: "flare-engine") else {

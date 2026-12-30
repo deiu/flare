@@ -131,7 +131,7 @@ func inspectVSCodeTasks(path, cleanHome string, seenAt time.Time) (Item, bool) {
 		FlowMeta:  "folder open",
 		Badge:     "Advisory",
 		Summary: fmt.Sprintf(
-			"No outbound leak has been observed. %s defines a folderOpen task (%s) that VS Code or Cursor can run automatically when you open this repo.",
+			"%s defines a folderOpen task (%s) that VS Code or Cursor can run automatically when you open this repo.",
 			shortFile, strings.Join(taskNames, ", "),
 		),
 		SeenAt:  at,
@@ -310,7 +310,7 @@ func inspectNpmrc(path, cleanHome string, seenAt time.Time) (Item, bool) {
 	}
 
 	summary := fmt.Sprintf(
-		"No outbound leak has been observed. %s configures npm in a way that can expose credentials or pull packages over an unencrypted connection.",
+		"%s configures npm in a way that can expose credentials or pull packages over an unencrypted connection.",
 		shortFile,
 	)
 
