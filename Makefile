@@ -130,8 +130,7 @@ notarize:
 # Signature Invalid" (README.md, "Build from source"), because macOS keeps
 # the signature of each file in memory. So the old app goes first and ditto
 # writes new files. The checks of build/Flare.app come before killall and
-# rm, so that a missing build, or a part build that scripts/build-app.sh left
-# when a step after its rm failed, never replaces a working app. The target
+# rm, so a missing or invalid build never replaces a working app. The target
 # does not depend on `app`: the owner picks the build (make app or make
 # notarize, with or without FLARE_FEED_URL), and a build here could replace
 # it with another one. The wait gives Flare about 5 seconds to exit, because

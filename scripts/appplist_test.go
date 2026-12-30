@@ -1,8 +1,10 @@
 package scripts
 
 import (
+	"archive/zip"
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -334,6 +336,81 @@ func TestBuildAppRefusesAReleaseWithNoVersion(t *testing.T) {
 				t.Errorf("a tool ran before the refusal:\n%s", b)
 			}
 		})
+	}
+}
+
+// Finder can cache a generic icon if the final path exposes a partial app.
+// Use a disposable repo and fake signing tools, including the filter's
+// entitlement files, which network-bundle.py writes beside the staged app.
+func TestBuildKeepsThePreviousAppUntilTheNewBundleIsReady(t *testing.T) {
+	e := newReleaseEnv(t)
+	for _, name := range []string{"build-app.sh", "app-plist.sh"} {
+		if err := os.WriteFile(e.path("scripts/"+name), []byte(e.read(name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"LICENSE", "app/Resources/THIRD_PARTY_NOTICES.txt", "bin/flare-engine", "bin/Flare", "bin/Sparkle.framework/stub"} {
+		e.write(name, "fixture")
+	}
+	e.write("app/Info.plist", e.read("../app/Info.plist"))
+	e.write("build/Flare.app/previous", "old")
+	for name, body := range map[string]string{
+		"go":      `exit 0`,
+		"swift":   `echo "$PWD/bin"`,
+		"otool":   `echo 'path @executable_path/../Frameworks '`,
+		"python3": `touch "$(dirname "$3")/Flare.entitlements" "$(dirname "$3")/FlareFilter.entitlements"`,
+		"codesign": `
+if [ "$1" = -dvv ]; then
+	echo "TeamIdentifier=9NH9RD9DM5"
+	echo "Authority=Developer ID Application: Test"
+fi
+while [ "$#" -gt 0 ]; do
+	if [ "$1" = --entitlements ] && [ "$2" != - ]; then test -f "$2"; fi
+	shift
+done`,
+		"xcrun": `
+case "$1 $2" in
+"notarytool submit") echo '{"id":"abc","status":"Accepted"}' ;;
+"stapler staple") touch "$3/Contents/ticket" ;;
+"stapler validate") exit "$VALIDATION" ;;
+esac`,
+		"mv": `
+if [ "$FAIL_MOVE" = yes ] && [ -f "$1/Contents/ticket" ]; then exit 43; fi
+exec /bin/mv "$@"`,
+	} {
+		if err := os.WriteFile(filepath.Join(e.root, "bin", name), []byte("#!/bin/sh\nset -e\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(e.path("scripts/build-mcpb.sh"), []byte("#!/bin/sh\ntouch build/Flare.mcpb\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	build := func(validation, failMove string) (string, int) {
+		env := e.env("FLARE_FEED_URL=https://example.test/", "FLARE_APP_PROFILE=LICENSE", "FLARE_FILTER_PROFILE=LICENSE",
+			"VALIDATION="+validation, "FAIL_MOVE="+failMove)
+		return run(t, e.repo, env, "bash", "scripts/build-app.sh", "--notarize")
+	}
+	if out, code := build("42", "no"); code != 42 || e.read(e.path("build/Flare.app/previous")) != "old" {
+		t.Fatalf("failed validation must leave the previous app intact (exit %d): %s", code, out)
+	}
+	if out, code := build("0", "yes"); code != 43 || e.read(e.path("build/Flare.app/previous")) != "old" {
+		t.Fatalf("failed replacement must restore the previous app (exit %d): %s", code, out)
+	}
+	if out, code := build("0", "no"); code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	archive, err := zip.OpenReader(e.path("build/Flare.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	for _, file := range []string{"Flare.app/Contents/Resources/AppIcon.icns", "Flare.app/Contents/ticket"} {
+		if _, err := os.Stat(e.path("build/" + file)); err != nil {
+			t.Error(err)
+		}
+		if _, err := fs.Stat(archive, file); err != nil {
+			t.Errorf("missing %s in archive: %v", file, err)
+		}
 	}
 }
 

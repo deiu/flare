@@ -91,7 +91,7 @@ fi
 
 cd "$(dirname "$0")/.."
 repo="$PWD"
-app="$repo/build/Flare.app"
+output="$repo/build/Flare.app"
 
 # The version is checked before the identity search and any build, so a bad
 # version or a tag that exists costs nothing.
@@ -240,10 +240,23 @@ fi
 swift build -c release --package-path app "${swift_flags[@]+"${swift_flags[@]}"}"
 bin_dir="$(swift build -c release --package-path app "${swift_flags[@]+"${swift_flags[@]}"}" --show-bin-path)"
 
-# A local build must never leave a stale notarized zip beside it, and no
-# build may find the entitlements file of an earlier ad hoc build.
-entitlements="$repo/build/Flare-adhoc.entitlements"
-rm -rf "$app" "$repo/build/Flare.zip" "$entitlements"
+# Finder can cache a generic icon if it sees Flare.app before its resources.
+# Stage on the same volume so the final move is a rename, not a copy.
+mkdir -p "$repo/build"
+stage="$(mktemp -d "$repo/build/.flare-build.XXXXXX")"
+cleanup() {
+	# If the final rename failed or was interrupted, restore the old build.
+	# Keep the staging folder if the restore itself fails.
+	if [ ! -e "$output" ] && [ -e "$stage/previous.app" ]; then
+		mv "$stage/previous.app" "$output" || return 1
+	fi
+	rm -rf "$stage"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+app="$stage/Flare.app"
+entitlements="$stage/Flare-adhoc.entitlements"
 mkdir -p "$app/Contents/MacOS"
 cp "$bin_dir/Flare" "$app/Contents/MacOS/Flare"
 # The app finds the engine with Bundle.main.url(forAuxiliaryExecutable:).
@@ -315,9 +328,9 @@ validation_line=""
 if [ "$network" = 1 ]; then
 	python3 -I scripts/network-bundle.py "$app" "$bin_dir" "$team" "$identity" "$notarize"
 	filter="$app/Contents/Library/SystemExtensions/dev.deiu.flare.filter.systemextension"
-	codesign --force "${codesign_flags[@]}" --entitlements "$repo/build/FlareFilter.entitlements" --sign "$identity" "$filter"
+	codesign --force "${codesign_flags[@]}" --entitlements "$stage/FlareFilter.entitlements" --sign "$identity" "$filter"
 	codesign --verify --strict "$filter"
-	app_flags+=(--entitlements "$repo/build/Flare.entitlements")
+	app_flags+=(--entitlements "$stage/Flare.entitlements")
 elif [ "$identity" = "-" ]; then
 	cat >"$entitlements" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -369,8 +382,7 @@ fi
 
 result="not notarized"
 if [ "$notarize" = 1 ]; then
-	zip="$repo/build/Flare.zip"
-	rm -f "$zip"
+	zip="$stage/Flare.zip"
 	ditto -c -k --keepParent "$app" "$zip"
 	# The credentials stay in the keychain profile; the script never sees them.
 	# Only stdout is captured, so the progress of --wait shows on the terminal.
@@ -412,10 +424,22 @@ if [ "$notarize" = 1 ]; then
 	# Zip again from the stapled app, so the zip carries the ticket too.
 	rm -f "$zip"
 	ditto -c -k --keepParent "$app" "$zip"
-	result="Accepted and stapled ($zip)"
 fi
 
-echo "bundle: $app"
+# Move the old bundle out whole so Finder never sees its icon disappear
+# during cleanup. A local build must not leave an old notarized zip beside it.
+if [ -e "$output" ] || [ -L "$output" ]; then
+	mv "$output" "$stage/previous.app"
+fi
+mv "$app" "$repo/build/"
+if [ "$notarize" = 1 ]; then
+	mv -f "$zip" "$repo/build/Flare.zip"
+	result="Accepted and stapled ($repo/build/Flare.zip)"
+else
+	rm -f "$repo/build/Flare.zip"
+fi
+
+echo "bundle: $output"
 echo "extension: $repo/build/Flare.mcpb"
 echo "version: $version"
 echo "build: $build"
