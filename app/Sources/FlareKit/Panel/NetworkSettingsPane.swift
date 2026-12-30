@@ -47,6 +47,8 @@ struct NetworkSettingsPane: View {
     let close: () -> Void
     @State private var draft: ProtectionMode?
     @State private var editedAddress: String?
+    @State private var showSites = false
+    @FocusState private var addressFocused: Bool
 
     private var mode: ProtectionMode {
         if state.setup != nil || (draft == .protect && !connected) { return .observe }
@@ -75,10 +77,11 @@ struct NetworkSettingsPane: View {
     }
 
     private var applyLabel: String {
-        switch mode {
+        let saveRule = address.isEmpty && !currentAddress.isEmpty ? "Remove IP rule" : "Save rule"
+        return switch mode {
         case .off: "Turn off"
-        case .observe: connected ? (state == .observing ? "Save rule" : "Start observing") : "Set up again"
-        case .protect: state == .protecting ? "Save rule" : "Start protecting"
+        case .observe: connected ? (state == .observing ? saveRule : "Start observing") : "Set up again"
+        case .protect: state == .protecting ? saveRule : "Start protecting"
         }
     }
 
@@ -97,17 +100,17 @@ struct NetworkSettingsPane: View {
                     }
                     if let setup = state.setup {
                         permissionGuide(setup)
-                        if setup.step == .contentFilter && setup.canStart { setupRules }
+                        if setup.step == .contentFilter && setup.canStart { rules }
                     } else {
-                        Text(state.explanation)
+                        if !connected { Text(state.explanation) }
                         if state != .unavailable && state != .starting { controls }
                     }
-                    if state != .unavailable && state != .approval {
-                        Text(
-                            "Flare checks new connections, not each request. It can use a public TLS server name, but may miss hidden names. It never decrypts traffic or saves messages."
-                        )
-                        .font(Theme.font(.caption))
-                        .foregroundStyle(Theme.t3)
+                    if connected || state.setup?.canStart == true {
+                        DisclosureGroup("Coverage and privacy") {
+                            Text("Flare checks new connections, not individual requests. It can miss hidden server names. It never decrypts traffic or saves messages.")
+                                .padding(.top, 4)
+                        }
+                        .help("What Flare can see")
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -148,71 +151,58 @@ struct NetworkSettingsPane: View {
         editedAddress = nil
     }
 
-    @ViewBuilder private var setupRules: some View {
-        if currentAddress.isEmpty {
-            DisclosureGroup {
-                rules.padding(.top, 10)
-            } label: {
-                if !valid {
-                    Text("Check the IP address").foregroundStyle(Theme.aging)
-                } else {
-                    Text(address.isEmpty ? "Review rules or add an IP address" : "Rules · \(address)")
-                }
-            }
-            .help("Review the collector domains and optional IP rule")
-        } else {
-            rules
-        }
-    }
-
     @ViewBuilder private func permissionGuide(_ setup: NetworkSetup) -> some View {
-        if state == .off {
-            Text("Flare needs two permissions to watch connections in real time. It starts in Observe and won’t block anything unless you choose Protect.")
-        } else if setup.action == .retry {
+        switch setup.action {
+        case .start:
+            Text("Observe reports matching connections without blocking them.")
+        case .retry:
             Text(state.explanation).foregroundStyle(Theme.aging)
-        } else {
+        case .wait:
             Text(state.explanation)
+        case .openSettings:
+            Text("Turn on **Flare Network** in System Settings, then return here.")
         }
         VStack(alignment: .leading, spacing: 14) {
             let enabled = setup.step == .contentFilter
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: setup.action == .openSettings ? .top : .center, spacing: 10) {
                 Image(systemName: enabled ? "checkmark.circle.fill" : "1.circle")
                     .foregroundStyle(enabled ? Theme.ok : Theme.t1)
                     .accessibilityLabel("Step 1")
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(enabled ? "Network extension enabled" : "Network extension")
-                        .font(Theme.font(.body, .semibold))
-                        .foregroundStyle(Theme.t1)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(enabled ? "Network extension enabled" : "Network extension")
+                            .font(Theme.font(.body, .semibold))
+                            .foregroundStyle(Theme.t1)
+                        Spacer()
+                        if !enabled && setup.canStart {
+                            PrimaryButton(
+                                words: setup.action == .retry ? "Retry extension" : "Enable extension",
+                                symbol: "puzzlepiece.extension", key: false, action: requestExtension)
+                            .keyboardShortcut(.return, modifiers: .command)
+                            .help("Request the Flare Network extension (⌘↩)")
+                        }
+                    }
                     if setup.action == .openSettings {
-                        Text("System Settings › General › Login Items & Extensions")
-                            .font(Theme.font(.small))
-                        Text("Click the info button ⓘ next to **Network Extensions**. Turn on **Flare Network** and authenticate if asked.")
+                        Text("In **Login Items & Extensions**, click ⓘ next to **Network Extensions**.")
                         PrimaryButton(words: "Open System Settings", symbol: "gearshape", key: false) {
                             SMAppService.openSystemSettingsLoginItems()
                         }
                         .keyboardShortcut(.return, modifiers: .command)
                         .help("Open Login Items & Extensions in System Settings (⌘↩)")
-                    } else if !enabled && setup.canStart {
-                        Text("Ask macOS to enable Flare Network on this Mac.")
-                        PrimaryButton(
-                            words: setup.action == .retry ? "Retry extension" : "Enable extension",
-                            symbol: "puzzlepiece.extension", key: false, action: requestExtension)
-                        .keyboardShortcut(.return, modifiers: .command)
-                        .help("Request the Flare Network extension (⌘↩)")
                     }
                 }
             }
             .accessibilityElement(children: .contain)
             Rectangle().fill(Theme.line).frame(height: 1)
-            HStack(alignment: .top, spacing: 10) {
+            HStack(spacing: 10) {
                 Image(systemName: "2.circle")
                     .foregroundStyle(enabled ? Theme.t1 : Theme.t3)
                     .accessibilityLabel("Step 2")
-                VStack(alignment: .leading, spacing: 6) {
+                HStack {
                     Text("Content filter")
                         .font(Theme.font(.body, .semibold))
                         .foregroundStyle(enabled ? Theme.t1 : Theme.t2)
-                    Text("Report connections from developer tools to known request collectors.")
+                    Spacer()
                     if !enabled || !valid {
                         Label("Allow filter", systemImage: "lock")
                             .font(Theme.font(.small, .medium))
@@ -237,8 +227,7 @@ struct NetworkSettingsPane: View {
         .padding(16)
         .background(Theme.ink2, in: RoundedRectangle(cornerRadius: 12))
         if setup.action == .openSettings {
-            Text("Then return to Flare from the menu bar and click **Allow filter**.")
-            Text("If the switch is locked on a managed Mac, ask your administrator.")
+            Text("Switch locked on a managed Mac? Ask your administrator.")
         }
     }
 
@@ -254,45 +243,115 @@ struct NetworkSettingsPane: View {
         .labelsHidden()
         .help("Choose how to handle new matching connections")
         if mode == .off {
-            Text("Stop filtering new connections. Regular scans will continue.")
+            Text("Stop filtering. Regular scans continue.")
         } else {
+            Text(mode == .protect
+                ? "Blocks these connections even after you quit Flare. This can interrupt builds."
+                : "Reports these connections without blocking them.")
             rules
         }
     }
 
     private var rules: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                SectionHeading(words: "Developer tools")
-                Text("Match outgoing connections from developer tools to known request collectors.")
-                DisclosureGroup("Collector domains and their subdomains") {
-                    Text(CollectorDomains.domains.joined(separator: ", "))
-                        .textSelection(.enabled)
-                        .padding(.top, 4)
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeading(words: "Connection rules")
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    source("Developer tools", symbol: "terminal")
+                    Button { showSites.toggle() } label: {
+                        HStack {
+                            Text("\(CollectorDomains.domains.count) sites that capture requests")
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                            Image(systemName: showSites ? "chevron.up" : "chevron.down")
+                                .font(Theme.font(.caption, .medium))
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityValue(showSites ? "Expanded" : "Collapsed")
+                    .help(showSites ? "Hide sites" : "Show sites")
                 }
+                if showSites {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Flare checks when tools like curl, npm and Python contact these sites or their subdomains:")
+                        Text(CollectorDomains.domains.joined(separator: ", ")).textSelection(.enabled)
+                    }
+                }
+                Rectangle().fill(Theme.line).frame(height: 1)
+                HStack(spacing: 12) {
+                    source("All apps", symbol: "square.grid.2x2")
+                    ipDestination
+                }
+                if editedAddress != nil { ipEditor }
             }
-            VStack(alignment: .leading, spacing: 7) {
-                SectionHeading(words: "Additional IP address")
-                TextField(
-                    "Optional IPv4 or IPv6 address",
-                    text: Binding(
-                        get: { editedAddress ?? currentAddress }, set: { editedAddress = $0 })
-                )
+            .padding(14)
+            .background(Theme.ink2, in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    @ViewBuilder private func source(_ name: String, symbol: String) -> some View {
+        Label(name, systemImage: symbol)
+            .font(Theme.font(.small, .medium))
+            .foregroundStyle(Theme.t1)
+            .frame(width: 120, alignment: .leading)
+        Image(systemName: "arrow.right")
+            .foregroundStyle(Theme.t3)
+            .accessibilityLabel("connecting to")
+    }
+
+    @ViewBuilder private var ipDestination: some View {
+        if editedAddress != nil {
+            HStack {
+                Text("IP address · All ports")
+                Spacer(minLength: 0)
+                Button("Cancel") { editedAddress = nil }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.accent)
+                    .help("Discard IP rule changes")
+            }
+        } else if currentAddress.isEmpty {
+            Button { editedAddress = "" } label: {
+                Label("Add IP address", systemImage: "plus")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.accent)
+            .help("Match one IP address across all apps in your account")
+        } else {
+            Button { editedAddress = currentAddress } label: {
+                HStack {
+                    Text(currentAddress).font(Theme.mono()).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "pencil").accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.accent)
+            .accessibilityLabel("Edit IP address \(currentAddress), all ports")
+            .help("Edit or clear the IP address")
+        }
+    }
+
+    private var ipEditor: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            TextField("IPv4 or IPv6 address", text: Binding(
+                get: { editedAddress ?? "" }, set: { editedAddress = $0 }))
                 .textFieldStyle(.roundedBorder)
                 .font(Theme.mono())
+                .focused($addressFocused)
+                .onAppear { addressFocused = true }
                 .help("Enter one address, or leave it empty to remove the rule")
-                if !valid {
-                    Text("Enter one remote IP without a port. Loopback and unspecified addresses aren’t supported.")
-                        .foregroundStyle(Theme.aging)
-                }
-                Text("This rule matches all apps in your account, on every port. Other sites can share the same IP.")
+            if !valid {
+                Text("Enter a remote IP without a port. Loopback and unspecified addresses can’t be used.")
+                    .foregroundStyle(Theme.aging)
+            } else if address.isEmpty && !currentAddress.isEmpty {
+                Text("Applying this change removes the IP rule.").foregroundStyle(Theme.aging)
+            } else {
+                Text("Applies to all apps in your account. Other sites may share this IP.")
             }
-            Text(
-                mode == .protect
-                    ? "Protect blocks both kinds of matches, even when Flare is closed. This can interrupt builds."
-                    : "Observe reports both kinds of matches without blocking them."
-            )
-            .foregroundStyle(Theme.t1)
         }
     }
 }
