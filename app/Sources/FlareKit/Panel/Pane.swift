@@ -116,6 +116,7 @@ struct Pane: View {
                     review: presenter.reviewConnections, showRules: { model.openNetworkSettings(showExceptions: true) },
                     protectionState: presenter.protectionState, rules: presenter.protection.rules,
                     decide: presenter.protection.decide)
+                    .id(item.id)
                 note
             case .networkEmpty:
                 NetworkEmptyPane(state: presenter.protectionState, showRules: { model.openNetworkSettings() })

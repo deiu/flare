@@ -120,6 +120,14 @@ private func makeNetworkPanel(
     try await renderPanel(view, name: "network-code-exposure")
     model.showNetwork(selecting: try #require(presenter.networkItems.first { $0.kind == "event" }).id)
     try await renderPanel(view, name: "network-runtime-event")
+    let hosts = ["build.example.org", "api.example.org", "api2.example.org", "downloads.example.org"]
+    presenter.receiveConnections(hosts.enumerated().map { index, host in
+        LiveNetworkEvent(
+            time: output.generated.addingTimeInterval(Double(index * 78)), process: "node", destination: host,
+            port: 443, transport: "tcp", reason: "Flare flagged this destination when it was new for this tool.",
+            blocked: false, attemptCount: index == 3 ? 5 : 1)
+    })
+    try await renderPanel(view, name: "network-destinations", size: CGSize(width: 692, height: 580))
     model.openNetworkSettings()
     try await renderPanel(view, name: "network-protection")
     let withExceptions = NetworkSettingsPane(
@@ -149,12 +157,15 @@ private func clickNetworkControl(_ host: HostedPanel, x: CGFloat, y: CGFloat) as
     let event = LiveNetworkEvent(
         time: Date(timeIntervalSince1970: 123), process: "node", destination: "build.example.org",
         port: 443, transport: "TCP", reason: "New destination", blocked: false)
-    presenter.receiveConnections([event])
+    let latest = LiveNetworkEvent(
+        time: event.time.addingTimeInterval(1), process: "node", destination: "other.example.org",
+        port: 443, transport: "TCP", reason: "New destination", blocked: false)
+    presenter.receiveConnections([event, latest])
     let item = try #require(presenter.networkItems.first)
     var decisions: [DestinationRule] = []
-    var reviews: [NetworkItem.ID] = []
+    var reviews: [[UUID]] = []
     let view = NetworkPane(
-        item: item, now: event.time, review: { reviews.append($0.id) }, showRules: {},
+        item: item, now: latest.time, review: { reviews.append($0.occurrences) }, showRules: {},
         protectionState: .observing, decide: { decisions.append($0) })
     let host = await HostedPanel(view, size: CGSize(width: 388, height: 580))
     let window = host.window
@@ -163,6 +174,9 @@ private func clickNetworkControl(_ host: HostedPanel, x: CGFloat, y: CGFloat) as
     window.orderFrontRegardless()
     defer { window.close() }
     await host.turns()
+    // Switch to the older host. Neither confirmation nor review should
+    // silently target the newest connection in the group.
+    try await clickNetworkControl(host, x: 90, y: host.size.height - 195)
     // Block, Cancel, Block, then the primary confirmation in the bottom bar.
     try await clickNetworkControl(host, x: 98, y: 75)
     #expect(decisions.isEmpty)
@@ -173,6 +187,8 @@ private func clickNetworkControl(_ host: HostedPanel, x: CGFloat, y: CGFloat) as
     let block = try #require(DestinationRule(destination: event.destination, action: .block))
     #expect(decisions == [block])
     #expect(reviews.isEmpty)
+    try await clickNetworkControl(host, x: 34, y: 27)
+    #expect(reviews == [[event.id]])
 }
 
 @MainActor

@@ -280,9 +280,9 @@ public struct FilterEngine: Sendable {
 
         // A busy Mac can open many unrelated sockets. Allocate a reporting
         // identity and timestamp only if this connection actually matches.
-        func match(_ destination: String, reason: String, block: Bool) -> FilterDecision {
-            let drop = block && policy.mode == .protect
-            let explanation = block && !drop ? reason + " Protect would block this connection." : reason
+        func blockMatch(_ destination: String, reason: String) -> FilterDecision {
+            let drop = policy.mode == .protect
+            let explanation = drop ? reason : reason + " Protect would block this connection."
             let event = LiveNetworkEvent(
                 id: eventID ?? UUID(), time: now ?? Date(),
                 process: flow.executableName ?? "Unknown process",
@@ -295,7 +295,7 @@ public struct FilterEngine: Sendable {
         // A visible block wins even if the other identifier is allowed.
         // A numeric SNI must never stand in for the real socket address.
         if let ip, blocked.contains(ip) {
-            return match(ip, reason: Self.watchedIPReason, block: true)
+            return blockMatch(ip, reason: Self.watchedIPReason)
         }
         if phase == .outboundData, flow.needsServerName,
            let name = firstWrite.flatMap(ClientHello.serverName), name.contains(where: \.isLetter) {
@@ -303,7 +303,7 @@ public struct FilterEngine: Sendable {
             if RemoteAddress.isLoopbackHostname(name) { return .allow }
         }
         if let host, blocked.contains(host) {
-            return match(host, reason: "You chose to block this hostname.", block: true)
+            return blockMatch(host, reason: "You chose to block this hostname.")
         }
 
         // Wait for missing metadata that could change the verdict. Outside
@@ -317,16 +317,18 @@ public struct FilterEngine: Sendable {
         if phase == .newFlow && flow.needsServerName { return .needOutboundData }
 
         guard let destination = host ?? ip,
-              let signal = detector.signal(flow: flow, host: host, ip: ip) else { return .allow }
+              let signal = detector.signal(flow: flow, host: host, ip: ip, now: now, eventID: eventID)
+        else { return .allow }
         switch signal {
-        case .unfamiliar:
-            return match(destination, reason: "Flare hasn’t seen this tool contact this destination recently.", block: false)
-        case .webhook:
-            return match(destination, reason: Self.collectorHostnameReason, block: false)
+        case .review(let tally, let webhook):
+            return .observe(LiveNetworkEvent(
+                id: tally.id, time: tally.time, process: flow.executableName ?? "Unknown process",
+                destination: destination, port: tally.port, transport: tally.transport.rawValue,
+                reason: webhook ? Self.collectorHostnameReason : "Flare flagged this destination when it was new for this tool.",
+                blocked: false, attemptCount: tally.count))
         case .packageOrBuildWebhook:
-            return match(destination,
-                         reason: "A package or build tool tried to reach a service where others can read its requests.",
-                         block: true)
+            return blockMatch(destination,
+                              reason: "A package or build tool tried to reach a service where others can read its requests.")
         }
     }
 }
@@ -343,14 +345,20 @@ public final class EventRingBuffer: Sendable {
         self.storage = OSAllocatedUnfairLock(initialState: [])
     }
 
-    /// Appends one event, dropping the oldest entry when at capacity.
-    public func append(_ event: LiveNetworkEvent) {
+    /// Keep only the highest count if two flow callbacks finish out of order.
+    @discardableResult
+    public func append(_ event: LiveNetworkEvent) -> Bool {
         let cap = capacity
-        storage.withLock { items in
+        return storage.withLock { items in
+            if let index = items.lastIndex(where: { $0.id == event.id }) {
+                guard items[index].attemptCount < event.attemptCount else { return false }
+                items.remove(at: index)
+            }
             if items.count >= cap {
                 items.removeFirst(items.count - cap + 1)
             }
             items.append(event)
+            return true
         }
     }
 
@@ -373,15 +381,17 @@ public final class EventRingBuffer: Sendable {
         capacity: Int = FilterConstants.maxBufferedEvents
     ) -> [LiveNetworkEvent] {
         let cap = max(1, capacity)
-        var seen = Set<UUID>()
+        var positions: [UUID: Int] = [:]
         var combined: [LiveNetworkEvent] = []
         combined.reserveCapacity(min(existing.count + incoming.count, cap))
 
-        for event in existing where seen.insert(event.id).inserted {
-            combined.append(event)
-        }
-        for event in incoming where seen.insert(event.id).inserted {
-            combined.append(event)
+        for event in existing + incoming {
+            if let index = positions[event.id] {
+                if event.attemptCount > combined[index].attemptCount { combined[index] = event }
+            } else {
+                positions[event.id] = combined.count
+                combined.append(event)
+            }
         }
         // Stable sort by event timestamp keeps oldest-first order even when a
         // live push races ahead of a reconnect replay snapshot.

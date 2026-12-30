@@ -1,3 +1,4 @@
+import Foundation
 import Network
 import os
 
@@ -5,9 +6,18 @@ import os
 /// memory when many different versioned executable names open connections.
 final class DestinationDetector: Sendable {
     enum Signal {
-        case unfamiliar
-        case webhook
+        case review(Tally, webhook: Bool)
         case packageOrBuildWebhook
+    }
+
+    /// A stable ID keeps a reviewed first sighting quiet even while its
+    /// counter advances. Port and transport describe the latest attempt.
+    struct Tally {
+        let id: UUID
+        var count: UInt32 = 1
+        var time: Date
+        var port: UInt16
+        var transport: FlowTransport
     }
 
     private struct Visit: Hashable {
@@ -16,7 +26,7 @@ final class DestinationDetector: Sendable {
     }
 
     private struct History {
-        var seen = Set<Visit>()
+        var seen: [Visit: Tally] = [:]
         var order: [Visit] = []
         var oldest = 0
     }
@@ -30,7 +40,7 @@ final class DestinationDetector: Sendable {
 
     /// Only the executable itself can supply the stronger signal. For example,
     /// seeing Node does not tell us whether npm or a person started it.
-    func signal(flow: FlowMetadata, host: String?, ip: String?) -> Signal? {
+    func signal(flow: FlowMetadata, host: String?, ip: String?, now: Date?, eventID: UUID?) -> Signal? {
         guard flow.remotePort != 0, let tool = flow.executableName?.lowercased(),
               DeveloperTools.matches(tool), let destination = host ?? ip else { return nil }
         if let ip, !Self.isExternal(ip) { return nil }
@@ -41,27 +51,38 @@ final class DestinationDetector: Sendable {
             else { return nil }
         }
 
-        // A retry is still a block candidate. History suppresses only
-        // review-only events and must never grant a network permission.
+        // A retry is still a block candidate. Only review-only sightings
+        // can share a counter. History never grants a permission.
         let webhook = host.flatMap(CollectorDomains.matchedCollector) != nil
         if webhook && flow.openedDirectly && DeveloperTools.packageAndBuildNames.contains(tool) {
             return .packageOrBuildWebhook
         }
 
         let visit = Visit(tool: tool, destination: destination)
-        let isNew = history.withLock { history in
-            guard history.seen.insert(visit).inserted else { return false }
+        let time = now ?? Date()
+        let tally = history.withLock { history in
+            if var previous = history.seen[visit] {
+                if previous.count < .max { previous.count += 1 }
+                if time >= previous.time {
+                    previous.time = time
+                    previous.port = flow.remotePort
+                    previous.transport = flow.transport
+                }
+                history.seen[visit] = previous
+                return previous
+            }
             if history.order.count == capacity {
-                history.seen.remove(history.order[history.oldest])
+                history.seen.removeValue(forKey: history.order[history.oldest])
                 history.order[history.oldest] = visit
                 history.oldest = (history.oldest + 1) % capacity
             } else {
                 history.order.append(visit)
             }
-            return true
+            let first = Tally(id: eventID ?? UUID(), time: time, port: flow.remotePort, transport: flow.transport)
+            history.seen[visit] = first
+            return first
         }
-        guard isNew else { return nil }
-        return webhook ? .webhook : .unfamiliar
+        return .review(tally, webhook: webhook)
     }
 
     // These names suppress routine first sightings only. A registry's

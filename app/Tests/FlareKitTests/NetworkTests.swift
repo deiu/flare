@@ -87,6 +87,46 @@ private func decodeOutputWithNetwork(_ networkItems: [[String: Any]]?) throws ->
 }
 
 @MainActor
+@Test func liveRowsGroupByToolAndVerdictButReviewOnlyOneDestination() throws {
+    let presenter = Presenter(networkStore: DictStore())
+    func attempt(
+        _ host: String, _ second: Double, tool: String = "node", blocked: Bool = false, count: UInt32 = 1
+    ) -> LiveNetworkEvent {
+        LiveNetworkEvent(
+            time: Date(timeIntervalSince1970: second), process: tool, destination: host, port: 443,
+            transport: "tcp", reason: "New destination", blocked: blocked, attemptCount: count)
+    }
+    let first = attempt("one.example", 1)
+    let second = attempt("two.example", 2)
+    let other = attempt("one.example", 3, tool: "curl")
+    let blocked = attempt("one.example", 4, blocked: true)
+    let latest = attempt("one.example", 5, count: 3)
+    presenter.receiveConnections([first, second])
+    let initial = try #require(presenter.networkItems.first)
+    #expect(presenter.networkCount == 1)
+    presenter.receiveConnections([latest, blocked, second, other, first, latest])
+    try #require(presenter.networkCount == 3)
+    let row = try #require(presenter.networkItems.first)
+    #expect(row.id == initial.id)
+    #expect(row.seenAt == latest.time)
+    #expect(row.occurrences.count == 3)
+    #expect(row.attemptCount == 5)
+    #expect(row.destinations.map(\.target) == ["one.example", "two.example"])
+    #expect(row.destinations.map(\.attemptCount) == [4, 1])
+    #expect(row.destinations.last?.id == initial.destinations.first?.id)
+    #expect(presenter.networkKeys == presenter.networkItems.map(\.id))
+    #expect(presenter.networkItems[1].verdict == "blocked")
+    #expect(presenter.networkItems[2].origin == "curl")
+    presenter.reviewConnections(try #require(row.destinations.first))
+    let remaining = try #require(presenter.networkItems.first { $0.id == initial.id })
+    #expect(remaining.occurrences == [second.id])
+    #expect(remaining.seenAt == second.time)
+    #expect(remaining.attemptCount == 1)
+    presenter.undoNetworkReview()
+    #expect(presenter.networkItems.first == row)
+}
+
+@MainActor
 @Test func networkControlsKeepTypingOutOfTheListAndEscapeRestoresTheSelection() throws {
     let presenter = Presenter()
     let model = PanelModel()

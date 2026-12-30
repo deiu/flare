@@ -8,7 +8,11 @@ import SwiftUI
 
 /// NetworkPane draws the detail view of one selected `NetworkItem`.
 struct NetworkPane: View {
-    let item: NetworkItem
+    let group: NetworkItem
+    @State private var selectedDestination: NetworkItem.ID?
+    private var item: NetworkItem {
+        group.destinations.first { $0.id == selectedDestination } ?? group.destinations.first ?? group
+    }
     let now: Date
     let networkIgnore: NetworkIgnoreController?
     let agents: [AgentApp]
@@ -27,7 +31,8 @@ struct NetworkPane: View {
         protectionState: ProtectionState = .unavailable, rules: [DestinationRule] = [],
         decide: @escaping (DestinationRule) -> Void = { _ in }
     ) {
-        self.item = item
+        self.group = item
+        _selectedDestination = State(initialValue: item.destinations.first?.id)
         self.now = now
         self.networkIgnore = networkIgnore
         self.agents = agents
@@ -45,7 +50,7 @@ struct NetworkPane: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     flowCard(tone: tone)
-                    if !item.summary.isEmpty {
+                    if group.destinations.count <= 1 && !item.summary.isEmpty {
                         Text(item.summary)
                             .font(Theme.font(.small))
                             .foregroundStyle(Theme.t2)
@@ -69,7 +74,8 @@ struct NetworkPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollEdgeFade()
-            .id(item.id)
+            .id(group.id)
+            .onChange(of: item.id) { selectedDestination = item.id }
 
             NetworkSmallNoteSlot(networkIgnore: networkIgnore)
             if !item.occurrences.isEmpty {
@@ -84,20 +90,23 @@ struct NetworkPane: View {
     }
 
     private func flowCard(tone: NetworkTone) -> some View {
-        let whenText = networkRowTime(for: item, now: now)
+        let whenText = networkRowTime(for: group, now: now)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 8) {
                 verdictPill(tone: tone)
                 Spacer(minLength: 8)
                 if !whenText.isEmpty {
-                    Text(item.kind == "exposure" ? "Checked on last scan" : whenText)
+                    Text(item.kind == "exposure" ? "Checked on last scan" : "Last seen \(whenText)")
                         .font(Theme.font(.caption))
                         .foregroundStyle(Theme.t3)
+                        .help(group.lastSeen)
                 }
             }
 
             if item.kind == "exposure" {
                 exposureBody
+            } else if group.destinations.count > 1 {
+                destinationList
             } else {
                 eventFlowBody(tone: tone)
             }
@@ -111,6 +120,62 @@ struct NetworkPane: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(cardBorder(tone), lineWidth: 1)
         )
+    }
+
+    private var destinationList: some View {
+        let activeID = item.id
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(group.origin).font(Theme.mono(.body)).foregroundStyle(Theme.t1)
+                Spacer()
+                Text(group.flowLabel).font(Theme.font(.caption)).foregroundStyle(Theme.t2)
+            }
+            .padding(.bottom, 4)
+            ForEach(group.destinations) { destination in
+                let selected = activeID == destination.id
+                Button {
+                    selectedDestination = destination.id
+                } label: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(selected ? Theme.accent : Theme.t3)
+                                .accessibilityHidden(true)
+                            Text(destination.target).font(Theme.mono(.caption))
+                                .foregroundStyle(Theme.t1)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if destination.attemptCount > 1 {
+                                Text("×\(destination.attemptCount)").fixedSize()
+                            }
+                            Spacer(minLength: 0)
+                            Text(networkRowTime(for: destination, now: now)).fixedSize()
+                        }
+                        if selected {
+                            Text(destination.targetSub).padding(.leading, 20)
+                        }
+                    }
+                    .font(Theme.font(.tiny, .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.t2)
+                    .multilineTextAlignment(.leading)
+                    .padding(10)
+                    .background(selected ? Theme.accentTint : Theme.ink2, in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("\(destination.flowLabel) · \(destination.lastSeen)")
+                .accessibilityLabel("\(destination.target), \(destination.flowLabel), \(destination.lastSeen)")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                if selected {
+                    Text(destination.summary)
+                        .font(Theme.font(.small))
+                        .foregroundStyle(Theme.t2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                }
+            }
+        }
     }
 
     private var exposureSymbol: String {

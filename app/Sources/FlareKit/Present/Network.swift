@@ -228,6 +228,17 @@ func networkFlowEndpoints(for item: NetworkItem) -> (left: String, leftSub: Stri
     (left: item.origin, leftSub: item.originSub, right: item.target, rightSub: item.targetSub)
 }
 
+extension NetworkItem {
+    var destinationLabel: String {
+        destinations.count > 1 ? "\(destinations.count) destinations" : target
+    }
+
+    var lastSeen: String {
+        guard let seenAt else { return "" }
+        return "Last seen \(seenAt.formatted(date: .abbreviated, time: .standard))"
+    }
+}
+
 /// networkRowTime gives the compact trailing time or tag on line 1 of a
 /// Network row.
 func networkRowTime(for item: NetworkItem, now: Date) -> String {
@@ -248,9 +259,10 @@ func networkRowTime(for item: NetworkItem, now: Date) -> String {
     guard let seen = item.seenAt else { return "" }
     let seconds = max(0, Int(now.timeIntervalSince(seen)))
     if seconds < 60 { return "now" }
-    if seconds < 3600 { return "\(seconds / 60)m" }
-    if seconds < 86_400 { return "\(seconds / 3600)h" }
-    return "\(seconds / 86_400)d"
+    let suffix = item.occurrences.isEmpty ? "" : " ago"
+    if seconds < 3600 { return "\(seconds / 60)m" + suffix }
+    if seconds < 86_400 { return "\(seconds / 3600)h" + suffix }
+    return "\(seconds / 86_400)d" + suffix
 }
 
 /// networkPrompt builds a plain review prompt for the person to paste into an

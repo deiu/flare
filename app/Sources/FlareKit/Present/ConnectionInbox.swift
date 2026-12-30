@@ -1,8 +1,8 @@
 import FlareNetwork
 import Foundation
 
-/// Keep only occurrence IDs in preferences. Replaying a provider snapshot after
-/// a reconnect must neither duplicate a row nor hide a new attempt on a reviewed route.
+/// Only report IDs persist. A counter refresh must not reopen a reviewed
+/// sighting, but a new block for the same destination must still appear.
 struct ConnectionInbox {
     private let store: (any ChoiceStore)?
     private static let reviewKey = "reviewedNetworkAttempts"
@@ -22,11 +22,13 @@ struct ConnectionInbox {
         snapshot = events
         var seen = Set(reviewed)
         let fresh = events.filter { seen.insert($0.id).inserted }
-        let groups = Dictionary(grouping: fresh, by: \.routeID)
+        let groups = Dictionary(grouping: fresh, by: \.toolID)
         items = groups.compactMap { route, group in
-            guard let last = group.max(by: { $0.time < $1.time }) else { return nil }
-            return NetworkItem(id: route, latest: last, occurrences: group.map(\.id))
-        }.sorted { ($0.seenAt ?? .distantPast, $0.id) > ($1.seenAt ?? .distantPast, $1.id) }
+            let destinations = Dictionary(grouping: group, by: \.destination).compactMap { host, attempts in
+                NetworkItem(id: "\(route)|\(host)", events: attempts)
+            }.sorted(by: NetworkItem.newestFirst)
+            return NetworkItem(id: route, events: group, destinations: destinations)
+        }.sorted(by: NetworkItem.newestFirst)
         if !lastReview.isEmpty && !events.contains(where: { lastReview.contains($0.id) }) {
             lastReview = []
         }
@@ -54,17 +56,23 @@ struct ConnectionInbox {
 }
 
 private extension LiveNetworkEvent {
-    /// Keep the row selected when its oldest occurrence expires. Lengths keep
-    /// separators in a process name from merging unrelated routes.
-    var routeID: String {
-        let fields = [process, destination, String(port), transport, reason, String(blocked)]
-        return "live|" + fields.map { "\($0.utf8.count):\($0)" }.joined()
+    /// A new destination must not change the row's identity. Never let
+    /// observations hide blocks from the same tool.
+    var toolID: String {
+        "live|\(blocked)|\(process.utf8.count):\(process)"
     }
 }
 
 extension NetworkItem {
-    fileprivate init(id: String, latest event: LiveNetworkEvent, occurrences: [UUID]) {
-        self.occurrences = occurrences
+    fileprivate static func newestFirst(_ lhs: NetworkItem, _ rhs: NetworkItem) -> Bool {
+        (lhs.seenAt ?? .distantPast, lhs.id) > (rhs.seenAt ?? .distantPast, rhs.id)
+    }
+
+    fileprivate init?(id: String, events: [LiveNetworkEvent], destinations: [NetworkItem] = []) {
+        guard let event = events.max(by: { $0.time < $1.time }) else { return nil }
+        self.destinations = destinations
+        occurrences = events.map(\.id)
+        attemptCount = events.reduce(0) { $0 + $1.attemptCount }
         self.id = id
         kind = "event"
         area = "mac"
@@ -76,7 +84,7 @@ extension NetworkItem {
         targetSub = event.transport.uppercased() + (event.port == 0 ? "" : " · Port \(event.port)")
         origin = event.process.isEmpty ? "Unknown process" : event.process
         originSub = ""
-        flowLabel = occurrences.count == 1 ? "1 attempt" : "\(occurrences.count) attempts"
+        flowLabel = attemptCount == 1 ? "1 attempt" : "\(attemptCount) attempts"
         flowMeta = ""
         badge = event.blocked ? "Blocked" : "Observed"
         summary = event.reason

@@ -155,6 +155,10 @@ public struct NetworkItem: Decodable, Identifiable, Equatable, Sendable {
     /// Only live rows carry the individual attempts the person can mark reviewed.
     /// They never go into the scan database.
     let occurrences: [UUID]
+    /// A provider report can count many sightings under one review ID.
+    let attemptCount: Int
+    /// A tool row groups the exact destinations that can be reviewed separately.
+    let destinations: [NetworkItem]
     /// `"event"` for runtime monitored runs, `"exposure"` for passive checks.
     public let kind: String
     /// Scan area (`"docker"`, `"code"`, `"mac"`).
@@ -196,6 +200,8 @@ public struct NetworkItem: Decodable, Identifiable, Equatable, Sendable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         occurrences = []
+        attemptCount = 0
+        destinations = []
         id = try c.decode(String.self, forKey: .id)
         kind = try c.decode(String.self, forKey: .kind)
         area = try c.decode(String.self, forKey: .area)

@@ -51,15 +51,19 @@ public enum ProtectionState: Equatable, Sendable {
     case failed(String)
 }
 
-/// One matched outbound connection reported by the real-time filter provider.
+/// One report from the filter. Repeat sightings can update the same report.
 ///
 /// Only matched metadata leaves the provider. It never sends handshake
 /// bytes, application messages, URLs, arguments or credentials to the app.
 public struct LiveNetworkEvent: Identifiable, Codable, Equatable, Sendable {
     /// Stable identifier assigned once by the provider so reconnect replay deduplicates cleanly.
     public let id: UUID
-    /// Timestamp when the provider evaluated the flow.
+    /// Timestamp of the most recent attempt in this report.
     public let time: Date
+    // Earlier providers sent one attempt per UUID and omitted this field.
+    private let total: UInt32?
+    /// A reconnect replaces a count for the same UUID, never adds to it.
+    public var attemptCount: Int { Int(total ?? 1) }
     /// A process label keeps the path to the executable private.
     public let process: String
     /// Matched remote hostname or canonical remote IP address.
@@ -82,10 +86,12 @@ public struct LiveNetworkEvent: Identifiable, Codable, Equatable, Sendable {
         port: UInt16,
         transport: String,
         reason: String,
-        blocked: Bool
+        blocked: Bool,
+        attemptCount: UInt32 = 1
     ) {
         self.id = id
         self.time = time
+        self.total = attemptCount > 1 ? attemptCount : nil
         self.process = process
         self.destination = destination
         self.port = port
