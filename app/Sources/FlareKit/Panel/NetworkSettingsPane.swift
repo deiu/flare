@@ -37,6 +37,36 @@ struct NetworkStatusRow: View {
     }
 }
 
+/// The native macOS disclosure leaves the text outside the click target.
+/// Keep the details outside the button so the domain list stays selectable.
+struct NetworkDisclosure<Label: View, Details: View>: View {
+    @ViewBuilder let label: () -> Label
+    @ViewBuilder let details: () -> Details
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { expanded.toggle() } label: {
+                HStack(spacing: 8) {
+                    label()
+                    Spacer(minLength: 0)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(Theme.font(.caption, .medium))
+                        .accessibilityHidden(true)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.accent)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .help(expanded ? "Hide details" : "Show details")
+            if expanded { details() }
+        }
+    }
+}
+
 /// The picker edits a draft. Selecting Protect or typing an address must
 /// never change traffic until the person applies that exact choice.
 struct NetworkSettingsPane: View {
@@ -47,7 +77,6 @@ struct NetworkSettingsPane: View {
     let close: () -> Void
     @State private var draft: ProtectionMode?
     @State private var editedAddress: String?
-    @State private var showSites = false
     @FocusState private var addressFocused: Bool
 
     private var mode: ProtectionMode {
@@ -106,11 +135,11 @@ struct NetworkSettingsPane: View {
                         if state != .unavailable && state != .starting { controls }
                     }
                     if connected || state.setup?.canStart == true {
-                        DisclosureGroup("Coverage and privacy") {
+                        NetworkDisclosure {
+                            Text("Coverage and privacy")
+                        } details: {
                             Text("Flare checks new connections, not individual requests. It can miss hidden server names. It never decrypts traffic or saves messages.")
-                                .padding(.top, 4)
                         }
-                        .help("What Flare can see")
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -256,35 +285,18 @@ struct NetworkSettingsPane: View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeading(words: "Connection rules")
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    source("Developer tools", symbol: "terminal")
-                    Button { showSites.toggle() } label: {
-                        HStack {
-                            Text("\(CollectorDomains.domains.count) sites that capture requests")
-                                .multilineTextAlignment(.leading)
-                            Spacer(minLength: 0)
-                            Image(systemName: showSites ? "chevron.up" : "chevron.down")
-                                .font(Theme.font(.caption, .medium))
-                                .accessibilityHidden(true)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Theme.accent)
-                    .accessibilityValue(showSites ? "Expanded" : "Collapsed")
-                    .help(showSites ? "Hide sites" : "Show sites")
-                }
-                if showSites {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Flare checks when tools like curl, npm and Python contact these sites or their subdomains:")
-                        Text(CollectorDomains.domains.joined(separator: ", ")).textSelection(.enabled)
-                    }
+                NetworkDisclosure {
+                    ruleLabel(
+                        "Webhook and security test sites", symbol: "terminal",
+                        scope: "Developer tools only · \(CollectorDomains.domains.count) domains")
+                } details: {
+                    Text("These services let people inspect data sent to a test URL or see when someone opens it. A compromised package could send secrets there, but a connection alone doesn’t prove a leak.")
+                    Text("Flare checks these domains and their subdomains:")
+                    Text(CollectorDomains.domains.joined(separator: ", ")).textSelection(.enabled)
+                        .font(Theme.mono())
                 }
                 Rectangle().fill(Theme.line).frame(height: 1)
-                HStack(spacing: 12) {
-                    source("All apps", symbol: "square.grid.2x2")
-                    ipDestination
-                }
+                ipDestination
                 if editedAddress != nil { ipEditor }
             }
             .padding(14)
@@ -292,47 +304,42 @@ struct NetworkSettingsPane: View {
         }
     }
 
-    @ViewBuilder private func source(_ name: String, symbol: String) -> some View {
-        Label(name, systemImage: symbol)
-            .font(Theme.font(.small, .medium))
-            .foregroundStyle(Theme.t1)
-            .frame(width: 120, alignment: .leading)
-        Image(systemName: "arrow.right")
-            .foregroundStyle(Theme.t3)
-            .accessibilityLabel("connecting to")
+    private func ruleLabel(_ name: String, symbol: String, scope: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).frame(width: 17).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(Theme.font(.small, .medium))
+                Text(scope).font(Theme.font(.caption)).foregroundStyle(Theme.t2)
+            }
+        }
+        .foregroundStyle(Theme.t1)
     }
 
-    @ViewBuilder private var ipDestination: some View {
-        if editedAddress != nil {
-            HStack {
-                Text("IP address · All ports")
+    private var ipDestination: some View {
+        Button {
+            editedAddress = editedAddress == nil ? currentAddress : nil
+        } label: {
+            HStack(spacing: 8) {
+                ruleLabel(
+                    mode == .protect ? "IP to block" : "IP to watch", symbol: "network",
+                    scope: "All apps in your account · All ports")
                 Spacer(minLength: 0)
-                Button("Cancel") { editedAddress = nil }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Theme.accent)
-                    .help("Discard IP rule changes")
-            }
-        } else if currentAddress.isEmpty {
-            Button { editedAddress = "" } label: {
-                Label("Add IP address", systemImage: "plus")
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.accent)
-            .help("Match one IP address across all apps in your account")
-        } else {
-            Button { editedAddress = currentAddress } label: {
-                HStack {
-                    Text(currentAddress).font(Theme.mono()).multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
-                    Image(systemName: "pencil").accessibilityHidden(true)
+                if editedAddress != nil {
+                    Text("Cancel")
+                } else if currentAddress.isEmpty {
+                    Label("Add address", systemImage: "plus")
+                } else {
+                    Text(currentAddress).font(Theme.mono())
+                    Image(systemName: "pencil").accessibilityLabel("Edit address")
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.accent)
-            .accessibilityLabel("Edit IP address \(currentAddress), all ports")
-            .help("Edit or clear the IP address")
+            .multilineTextAlignment(.leading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.accent)
+        .help(editedAddress != nil ? "Discard IP rule changes"
+            : currentAddress.isEmpty ? "Choose one IP address" : "Edit or clear the IP address")
     }
 
     private var ipEditor: some View {
@@ -350,7 +357,7 @@ struct NetworkSettingsPane: View {
             } else if address.isEmpty && !currentAddress.isEmpty {
                 Text("Applying this change removes the IP rule.").foregroundStyle(Theme.aging)
             } else {
-                Text("Applies to all apps in your account. Other sites may share this IP.")
+                Text("Other sites may share this IP.")
             }
         }
     }
