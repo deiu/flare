@@ -326,3 +326,65 @@ private func decodeOutputWithNetwork(_ networkItems: [[String: Any]]?) throws ->
     ])
     #expect(networkIgnoreFingerprint(for: item) != networkIgnoreFingerprint(for: changed.networkItems[0]))
 }
+
+@Test func macServicePortAndDockerLANPortAndRepoConfigFormatCleanly() throws {
+    let output = try decodeOutputWithNetwork([
+        [
+            "id": "mac-port|postgres|5432",
+            "kind": "exposure",
+            "area": "mac",
+            "verdict": "passive",
+            "target": ":5432 (PostgreSQL)",
+            "target_sub": "Reachable on local network",
+            "origin": "service · postgres",
+            "origin_sub": "/opt/homebrew/opt/postgresql@16/bin/postgres",
+            "flow_label": "listens on",
+            "flow_meta": ":5432",
+            "badge": "Advisory",
+            "summary": "Local process postgres listens on all interfaces.",
+        ],
+        [
+            "id": "docker-exposure|local-pg",
+            "kind": "exposure",
+            "area": "docker",
+            "verdict": "passive",
+            "target": ":5432 (PostgreSQL)",
+            "target_sub": "LAN-exposed port",
+            "origin": "container · local-pg",
+            "origin_sub": "postgres:16",
+            "flow_label": "publishes",
+            "flow_meta": "LAN",
+            "badge": "Advisory",
+            "summary": "Running container publishes PostgreSQL on all interfaces.",
+        ],
+        [
+            "id": "code-exposure|/Users/alice/dev/lure/.vscode/tasks.json|vscode-folder-open",
+            "kind": "exposure",
+            "area": "code",
+            "verdict": "passive",
+            "target": "Downloads remote content on folder open",
+            "target_sub": "VS Code folderOpen task",
+            "origin": "config · lure",
+            "origin_sub": "~/dev/lure/.vscode/tasks.json",
+            "flow_label": "auto-runs on",
+            "flow_meta": "folder open",
+            "badge": "Advisory",
+            "summary": "VS Code folderOpen task.",
+        ],
+    ])
+
+    let macItem = output.networkItems[0]
+    #expect(networkSubject(for: macItem).role == "Local service")
+    #expect(networkSubject(for: macItem).title == "postgres")
+    #expect(networkExposureLabel(for: macItem) == "Listening on")
+    #expect(networkRowTime(for: macItem, now: output.generated) == ":5432")
+
+    let dockerPortItem = output.networkItems[1]
+    #expect(networkExposureLabel(for: dockerPortItem) == "LAN ports")
+    #expect(networkRowTime(for: dockerPortItem, now: output.generated) == "LAN")
+
+    let configItem = output.networkItems[2]
+    #expect(networkSubject(for: configItem).role == "Repo config")
+    #expect(networkSubject(for: configItem).title == "lure")
+    #expect(networkRowTime(for: configItem, now: output.generated) == "folder open")
+}

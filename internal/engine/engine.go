@@ -531,8 +531,9 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	// part needs the product IDs that Resolve sets, so it runs on the result.
 	// Both come before matching, and finding.Build reads the live component
 	// on every scan, so a change of exposure alone changes the tier next scan.
+	var portsRaw macPortsRaw
 	if slices.Contains(areas, AreaMac) {
-		comps = applyPorts(ctx, o, comps, &out)
+		comps, portsRaw = applyPorts(ctx, o, comps, &out)
 	}
 	// The standard library of a go.mod is matched at the Go that builds the
 	// module when every local Go agrees on it (ruling R58).
@@ -759,7 +760,7 @@ func Run(ctx context.Context, o Options) (finding.Output, Stats, error) {
 	if err := fillThings(&out, list, done, things.IgnoredThings(marked, shown), out.NotChecked); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
-	if err := fillNetwork(&out, dockerRaw, networkItems, o.Home); err != nil {
+	if err := fillNetwork(&out, dockerRaw, portsRaw, networkItems, o.Home); err != nil {
 		return finding.Output{}, Stats{}, err
 	}
 	out.Texts = things.Texts(reasonCodes(active, marked, list, out.NotChecked))
@@ -1032,13 +1033,19 @@ func matchChanged(db *edb.DB, comps []inventory.Component) (matchResult, error) 
 	return r, nil
 }
 
+type macPortsRaw struct {
+	answered  bool
+	listeners []ports.Listener
+	execPath  func(int) (string, error)
+}
+
 // applyPorts marks the components that listen on a reachable port. One failed
 // lsof call adds an error line and leaves every component not exposed by port:
 // no exposure is proven, so nothing is raised (it fails closed). It does not
 // make the mac area unclean, because the inventory of the area is complete
 // without it, and an unclean area would stop the deletion of stored findings
 // that are still true.
-func applyPorts(ctx context.Context, o Options, comps []inventory.Component, out *finding.Output) []inventory.Component {
+func applyPorts(ctx context.Context, o Options, comps []inventory.Component, out *finding.Output) ([]inventory.Component, macPortsRaw) {
 	var lister ports.Lister = ports.LsofLister{}
 	if o.Ports != nil {
 		lister = o.Ports
@@ -1050,9 +1057,13 @@ func applyPorts(ctx context.Context, o Options, comps []inventory.Component, out
 	ls, err := lister.Listening(ctx)
 	if err != nil {
 		out.Errors = append(out.Errors, fmt.Sprintf("ports: %v", err))
-		return comps
+		return comps, macPortsRaw{}
 	}
-	return ports.Apply(comps, ls, execPath, nil)
+	return ports.Apply(comps, ls, execPath, nil), macPortsRaw{
+		answered:  true,
+		listeners: ls,
+		execPath:  execPath,
+	}
 }
 
 // applyInstalled sets DepInfo.Installed on the matches of malicious npm

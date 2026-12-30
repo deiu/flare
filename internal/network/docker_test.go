@@ -92,6 +92,41 @@ func TestDockerExposureFlagsSensitiveHostAccessAndSkipsNormalMounts(t *testing.T
 			wantTarget: "--privileged",
 			wantMeta:   "runtime",
 		},
+		{
+			name: "container publishing sensitive port on wildcard is flagged with LAN meta",
+			containers: []docker.Container{{
+				Name: "local-pg", State: "running", ImageRef: "postgres:16",
+				Ports: []docker.Port{
+					{IP: "0.0.0.0", PublicPort: 5432},
+					{IP: "::", PublicPort: 5432},
+				},
+			}},
+			wantCount:  1,
+			wantTarget: ":5432 (PostgreSQL)",
+			wantMeta:   "LAN",
+		},
+		{
+			name: "container publishing sensitive port on localhost only or ordinary web port produces no finding",
+			containers: []docker.Container{{
+				Name: "safe-pg", State: "running", ImageRef: "postgres:16",
+				Ports: []docker.Port{
+					{IP: "127.0.0.1", PublicPort: 5432},
+					{IP: "0.0.0.0", PublicPort: 8080},
+				},
+			}},
+			wantCount: 0,
+		},
+		{
+			name: "container with both sensitive mount and LAN-exposed port combines into one item",
+			containers: []docker.Container{{
+				Name: "dev-redis", State: "running", ImageRef: "redis:7",
+				Mounts: []docker.Mount{{Type: "bind", Source: "/Users/alice/.ssh", Destination: "/root/.ssh", RW: false}},
+				Ports:  []docker.Port{{IP: "0.0.0.0", PublicPort: 6379}},
+			}},
+			wantCount:  1,
+			wantTarget: "~/.ssh, :6379 (Redis)",
+			wantMeta:   "ro",
+		},
 	}
 
 	for _, tc := range tests {

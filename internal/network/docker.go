@@ -3,6 +3,7 @@ package network
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -98,6 +99,20 @@ func containerExposure(ct docker.Container, cleanHome string, seenAt time.Time) 
 		})
 	}
 
+	exposedPorts := reachableSensitivePorts(ct.Ports)
+	for _, ep := range exposedPorts {
+		short := fmt.Sprintf(":%d (%s)", ep.port, ep.service)
+		if !seenTarget[short] {
+			seenTarget[short] = true
+			targets = append(targets, short)
+		}
+		details = append(details, Detail{
+			Label: ep.service + " port",
+			Value: fmt.Sprintf("%s:%d (reachable from LAN)", ep.addr, ep.port),
+			Tone:  ToneWarn,
+		})
+	}
+
 	if len(details) == 0 {
 		return Item{}, false
 	}
@@ -129,8 +144,13 @@ func containerExposure(ct docker.Container, cleanHome string, seenAt time.Time) 
 	flowLabel := "mounted in"
 	flowMeta := accessModeLabel(hasRO, hasRW)
 	if !hasRO && !hasRW {
-		flowLabel = "granted to"
-		flowMeta = "runtime"
+		if len(exposedPorts) > 0 && !ct.Privileged {
+			flowLabel = "publishes"
+			flowMeta = "LAN"
+		} else {
+			flowLabel = "granted to"
+			flowMeta = "runtime"
+		}
 	}
 
 	var at *time.Time
@@ -145,17 +165,52 @@ func containerExposure(ct docker.Container, cleanHome string, seenAt time.Time) 
 		Area:      AreaDocker,
 		Verdict:   VerdictPassive,
 		Target:    targetSummary,
-		TargetSub: hostTargetSub(hasRO, hasRW, ct.Privileged),
+		TargetSub: hostTargetSub(hasRO, hasRW, ct.Privileged, len(exposedPorts) > 0),
 		Origin:    "container · " + name,
 		OriginSub: image,
 		FlowLabel: flowLabel,
 		FlowMeta:  flowMeta,
 		Badge:     "Advisory",
-		Summary:   exposureSummary(name, hasRO || hasRW, ct.Privileged),
+		Summary:   exposureSummary(name, hasRO || hasRW, ct.Privileged, len(exposedPorts) > 0),
 		SeenAt:    at,
 		Details:   details,
-		Steps:     exposureSteps(hasSocket, hasPath, ct.Privileged),
+		Steps:     exposureSteps(hasSocket, hasPath, ct.Privileged, exposedPorts),
 	}, true
+}
+
+type containerPortExposure struct {
+	port    int
+	service string
+	addr    string
+}
+
+func reachableSensitivePorts(ps []docker.Port) []containerPortExposure {
+	byPort := map[int]containerPortExposure{}
+	for _, p := range ps {
+		if p.PublicPort <= 0 || !isReachableBindAddr(p.IP) {
+			continue
+		}
+		service, risky := sensitivePorts[p.PublicPort]
+		if !risky {
+			continue
+		}
+		if _, exists := byPort[p.PublicPort]; !exists {
+			byPort[p.PublicPort] = containerPortExposure{
+				port:    p.PublicPort,
+				service: service,
+				addr:    displayBindAddr(p.IP),
+			}
+		}
+	}
+	if len(byPort) == 0 {
+		return nil
+	}
+	out := make([]containerPortExposure, 0, len(byPort))
+	for _, e := range byPort {
+		out = append(out, e)
+	}
+	slices.SortFunc(out, func(a, b containerPortExposure) int { return a.port - b.port })
+	return out
 }
 
 // classifyHostMount decides whether a bind mount source exposes sensitive host
@@ -235,7 +290,7 @@ func accessModeLabel(hasRO, hasRW bool) string {
 	}
 }
 
-func hostTargetSub(hasRO, hasRW, privileged bool) string {
+func hostTargetSub(hasRO, hasRW, privileged, hasPort bool) string {
 	var parts []string
 	if hasRO || hasRW {
 		parts = append(parts, "Sensitive host mount")
@@ -243,10 +298,13 @@ func hostTargetSub(hasRO, hasRW, privileged bool) string {
 	if privileged {
 		parts = append(parts, "Privileged")
 	}
+	if hasPort {
+		parts = append(parts, "LAN-exposed port")
+	}
 	return strings.Join(parts, " · ")
 }
 
-func exposureSummary(name string, hasMount, privileged bool) string {
+func exposureSummary(name string, hasMount, privileged, hasPort bool) string {
 	var parts []string
 	if hasMount {
 		parts = append(parts, "read sensitive host files")
@@ -254,13 +312,22 @@ func exposureSummary(name string, hasMount, privileged bool) string {
 	if privileged {
 		parts = append(parts, "run with full container privileges")
 	}
+	if hasPort {
+		parts = append(parts, "accept connections from other devices on your local network")
+	}
+	if !hasMount && !privileged && hasPort {
+		return fmt.Sprintf(
+			"No outbound leak has been observed. Running container %s publishes a sensitive service port on all network interfaces, so other devices on the same Wi-Fi or LAN can reach it.",
+			name,
+		)
+	}
 	return fmt.Sprintf(
 		"No outbound leak has been observed. Running container %s can %s if compromised.",
 		name, joinWords(parts),
 	)
 }
 
-func exposureSteps(hasSocket, hasPath, privileged bool) []string {
+func exposureSteps(hasSocket, hasPath, privileged bool, exposedPorts []containerPortExposure) []string {
 	var steps []string
 	if hasSocket {
 		steps = append(steps,
@@ -273,6 +340,14 @@ func exposureSteps(hasSocket, hasPath, privileged bool) []string {
 	if privileged {
 		steps = append(steps,
 			"Recreate the container without --privileged and grant only the specific Linux capabilities it needs (--cap-add).")
+	}
+	if len(exposedPorts) == 1 {
+		p := exposedPorts[0].port
+		steps = append(steps,
+			fmt.Sprintf("Bind port %d to localhost only (-p 127.0.0.1:%d:%d) so other devices on your local network cannot reach it.", p, p, p))
+	} else if len(exposedPorts) > 1 {
+		steps = append(steps,
+			"Bind published service ports to localhost only (for example, -p 127.0.0.1:<port>:<port>) so other devices on your local network cannot reach them.")
 	}
 	return steps
 }

@@ -3,19 +3,23 @@ package engine
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/deiu/flare/internal/finding"
 	"github.com/deiu/flare/internal/inventory"
 	"github.com/deiu/flare/internal/network"
 )
 
-// fillNetwork populates Output.Network from the passive leak-surface checks of
-// this scan. When no item is flagged, Network stays nil so the JSON omits it
+// fillNetwork populates Output.Network from the automatic leak-surface checks
+// of this scan. When no item is flagged, Network stays nil so the JSON omits it
 // and older readers see an unchanged payload.
-func fillNetwork(out *finding.Output, raw dockerRaw, areaItems []network.Item, home string) error {
+func fillNetwork(out *finding.Output, raw dockerRaw, portsRaw macPortsRaw, areaItems []network.Item, home string) error {
 	var items []network.Item
 	if raw.answered {
 		items = append(items, network.DockerExposure(raw.containers, home, out.Generated)...)
+	}
+	if portsRaw.answered {
+		items = append(items, network.MacPortExposure(portsRaw.listeners, portsRaw.execPath, raw.containers, out.Generated)...)
 	}
 	for _, it := range areaItems {
 		if it.SeenAt == nil && !out.Generated.IsZero() {
@@ -28,13 +32,14 @@ func fillNetwork(out *finding.Output, raw dockerRaw, areaItems []network.Item, h
 }
 
 // mergeNetwork combines the saved Network items with those of a one-area
-// check. A failed area, a Docker check where Docker did not answer, or a code
-// check whose folder could not be read keeps the affected saved items so an
-// unread place never erases an existing leak-surface finding
-// (docs/conventions/hide-only-on-evidence.md).
+// check. A failed area, a Docker check where Docker did not answer, a Mac check
+// whose port list failed, or a code check whose folder could not be read keeps
+// the affected saved items so an unread place never erases an existing
+// leak-surface finding (docs/conventions/hide-only-on-evidence.md).
 func mergeNetwork(out *finding.Output, savedRaw json.RawMessage, check finding.Output, area string, failed bool) error {
 	if failed ||
 		(area == AreaDocker && dockerUnreadForNetwork(check)) ||
+		(area == AreaMac && macPortsFailedForNetwork(check)) ||
 		(area == AreaCode && codeNotCoveredForNetwork(check)) {
 		out.Network = savedRaw
 		return nil
@@ -52,6 +57,12 @@ func mergeNetwork(out *finding.Output, savedRaw json.RawMessage, check finding.O
 		merged = carryUnreadCodeNetwork(merged, saved, check.NotChecked)
 	}
 	return setNetwork(out, merged)
+}
+
+func macPortsFailedForNetwork(check finding.Output) bool {
+	return slices.ContainsFunc(check.Errors, func(e string) bool {
+		return strings.HasPrefix(e, "ports: ")
+	})
 }
 
 func dockerUnreadForNetwork(check finding.Output) bool {

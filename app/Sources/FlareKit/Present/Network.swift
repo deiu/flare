@@ -12,7 +12,7 @@ enum NetworkCopy {
     static let passiveHeading = "Leak surface · Passive"
     static let emptyTitle = "Network is quiet"
     static let emptyBody =
-        "No unexpected network activity, sensitive Docker mounts, or risky install scripts were found."
+        "No LAN-exposed services, sensitive Docker mounts, or risky repo scripts were found."
     static let howToFix = "How to fix"
     static let ignore = "Ignore"
     static let showAgain = "Show again"
@@ -111,12 +111,17 @@ func networkTargetRole(for item: NetworkItem) -> String {
 }
 
 /// networkSubject returns the headline subject `(role, title, subtitle)` for a
-/// passive exposure card, stripping the `"container · "`, `"hook · "`, or
-/// `"script · "` list prefix so the subject name reads cleanly as the title.
+/// passive exposure card, stripping the list prefix (`"container · "`,
+/// `"service · "`, `"hook · "`, `"script · "`, or `"config · "`) so the
+/// subject name reads cleanly as the title.
 func networkSubject(for item: NetworkItem) -> (role: String, title: String, sub: String) {
     if item.area == "docker" {
         let name = item.origin.replacingOccurrences(of: "container · ", with: "")
         return (role: "Running container", title: name, sub: item.originSub)
+    }
+    if item.area == "mac" {
+        let name = item.origin.replacingOccurrences(of: "service · ", with: "")
+        return (role: "Local service", title: name, sub: item.originSub)
     }
     if item.origin.hasPrefix("hook · ") {
         return (role: "Install hook", title: String(item.origin.dropFirst("hook · ".count)), sub: item.originSub)
@@ -124,17 +129,24 @@ func networkSubject(for item: NetworkItem) -> (role: String, title: String, sub:
     if item.origin.hasPrefix("script · ") {
         return (role: "Install script", title: String(item.origin.dropFirst("script · ".count)), sub: item.originSub)
     }
+    if item.origin.hasPrefix("config · ") {
+        return (role: "Repo config", title: String(item.origin.dropFirst("config · ".count)), sub: item.originSub)
+    }
     return (role: "Package hook", title: item.origin, sub: item.originSub)
 }
 
 /// networkExposureLabel gives the short label for what a passive exposure
-/// grants, distinguishing bind mounts from runtime flags like host networking.
+/// grants, distinguishing local listeners, bind mounts, published LAN ports,
+/// and runtime flags.
 func networkExposureLabel(for item: NetworkItem) -> String {
+    if item.area == "mac" { return "Listening on" }
     if item.area == "docker" {
         let hasMounts = item.flowLabel == "mounted in"
+        let hasPorts = item.flowLabel == "publishes" || item.targetSub.contains("LAN-exposed port")
         let hasRuntimeFlag = item.target.contains("--privileged") || item.target.contains("host network")
-        if hasMounts && hasRuntimeFlag { return "Host access" }
+        if hasMounts && (hasRuntimeFlag || hasPorts) { return "Host access" }
         if hasMounts { return "Host mounts" }
+        if hasPorts && !hasRuntimeFlag { return "LAN ports" }
         return "Runtime access"
     }
     return "Signals"
@@ -160,9 +172,13 @@ func networkRowTime(for item: NetworkItem, now: Date) -> String {
     if item.kind == "exposure" {
         if item.area == "docker" {
             if item.flowLabel == "mounted in" { return "Mounted" }
+            if item.flowLabel == "publishes" { return "LAN" }
             if item.target == "host network" { return "Host net" }
             if item.target == "--privileged" { return "Privileged" }
             return "Access"
+        }
+        if item.area == "mac" {
+            return item.flowMeta.isEmpty ? "LAN" : item.flowMeta
         }
         if !item.flowMeta.isEmpty { return item.flowMeta }
         return "Hook"
