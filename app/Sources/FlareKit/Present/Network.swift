@@ -67,8 +67,8 @@ extension ProtectionState {
         case .approval: "macOS needs you to switch on Flare Network. The first prompt alone won’t enable it."
         case .extensionEnabled: "Allow the content filter to start observing connections. Flare won’t block them."
         case .filterApproval: "If macOS asks to filter network content, click Allow. Flare will check that the filter connects."
-        case .observing: "Flare flags matching connections as they happen. It doesn’t block them."
-        case .protecting: "Flare blocks new connections that match the rules, even when you quit Flare."
+        case .observing: "Flare flags unusual connections as they happen. It doesn’t block them."
+        case .protecting: "Flare blocks high-risk connections and destinations you choose. New destinations alone aren’t blocked."
         case .interrupted: "Flare lost contact with the filter. It can’t confirm which rules are active."
         case .failed(let reason), .setupFailed(_, let reason): reason
         }

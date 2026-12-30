@@ -150,6 +150,7 @@ import Foundation
     /// The filter controls cover a selection without changing it, even
     /// while the person leaves the panel to approve the extension in macOS.
     @Published private(set) var networkSettings = false
+    private(set) var showNetworkExceptions = false
     /// Ordered Network keys from the last settle, so a disappearing selection
     /// steps cleanly to its neighbour.
     private var lastNetworkItems: [NetworkItem.ID] = []
@@ -578,8 +579,9 @@ import Foundation
         }
     }
 
-    func openNetworkSettings() {
+    func openNetworkSettings(showExceptions: Bool = false) {
         showNetwork()
+        showNetworkExceptions = showExceptions
         networkSettings = true
     }
 

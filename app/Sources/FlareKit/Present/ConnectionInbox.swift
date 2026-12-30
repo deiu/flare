@@ -79,25 +79,14 @@ extension NetworkItem {
         flowLabel = occurrences.count == 1 ? "1 attempt" : "\(occurrences.count) attempts"
         flowMeta = ""
         badge = event.blocked ? "Blocked" : "Observed"
-        summary =
-            event.blocked
-            ? "Flare blocked the connection. If a command failed, review the rule before you try again."
-            : "Flare did not block the connection. It can’t tell what data was sent."
+        summary = event.reason
         seenAt = event.time
-        details = [NetworkDetail(rule: event.reason)]
+        details = []
         steps = []
         snippet = ""
         host = event.destination
         bytesSent = 0
         bytesRecv = 0
         thingID = ""
-    }
-}
-
-extension NetworkDetail {
-    fileprivate init(rule: String) {
-        label = "Matching rule"
-        value = rule
-        tone = ""
     }
 }

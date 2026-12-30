@@ -8,8 +8,12 @@ private let otherUID: UInt32 = 502
 private let fixedTime = Date(timeIntervalSince1970: 1_798_545_600)
 private let fixedID = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
 
-private func policy(mode: ProtectionMode, address: String = "") -> FilterPolicy {
-    FilterPolicy(mode: mode, address: address, ownerUID: ownerUID, revision: "rev-1")
+private func policy(mode: ProtectionMode, rules: [DestinationRule] = []) -> FilterPolicy {
+    FilterPolicy(mode: mode, rules: rules, ownerUID: ownerUID, revision: "rev-1")
+}
+
+private func policy(mode: ProtectionMode, address: String) -> FilterPolicy {
+    policy(mode: mode, rules: [DestinationRule(destination: address, action: .block)!])
 }
 
 private func flow(
@@ -19,7 +23,8 @@ private func flow(
     process: String? = "curl",
     ip: String? = "198.51.100.10",
     host: String? = nil,
-    port: UInt16 = 443
+    port: UInt16 = 443,
+    openedDirectly: Bool = true
 ) -> FlowMetadata {
     FlowMetadata(
         direction: direction,
@@ -28,7 +33,8 @@ private func flow(
         executableName: process,
         remoteIP: ip,
         remoteHostname: host,
-        remotePort: port
+        remotePort: port,
+        openedDirectly: openedDirectly
     )
 }
 
@@ -64,32 +70,46 @@ private func flow(
             "observe", false, "webhook.site"
         ),
         (
-            "protect TCP developer tool to collector drops",
+            "an interpreter contacting a webhook needs review only",
             flow(transport: .tcp, process: "/usr/bin/python3", host: "abc.interact.sh", port: 443),
             policy(mode: .protect),
             .newFlow,
-            "drop", true, "abc.interact.sh"
+            "observe", false, "abc.interact.sh"
         ),
         (
-            "protect UDP developer tool to collector drops",
+            "a network utility contacting a test service needs review only",
             flow(transport: .udp, process: "dig", host: "test.oast.live", port: 53),
             policy(mode: .protect),
             .newFlow,
-            "drop", true, "test.oast.live"
+            "observe", false, "test.oast.live"
         ),
         (
             "signed interpreter sh has no blanket exemption",
             flow(process: "sh", host: "sub.m.pipedream.net", port: 443),
             policy(mode: .protect),
             .newFlow,
-            "drop", true, "sub.m.pipedream.net"
+            "observe", false, "sub.m.pipedream.net"
         ),
         (
             "versioned Python binary matches developer tool",
             flow(process: "python3.12", host: "WEBHOOK.SITE.", port: 443),
             policy(mode: .protect),
             .newFlow,
-            "drop", true, "webhook.site"
+            "observe", false, "webhook.site"
+        ),
+        (
+            "a build tool contacting a webhook is blocked in Protect",
+            flow(process: "/usr/bin/make", host: "HOOK.webhook.site."),
+            policy(mode: .protect),
+            .newFlow,
+            "drop", true, "hook.webhook.site"
+        ),
+        (
+            "a package manager contacting a webhook is reported in Observe",
+            flow(process: "npm", host: "HOOK.webhook.site."),
+            policy(mode: .observe),
+            .newFlow,
+            "observe", false, "hook.webhook.site"
         ),
         (
             "browser contacting collector is unrelated and allowed",
@@ -106,18 +126,18 @@ private func flow(
             "allow", nil, nil
         ),
         (
-            "CLI tool with no hostname and no watched IP is allowed at outboundData",
+            "an external IP alone is reviewable after the hostname check",
             flow(process: "curl", ip: "198.51.100.10", host: nil, port: 443),
             policy(mode: .protect),
             .outboundData,
-            "allow", nil, nil
+            "observe", false, "198.51.100.10"
         ),
         (
             "non-TLS developer tool flows do not request a handshake",
             flow(process: "curl", ip: "198.51.100.10", host: nil, port: 80),
             policy(mode: .protect),
             .newFlow,
-            "allow", nil, nil
+            "observe", false, "198.51.100.10"
         ),
         (
             "non-dev app with no hostname and no watched IP is allowed immediately at newFlow",
@@ -222,7 +242,7 @@ private func flow(
             "collector match mismatch for '\(row.host)'"
         )
         let decision = FilterEngine.evaluate(
-            flow: flow(process: "curl", host: row.host),
+            flow: flow(process: "cargo", host: row.host),
             policy: protect,
             phase: .outboundData,
             now: fixedTime,
@@ -234,7 +254,9 @@ private func flow(
                 continue
             }
         } else {
-            #expect(decision == .allow, "Expected allow for non-collector host '\(row.host)'")
+            if case .drop = decision {
+                Issue.record("Non-collector host '\(row.host)' must not trigger an automatic block")
+            }
         }
     }
 }
@@ -278,7 +300,7 @@ private func flow(
     )
 
     // Without a watched IP rule, a non-collector hostname resolves immediately without peeking.
-    let protectNoIP = policy(mode: .protect, address: "")
+    let protectNoIP = policy(mode: .protect)
     #expect(
         FilterEngine.evaluate(flow: hostOnly, policy: protectNoIP, phase: .newFlow) == .allow
     )
@@ -319,6 +341,175 @@ private func flow(
         return
     }
 
-    let afterRemoval = policy(mode: .protect, address: "")
+    let afterRemoval = policy(mode: .protect)
     #expect(FilterEngine.evaluate(flow: targetFlow, policy: afterRemoval, phase: .newFlow) == .allow)
+}
+
+@Test func exactRulesCoverAllAppsAndBlocksWinBeforeAnyBytesPass() {
+    let blockHost = DestinationRule(destination: "Hook.Webhook.Site.", action: .block)!
+    let allowHost = DestinationRule(destination: "hook.webhook.site", action: .allow)!
+    let blockIP = DestinationRule(destination: "198.51.100.10", action: .block)!
+    let allowIP = DestinationRule(destination: "::ffff:198.51.100.10", action: .allow)!
+    let browser = flow(process: "Safari", host: "HOOK.Webhook.site.")
+    let package = flow(process: "npm", host: "hook.webhook.site")
+    let rows: [(name: String, flow: FlowMetadata, rules: [DestinationRule], phase: FlowPhase, block: String?)] = [
+        ("browser", browser, [blockHost], .newFlow, blockHost.destination),
+        ("no process name", flow(process: nil, host: blockHost.destination), [blockHost], .newFlow, blockHost.destination),
+        ("no wildcard", flow(process: "Safari", host: "x.hook.webhook.site"), [blockHost], .newFlow, nil),
+        ("hostname wins over IP allow", package, [allowIP, blockHost], .newFlow, blockHost.destination),
+        ("IP wins over hostname allow", package, [allowHost, blockIP], .newFlow, blockIP.destination),
+        ("allow by IP", package, [allowIP], .newFlow, nil),
+        ("allow by name", package, [allowHost], .newFlow, nil),
+        ("removed block", browser, [], .newFlow, nil),
+        ("registry block", flow(host: "registry.npmjs.org"),
+         [DestinationRule(destination: "registry.npmjs.org", action: .block)!], .newFlow, "registry.npmjs.org"),
+        ("IPv6 endpoint", flow(ip: "2001:db8::1", port: 80),
+         [DestinationRule(destination: "2001:0db8::1", action: .block)!], .newFlow, "2001:db8::1"),
+        ("UDP first write", flow(transport: .udp, process: "Safari", ip: nil, host: blockHost.destination, port: 53),
+         [blockHost], .outboundData, blockHost.destination),
+    ]
+    for row in rows {
+        for mode in [ProtectionMode.observe, .protect] {
+            let decision = FilterEngine.evaluate(flow: row.flow, policy: policy(mode: mode, rules: row.rules), phase: row.phase)
+            switch (mode, row.block, decision) {
+            case (_, nil, .allow):
+                break
+            case (.observe, let destination?, .observe(let event)), (.protect, let destination?, .drop(let event)):
+                #expect(event.destination == destination, "row: \(row.name)")
+                #expect(event.blocked == (mode == .protect), "row: \(row.name)")
+            default:
+                Issue.record("\(row.name), \(mode): \(decision)")
+            }
+        }
+    }
+
+    let unresolved = flow(process: "npm", ip: nil, host: allowHost.destination)
+    let withIPBlock = policy(mode: .protect, rules: [allowHost, blockIP])
+    #expect(FilterEngine.evaluate(flow: unresolved, policy: withIPBlock, phase: .newFlow) == .needOutboundData)
+    guard case .drop = FilterEngine.evaluate(flow: package, policy: withIPBlock, phase: .outboundData) else {
+        Issue.record("The resolved IP block lost to a hostname allow")
+        return
+    }
+}
+
+@Test func newDestinationsAreReviewedOncePerToolAndOwnerAcrossRuleEdits() throws {
+    let session = ProviderSession()
+    session.policy = policy(mode: .protect)
+    session.ready = true
+    let engine = try #require(session.activeEngine)
+    let first = flow(process: "/usr/bin/node", host: "Build.Example.")
+    let repeatFlow = flow(transport: .udp, process: "node", ip: "192.0.2.11", host: "build.example", port: 1234)
+    #expect(engine.evaluate(flow: flow(uid: otherUID, process: "node", host: "build.example"), phase: .newFlow) == .allow)
+    guard case .observe(let event) = engine.evaluate(flow: first, phase: .newFlow) else {
+        Issue.record("The first external destination was not reported")
+        return
+    }
+    #expect(!event.blocked)
+    #expect(event.destination == "build.example")
+    #expect(event.process == "node")
+    #expect(engine.evaluate(flow: repeatFlow, phase: .newFlow) == .allow)
+
+    let package = flow(process: "npm", host: "build.example")
+    guard case .observe(let packageEvent) = engine.evaluate(flow: package, phase: .newFlow) else {
+        Issue.record("An interpreter's history hid a new destination for a package manager")
+        return
+    }
+    #expect(!packageEvent.blocked)
+    let webhook = flow(process: "node", host: "webhook.site")
+    guard case .observe(let unusual) = engine.evaluate(flow: webhook, phase: .newFlow) else {
+        Issue.record("A webhook alone must not cause a drop")
+        return
+    }
+    #expect(unusual.reason != event.reason)
+    #expect(engine.evaluate(flow: webhook, phase: .newFlow) == .allow)
+
+    let block = DestinationRule(destination: "build.example", action: .block)!
+    session.policy = policy(mode: .protect, rules: [block])
+    let updated = try #require(session.activeEngine)
+    guard case .drop = updated.evaluate(flow: first, phase: .newFlow) else {
+        Issue.record("A prior observation hid an explicit block")
+        return
+    }
+    session.policy = policy(mode: .observe)
+    #expect(session.activeEngine?.evaluate(flow: first, phase: .newFlow) == .allow)
+
+    session.policy = FilterPolicy(mode: .observe, ownerUID: otherUID, revision: "other")
+    let other = flow(uid: otherUID, process: "node", host: "build.example")
+    guard case .observe = session.activeEngine?.evaluate(flow: other, phase: .newFlow) else {
+        Issue.record("The new owner inherited the prior owner's history")
+        return
+    }
+    session.policy = policy(mode: .protect)
+    guard case .observe = session.activeEngine?.evaluate(flow: first, phase: .newFlow) else {
+        Issue.record("The old history survived an owner change")
+        return
+    }
+}
+
+@Test func onlyExternalDeveloperTrafficEntersHistoryAndRepeatedBlocksStillApply() {
+    let engine = FilterEngine(policy: policy(mode: .protect))
+    let quiet: [(name: String, flow: FlowMetadata)] = [
+        ("unrelated app", flow(process: "Safari", host: "first.example")),
+        ("missing tool", flow(process: nil, host: "first.example")),
+        ("missing endpoint", flow(ip: nil, host: nil)),
+        ("missing port", flow(host: "first.example", port: 0)),
+        ("common registry", flow(process: "npm", host: "REGISTRY.NPMJS.ORG.")),
+        ("package files", flow(process: "pip3", host: "files.pythonhosted.org")),
+        ("local hostname", flow(ip: nil, host: "build.local")),
+        ("unqualified hostname", flow(ip: nil, host: "printer")),
+        ("LAN destination", flow(ip: "192.168.2.1", host: "build.example")),
+        ("mapped private address", flow(ip: "::ffff:172.16.10.1")),
+        ("link-local", flow(ip: "169.254.2.3")),
+        ("carrier NAT", flow(ip: "100.100.2.3")),
+        ("unspecified IPv6", flow(ip: "::")),
+        ("unique local", flow(ip: "fd00::1234")),
+        ("link-local IPv6", flow(ip: "fe80::1")),
+        ("multicast", flow(ip: "ff02::fb")),
+    ]
+    for row in quiet {
+        #expect(engine.evaluate(flow: row.flow, phase: .outboundData) == .allow, "row: \(row.name)")
+    }
+    for host in ["first.example", "build.example", "a.registry.npmjs.org", "registry.npmjs.org.example"] {
+        guard case .observe(let event) = engine.evaluate(flow: flow(host: host), phase: .newFlow) else {
+            Issue.record("An unfamiliar host was missed or blocked: \(host)")
+            continue
+        }
+        #expect(event.destination == host)
+        #expect(!event.blocked)
+    }
+    let strong = flow(process: "cargo", host: "webhook.site")
+    let delegated = flow(process: "cargo", host: "webhook.site", openedDirectly: false)
+    guard case .observe = engine.evaluate(flow: delegated, phase: .newFlow) else {
+        Issue.record("A delegated connection is not evidence of direct contact")
+        return
+    }
+    for _ in 0..<2 {
+        guard case .drop(let event) = engine.evaluate(flow: strong, phase: .newFlow) else {
+            Issue.record("History must never turn a blocked retry into an allow")
+            return
+        }
+        #expect(event.blocked)
+    }
+}
+
+@Test func simultaneousFirstSightingsReportOnceAndEvictionAllowsReviewAgain() async {
+    let engine = FilterEngine(policy: policy(mode: .observe), detector: DestinationDetector(capacity: 2))
+    let target = flow(host: "first.example")
+    let reports = await withTaskGroup(of: FilterDecision.self) { group in
+        for _ in 0..<16 {
+            group.addTask { engine.evaluate(flow: target, phase: .newFlow) }
+        }
+        var count = 0
+        for await decision in group {
+            if case .observe = decision { count += 1 }
+        }
+        return count
+    }
+    #expect(reports == 1)
+    for host in ["second.example", "third.example", "first.example"] {
+        guard case .observe = engine.evaluate(flow: flow(host: host), phase: .newFlow) else {
+            Issue.record("Expected a new or evicted destination to be reported: \(host)")
+            return
+        }
+    }
 }

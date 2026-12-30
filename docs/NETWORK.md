@@ -16,19 +16,31 @@ even with the panel closed. A faster scan is not protection.
   a signed `NEFilterDataProvider` system extension. Evaluate new outbound
   TCP and UDP socket flows as macOS delivers them. Allow them and report
   matches to the app. Do not show a log of routine traffic.
-- **Protect** needs a separate choice. Drop matching flows in the provider
-  itself. Never wait for the app, a scan, disk, DNS, a prompt or a network
+- **Protect** needs a separate choice. Drop high-risk flows and saved blocks
+  in the provider. Never wait for the app, a scan, disk, DNS, a prompt or a network
   lookup to decide. Keep enforcing the saved policy if the app quits.
   Turning protection off disables filtering. It does not disable scans.
 
 ## What counts as a match (builder)
 
-Start narrow. Flag developer tools contacting known request collectors by
-hostname. Match DNS labels, not substrings. Protect blocks these matches.
-Also let the user specify an exact remote IP address to watch in Observe
-and block in Protect, across apps for that user. This rule works without a
-hostname. State its scope before saving it. No blanket exception for signed
-interpreters. Skip loopback, incoming traffic and other users.
+Skip loopback, incoming traffic and other users. No blanket exception for
+signed interpreters. Check explicit decisions before automatic signals.
+
+- **Block** matches an exact hostname when visible, or an exact IP, across
+  apps and ports for this user. Report it in Observe and drop it in Protect.
+  A block wins if the hostname and IP have conflicting decisions.
+- **Allow** suppresses automatic reports and blocks for that exact destination.
+  Neither decision covers subdomains. An IP can serve unrelated sites.
+- **Unfamiliar destination** is a reason to review, never enough to block.
+  Keep up to 1,024 pairs of tool name and external destination in memory
+  for the active user. Skip local traffic and common registry and code
+  hosts for this check. Use the hostname when visible, otherwise the IP.
+  A first sighting can recur after eviction or a provider restart. Never
+  save this history to disk.
+- **High risk** means a package or build tool itself connects to a known
+  service that lets others read incoming requests. Match whole DNS labels.
+  Protect blocks this combination even on retries. A general interpreter
+  or transfer tool reaching the same service warrants review, not a block.
 
 Use the flow's audit token to identify the user and source process. If the
 destination is missing at flow creation, ask macOS for the first outbound
@@ -59,6 +71,9 @@ Use authenticated local IPC for live delivery. Check both peers and the
 user. Only macOS installs a policy. The app checks the provider's current
 policy over IPC, including its revision. Keep up to 200 recent matches in
 memory for reconnect. The provider loses its history when it restarts.
+Save only explicit destination choices (up to 128) with the filter policy.
+Keep them when switching modes or turning filtering off. Carry a previously
+saved IP forward as a Block decision without changing the mode.
 Clear buffered and queued events on a change of owner. Send only the
 time, process, destination, port, transport, rule and verdict needed for
 review. No URLs, contents, arguments, credentials or outside lookups.
@@ -76,7 +91,12 @@ Put **Connections to review** above **Scan findings**. Group repeated
 attempts by source, destination, port, transport, rule and verdict. Show
 the count and last time. Do not change the selection as events arrive.
 The detail pane says what happened, why it matched and what to check.
-Show a rule review action. Mark reviewed removes only those occurrences
+**Investigate** shows the local evidence and suggests what to check.
+**Allow** and **Block** require confirmation of the exact destination and
+scope. They affect future connections only and never switch modes. Offer
+them only on a real connection, not a scan finding. Let the person remove
+a choice in **Manage exceptions**. Do not ask for IPs or domains up front.
+**Mark reviewed** removes only those occurrences
 from the inbox. It never creates a network permission. Keep Ignore and
 Undo for scan findings. New scans cannot erase live events. A policy block
 alone does not mean a proven attack. Use words, not color alone.
@@ -98,11 +118,13 @@ build must not request restricted capabilities. See `docs/RELEASES.md`.
 2. Deliver events without running the engine. Check repeated attempts,
    review, reappearance and a later scan. Render both panel themes.
 3. On a provisioned test Mac, use a harmless test endpoint under the
-   tester's control. Set its IP as the rule. Between scans, make a short
-   connection in Observe and confirm delivery and a row. Repeat in Protect
+   tester's control. Between scans, use a developer tool to reach a new
+   public destination in Observe. Confirm delivery and a row. Choose Block
+   from the row. Verify that Observe still allows it. Repeat in Protect
    with the panel closed. Confirm the test receiver got no application
    data and Flare shows the block. Repeat with Flare quit, then reopen.
-   Repeat for UDP, including a first write with no initial endpoint.
+   Remove the exception and verify delivery resumes. Repeat for UDP,
+   including a first write with no initial endpoint.
    Check unrelated traffic, disable, reconnect and denial of approval.
    Never test with secrets or a production feed. Unit tests cannot prove
    that macOS loaded the signed filter.

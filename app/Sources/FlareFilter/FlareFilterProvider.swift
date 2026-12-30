@@ -100,12 +100,12 @@ public final class FlareFilterProvider: NEFilterDataProvider, @unchecked Sendabl
         guard let socketFlow = flow as? NEFilterSocketFlow else {
             return .allow()
         }
-        guard let activePolicy = activeRunningPolicy(), activePolicy.mode != .off else {
+        guard let engine = activeEngine(), engine.policy.mode != .off else {
             return .allow()
         }
 
         let metadata = extractMetadata(from: socketFlow)
-        let decision = FilterEngine.evaluate(flow: metadata, policy: activePolicy, phase: .newFlow)
+        let decision = engine.evaluate(flow: metadata, phase: .newFlow)
 
         switch decision {
         case .allow:
@@ -123,10 +123,10 @@ public final class FlareFilterProvider: NEFilterDataProvider, @unchecked Sendabl
                 peekOutboundBytes: peekBytes
             )
         case .observe(let event):
-            recordAndPush(event, under: activePolicy)
+            recordAndPush(event, under: engine.policy)
             return .allow()
         case .drop(let event):
-            recordAndPush(event, under: activePolicy)
+            recordAndPush(event, under: engine.policy)
             return .drop()
         }
     }
@@ -139,22 +139,22 @@ public final class FlareFilterProvider: NEFilterDataProvider, @unchecked Sendabl
         guard let socketFlow = flow as? NEFilterSocketFlow else {
             return .allow()
         }
-        guard let activePolicy = activeRunningPolicy(), activePolicy.mode != .off else {
+        guard let engine = activeEngine(), engine.policy.mode != .off else {
             return .allow()
         }
 
-        let decision = FilterEngine.evaluate(
-            flow: extractMetadata(from: socketFlow), policy: activePolicy,
+        let decision = engine.evaluate(
+            flow: extractMetadata(from: socketFlow),
             phase: .outboundData, firstWrite: offset == 0 ? readBytes : nil)
 
         switch decision {
         case .allow, .needOutboundData:
             return .allow()
         case .observe(let event):
-            recordAndPush(event, under: activePolicy)
+            recordAndPush(event, under: engine.policy)
             return .allow()
         case .drop(let event):
-            recordAndPush(event, under: activePolicy)
+            recordAndPush(event, under: engine.policy)
             return .drop()
         }
     }
@@ -165,8 +165,8 @@ public final class FlareFilterProvider: NEFilterDataProvider, @unchecked Sendabl
 
     // MARK: - Configuration & XPC lifecycle
 
-    private func activeRunningPolicy() -> FilterPolicy? {
-        lock.withLock { session.activePolicy }
+    private func activeEngine() -> FilterEngine? {
+        lock.withLock { session.activeEngine }
     }
 
     private func installConfigurationObserver() {
@@ -344,9 +344,11 @@ public final class FlareFilterProvider: NEFilterDataProvider, @unchecked Sendabl
             transport = .other
         }
 
-        let identity = AuditTokenIdentity.inspect(
-            auditTokenData: socketFlow.sourceAppAuditToken ?? socketFlow.sourceProcessAuditToken
-        )
+        // Keep user decisions tied to the source app. A different or missing
+        // socket creator cannot prove a package tool opened the flow itself.
+        let creator = socketFlow.sourceProcessAuditToken
+        let source = socketFlow.sourceAppAuditToken ?? creator
+        let identity = AuditTokenIdentity.inspect(auditTokenData: source)
 
         var remoteIP: String?
         var remoteHost = socketFlow.remoteHostname
@@ -378,7 +380,8 @@ public final class FlareFilterProvider: NEFilterDataProvider, @unchecked Sendabl
             executableName: identity?.executableName,
             remoteIP: remoteIP,
             remoteHostname: remoteHost,
-            remotePort: remotePort
+            remotePort: remotePort,
+            openedDirectly: creator != nil && creator == source
         )
     }
 }

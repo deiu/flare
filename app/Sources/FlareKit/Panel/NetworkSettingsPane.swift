@@ -38,11 +38,20 @@ struct NetworkStatusRow: View {
 }
 
 /// The native macOS disclosure leaves the text outside the click target.
-/// Keep the details outside the button so the domain list stays selectable.
+/// The details can contain their own buttons, so only the header toggles.
 struct NetworkDisclosure<Label: View, Details: View>: View {
-    @ViewBuilder let label: () -> Label
-    @ViewBuilder let details: () -> Details
-    @State private var expanded = false
+    let label: () -> Label
+    let details: () -> Details
+    @State private var expanded: Bool
+
+    init(
+        initiallyExpanded: Bool = false,
+        @ViewBuilder label: @escaping () -> Label, @ViewBuilder details: @escaping () -> Details
+    ) {
+        _expanded = State(initialValue: initiallyExpanded)
+        self.label = label
+        self.details = details
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -67,17 +76,18 @@ struct NetworkDisclosure<Label: View, Details: View>: View {
     }
 }
 
-/// The picker edits a draft. Selecting Protect or typing an address must
-/// never change traffic until the person applies that exact choice.
+/// A mode change needs a separate press. Choosing a destination in the
+/// inbox must never turn on blocking for the rest of the account.
 struct NetworkSettingsPane: View {
     let state: ProtectionState
-    let currentAddress: String
+    let rules: [DestinationRule]
     let requestExtension: () -> Void
-    let apply: (ProtectionMode, String) -> Void
+    let apply: (ProtectionMode) -> Void
+    let remove: (DestinationRule) -> Void
     let close: () -> Void
+    var showExceptions = false
     @State private var draft: ProtectionMode?
-    @State private var editedAddress: String?
-    @FocusState private var addressFocused: Bool
+    @State private var pendingRemoval: DestinationRule?
 
     private var mode: ProtectionMode {
         if state.setup != nil || (draft == .protect && !connected) { return .observe }
@@ -88,29 +98,20 @@ struct NetworkSettingsPane: View {
         state == .observing || state == .protecting
     }
 
-    private var address: String {
-        (editedAddress ?? currentAddress).trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var valid: Bool {
-        mode == .off || address.isEmpty || NetworkProtection.validAddress(address)
-    }
-
     private var changed: Bool {
         switch state {
-        case .protecting: mode != .protect || address != currentAddress
-        case .observing: mode != .observe || address != currentAddress
+        case .protecting: mode != .protect
+        case .observing: mode != .observe
         case .failed, .interrupted: true
         default: false
         }
     }
 
     private var applyLabel: String {
-        let saveRule = address.isEmpty && !currentAddress.isEmpty ? "Remove IP rule" : "Save rule"
-        return switch mode {
+        switch mode {
         case .off: "Turn off"
-        case .observe: connected ? (state == .observing ? saveRule : "Start observing") : "Set up again"
-        case .protect: state == .protecting ? saveRule : "Start protecting"
+        case .observe: connected ? "Start observing" : "Set up again"
+        case .protect: "Start protecting"
         }
     }
 
@@ -129,16 +130,20 @@ struct NetworkSettingsPane: View {
                     }
                     if let setup = state.setup {
                         permissionGuide(setup)
-                        if setup.step == .contentFilter && setup.canStart { rules }
                     } else {
                         if !connected { Text(state.explanation) }
                         if state != .unavailable && state != .starting { controls }
+                    }
+                    if connected || !rules.isEmpty && state != .unavailable {
+                        exceptions
                     }
                     if connected || state.setup?.canStart == true {
                         NetworkDisclosure {
                             Text("Coverage and privacy")
                         } details: {
-                            Text("Flare checks new connections, not individual requests. It can miss hidden server names. It never decrypts traffic or saves messages.")
+                            Text("Flare flags destinations it hasn’t seen recently for a developer tool. It can’t tell which package made the connection.")
+                            Text("Protect can block a package or build tool that contacts a service where others can read its requests. A new destination alone won’t trigger a block.")
+                            Text("Flare checks connections, not individual requests. It doesn’t decrypt traffic and can miss hidden names. History stays in memory on this Mac. Your exceptions are saved with the filter.")
                         }
                     }
                 }
@@ -154,7 +159,7 @@ struct NetworkSettingsPane: View {
                     .buttonStyle(.plain)
                     .help("Close network settings (⎋)")
                 Spacer()
-                if changed && valid {
+                if changed {
                     PrimaryButton(words: applyLabel, symbol: "shield", key: false) {
                         if !connected && mode == .observe {
                             requestExtension()
@@ -172,18 +177,20 @@ struct NetworkSettingsPane: View {
             .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
         }
         .tint(Theme.accent)
+        .onChange(of: state) { pendingRemoval = nil }
+        .onChange(of: draft) { pendingRemoval = nil }
+        .onPanelLeave { pendingRemoval = nil }
     }
 
     private func applyDraft() {
-        apply(mode, mode == .off ? "" : address)
+        apply(mode)
         draft = nil
-        editedAddress = nil
     }
 
     @ViewBuilder private func permissionGuide(_ setup: NetworkSetup) -> some View {
         switch setup.action {
         case .start:
-            Text("Observe reports matching connections without blocking them.")
+            Text("Observe flags unusual connections from developer tools without blocking them.")
         case .retry:
             Text(state.explanation).foregroundStyle(Theme.aging)
         case .wait:
@@ -232,15 +239,15 @@ struct NetworkSettingsPane: View {
                         .font(Theme.font(.body, .semibold))
                         .foregroundStyle(enabled ? Theme.t1 : Theme.t2)
                     Spacer()
-                    if !enabled || !valid {
+                    if !enabled {
                         Label("Allow filter", systemImage: "lock")
                             .font(Theme.font(.small, .medium))
                             .foregroundStyle(Theme.t3)
                             .padding(.horizontal, 12)
                             .frame(height: 30)
                             .background(Theme.soft, in: RoundedRectangle(cornerRadius: 8))
-                            .accessibilityValue(enabled ? "Check the IP address" : "Enable the network extension first")
-                            .help(enabled ? "Check the IP address" : "Enable the network extension first")
+                            .accessibilityValue("Enable the network extension first")
+                            .help("Enable the network extension first")
                     } else if setup.canStart {
                         PrimaryButton(
                             words: setup.action == .retry ? "Retry filter" : "Allow filter",
@@ -272,93 +279,61 @@ struct NetworkSettingsPane: View {
         .labelsHidden()
         .help("Choose how to handle new matching connections")
         if mode == .off {
-            Text("Stop filtering. Regular scans continue.")
+            Text("Stop filtering. Scans continue and your exceptions stay saved.")
         } else {
             Text(mode == .protect
-                ? "Blocks these connections even after you quit Flare. This can interrupt builds."
-                : "Reports these connections without blocking them.")
-            rules
+                ? "Blocks high-risk connections and destinations you choose, even after you quit Flare. This can interrupt builds."
+                : "Reports unusual connections from developer tools. Nothing is blocked.")
         }
     }
 
-    private var rules: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SectionHeading(words: "Connection rules")
-            VStack(alignment: .leading, spacing: 12) {
-                NetworkDisclosure {
-                    ruleLabel(
-                        "Webhook and security test sites", symbol: "terminal",
-                        scope: "Developer tools only · \(CollectorDomains.domains.count) domains")
-                } details: {
-                    Text("These services let people inspect data sent to a test URL or see when someone opens it. A compromised package could send secrets there, but a connection alone doesn’t prove a leak.")
-                    Text("Flare checks these domains and their subdomains:")
-                    Text(CollectorDomains.domains.joined(separator: ", ")).textSelection(.enabled)
-                        .font(Theme.mono())
-                }
-                Rectangle().fill(Theme.line).frame(height: 1)
-                ipDestination
-                if editedAddress != nil { ipEditor }
+    private var exceptions: some View {
+        NetworkDisclosure(initiallyExpanded: showExceptions) {
+            Label("Manage exceptions", systemImage: "list.bullet")
+            if !rules.isEmpty {
+                Text("\(rules.count)").foregroundStyle(Theme.t2)
             }
-            .padding(14)
-            .background(Theme.ink2, in: RoundedRectangle(cornerRadius: 12))
-        }
-    }
-
-    private func ruleLabel(_ name: String, symbol: String, scope: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol).frame(width: 17).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(name).font(Theme.font(.small, .medium))
-                Text(scope).font(Theme.font(.caption)).foregroundStyle(Theme.t2)
-            }
-        }
-        .foregroundStyle(Theme.t1)
-    }
-
-    private var ipDestination: some View {
-        Button {
-            editedAddress = editedAddress == nil ? currentAddress : nil
-        } label: {
-            HStack(spacing: 8) {
-                ruleLabel(
-                    mode == .protect ? "IP to block" : "IP to watch", symbol: "network",
-                    scope: "All apps in your account · All ports")
-                Spacer(minLength: 0)
-                if editedAddress != nil {
-                    Text("Cancel")
-                } else if currentAddress.isEmpty {
-                    Label("Add address", systemImage: "plus")
-                } else {
-                    Text(currentAddress).font(Theme.mono())
-                    Image(systemName: "pencil").accessibilityLabel("Edit address")
-                }
-            }
-            .multilineTextAlignment(.leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Theme.accent)
-        .help(editedAddress != nil ? "Discard IP rule changes"
-            : currentAddress.isEmpty ? "Choose one IP address" : "Edit or clear the IP address")
-    }
-
-    private var ipEditor: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            TextField("IPv4 or IPv6 address", text: Binding(
-                get: { editedAddress ?? "" }, set: { editedAddress = $0 }))
-                .textFieldStyle(.roundedBorder)
-                .font(Theme.mono())
-                .focused($addressFocused)
-                .onAppear { addressFocused = true }
-                .help("Enter one address, or leave it empty to remove the rule")
-            if !valid {
-                Text("Enter a remote IP without a port. Loopback and unspecified addresses can’t be used.")
-                    .foregroundStyle(Theme.aging)
-            } else if address.isEmpty && !currentAddress.isEmpty {
-                Text("Applying this change removes the IP rule.").foregroundStyle(Theme.aging)
+        } details: {
+            if rules.isEmpty {
+                Text("Choose Allow or Block on a connection in Network. Block takes effect only in Protect.")
             } else {
-                Text("Other sites may share this IP.")
+                Text("Exact destinations for all apps in your account. Block takes effect only in Protect.")
+                    .onDisappear { pendingRemoval = nil }
+                if !connected { Text("Reconnect the filter to change exceptions.") }
+                ForEach(rules, id: \.destination) { rule in
+                    Rectangle().fill(Theme.line).frame(height: 1)
+                    exceptionRow(rule)
+                }
             }
+        }
+        .padding(14)
+        .background(Theme.ink2, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder private func exceptionRow(_ rule: DestinationRule) -> some View {
+        HStack {
+            Text(rule.action == .allow ? "Allow" : "Block")
+                .font(Theme.font(.small, .medium))
+                .foregroundStyle(Theme.t1)
+            Text(rule.destination).font(Theme.mono()).textSelection(.enabled)
+            Spacer(minLength: 0)
+            if connected && !changed {
+                Button(pendingRemoval == rule ? "Cancel" : "Remove") {
+                    pendingRemoval = pendingRemoval == rule ? nil : rule
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.accent)
+                .help("Review removal of this exception")
+            }
+        }
+        if pendingRemoval == rule && connected && !changed {
+            Text("Use automatic checks for future connections to this destination?")
+            PrimaryButton(words: "Remove exception", symbol: "minus.circle", key: false) {
+                pendingRemoval = nil
+                remove(rule)
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+            .help("Remove this exception (⌘↩)")
         }
     }
 }

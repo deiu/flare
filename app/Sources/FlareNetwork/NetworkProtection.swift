@@ -68,8 +68,8 @@ public final class NetworkProtection: ObservableObject {
     @Published public private(set) var state: ProtectionState = .off
     /// Bounded, oldest-first snapshot of matched live network events with stable UUIDs.
     @Published public private(set) var events: [LiveNetworkEvent] = []
-    /// Canonical watched remote IP address, or empty when no IP rule is set.
-    @Published public private(set) var address: String = ""
+    /// Only the current user's saved or confirmed decisions belong in the panel.
+    @Published public private(set) var rules: [DestinationRule] = []
 
     private let backend: ProtectionBackend
     private let confirmRetryDelays: [Duration]
@@ -127,12 +127,6 @@ public final class NetworkProtection: ObservableObject {
         reconnectTask?.cancel()
     }
 
-    /// Returns true when `address` is a valid non-loopback, non-unspecified
-    /// literal IPv4 or IPv6 address suitable for the exact-IP watch/block rule.
-    public nonisolated static func validAddress(_ address: String) -> Bool {
-        RemoteAddress.canonicalWatchedAddress(address) != nil
-    }
-
     /// Inspects build availability, loads existing `NEFilterManager` preferences,
     /// and confirms live provider status if already enabled.
     ///
@@ -184,7 +178,34 @@ public final class NetworkProtection: ObservableObject {
 
     /// Enabling the filter requires a separate press after activation. Only
     /// the running provider can confirm the exact policy over authenticated XPC.
-    public func setMode(_ mode: ProtectionMode, address: String) {
+    public func setMode(_ mode: ProtectionMode) {
+        save(mode, rules: rules)
+    }
+
+    /// Only an actual provider event can create an exception. Scan output,
+    /// including a label that happens to look like an address, cannot do so.
+    public func decide(_ rule: DestinationRule) {
+        guard !rules.contains(rule), events.contains(where: {
+            DestinationRule(destination: $0.destination, action: rule.action) == rule
+        }) else { return }
+        var next = rules.filter { $0.destination != rule.destination }
+        next.append(rule)
+        updateRules(next)
+    }
+
+    /// A stale remove button must not undo a newer choice for the same destination.
+    public func remove(_ rule: DestinationRule) {
+        updateRules(rules.filter { $0 != rule })
+    }
+
+    private func updateRules(_ next: [DestinationRule]) {
+        guard !isTransitionInFlight, let policy = expectedPolicy,
+              state == .observing || state == .protecting, next != rules else { return }
+        guard next.count <= FilterPolicy.maxRules else { return }
+        save(policy.mode, rules: next)
+    }
+
+    private func save(_ mode: ProtectionMode, rules: [DestinationRule]) {
         guard !isTransitionInFlight else { return }
         installCallbacksIfNeeded()
 
@@ -193,17 +214,6 @@ public final class NetworkProtection: ObservableObject {
             expectedPolicy = nil
             activeTeamID = nil
             state = .unavailable
-            return
-        }
-
-        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        let canonicalAddress: String
-        if trimmed.isEmpty {
-            canonicalAddress = ""
-        } else if let valid = RemoteAddress.canonicalWatchedAddress(trimmed) {
-            canonicalAddress = valid
-        } else {
-            state = .failed("Enter a valid non-loopback IPv4 or IPv6 address.")
             return
         }
 
@@ -217,7 +227,6 @@ public final class NetworkProtection: ObservableObject {
             default: return
             }
         }
-        self.address = canonicalAddress
         activeTeamID = teamID
         backend.startObservingConfigurationChanges()
 
@@ -231,7 +240,7 @@ public final class NetworkProtection: ObservableObject {
             backend.disconnectXPC()
             let offPolicy = FilterPolicy(
                 mode: .off,
-                address: canonicalAddress,
+                rules: rules,
                 ownerUID: currentUID,
                 revision: makeRevision()
             )
@@ -244,7 +253,7 @@ public final class NetworkProtection: ObservableObject {
 
         let targetPolicy = FilterPolicy(
             mode: mode,
-            address: canonicalAddress,
+            rules: rules,
             ownerUID: currentUID,
             revision: makeRevision()
         )
@@ -320,9 +329,7 @@ public final class NetworkProtection: ObservableObject {
 
         guard isCurrent(opID) else { return }
 
-        if let saved = prefs.policy, saved.ownerUID == currentUID {
-            address = saved.address
-        }
+        restoreRules(from: prefs, currentUID: currentUID)
 
         guard prefs.isEnabled,
               prefs.providerBundleID == FilterConstants.filterBundleIdentifier,
@@ -358,6 +365,7 @@ public final class NetworkProtection: ObservableObject {
         }
 
         guard isCurrent(opID) else { return }
+        rules = policy.rules
         state = .off
     }
 
@@ -406,6 +414,7 @@ public final class NetworkProtection: ObservableObject {
         }
 
         guard isCurrent(opID) else { return }
+        rules = targetPolicy.rules
         if !wasLive { state = .starting }
         await confirmLiveStatus(expected: targetPolicy, teamID: teamID, opID: opID)
     }
@@ -459,6 +468,7 @@ public final class NetworkProtection: ObservableObject {
                 guard let prefs = try? await self.backend.loadPreferences() else { continue }
                 guard self.isCurrent(opID), self.expectedPolicy == expected else { return }
                 if !prefs.isEnabled {
+                    self.restoreRules(from: prefs, currentUID: expected.ownerUID)
                     self.expectedPolicy = nil
                     self.backend.disconnectXPC()
                     self.state = .off
@@ -483,9 +493,18 @@ public final class NetworkProtection: ObservableObject {
         }
     }
 
+    private func restoreRules(from prefs: SavedFilterPreferences, currentUID: UInt32) {
+        guard prefs.providerBundleID == FilterConstants.filterBundleIdentifier,
+              let policy = prefs.policy, policy.ownerUID == currentUID else {
+            rules = []
+            return
+        }
+        rules = policy.rules
+    }
+
     private func applyConfirmedAck(_ ack: ProviderStatusAck) {
         events = EventRingBuffer.merge(existing: events, incoming: ack.events)
-        address = ack.policy.address
+        rules = ack.policy.rules
         switch ack.policy.mode {
         case .off:
             state = .off
@@ -528,6 +547,7 @@ public final class NetworkProtection: ObservableObject {
             guard let self else { return }
             if let prefs = try? await self.backend.loadPreferences(), !prefs.isEnabled {
                 guard self.isCurrent(opID) else { return }
+                self.restoreRules(from: prefs, currentUID: expected.ownerUID)
                 self.expectedPolicy = nil
                 self.backend.disconnectXPC()
                 self.state = .off
@@ -553,6 +573,7 @@ public final class NetworkProtection: ObservableObject {
             }
             guard self.isCurrent(opID) else { return }
 
+            self.restoreRules(from: prefs, currentUID: currentUID)
             guard prefs.isEnabled,
                   prefs.providerBundleID == FilterConstants.filterBundleIdentifier,
                   let policy = prefs.policy,
@@ -569,7 +590,6 @@ public final class NetworkProtection: ObservableObject {
             }
 
             self.expectedPolicy = policy
-            self.address = policy.address
             self.state = .starting
             await self.confirmLiveStatus(expected: policy, teamID: teamID, opID: opID)
         }

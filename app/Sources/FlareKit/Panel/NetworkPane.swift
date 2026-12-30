@@ -3,9 +3,8 @@ import SwiftUI
 
 // The flow-first detail pane for a selected Network item: an exposure or
 // Origin -> Target flow card with verdict pill, optional matched line,
-// chronological trace/details list, fix steps, and a bottom action bar with
-// Ignore and Open in <Agent> / Copy prompt. Kept visually distinct from CVE
-// upgrade panes.
+// chronological trace/details list and fix steps. Only a live connection
+// offers a decision. The agent and Ignore actions belong to scans.
 
 /// NetworkPane draws the detail view of one selected `NetworkItem`.
 struct NetworkPane: View {
@@ -16,12 +15,17 @@ struct NetworkPane: View {
     let pickAgent: (AgentApp) -> Void
     let review: (NetworkItem) -> Void
     let showRules: () -> Void
+    let protectionState: ProtectionState
+    let rules: [DestinationRule]
+    let decide: (DestinationRule) -> Void
     private var copied = CopiedFlag(for: .seconds(2))
 
     init(
         item: NetworkItem, now: Date, networkIgnore: NetworkIgnoreController? = nil,
         agents: [AgentApp] = [], pickAgent: @escaping (AgentApp) -> Void = { _ in },
-        review: @escaping (NetworkItem) -> Void, showRules: @escaping () -> Void
+        review: @escaping (NetworkItem) -> Void, showRules: @escaping () -> Void,
+        protectionState: ProtectionState = .unavailable, rules: [DestinationRule] = [],
+        decide: @escaping (DestinationRule) -> Void = { _ in }
     ) {
         self.item = item
         self.now = now
@@ -30,6 +34,9 @@ struct NetworkPane: View {
         self.pickAgent = pickAgent
         self.review = review
         self.showRules = showRules
+        self.protectionState = protectionState
+        self.rules = rules
+        self.decide = decide
     }
 
     var body: some View {
@@ -65,7 +72,14 @@ struct NetworkPane: View {
             .id(item.id)
 
             NetworkSmallNoteSlot(networkIgnore: networkIgnore)
-            actionBar
+            if !item.occurrences.isEmpty {
+                LiveConnectionActions(
+                    item: item, state: protectionState, rules: rules, decide: decide,
+                    review: review, showRules: showRules)
+                    .id(item.id)
+            } else {
+                actionBar
+            }
         }
     }
 
@@ -223,7 +237,7 @@ struct NetworkPane: View {
                 .font(Theme.mono(.caption))
                 .fontWeight(.semibold)
                 .foregroundStyle(Theme.t1)
-                .lineLimit(2)
+                .lineLimit(item.occurrences.isEmpty ? 2 : nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             if !sub.isEmpty {
@@ -371,26 +385,13 @@ struct NetworkPane: View {
 
     private var actionBar: some View {
         HStack(spacing: 8) {
-            if !item.occurrences.isEmpty {
-                Button("Mark reviewed") { review(item) }
-                    .buttonStyle(.plain)
-                    .font(Theme.font(.small, .medium))
-                    .foregroundStyle(Theme.t2)
-                    .keyboardShortcut("i", modifiers: .command)
-                    .help("Remove these attempts without changing any rule (⌘I)")
-                Spacer(minLength: 0)
-                PrimaryButton(words: "Review rules", symbol: "shield", action: showRules)
-                    .keyboardShortcut(.return, modifiers: [])
-                    .help("Review the active network rules (↩)")
-            } else {
-                if let networkIgnore {
-                    NetworkIgnoreButton {
-                        networkIgnore.ignore(item)
-                    }
+            if let networkIgnore {
+                NetworkIgnoreButton {
+                    networkIgnore.ignore(item)
                 }
-                Spacer(minLength: 0)
-                agentActions
             }
+            Spacer(minLength: 0)
+            agentActions
         }
         .padding(.horizontal, 14)
         .frame(height: ActionBar.height)
@@ -507,6 +508,158 @@ struct NetworkPane: View {
         case "stop": Theme.attack
         case "warn": Theme.aging
         default: Theme.t4
+        }
+    }
+}
+
+/// Keep the question with the selected route, not its changing attempt count.
+/// Only an explicit confirmation changes future connections. Reviewing the
+/// attempts and looking at local evidence are independent of that choice.
+private struct LiveConnectionActions: View {
+    let item: NetworkItem
+    let state: ProtectionState
+    let rules: [DestinationRule]
+    let decide: (DestinationRule) -> Void
+    let review: (NetworkItem) -> Void
+    let showRules: () -> Void
+    @State private var draft: DestinationRule?
+    @State private var investigating = false
+    @AccessibilityFocusState private var readingDetails: Bool
+
+    var body: some View {
+        let allow = DestinationRule(destination: item.target, action: .allow)
+        let block = DestinationRule(destination: item.target, action: .block)
+        let saved = rules.first { $0.destination == allow?.destination }
+        let connected = state == .observing || state == .protecting
+        let full = saved == nil && rules.count >= FilterPolicy.maxRules
+        VStack(alignment: .leading, spacing: 10) {
+            if let draft, connected, !full, draft != saved {
+                confirmation(draft, replacing: saved)
+            } else {
+                if investigating { investigation(isAddress: allow?.isAddress == true) }
+                if !connected {
+                    Text(state.explanation)
+                        .foregroundStyle(state.needsAttention ? Theme.aging : Theme.t2)
+                } else if full {
+                    Text("Remove an exception before adding another.")
+                } else if allow == nil {
+                    Text("Flare can’t save an exception for this destination.")
+                }
+                HStack(spacing: 8) {
+                    if let saved {
+                        Text(saved.action == .allow ? "Saved: Allow" : "Saved: Block (Protect only)")
+                            .font(Theme.font(.caption, .medium))
+                    }
+                    if connected, !full, let allow, let block {
+                        if saved != allow {
+                            Button("Allow") { draft = allow }
+                                .keyboardShortcut("a", modifiers: [.command, .shift])
+                                .help("Review an exception to allow this destination (⇧⌘A)")
+                        }
+                        if saved != block {
+                            Button("Block") { draft = block }
+                                .keyboardShortcut("b", modifiers: [.command, .shift])
+                                .help("Review a block for Protect mode (⇧⌘B)")
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Button(connected ? "Manage exceptions" : "Network settings", action: showRules)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Theme.accent)
+                        .help("Open real-time network settings (⇧⌘N)")
+                }
+                .buttonStyle(PanelSmallButtonStyle())
+                Rectangle().fill(Theme.line).frame(height: 1)
+                HStack {
+                    Button("Mark reviewed") { review(item) }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut("i", modifiers: .command)
+                        .help("Remove these attempts without changing any rule (⌘I)")
+                    Spacer()
+                    PrimaryButton(
+                        words: investigating ? "Hide details" : "Investigate", symbol: "magnifyingglass"
+                    ) { investigating.toggle() }
+                    .keyboardShortcut(.return, modifiers: [])
+                    .accessibilityValue(investigating ? "Expanded" : "Collapsed")
+                    .help(investigating ? "Hide local details (↩)" : "Check local evidence without sharing it (↩)")
+                }
+            }
+        }
+        .font(Theme.font(.small))
+        .foregroundStyle(Theme.t2)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Theme.actionBarFill)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+        .onChange(of: state) { draft = nil }
+        .onChange(of: rules) { draft = nil }
+        .onPanelLeave { draft = nil }
+    }
+
+    private func investigation(isAddress: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let time = item.seenAt {
+                Text("Last attempt: \(time.formatted(date: .abbreviated, time: .standard))")
+                    .font(Theme.font(.small, .semibold))
+                    .foregroundStyle(Theme.t1)
+                    .monospacedDigit()
+                    .textSelection(.enabled)
+            }
+            Text("\(item.origin) · \(item.targetSub) · \(item.flowLabel)")
+                .font(Theme.mono(.caption))
+                .lineLimit(2)
+                .textSelection(.enabled)
+            Text(isAddress
+                ? "Compare this time with your app logs. Check which service you expected to reach. Several sites can share an IP."
+                : "Compare this time with your terminal history and build logs. Look for this hostname in scripts and dependency install hooks before you run them again.")
+            Text("Flare can’t see message contents. This attempt doesn’t prove a data leak.")
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityFocused($readingDetails)
+        .onAppear { readingDetails = true }
+    }
+
+    @ViewBuilder private func confirmation(_ rule: DestinationRule, replacing saved: DestinationRule?) -> some View {
+        let allowing = rule.action == .allow
+        let title = allowing ? "Allow" : "Block"
+        let action = !allowing && state == .observing ? "Save block for Protect" : "Confirm \(title)"
+        VStack(alignment: .leading, spacing: 7) {
+            Text(saved == nil ? "\(title) new connections to:" : "Replace \(allowing ? "Block" : "Allow") with \(title) for:")
+                .font(Theme.font(.body, .semibold))
+                .foregroundStyle(Theme.t1)
+            Text(rule.destination)
+                .font(Theme.mono(.small))
+                .foregroundStyle(Theme.t1)
+                .textSelection(.enabled)
+            Text("Future connections from any app in your account, on any port.")
+            Text(rule.isAddress
+                ? "This affects every site sharing the IP."
+                : "Only this exact hostname, when visible. Subdomains aren’t included.")
+            if allowing {
+                Text("Skips automatic alerts and blocks. An explicit block still wins.")
+            } else if state == .observing {
+                Text("Observe stays on. Blocking starts only in Protect.")
+            } else {
+                Text("Blocking may interrupt apps or builds.")
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityFocused($readingDetails)
+        .onAppear { readingDetails = true }
+        HStack {
+            Button("Cancel") { draft = nil }
+                .buttonStyle(.plain)
+                .keyboardShortcut(".", modifiers: .command)
+                .help("Discard this change (⌘.)")
+            Spacer()
+            PrimaryButton(words: action, symbol: "shield", key: false) {
+                guard draft == rule else { return }
+                draft = nil
+                decide(rule)
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+            .help("\(action) for \(rule.destination) (⌘↩)")
         }
     }
 }
