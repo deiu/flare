@@ -10,6 +10,15 @@ public enum ProtectionMode: String, Codable, Sendable, CaseIterable {
     case protect
 }
 
+/// macOS handles these permissions separately. Approving one does not
+/// grant the other, and a managed Mac may already have either permission.
+public enum NetworkPermission: Equatable, Sendable {
+    /// The system extension must load before Flare can request filtering.
+    case networkExtension
+    /// The content filter needs a separate configuration in macOS.
+    case contentFilter
+}
+
 /// Live lifecycle state of the real-time network protection provider.
 ///
 /// States reflect confirmed provider health rather than saved preferences, so
@@ -20,10 +29,18 @@ public enum ProtectionState: Equatable, Sendable {
     case unavailable
     /// The filter is available and currently turned off.
     case off
-    /// Activating the extension, saving preferences, or awaiting provider confirmation.
+    /// Flare is applying settings or waiting for the provider to confirm them.
     case starting
+    /// Activation may finish without requiring a visit to System Settings.
+    case activating
     /// Waiting for the person to approve the system extension in System Settings.
     case approval
+    /// Activation alone must not prompt for the content filter.
+    case extensionEnabled
+    /// The extension is enabled. macOS may ask before saving the content filter.
+    case filterApproval
+    /// A failed setup needs a retry, not a second request while one is pending.
+    case setupFailed(NetworkPermission, String)
     /// Confirmed live by the provider in observe mode.
     case observing
     /// Confirmed live by the provider in protect mode.

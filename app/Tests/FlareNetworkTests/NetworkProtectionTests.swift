@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 
@@ -275,19 +276,34 @@ private func waitUntil(
         sleep: { _ in },
         makeRevision: { "rev-fixed" }
     )
+    var steps: [ProtectionState] = []
+    let observation = controller.$state.sink { steps.append($0) }
+    defer { observation.cancel() }
 
     controller.setMode(.protect, address: "203.0.113.10")
+    controller.setMode(.observe, address: "203.0.113.10")
     #expect(controller.state == .off)
     #expect(backend.snapshotCounts().activation == 0)
-    controller.setMode(.observe, address: "203.0.113.10")
+    controller.requestExtension()
     await waitUntil { controller.state == .approval }
+    #expect(controller.state == .approval)
+    #expect(backend.snapshotCounts().saves.isEmpty)
+    controller.setMode(.observe, address: "")
     #expect(controller.state == .approval)
 
     await approvalGate.open()
+    await waitUntil { controller.state == .extensionEnabled }
+    #expect(controller.state == .extensionEnabled)
+    #expect(backend.snapshotCounts().saves.isEmpty)
+    controller.requestExtension()
+    controller.setMode(.protect, address: "")
+    #expect(controller.state == .extensionEnabled)
+    controller.setMode(.observe, address: "203.0.113.10")
     await waitUntil { controller.state == .observing }
 
     #expect(controller.state == .observing)
     #expect(controller.address == "203.0.113.10")
+    #expect(steps == [.off, .activating, .approval, .extensionEnabled, .filterApproval, .starting, .observing])
 
     let counts = backend.snapshotCounts()
     #expect(counts.activation == 1)
@@ -302,6 +318,7 @@ private func waitUntil(
     await waitUntil { controller.state == .protecting }
 
     #expect(controller.state == .protecting)
+    #expect(steps.suffix(2) == [.starting, .protecting])
     #expect(controller.address == "")
     #expect(backend.snapshotCounts().activation == 1)
 
@@ -337,15 +354,37 @@ private func waitUntil(
     backend.activationBehavior = { _ in
         throw ProtectionBackendError(message: "denied")
     }
-    controller.setMode(.observe, address: "")
+    controller.requestExtension()
     await waitUntil {
-        if case .failed = controller.state { return true }
+        if case .setupFailed = controller.state { return true }
         return false
     }
-    guard case .failed = controller.state else {
+    guard case .setupFailed(.networkExtension, _) = controller.state else {
         Issue.record("Expected failed state when activation is denied, got \(controller.state)")
         return
     }
+    #expect(backend.snapshotCounts().saves.isEmpty)
+
+    // The second attempt skips the system prompt but can still fail when
+    // saving the filter. The guide must not send the user back to step one.
+    backend.activationBehavior = nil
+    backend.saveError = ProtectionBackendError(message: "denied")
+    controller.requestExtension()
+    await waitUntil { controller.state == .extensionEnabled }
+    controller.setMode(.observe, address: "")
+    await waitUntil {
+        if case .setupFailed = controller.state { return true }
+        return false
+    }
+    guard case .setupFailed(.contentFilter, _) = controller.state else {
+        Issue.record("Expected a separate filter setup failure, got \(controller.state)")
+        return
+    }
+    backend.saveError = nil
+    controller.setMode(.observe, address: "")
+    await waitUntil { controller.state == .observing }
+    #expect(controller.state == .observing)
+    #expect(backend.snapshotCounts().activation == 2)
 }
 
 @MainActor
@@ -385,6 +424,8 @@ private func waitUntil(
         makeRevision: { "rev-live" }
     )
 
+    controller.requestExtension()
+    await waitUntil { controller.state == .extensionEnabled }
     controller.setMode(.observe, address: "")
     await waitUntil { controller.state == .observing }
     controller.setMode(.protect, address: "")
@@ -421,6 +462,8 @@ private func waitUntil(
         sleep: { _ in }
     )
 
+    controller.requestExtension()
+    await waitUntil { controller.state == .extensionEnabled }
     controller.setMode(.observe, address: "")
     await waitUntil { controller.state == .observing }
 

@@ -586,7 +586,7 @@ struct NetworkEmptyPane: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 280)
             if state != .unavailable {
-                Button(state == .off ? "Set up real-time monitoring" : "Review network settings", action: showRules)
+                Button(state.setup != nil ? "View setup steps" : "Review network settings", action: showRules)
                     .buttonStyle(.plain)
                     .font(Theme.font(.small, .medium))
                     .foregroundStyle(Theme.accent)

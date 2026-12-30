@@ -17,7 +17,29 @@ enum NetworkCopy {
     static let copyPrompt = "Copy prompt"
 }
 
+/// A system approval can take the panel out of focus. Derive the guide
+/// from the controller, so reopening it resumes the right step.
+struct NetworkSetup: Equatable {
+    enum Action { case start, openSettings, wait, retry }
+    let step: NetworkPermission
+    let action: Action
+
+    var canStart: Bool { action == .start || action == .retry }
+}
+
 extension ProtectionState {
+    var setup: NetworkSetup? {
+        switch self {
+        case .off: NetworkSetup(step: .networkExtension, action: .start)
+        case .activating: NetworkSetup(step: .networkExtension, action: .wait)
+        case .approval: NetworkSetup(step: .networkExtension, action: .openSettings)
+        case .extensionEnabled: NetworkSetup(step: .contentFilter, action: .start)
+        case .filterApproval: NetworkSetup(step: .contentFilter, action: .wait)
+        case .setupFailed(let step, _): NetworkSetup(step: step, action: .retry)
+        case .unavailable, .starting, .observing, .protecting, .interrupted, .failed: nil
+        }
+    }
+
     /// Neither a preference nor a pending system approval proves that a
     /// provider has started. Only the two confirmed states claim coverage.
     var statusLabel: String {
@@ -25,11 +47,14 @@ extension ProtectionState {
         case .unavailable: "Unavailable"
         case .off: "Off"
         case .starting: "Connecting…"
-        case .approval: "Needs approval"
+        case .activating: "Setting up…"
+        case .approval: "Enable extension"
+        case .extensionEnabled: "Allow filter"
+        case .filterApproval: "Waiting for macOS"
         case .observing: "Observing"
         case .protecting: "Protecting"
         case .interrupted: "Interrupted"
-        case .failed: "Needs attention"
+        case .setupFailed, .failed: "Needs attention"
         }
     }
 
@@ -38,17 +63,20 @@ extension ProtectionState {
         case .unavailable: "This build has no network filter. Flare can still check for risks during scans."
         case .off: "Live connections aren’t monitored. Scans still check your Mac, containers and code."
         case .starting: "Waiting for the network filter to confirm the current rules."
-        case .approval: "Approve Flare in System Settings under General › Login Items & Extensions › Network Extensions."
+        case .activating: "Flare is asking macOS to enable its network extension."
+        case .approval: "macOS needs you to switch on Flare Network. The first prompt alone won’t enable it."
+        case .extensionEnabled: "Allow the content filter to start observing connections. Flare won’t block them."
+        case .filterApproval: "If macOS asks to filter network content, click Allow. Flare will check that the filter connects."
         case .observing: "Flare flags matching connections as they happen. It doesn’t block them."
         case .protecting: "Flare blocks new connections that match the rules, even when you quit Flare."
         case .interrupted: "Flare lost contact with the filter. It can’t confirm which rules are active."
-        case .failed(let reason): reason
+        case .failed(let reason), .setupFailed(_, let reason): reason
         }
     }
 
     var needsAttention: Bool {
         switch self {
-        case .interrupted, .failed, .approval: true
+        case .interrupted, .failed, .setupFailed, .approval, .extensionEnabled, .filterApproval: true
         default: false
         }
     }

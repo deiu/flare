@@ -133,4 +133,15 @@ private func makeNetworkPanel(
     try await renderPanel(view, name: "network-empty")
     presenter.protectionState = .interrupted
     try await renderPanel(view, name: "network-interrupted")
+    model.openNetworkSettings()
+    presenter.protectionState = .off
+    try await renderPanel(view, name: "network-setup")
+    presenter.protectionState = .approval
+    try await renderPanel(view, name: "network-approval", size: CGSize(width: 692, height: 580))
+    presenter.protectionState = .extensionEnabled
+    try await renderPanel(view, name: "network-enable-filter")
+    presenter.protectionState = .filterApproval
+    try await renderPanel(view, name: "network-filter")
+    presenter.protectionState = .setupFailed(.contentFilter, "The request was cancelled.")
+    try await renderPanel(view, name: "network-retry")
 }
