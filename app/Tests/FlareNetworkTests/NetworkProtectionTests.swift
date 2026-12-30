@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import os
 import Testing
 
 @testable import FlareNetwork
@@ -560,4 +561,69 @@ private func waitUntil(
     await waitUntil { controller.state == .off }
 
     #expect(controller.state == .off)
+}
+
+@MainActor
+@Test func startAutomaticallyReplacesStaleRunningSystemExtensionWhenBundledVersionIsNewer() async {
+    let backend = FakeProtectionBackend()
+    let saved = FilterPolicy(mode: .protect, ownerUID: 501, revision: "rev-existing")
+    backend.currentAvailability = .available(teamID: "9NH9RD9DM5", currentUID: 501, bundledExtensionVersion: "1214")
+    backend.savedPreferences = SavedFilterPreferences(
+        isEnabled: true,
+        providerBundleID: FilterConstants.filterBundleIdentifier,
+        policy: saved
+    )
+
+    // Before replacement, XPC connects to an older extension (which may omit
+    // buildVersion, like pre-upgrade builds, or report an older number).
+    // After activateExtension replaces it, XPC connects to 1214.
+    let upgraded = OSAllocatedUnfairLock(initialState: false)
+    backend.activationBehavior = { _ in
+        upgraded.withLock { $0 = true }
+        return .completed
+    }
+    backend.connectBehavior = { _ in
+        let isNew = upgraded.withLock { $0 }
+        return ProviderStatusAck(
+            running: true,
+            policy: saved,
+            events: [],
+            buildVersion: isNew ? "1214" : nil
+        )
+    }
+
+    let controller = NetworkProtection(
+        backend: backend,
+        confirmRetryDelays: [],
+        reconnectDelays: [],
+        sleep: { _ in }
+    )
+    controller.start()
+    await waitUntil { controller.state == .protecting && upgraded.withLock { $0 } }
+
+    #expect(backend.activationCalls == 1)
+    #expect(controller.state == .protecting)
+
+    // When the provider does not answer at all, start() must stay interrupted
+    // and never call activateExtension even if a bundled version is known.
+    let quietBackend = FakeProtectionBackend()
+    quietBackend.currentAvailability = .available(teamID: "9NH9RD9DM5", currentUID: 501, bundledExtensionVersion: "1214")
+    quietBackend.savedPreferences = SavedFilterPreferences(
+        isEnabled: true,
+        providerBundleID: FilterConstants.filterBundleIdentifier,
+        policy: saved
+    )
+    quietBackend.connectBehavior = { _ in
+        throw ProtectionBackendError(message: "provider not responding")
+    }
+    let interrupted = NetworkProtection(
+        backend: quietBackend,
+        confirmRetryDelays: [],
+        reconnectDelays: [],
+        sleep: { _ in }
+    )
+    interrupted.start()
+    await waitUntil { interrupted.state == .interrupted }
+
+    #expect(quietBackend.activationCalls == 0)
 }

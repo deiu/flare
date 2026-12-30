@@ -8,8 +8,11 @@ package final class ProviderSession {
     private var pending: Set<UUID> = []
     private var detector = DestinationDetector()
     private var engine: FilterEngine?
+    private let buildVersion: String?
 
-    package init() {}
+    package init(buildVersion: String? = nil) {
+        self.buildVersion = buildVersion
+    }
 
     /// A saved configuration alone cannot prove macOS accepted the filter.
     package var ready = false
@@ -31,7 +34,12 @@ package final class ProviderSession {
 
     package func status(for uid: UInt32) -> ProviderStatusAck? {
         guard let policy = activePolicy, policy.ownerUID == uid else { return nil }
-        return ProviderStatusAck(running: true, policy: policy, events: events.snapshot())
+        return ProviderStatusAck(
+            running: true,
+            policy: policy,
+            events: events.snapshot(),
+            buildVersion: buildVersion
+        )
     }
 
     /// Only the first pending event schedules delivery. A burst cannot
