@@ -73,6 +73,16 @@ esac
 
 team="${FLARE_TEAM_ID:-9NH9RD9DM5}"
 profile="${FLARE_NOTARY_PROFILE:-flare-notary}"
+network=0
+# Missing both profiles selects the scan-only build. Never silently downgrade
+# an intended filter build, or sign a restricted app without both profiles.
+if [ -n "${FLARE_APP_PROFILE+x}${FLARE_FILTER_PROFILE+x}" ]; then
+	if [ ! -f "${FLARE_APP_PROFILE:-}" ] || [ ! -f "${FLARE_FILTER_PROFILE:-}" ]; then
+		echo "error: set FLARE_APP_PROFILE and FLARE_FILTER_PROFILE to matching provisioning profiles" >&2
+		exit 1
+	fi
+	network=1
+fi
 # Check the team before any build or upload, so a wrong team costs nothing.
 if [ "$notarize" = 1 ] && [ "$team" = "X836BQV3KR" ]; then
 	echo "error: team X836BQV3KR is a company identity; Flare never uses it" >&2
@@ -178,10 +188,9 @@ echo "feed: $feed_line"
 # Find the identity first, so a missing one stops before the slow builds.
 # Every build signs with the hardened runtime, so no program can load its
 # own code into Flare or the engine with DYLD_INSERT_LIBRARIES. The engine
-# trusts its parent only by the parent's signature (ruling R236). Neither
-# program needs an entitlement: no JIT, no plug-ins, no Apple Events. The one
-# exception is an ad hoc build, which gives the app one entitlement so that
-# it can load Sparkle (R741, at the signing below).
+# trusts its parent only by the parent's signature (ruling R236). Only a
+# provisioned build gets the Network capabilities. An ad hoc build needs
+# one entitlement to load Sparkle (R741, at the signing below).
 codesign_flags=(--options runtime)
 if [ "$notarize" = 1 ]; then
 	# Match the team inside the name, so another team's identity is never used.
@@ -303,7 +312,13 @@ codesign --force "${codesign_flags[@]+"${codesign_flags[@]}"}" --sign "$identity
 # alone (R741); the engine and the Sparkle parts load no other code.
 app_flags=("${codesign_flags[@]+"${codesign_flags[@]}"}")
 validation_line=""
-if [ "$identity" = "-" ]; then
+if [ "$network" = 1 ]; then
+	python3 -I scripts/network-bundle.py "$app" "$bin_dir" "$team" "$identity" "$notarize"
+	filter="$app/Contents/Library/SystemExtensions/dev.deiu.flare.filter.systemextension"
+	codesign --force "${codesign_flags[@]}" --entitlements "$repo/build/FlareFilter.entitlements" --sign "$identity" "$filter"
+	codesign --verify --strict "$filter"
+	app_flags+=(--entitlements "$repo/build/Flare.entitlements")
+elif [ "$identity" = "-" ]; then
 	cat >"$entitlements" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -408,6 +423,11 @@ echo "commit: $commit"
 echo "identity: $label"
 echo "feed: $feed_line"
 echo "updates: $updates"
+if [ "$network" = 1 ]; then
+	echo "network: filter bundled (opt-in)"
+else
+	echo "network: scan only (no profiles)"
+fi
 echo "empty state preview: $preview_line"
 if [ -n "$validation_line" ]; then
 	echo "$validation_line"

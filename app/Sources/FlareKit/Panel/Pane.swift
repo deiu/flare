@@ -111,12 +111,18 @@ struct Pane: View {
                 AdvisoryPane(advisory: advisory)
                 note
             case .networkItem(let item):
-                NetworkPane(item: item, now: now, networkIgnore: networkIgnore, agents: agents, pickAgent: pickAgent)
+                NetworkPane(
+                    item: item, now: now, networkIgnore: networkIgnore, agents: agents, pickAgent: pickAgent,
+                    review: presenter.reviewConnections, showRules: model.openNetworkSettings)
                 note
             case .networkEmpty:
-                NetworkEmptyPane()
+                NetworkEmptyPane(state: presenter.protectionState, showRules: model.openNetworkSettings)
                 NetworkSmallNoteSlot(networkIgnore: networkIgnore)
                 note
+            case .networkSettings:
+                NetworkSettingsPane(
+                    state: presenter.protectionState, currentAddress: presenter.protection.address,
+                    apply: presenter.protection.setMode, close: model.closeSettings)
             case .gone(let id):
                 gonePane(id)
             case .noDockerEntryLeft:
@@ -309,10 +315,18 @@ struct Pane: View {
     /// the selected tab (`SettingsPane`), then the note of an Ignore and the
     /// bar of `settingsBar`, with "Done", as the status view has them.
     @ViewBuilder private var settingsPane: some View {
-        SettingsPane(model: model, parts: settings)
+        SettingsPane(model: model, parts: settings, networkSettings: networkSettingsAction)
         note
         ActionBar(actions: bar(.settings), press: press, keys: keys, row: nil, submit: submit, answered: answered)
             .id("settings")
+    }
+
+    private var networkSettingsAction: (() -> Void)? {
+        guard notice == nil else { return nil }
+        return {
+            checks?.dismissHeld()
+            model.openNetworkSettings()
+        }
     }
 
     // MARK: A gone result

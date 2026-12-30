@@ -1,0 +1,217 @@
+import Foundation
+
+/// Operating mode for real-time outbound connection filtering.
+public enum ProtectionMode: String, Codable, Sendable, CaseIterable {
+    /// Real-time filtering is disabled; periodic scans continue unaffected.
+    case off
+    /// Evaluate matching outbound flows, allow them, and report them to the app.
+    case observe
+    /// Synchronously drop matching outbound flows inside the provider and report them.
+    case protect
+}
+
+/// Live lifecycle state of the real-time network protection provider.
+///
+/// States reflect confirmed provider health rather than saved preferences, so
+/// the UI never claims live protection while the system extension is stopped,
+/// waiting for approval, or unreachable.
+public enum ProtectionState: Equatable, Sendable {
+    /// The app build has no bundled signed filter extension or team identifier.
+    case unavailable
+    /// The filter is available and currently turned off.
+    case off
+    /// Activating the extension, saving preferences, or awaiting provider confirmation.
+    case starting
+    /// Waiting for the person to approve the system extension in System Settings.
+    case approval
+    /// Confirmed live by the provider in observe mode.
+    case observing
+    /// Confirmed live by the provider in protect mode.
+    case protecting
+    /// Expected to be active, but the provider connection was lost or did not confirm yet.
+    case interrupted
+    /// Activation, configuration, or provider verification failed with a user-facing reason.
+    case failed(String)
+}
+
+/// One matched outbound connection reported by the real-time filter provider.
+///
+/// Only matched metadata leaves the provider. It never sends handshake
+/// bytes, application messages, URLs, arguments or credentials to the app.
+public struct LiveNetworkEvent: Identifiable, Codable, Equatable, Sendable {
+    /// Stable identifier assigned once by the provider so reconnect replay deduplicates cleanly.
+    public let id: UUID
+    /// Timestamp when the provider evaluated the flow.
+    public let time: Date
+    /// A process label keeps the path to the executable private.
+    public let process: String
+    /// Matched remote hostname or canonical remote IP address.
+    public let destination: String
+    /// Remote TCP or UDP port number (0 when unknown).
+    public let port: UInt16
+    /// Lowercase transport name (`"tcp"` or `"udp"`).
+    public let transport: String
+    /// Short plain-English explanation of which rule matched.
+    public let reason: String
+    /// True when the provider dropped the flow in Protect mode.
+    public let blocked: Bool
+
+    /// Creates a live network event with fields in canonical wire and test order.
+    public init(
+        id: UUID = UUID(),
+        time: Date,
+        process: String,
+        destination: String,
+        port: UInt16,
+        transport: String,
+        reason: String,
+        blocked: Bool
+    ) {
+        self.id = id
+        self.time = time
+        self.process = process
+        self.destination = destination
+        self.port = port
+        self.transport = transport
+        self.reason = reason
+        self.blocked = blocked
+    }
+}
+
+/// Shared bundle, mach service, and Info.plist constants used by the host app
+/// and the `FlareFilter` system extension.
+public enum FilterConstants {
+    /// Bundle identifier of the host menu bar app.
+    public static let hostBundleIdentifier = "dev.deiu.flare"
+    /// Bundle identifier of the embedded `NEFilterDataProvider` system extension.
+    public static let filterBundleIdentifier = "dev.deiu.flare.filter"
+    /// Info.plist string key carrying the signing Apple Team ID in both bundles.
+    public static let teamIDInfoKey = "FlareTeamID"
+    /// Relative path of the embedded system extension inside the host app bundle.
+    public static let embeddedExtensionRelativePath =
+        "Contents/Library/SystemExtensions/dev.deiu.flare.filter.systemextension"
+    /// Maximum number of recent matched events retained for reconnect replay.
+    public static let maxBufferedEvents = 200
+
+    /// Validates an Apple Team ID before interpolating it into a mach service
+    /// name or code signing requirement string.
+    public static func isValidTeamID(_ teamID: String) -> Bool {
+        guard teamID.count == 10 else { return false }
+        return teamID.unicodeScalars.allSatisfy { scalar in
+            (scalar.value >= 0x30 && scalar.value <= 0x39) ||
+            (scalar.value >= 0x41 && scalar.value <= 0x5A)
+        }
+    }
+
+    /// Returns the `NEMachServiceName` shared via the app group prefix.
+    public static func machServiceName(teamID: String) -> String {
+        "\(teamID).\(filterBundleIdentifier)"
+    }
+
+    /// Code signing requirement enforced by the provider listener when accepting
+    /// XPC connections from the host app.
+    public static func hostCodeSigningRequirement(teamID: String) -> String {
+        "anchor apple generic and identifier \"\(hostBundleIdentifier)\" and certificate leaf[subject.OU] = \"\(teamID)\""
+    }
+
+    /// Code signing requirement enforced by the host app when connecting to the
+    /// filter provider mach service.
+    public static func filterCodeSigningRequirement(teamID: String) -> String {
+        "anchor apple generic and identifier \"\(filterBundleIdentifier)\" and certificate leaf[subject.OU] = \"\(teamID)\""
+    }
+}
+
+/// Persistent real-time filter policy stored in `NEFilterProviderConfiguration.vendorConfiguration`
+/// and confirmed back by the running provider over XPC.
+public struct FilterPolicy: Codable, Equatable, Sendable {
+    /// Schema version written into `vendorConfiguration` for forward-safe decoding.
+    public static let schemaVersion = 1
+
+    /// Current protection mode.
+    public let mode: ProtectionMode
+    /// Canonical watched remote IP address, or empty when no IP rule is configured.
+    public let address: String
+    /// Effective POSIX user ID of the macOS user who enabled protection.
+    public let ownerUID: UInt32
+    /// Unique identifier for this saved policy revision so the host confirms the exact update.
+    public let revision: String
+
+    /// Creates a policy snapshot bound to a single enabling macOS user.
+    public init(mode: ProtectionMode, address: String, ownerUID: UInt32, revision: String) {
+        self.mode = mode
+        self.address = address
+        self.ownerUID = ownerUID
+        self.revision = revision
+    }
+
+    /// Encodes the policy using property-list-safe primitives for `vendorConfiguration`.
+    public func toVendorConfiguration() -> [String: Any] {
+        [
+            "version": Self.schemaVersion,
+            "mode": mode.rawValue,
+            "address": address,
+            "ownerUID": NSNumber(value: ownerUID),
+            "revision": revision,
+        ]
+    }
+
+    /// Decodes a policy from `vendorConfiguration`, returning `nil` when required
+    /// fields are missing, malformed, or belong to an unsupported schema version.
+    public static func fromVendorConfiguration(_ dict: [String: Any]?) -> FilterPolicy? {
+        guard let dict else { return nil }
+        guard let version = (dict["version"] as? NSNumber)?.intValue, version == schemaVersion else {
+            return nil
+        }
+        guard let modeRaw = dict["mode"] as? String,
+              let mode = ProtectionMode(rawValue: modeRaw) else {
+            return nil
+        }
+        guard let uidNumber = dict["ownerUID"] as? NSNumber else {
+            return nil
+        }
+        let uidInt64 = uidNumber.int64Value
+        guard uidInt64 >= 0, uidInt64 <= Int64(UInt32.max) else {
+            return nil
+        }
+        guard let revision = dict["revision"] as? String, !revision.isEmpty else {
+            return nil
+        }
+
+        // An invalid saved address is dropped rather than disabling the whole
+        // policy or matching unintended traffic.
+        let rawAddress = (dict["address"] as? String) ?? ""
+        let normalizedAddress: String
+        if rawAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            normalizedAddress = ""
+        } else if let canonical = RemoteAddress.canonicalWatchedAddress(rawAddress) {
+            normalizedAddress = canonical
+        } else {
+            normalizedAddress = ""
+        }
+
+        return FilterPolicy(
+            mode: mode,
+            address: normalizedAddress,
+            ownerUID: UInt32(uidInt64),
+            revision: revision
+        )
+    }
+}
+
+/// Live confirmation sent from the provider over XPC so the host verifies the
+/// active policy and receives bounded event replay in one round-trip.
+public struct ProviderStatusAck: Codable, Equatable, Sendable {
+    /// True while the provider has completed `startFilter` and has not stopped.
+    public let running: Bool
+    /// Exact policy currently enforced by the provider.
+    public let policy: FilterPolicy
+    /// Oldest-first snapshot of recent matched events kept for reconnect replay.
+    public let events: [LiveNetworkEvent]
+
+    /// Creates a provider status acknowledgment payload.
+    public init(running: Bool, policy: FilterPolicy, events: [LiveNetworkEvent]) {
+        self.running = running
+        self.policy = policy
+        self.events = events
+    }
+}

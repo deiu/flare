@@ -1,6 +1,6 @@
-# internal/network: outgoing network and leak-surface findings
+# internal/network: scan findings for Network
 
-Builds the `network` items of `finding.Output` (`item.go`) for the Network view of the app. Everything runs automatically during normal scans with no extra privileges and sends no request off the Mac.
+Builds the `network` items of `finding.Output` (`item.go`) for the Network view of the app. Everything here runs during normal scans with no extra privileges and sends no request off the Mac. The independent live filter is in `app/Sources/FlareFilter/` (`docs/NETWORK.md`).
 
 - `KindEvent` is a runtime event. `KindExposure` is an automatic leak-surface check from a scan.
 - `MacPortExposure` (`ports.go`) reuses the `lsof` listener snapshot already fetched by `internal/inventory/ports` and flags sensitive local services (databases, caches, brokers, Ollama, debuggers, orchestration APIs) listening on non-loopback interfaces, skipping ordinary web dev ports, macOS system daemons, Docker VM proxies, and ports already attributed to running Docker containers.

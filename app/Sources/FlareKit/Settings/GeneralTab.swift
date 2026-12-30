@@ -21,6 +21,8 @@ struct GeneralTab: View {
     /// Called with the new choice when the person picks another appearance;
     /// the tab has saved it already.
     let appearanceChanged: (AppearanceChoice) -> Void
+    /// The live filter is independent of the scan-on-change switch.
+    let networkSettings: (() -> Void)?
 
     /// The time that the picker shows. It is read from the store once, when
     /// the tab is made; only this tab writes the time.
@@ -36,7 +38,8 @@ struct GeneralTab: View {
         store: any ChoiceStore, teller: Teller?, login: LoginModel,
         notificationsButton: @escaping (NotificationsOff) -> Void, timeChanged: @escaping () -> Void,
         scanOnChange: @escaping (Bool) -> Void = { _ in },
-        appearanceChanged: @escaping (AppearanceChoice) -> Void = { _ in }
+        appearanceChanged: @escaping (AppearanceChoice) -> Void = { _ in },
+        networkSettings: (() -> Void)? = nil
     ) {
         self.store = store
         self.teller = teller
@@ -45,6 +48,7 @@ struct GeneralTab: View {
         self.timeChanged = timeChanged
         self.scanOnChange = scanOnChange
         self.appearanceChanged = appearanceChanged
+        self.networkSettings = networkSettings
         _time = State(initialValue: SummaryTime.load(from: store))
     }
 
@@ -67,6 +71,14 @@ struct GeneralTab: View {
                 LoginRows(login: login)
             } header: {
                 FormHeader("Scanning")
+            }
+            if let networkSettings {
+                SettingsGroup {
+                    LabeledContent("Real-time network protection") {
+                        Button("Manage…", action: networkSettings)
+                            .help("Manage outgoing connections in Network")
+                    }
+                }
             }
             // Appearance came after the mockup of the form (R706), so its
             // place is the builder's: a group of its own at the end, where

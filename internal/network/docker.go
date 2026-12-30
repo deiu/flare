@@ -317,12 +317,12 @@ func exposureSummary(name string, hasMount, privileged, hasPort bool) string {
 	}
 	if !hasMount && !privileged && hasPort {
 		return fmt.Sprintf(
-			"No outbound leak has been observed. Running container %s publishes a sensitive service port on all network interfaces, so other devices on the same Wi-Fi or LAN can reach it.",
+			"Running container %s publishes a sensitive service port on all network interfaces, so other devices on the same Wi-Fi or LAN can reach it.",
 			name,
 		)
 	}
 	return fmt.Sprintf(
-		"No outbound leak has been observed. Running container %s can %s if compromised.",
+		"Running container %s can %s if compromised.",
 		name, joinWords(parts),
 	)
 }

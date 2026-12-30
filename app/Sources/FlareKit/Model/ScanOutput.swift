@@ -152,6 +152,9 @@ public struct ScanOutput: Decodable, Sendable {
 /// without blending into CVE updates.
 public struct NetworkItem: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
+    /// Only live rows carry the individual attempts the person can mark reviewed.
+    /// They never go into the scan database.
+    let occurrences: [UUID]
     /// `"event"` for runtime monitored runs, `"exposure"` for passive checks.
     public let kind: String
     /// Scan area (`"docker"`, `"code"`, `"mac"`).
@@ -192,6 +195,7 @@ public struct NetworkItem: Decodable, Identifiable, Equatable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        occurrences = []
         id = try c.decode(String.self, forKey: .id)
         kind = try c.decode(String.self, forKey: .kind)
         area = try c.decode(String.self, forKey: .area)

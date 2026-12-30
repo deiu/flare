@@ -107,18 +107,8 @@ struct NetworkList: View {
     var body: some View {
         VStack(spacing: 0) {
             if sections.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(NetworkCopy.emptyTitle)
-                        .font(Theme.font(.body, .medium))
-                        .foregroundStyle(Theme.t1)
-                    Text("Nothing flagged. Clean network traffic stays quiet.")
-                        .font(Theme.font(.caption))
-                        .foregroundStyle(Theme.t2)
-                        .lineBox(.caption)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                // The pane explains what was checked and whether live filtering is on.
+                Spacer(minLength: 0)
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -262,19 +252,28 @@ private struct NetworkRow: View {
     var body: some View {
         let tone = networkTone(of: item)
         let timeLabel = networkRowTime(for: item, now: now)
+        let live = !item.occurrences.isEmpty
+        let title = live ? item.origin : item.target
+        let subtitle = live ? item.target : item.origin
         Button(action: choose) {
             HStack(alignment: .top, spacing: 9) {
                 verdictBadge(tone: tone, item: item)
                     .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(item.target)
+                        Text(title)
                             .font(Theme.mono(.caption))
                             .fontWeight(.medium)
                             .foregroundStyle(Theme.t1)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                        if live && item.occurrences.count > 1 {
+                            Text("×\(item.occurrences.count)")
+                                .font(Theme.font(.tiny, .medium))
+                                .foregroundStyle(Theme.t2)
+                                .fixedSize()
+                        }
                         if !timeLabel.isEmpty {
                             Text(timeLabel)
                                 .font(Theme.font(.tiny))
@@ -284,7 +283,7 @@ private struct NetworkRow: View {
                         }
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(item.origin)
+                        Text(subtitle)
                             .font(Theme.font(.caption))
                             .foregroundStyle(selected ? Theme.t2 : Theme.t3)
                             .lineLimit(1)
@@ -314,7 +313,7 @@ private struct NetworkRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .accessibilityLabel("\(item.target), \(item.origin), \(item.badge)")
+        .accessibilityLabel("\(title), \(subtitle), \(item.badge), \(live ? item.flowLabel : timeLabel)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -324,13 +323,13 @@ private struct NetworkRow: View {
         let bg: Color
         switch tone {
         case .blocked:
-            symbol = "shield.slash"
-            fg = Theme.attack
-            bg = Theme.attackTint
+            symbol = "shield.fill"
+            fg = item.urgent ? Theme.attack : Theme.t1
+            bg = item.urgent ? Theme.attackTint : Theme.soft
         case .observed:
             symbol = "arrow.up.right"
-            fg = Theme.aging
-            bg = Theme.agingTint
+            fg = Theme.t2
+            bg = Theme.soft
         case .allowed:
             symbol = "checkmark"
             fg = Theme.ok
@@ -354,8 +353,8 @@ private struct NetworkRow: View {
 
     private func badgeColor(_ tone: NetworkTone) -> Color {
         switch tone {
-        case .blocked: Theme.attack
-        case .observed: Theme.aging
+        case .blocked: item.urgent ? Theme.attack : Theme.t1
+        case .observed: Theme.t2
         case .allowed: Theme.ok
         case .passive: selected ? Theme.t2 : Theme.t3
         }

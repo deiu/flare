@@ -247,7 +247,7 @@ has the same designated requirement (identifier and team).
   3. `Sparkle.framework/Versions/B/Autoupdate`
   4. `Sparkle.framework/Versions/B/Updater.app`
   5. `Sparkle.framework`
-  then the engine, then the app.
+  then the engine, the optional Network filter and the app.
 - The tools are under `app/.build/artifacts/sparkle/Sparkle/bin/`:
   `sign_update`, `generate_keys`, `generate_appcast` and `BinaryDelta`. Never use
   `bin/old_dsa_scripts/sign_update`: it makes DSA signatures.
@@ -280,6 +280,28 @@ has the same designated requirement (identifier and team).
   non-zero exit means "not proven here", not "missing": a profile stored with
   `--sync` or in another keychain file is not seen. The build checks the profile
   at the notarization.
+
+### Real-time Network builds (builder)
+
+Without profiles the build includes scan checks only. To include the filter,
+register the host `dev.deiu.flare` and the system extension
+`dev.deiu.flare.filter` on the same team. Enable Network Extensions on both
+and System Extension installation on the host. Use the macOS app group
+`<team>.dev.deiu.flare.filter` for the Mach service.
+
+Set `FLARE_APP_PROFILE` and `FLARE_FILTER_PROFILE` to absolute paths outside
+the checkout for the matching `.provisionprofile` files. For a local build
+use Apple Development profiles with `content-filter-provider`. For direct
+distribution use Developer ID profiles with
+`content-filter-provider-systemextension`. Both profiles must include the
+certificate the build selects. Never mix profile types. A missing half,
+wrong identity or mismatched profile stops the build.
+
+`scripts/network-bundle.py` stages the provider, plists and entitlements.
+`scripts/build-app.sh` signs the nested bundle before the host. The owner
+tests the app from Applications and approves both the extension and the
+content filter. Check the live verdicts in `docs/NETWORK.md` before shipping.
+Keep the filter in subsequent builds so users can still manage their rules.
 
 ## 7. The release files in the repo
 

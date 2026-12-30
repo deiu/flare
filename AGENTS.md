@@ -37,7 +37,7 @@ Engine (scans the Mac):
 - `internal/match/AGENTS.md`: the match rules and the fix.
 - `internal/finding/AGENTS.md`: findings, tiers, alerts, actions.
 - `internal/things/AGENTS.md`: the things (one unit per update) and the fix plan.
-- `internal/network/AGENTS.md`: outgoing network monitoring and leak-surface checks.
+- `internal/network/AGENTS.md`: scan checks for Network.
 - `internal/agent/AGENTS.md`: the MCP server and agent access.
 - `claude-plugin/AGENTS.md`: the Claude directory plugin (local MCP for Claude Code and Cowork).
 - `internal/gocall/AGENTS.md`: the Go call check.
@@ -45,7 +45,7 @@ Engine (scans the Mac):
 - `internal/version/AGENTS.md`: version compare.
 
 App:
-- `app/AGENTS.md`: the Swift package (no guide may sit under `app/Sources/`: SwiftPM warns about it).
+- `app/AGENTS.md`: the Swift package and optional real-time network filter (no guide may sit under `app/Sources/`: SwiftPM warns about it).
 
 Release and homepage:
 - `cmd/flare-release/AGENTS.md`, `internal/release/AGENTS.md`: the release command.

@@ -174,7 +174,7 @@ func MacPortExposure(
 			FlowMeta:  portTag,
 			Badge:     "Advisory",
 			Summary: fmt.Sprintf(
-				"No outbound leak has been observed. Local process %s listens on %s across all network interfaces, making it reachable by other devices on the same Wi-Fi or LAN.",
+				"Local process %s listens on %s across all network interfaces, making it reachable by other devices on the same Wi-Fi or LAN.",
 				key.name, targetSummary,
 			),
 			SeenAt:  at,

@@ -1325,6 +1325,7 @@ func eachResultLeavesItsPartsOfThePane(name: String, check: CheckState?, want: P
         case .advisory(let advisory): "advisory \(advisory.key)"
         case .networkItem(let item): "network \(item.id)"
         case .networkEmpty: "network empty"
+        case .networkSettings: "network settings"
         case .checking(let thing): "checking \(thing.id)"
         case .gone(let id): "gone \(id)"
         case .empty(let tab): "empty \(tab)"

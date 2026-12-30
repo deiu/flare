@@ -1,6 +1,8 @@
 # Proposal: Zero-Day Data Exfiltration Protection in Flare Network
 
-This document compares all viable macOS architectures for catching and stopping zero-day data exfiltration in Flare Network. It is a decision proposal for owner review before implementation begins.
+This document compares possible architectures. [The Network spec](NETWORK.md)
+defines the selected scope of Option 5. The ideas below are not coverage
+guarantees or a list of implemented rules.
 
 ## Current baseline
 
@@ -40,32 +42,32 @@ This uses the same macOS System Extension framework as LuLu (open-source MIT, no
 
 **How it works:**
 - A lightweight Swift System Extension bundled inside `Flare.app` implements `NEFilterDataProvider`.
-- Every outbound TCP and UDP flow passes through `handleNewFlow` synchronously before the first packet leaves the Mac.
-- From `sourceAppAuditToken`, Flare gets the PID, executable path, code-signing Team ID and CDHash, and parent process chain (for example `npm -> sh -> node -> curl`).
-- From the flow metadata and `handleOutboundData`, Flare gets the remote IP, port, `remoteHostname`, and TLS ClientHello SNI without installing a root CA or doing TLS MITM.
+- `handleNewFlow` decides on new socket flows that macOS delivers to the filter.
+- An audit token helps identify a process. It does not prove a parent chain.
+- The remote endpoint may arrive later. `remoteHostname` is optional. TLS does not always expose a hostname.
 
 **How Flare avoids popup fatigue (developer-context scoping):**
-- Signed Apple binaries and standard signed desktop apps (browsers, mail, chat) pass silently by default.
-- Rules fire only on high-signal developer blast-radius contexts:
+- A signature alone does not prove that a connection is expected.
+- Candidate contexts for future rules, where attribution is reliable:
   1. Package-manager install or build trees (`npm`, `pnpm`, `yarn`, `bun`, `pip`, `uv`, `poetry`, `cargo`, `go`, `brew`, `gem`, `composer`) contacting any host outside their official registries or Git hosts.
   2. Script runtimes and CLI tools (`node`, `python`, `sh`, `bash`, `zsh`, `curl`, `wget`, `nc`, `ruby`, `perl`) connecting to raw IP addresses without SNI, unusual non-web ports, or known exfiltration drop-boxes (such as `webhook.site`, Discord webhooks, `api.telegram.org`, `ngrok`, `oastify.com`, `interact.sh`).
   3. Unsigned or ad-hoc binaries and scripts running from temporary folders, Downloads, or `node_modules`.
   4. AI agent and MCP server child processes contacting unexpected hosts.
 
 **Modes:**
-- **Observe and alert (safe default):** Logs flagged flows as `Observed` Runtime events in Flare's Network tab without breaking builds.
-- **Block or ask (opt-in strict mode):** Drops or pauses flagged flows before byte 1 leaves the Mac.
+- **Observe (first opt-in):** Shows matching connections in Network without blocking them.
+- **Protect (opt-in):** Drops matching connections in the provider.
 
 **Strengths:**
-- Catches 100% of live outbound TCP and UDP flows, including 10 ms port 443 bursts and direct raw-IP scripts.
+- Short connections do not need to last until the next scan.
 - Can stop exfiltration before credentials leave the Mac.
 - Zero daily CLI friction: developers run normal commands.
 
 **Limits and trade-offs:**
-- Requires requesting the Developer ID `com.apple.developer.networking.networkextension` (`content-filter-provider`) entitlement from Apple.
+- Developer ID builds need profiles with `com.apple.developer.networking.networkextension` (`content-filter-provider-systemextension`).
 - Requires bundling and signing a `.systemextension` target inside `Flare.app` and a one-time user toggle in System Settings.
 - Strict corporate MDMs can block third-party System Extensions, so this layer must remain strictly opt-in.
-- Standard DNS lookups go through `mDNSResponder`, so DNS tunneling attribution requires pairing with `NEDNSProxyProvider` later (direct UDP port 53 from non-system processes is caught).
+- Standard DNS lookups can go through `mDNSResponder`. The filter does not attribute individual DNS queries or inspect them for tunneling.
 - Sees network flows only, not local file reads.
 
 ### Option 2: Opt-in Endpoint Security (`ES_EVENT_TYPE_AUTH_OPEN`)
@@ -115,27 +117,21 @@ This requires no System Extension and no Apple entitlements, and it works on loc
 
 ### Option 5: Two-tier hybrid architecture (recommended)
 
-Combine the zero-privilege baseline with an optional real-time System Extension so Flare works on every Mac while offering full zero-day protection where the OS allows it:
+Combine the zero-privilege baseline with an optional real-time System Extension:
 
 1. **Tier 1 (always on, zero privileges, shipped on `feat/network`):** Passive posture checks for local listening ports, Docker mounts and ports, install hooks, VS Code `folderOpen` tasks, and `.npmrc`. Optionally add Option 3 (opt-in package-manager Seatbelt shims) if MDM-locked Macs need install-time blocking without System Extensions.
-2. **Tier 2 (opt-in "Real-Time Network Protection", Option 1):** Bundle the `NEFilterDataProvider` System Extension inside `Flare.app`, off by default until enabled in Settings. Scope rules strictly to developer contexts (package-manager trees, script raw-IP and drop-box connections, unsigned or temporary binaries, MCP and agent subprocesses). Start in Observe mode with an opt-in Block mode for install trees and untrusted binaries.
+2. **Tier 2 (opt-in, Option 1):** Bundle the `NEFilterDataProvider` System Extension inside `Flare.app`. Start with developer tools reaching known request collectors and one optional IP rule for all apps in the user's account. Observe reports matches. Protect blocks them.
 3. **Future Tier 3 (optional, long-term, Option 2):** Request Apple's Endpoint Security entitlement later to add secret-vault file protection alongside the Network Extension.
 
 ## Comparison
 
 | Criterion | Option 1 (`NEFilterDataProvider`) | Option 2 (`EndpointSecurity`) | Option 3 (`sandbox-exec` shims) | Option 4 (HTTP proxy only) | Option 5 (Two-tier hybrid) |
 |---|---|---|---|---|---|
-| Catches 50 ms port 443 zero-day `postinstall` | Yes | Yes (if file read) | Yes | Easily bypassed | Yes |
-| Catches standalone raw-IP script | Yes | No (no secret file) | No (unshimmed) | No (bypassed) | Yes |
-| Blocks before byte 1 leaves | Yes | Yes (blocks read) | Yes (shimmed tools) | Cooperative clients only | Yes |
+| Can react to a short install connection | On a flow match | On a protected file open | Within the sandbox | Cooperative clients only | On a flow match |
+| Can block a standalone connection by IP | On a rule match | No | No (unshimmed) | No (bypassed) | On a rule match |
 | Zero daily CLI friction | Yes | Yes | Yes (after PATH setup) | Yes | Yes |
 | Works on strict MDM Macs | No | No | Yes | Yes | Tier 1 yes; Tier 2 opt-in |
 | Apple entitlement approval | Medium | High | None | None | Medium (Tier 2 only) |
 
-## Items for owner review before implementation
-
-1. **Apple Developer ID entitlement:** Confirm whether to request the Developer ID `com.apple.developer.networking.networkextension` (`content-filter-provider`) entitlement on the existing Apple Developer account.
-2. **App build pipeline:** `app/` is currently a SwiftPM package assembled by `scripts/build-app.sh`. Bundling a macOS System Extension requires adding a signed `.systemextension` target and provisioning profile to the build and release scripts (`scripts/build-app.sh` and `docs/RELEASES.md`).
-3. **MDM priority:** Decide whether MDM-locked Macs (where System Extensions are disabled) also need Option 3 (`sandbox-exec` shims for `npm`, `pnpm`, `yarn`, `pip`) in the near term, or if Tier 1 passive checks plus Tier 2 opt-in Network Extension is the right scope.
-4. **Default Tier 2 enforcement:** Decide whether Tier 2 starts in **Observe and alert** mode globally, or blocks unauthorized outbound hosts inside package-manager install trees by default.
-5. **Design principle update:** `docs/DESIGN.md` currently states that Flare stays read-only and uses no System Extensions. Adopting Option 1 or Option 5 updates that principle to "zero privileges and read-only by default, with an opt-in System Extension for real-time egress protection."
+See [the build requirements](RELEASES.md) for provisioning and
+[the design decisions](DESIGN.md) for opt-in enforcement.
