@@ -6,7 +6,7 @@ public enum ProtectionMode: String, Codable, Sendable, CaseIterable {
     case off
     /// Evaluate matching outbound flows, allow them, and report them to the app.
     case observe
-    /// Synchronously drop matching outbound flows inside the provider and report them.
+    /// Block explicit and high-confidence matches. Report weaker signals without blocking.
     case protect
 }
 
@@ -138,27 +138,69 @@ public enum FilterConstants {
     }
 }
 
+/// Observe never drops traffic, even when a saved decision requests a block.
+public enum DestinationAction: String, Codable, Sendable {
+    /// Suppress automatic alerts and blocks for this exact destination.
+    case allow
+    /// Report in Observe and drop in Protect.
+    case block
+}
+
+/// A decision names the observed endpoint, never a wildcard, URL or parent domain.
+public struct DestinationRule: Codable, Equatable, Sendable {
+    /// Canonical IP or lowercase hostname without a trailing root dot.
+    public let destination: String
+    /// What the person chose for future connections.
+    public let action: DestinationAction
+    /// An IP can serve many sites, so the confirmation must distinguish it from a hostname.
+    public var isAddress: Bool { RemoteAddress.canonicalIP(destination) != nil }
+
+    /// Reject ambiguous numeric names rather than turning an invalid IP into a host rule.
+    public init?(destination: String, action: DestinationAction) {
+        if let ip = RemoteAddress.canonicalWatchedAddress(destination) {
+            self.destination = ip
+        } else {
+            guard let host = RemoteAddress.normalizeHostname(destination),
+                  host.contains("."), host.contains(where: \.isLetter),
+                  !RemoteAddress.isLoopbackHostname(host),
+                  RemoteAddress.canonicalIP(host) == nil else { return nil }
+            self.destination = host
+        }
+        self.action = action
+    }
+}
+
 /// Persistent real-time filter policy stored in `NEFilterProviderConfiguration.vendorConfiguration`
 /// and confirmed back by the running provider over XPC.
 public struct FilterPolicy: Codable, Equatable, Sendable {
     /// Schema version written into `vendorConfiguration` for forward-safe decoding.
-    public static let schemaVersion = 1
+    public static let schemaVersion = 2
+    /// Bound both the cost of each verdict and the size of a status reply.
+    public static let maxRules = 128
 
     /// Current protection mode.
     public let mode: ProtectionMode
-    /// Canonical watched remote IP address, or empty when no IP rule is configured.
-    public let address: String
+    /// Explicit decisions survive mode changes, including turning protection off.
+    public let rules: [DestinationRule]
     /// Effective POSIX user ID of the macOS user who enabled protection.
     public let ownerUID: UInt32
     /// Unique identifier for this saved policy revision so the host confirms the exact update.
     public let revision: String
 
     /// Creates a policy snapshot bound to a single enabling macOS user.
-    public init(mode: ProtectionMode, address: String, ownerUID: UInt32, revision: String) {
+    public init(mode: ProtectionMode, rules: [DestinationRule] = [], ownerUID: UInt32, revision: String) {
         self.mode = mode
-        self.address = address
+        self.rules = rules
         self.ownerUID = ownerUID
         self.revision = revision
+    }
+
+    /// A version-one policy had at most one watched IP, enforced only in Protect.
+    init(mode: ProtectionMode, address: String, ownerUID: UInt32, revision: String) {
+        let rule = RemoteAddress.canonicalWatchedAddress(address).flatMap {
+            DestinationRule(destination: $0, action: .block)
+        }
+        self.init(mode: mode, rules: rule.map { [$0] } ?? [], ownerUID: ownerUID, revision: revision)
     }
 
     /// Encodes the policy using property-list-safe primitives for `vendorConfiguration`.
@@ -166,7 +208,7 @@ public struct FilterPolicy: Codable, Equatable, Sendable {
         [
             "version": Self.schemaVersion,
             "mode": mode.rawValue,
-            "address": address,
+            "rules": rules.map { ["destination": $0.destination, "action": $0.action.rawValue] },
             "ownerUID": NSNumber(value: ownerUID),
             "revision": revision,
         ]
@@ -176,7 +218,7 @@ public struct FilterPolicy: Codable, Equatable, Sendable {
     /// fields are missing, malformed, or belong to an unsupported schema version.
     public static func fromVendorConfiguration(_ dict: [String: Any]?) -> FilterPolicy? {
         guard let dict else { return nil }
-        guard let version = (dict["version"] as? NSNumber)?.intValue, version == schemaVersion else {
+        guard let version = dict["version"] as? Int, version == 1 || version == schemaVersion else {
             return nil
         }
         guard let modeRaw = dict["mode"] as? String,
@@ -194,21 +236,25 @@ public struct FilterPolicy: Codable, Equatable, Sendable {
             return nil
         }
 
-        // An invalid saved address is dropped rather than disabling the whole
-        // policy or matching unintended traffic.
-        let rawAddress = (dict["address"] as? String) ?? ""
-        let normalizedAddress: String
-        if rawAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            normalizedAddress = ""
-        } else if let canonical = RemoteAddress.canonicalWatchedAddress(rawAddress) {
-            normalizedAddress = canonical
-        } else {
-            normalizedAddress = ""
+        if version == 1 {
+            return FilterPolicy(mode: mode, address: dict["address"] as? String ?? "",
+                                ownerUID: UInt32(uidInt64), revision: revision)
         }
 
+        // Never silently lose a block or guess which of two conflicting decisions wins.
+        guard let entries = dict["rules"] as? [[String: String]], entries.count <= maxRules else { return nil }
+        var rules: [DestinationRule] = []
+        var seen = Set<String>()
+        for entry in entries {
+            guard let destination = entry["destination"], let raw = entry["action"],
+                  let action = DestinationAction(rawValue: raw),
+                  let rule = DestinationRule(destination: destination, action: action),
+                  seen.insert(rule.destination).inserted else { return nil }
+            rules.append(rule)
+        }
         return FilterPolicy(
             mode: mode,
-            address: normalizedAddress,
+            rules: rules,
             ownerUID: UInt32(uidInt64),
             revision: revision
         )

@@ -120,7 +120,7 @@ This requires no System Extension and no Apple entitlements, and it works on loc
 Combine the zero-privilege baseline with an optional real-time System Extension:
 
 1. **Tier 1 (always on, zero privileges, shipped on `feat/network`):** Passive posture checks for local listening ports, Docker mounts and ports, install hooks, VS Code `folderOpen` tasks, and `.npmrc`. Optionally add Option 3 (opt-in package-manager Seatbelt shims) if MDM-locked Macs need install-time blocking without System Extensions.
-2. **Tier 2 (opt-in, Option 1):** Bundle the `NEFilterDataProvider` System Extension inside `Flare.app`. Start with developer tools reaching known request collectors and one optional IP rule for all apps in the user's account. Observe reports matches. Protect blocks them.
+2. **Tier 2 (opt-in, Option 1):** Bundle the `NEFilterDataProvider` System Extension inside `Flare.app`. Observe flags unusual destinations for developer tools. People can allow or block a destination from a connection they see. Protect enforces saved blocks and high-risk rules, never a first sighting alone.
 3. **Future Tier 3 (optional, long-term, Option 2):** Request Apple's Endpoint Security entitlement later to add secret-vault file protection alongside the Network Extension.
 
 ## Comparison

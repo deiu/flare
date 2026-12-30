@@ -27,7 +27,7 @@ import Testing
 
     for row in cases {
         #expect(
-            NetworkProtection.validAddress(row.input) == row.valid,
+            (DestinationRule(destination: row.input, action: .block)?.isAddress == true) == row.valid,
             "row: \(row.name)"
         )
         #expect(

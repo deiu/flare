@@ -159,12 +159,12 @@ private func waitUntil(
     #expect(beforeStart.activation == 0)
     #expect(controller.state == .off)
     #expect(controller.events.isEmpty)
-    #expect(controller.address == "")
+    #expect(controller.rules.isEmpty)
 
     controller.start()
     #expect(controller.state == .unavailable)
 
-    controller.setMode(.protect, address: "203.0.113.10")
+    controller.setMode(.protect)
     #expect(controller.state == .unavailable)
 
     let afterCalls = backend.snapshotCounts()
@@ -211,7 +211,7 @@ private func waitUntil(
 
     // Saved prefs alone must NEVER claim live protection before provider ack.
     #expect(controller.state == .starting)
-    #expect(controller.address == "203.0.113.10")
+    #expect(controller.rules == saved.rules)
     #expect(backend.snapshotCounts().activation == 0)
 
     await gate.open()
@@ -280,15 +280,15 @@ private func waitUntil(
     let observation = controller.$state.sink { steps.append($0) }
     defer { observation.cancel() }
 
-    controller.setMode(.protect, address: "203.0.113.10")
-    controller.setMode(.observe, address: "203.0.113.10")
+    controller.setMode(.protect)
+    controller.setMode(.observe)
     #expect(controller.state == .off)
     #expect(backend.snapshotCounts().activation == 0)
     controller.requestExtension()
     await waitUntil { controller.state == .approval }
     #expect(controller.state == .approval)
     #expect(backend.snapshotCounts().saves.isEmpty)
-    controller.setMode(.observe, address: "")
+    controller.setMode(.observe)
     #expect(controller.state == .approval)
 
     await approvalGate.open()
@@ -296,13 +296,13 @@ private func waitUntil(
     #expect(controller.state == .extensionEnabled)
     #expect(backend.snapshotCounts().saves.isEmpty)
     controller.requestExtension()
-    controller.setMode(.protect, address: "")
+    controller.setMode(.protect)
     #expect(controller.state == .extensionEnabled)
-    controller.setMode(.observe, address: "203.0.113.10")
+    controller.setMode(.observe)
     await waitUntil { controller.state == .observing }
 
     #expect(controller.state == .observing)
-    #expect(controller.address == "203.0.113.10")
+    #expect(controller.rules.isEmpty)
     #expect(steps == [.off, .activating, .approval, .extensionEnabled, .filterApproval, .starting, .observing])
 
     let counts = backend.snapshotCounts()
@@ -310,20 +310,20 @@ private func waitUntil(
     #expect(counts.saves.count == 1)
     #expect(counts.saves[0].enabled == true)
     #expect(counts.saves[0].policy.mode == .observe)
-    #expect(counts.saves[0].policy.address == "203.0.113.10")
+    #expect(counts.saves[0].policy.rules.isEmpty)
     #expect(counts.saves[0].policy.revision == "rev-fixed")
 
     // Switching from live .observing to .protecting skips re-activating the extension.
-    controller.setMode(.protect, address: "")
+    controller.setMode(.protect)
     await waitUntil { controller.state == .protecting }
 
     #expect(controller.state == .protecting)
     #expect(steps.suffix(2) == [.starting, .protecting])
-    #expect(controller.address == "")
+    #expect(controller.rules.isEmpty)
     #expect(backend.snapshotCounts().activation == 1)
 
     // Turning off disconnects XPC and disables NEFilterManager.
-    controller.setMode(.off, address: "")
+    controller.setMode(.off)
     await waitUntil { controller.state == .off }
 
     #expect(controller.state == .off)
@@ -334,7 +334,102 @@ private func waitUntil(
 }
 
 @MainActor
-@Test func setModeRejectsInvalidAddressAndSurfacesActivationFailure() async {
+@Test func decisionsRequireLiveEvidenceAndSurviveModeChangesWithoutActivatingProtect() async throws {
+    let backend = FakeProtectionBackend()
+    let controller = NetworkProtection(
+        backend: backend, confirmRetryDelays: [], reconnectDelays: [], sleep: { _ in })
+    let block = try #require(DestinationRule(destination: "build.example.org", action: .block))
+    let allow = try #require(DestinationRule(destination: "build.example.org", action: .allow))
+    let other = try #require(DestinationRule(destination: "192.0.2.20", action: .block))
+    controller.requestExtension()
+    await waitUntil { controller.state == .extensionEnabled }
+    controller.setMode(.observe)
+    await waitUntil { controller.state == .observing }
+    controller.decide(block)
+    #expect(controller.state == .observing)
+    #expect(backend.savedPreferences.policy?.rules == [])
+
+    for rule in [block, other] {
+        backend.callbacks?.onEvent(LiveNetworkEvent(
+            time: Date(timeIntervalSince1970: 123), process: "node", destination: rule.destination,
+            port: 443, transport: "tcp", reason: "new destination", blocked: false))
+        controller.decide(rule)
+        await waitUntil { controller.state == .observing }
+    }
+    #expect(backend.savedPreferences.policy?.mode == .observe)
+    #expect(controller.rules == [block, other])
+    controller.decide(allow)
+    await waitUntil { controller.state == .observing }
+    controller.remove(block)
+    #expect(controller.rules == [other, allow])
+
+    controller.setMode(.protect)
+    await waitUntil { controller.state == .protecting }
+    #expect(backend.savedPreferences.policy?.rules == [other, allow])
+    controller.remove(other)
+    await waitUntil { controller.state == .protecting }
+    #expect(controller.rules == [allow])
+    controller.setMode(.off)
+    await waitUntil { controller.state == .off }
+    #expect(backend.savedPreferences.policy?.rules == [allow])
+    controller.decide(block)
+    #expect(controller.state == .off)
+
+    let restored = NetworkProtection(
+        backend: backend, confirmRetryDelays: [], reconnectDelays: [], sleep: { _ in })
+    restored.start()
+    await waitUntil { !restored.rules.isEmpty }
+    #expect(restored.rules == [allow])
+    #expect(restored.state == .off)
+    #expect(restored.events.isEmpty)
+
+    backend.currentAvailability = .available(teamID: "9NH9RD9DM5", currentUID: 502)
+    backend.callbacks?.onExternalConfigChange()
+    await waitUntil { restored.rules.isEmpty }
+    #expect(restored.rules.isEmpty)
+}
+
+@MainActor
+@Test func aSavedBlockIsNotLiveUntilTheProviderConfirmsTheDestinations() async throws {
+    let backend = FakeProtectionBackend()
+    let controller = NetworkProtection(
+        backend: backend, confirmRetryDelays: [], reconnectDelays: [], sleep: { _ in },
+        makeRevision: { "same-revision" })
+    controller.requestExtension()
+    await waitUntil { controller.state == .extensionEnabled }
+    controller.setMode(.observe)
+    await waitUntil { controller.state == .observing }
+    controller.setMode(.protect)
+    await waitUntil { controller.state == .protecting }
+    let previous = try #require(backend.savedPreferences.policy)
+    let event = LiveNetworkEvent(
+        time: Date(timeIntervalSince1970: 123), process: "node", destination: "build.example.org",
+        port: 443, transport: "tcp", reason: "new destination", blocked: false)
+    backend.callbacks?.onEvent(event)
+    let block = try #require(DestinationRule(destination: event.destination, action: .block))
+    backend.connectBehavior = { _ in
+        ProviderStatusAck(running: true, policy: previous, events: [])
+    }
+    controller.decide(block)
+    await waitUntil { controller.state != .starting }
+    #expect(controller.state == .interrupted)
+    let saved = try #require(backend.savedPreferences.policy)
+    #expect(saved.rules == [block])
+    backend.callbacks?.onStatusUpdate(ProviderStatusAck(running: true, policy: saved, events: []))
+    #expect(controller.state == .protecting)
+
+    backend.saveError = ProtectionBackendError(message: "denied")
+    controller.remove(block)
+    await waitUntil { controller.state != .starting }
+    guard case .failed = controller.state else {
+        Issue.record("A rejected removal must not claim protection")
+        return
+    }
+    #expect(controller.rules == [block])
+}
+
+@MainActor
+@Test func setupRetriesOnlyTheFailedPermission() async {
     let backend = FakeProtectionBackend()
     let controller = NetworkProtection(
         backend: backend,
@@ -342,14 +437,6 @@ private func waitUntil(
         reconnectDelays: [],
         sleep: { _ in }
     )
-
-    controller.setMode(.protect, address: "127.0.0.1")
-    guard case .failed = controller.state else {
-        Issue.record("Expected failed state for loopback address, got \(controller.state)")
-        return
-    }
-    #expect(backend.snapshotCounts().saves.isEmpty)
-    #expect(backend.snapshotCounts().activation == 0)
 
     backend.activationBehavior = { _ in
         throw ProtectionBackendError(message: "denied")
@@ -371,7 +458,7 @@ private func waitUntil(
     backend.saveError = ProtectionBackendError(message: "denied")
     controller.requestExtension()
     await waitUntil { controller.state == .extensionEnabled }
-    controller.setMode(.observe, address: "")
+    controller.setMode(.observe)
     await waitUntil {
         if case .setupFailed = controller.state { return true }
         return false
@@ -381,7 +468,7 @@ private func waitUntil(
         return
     }
     backend.saveError = nil
-    controller.setMode(.observe, address: "")
+    controller.setMode(.observe)
     await waitUntil { controller.state == .observing }
     #expect(controller.state == .observing)
     #expect(backend.snapshotCounts().activation == 2)
@@ -426,9 +513,9 @@ private func waitUntil(
 
     controller.requestExtension()
     await waitUntil { controller.state == .extensionEnabled }
-    controller.setMode(.observe, address: "")
+    controller.setMode(.observe)
     await waitUntil { controller.state == .observing }
-    controller.setMode(.protect, address: "")
+    controller.setMode(.protect)
     await waitUntil { controller.state == .protecting }
 
     // Push first live event.
@@ -464,7 +551,7 @@ private func waitUntil(
 
     controller.requestExtension()
     await waitUntil { controller.state == .extensionEnabled }
-    controller.setMode(.observe, address: "")
+    controller.setMode(.observe)
     await waitUntil { controller.state == .observing }
 
     // User turns filter off in System Settings -> Network -> Filters.

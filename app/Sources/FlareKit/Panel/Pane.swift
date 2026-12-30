@@ -113,17 +113,20 @@ struct Pane: View {
             case .networkItem(let item):
                 NetworkPane(
                     item: item, now: now, networkIgnore: networkIgnore, agents: agents, pickAgent: pickAgent,
-                    review: presenter.reviewConnections, showRules: model.openNetworkSettings)
+                    review: presenter.reviewConnections, showRules: { model.openNetworkSettings(showExceptions: true) },
+                    protectionState: presenter.protectionState, rules: presenter.protection.rules,
+                    decide: presenter.protection.decide)
                 note
             case .networkEmpty:
-                NetworkEmptyPane(state: presenter.protectionState, showRules: model.openNetworkSettings)
+                NetworkEmptyPane(state: presenter.protectionState, showRules: { model.openNetworkSettings() })
                 NetworkSmallNoteSlot(networkIgnore: networkIgnore)
                 note
             case .networkSettings:
                 NetworkSettingsPane(
-                    state: presenter.protectionState, currentAddress: presenter.protection.address,
+                    state: presenter.protectionState, rules: presenter.protection.rules,
                     requestExtension: presenter.protection.requestExtension,
-                    apply: presenter.protection.setMode, close: model.closeSettings)
+                    apply: presenter.protection.setMode, remove: presenter.protection.remove, close: model.closeSettings,
+                    showExceptions: model.showNetworkExceptions)
             case .gone(let id):
                 gonePane(id)
             case .noDockerEntryLeft:

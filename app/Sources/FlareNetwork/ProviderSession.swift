@@ -4,6 +4,8 @@
 package final class ProviderSession {
     private let events = EventRingBuffer()
     private var pendingCount = 0
+    private var detector = DestinationDetector()
+    private var engine: FilterEngine?
 
     package init() {}
 
@@ -14,11 +16,16 @@ package final class ProviderSession {
             if oldValue?.ownerUID != policy?.ownerUID {
                 events.clear()
                 pendingCount = 0
+                // A callback may still hold the previous engine. Give the
+                // next owner fresh storage that callback cannot write to.
+                detector = DestinationDetector()
             }
+            engine = policy.map { FilterEngine(policy: $0, detector: detector) }
         }
     }
 
-    package var activePolicy: FilterPolicy? { ready ? policy : nil }
+    package var activeEngine: FilterEngine? { ready ? engine : nil }
+    package var activePolicy: FilterPolicy? { activeEngine?.policy }
 
     package func status(for uid: UInt32) -> ProviderStatusAck? {
         guard let policy = activePolicy, policy.ownerUID == uid else { return nil }

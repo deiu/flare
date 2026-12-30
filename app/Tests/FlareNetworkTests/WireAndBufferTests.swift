@@ -3,15 +3,29 @@ import Testing
 
 @testable import FlareNetwork
 
-@Test func filterPolicyVendorConfigurationRoundTripsAndRejectsMalformedInput() {
+@Test func filterPolicyVendorConfigurationRoundTripsAndRejectsMalformedInput() throws {
+    let watch = try #require(DestinationRule(destination: "::ffff:203.0.113.10", action: .block))
+    let allow = try #require(DestinationRule(destination: "Service.Example.", action: .allow))
+    #expect(watch.destination == "203.0.113.10")
+    #expect(allow.destination == "service.example")
+    for invalid in ["127.0.0.1", "::", "foo.localhost", "*.example.org", "example.org/path", "1.2.3.999"] {
+        #expect(DestinationRule(destination: invalid, action: .block) == nil)
+    }
     let original = FilterPolicy(
         mode: .protect,
-        address: "203.0.113.10",
+        rules: [watch, allow],
         ownerUID: 501,
         revision: "rev-42"
     )
     let encoded = original.toVendorConfiguration()
     #expect(FilterPolicy.fromVendorConfiguration(encoded) == original)
+    #expect(try FilterWire.decode(FilterPolicy.self, from: FilterWire.encode(original)) == original)
+    var duplicate = encoded
+    duplicate["rules"] = [
+        ["destination": "service.example", "action": "allow"],
+        ["destination": "SERVICE.EXAMPLE.", "action": "block"],
+    ]
+    #expect(FilterPolicy.fromVendorConfiguration(duplicate) == nil)
 
     // Invalid schema version, missing UID, invalid mode, or empty revision are rejected.
     var badVersion = encoded
@@ -30,11 +44,15 @@ import Testing
     negativeUID["ownerUID"] = NSNumber(value: -1)
     #expect(FilterPolicy.fromVendorConfiguration(negativeUID) == nil)
 
-    // A corrupted saved address (such as loopback) is stripped instead of crashing or matching.
-    var loopbackAddress = encoded
-    loopbackAddress["address"] = "127.0.0.1"
-    let sanitized = FilterPolicy.fromVendorConfiguration(loopbackAddress)
-    #expect(sanitized?.address == "")
+    // A previously saved IP must remain enforced after the upgrade.
+    var legacy = encoded
+    legacy["version"] = 1
+    legacy.removeValue(forKey: "rules")
+    legacy["address"] = "203.0.113.10"
+    #expect(FilterPolicy.fromVendorConfiguration(legacy)?.rules == [watch])
+    legacy["address"] = "127.0.0.1"
+    let sanitized = FilterPolicy.fromVendorConfiguration(legacy)
+    #expect(sanitized?.rules == [])
     #expect(sanitized?.mode == .protect)
 }
 

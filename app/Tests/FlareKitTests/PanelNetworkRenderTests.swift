@@ -107,11 +107,12 @@ private func makeNetworkPanel(
     let model = PanelModel()
     let presenter = Presenter()
     presenter.protectionState = .protecting
-    presenter.receiveConnections((0..<3).map { index in
+    presenter.receiveConnections([
         LiveNetworkEvent(
-            time: output.generated.addingTimeInterval(Double(index)), process: "node", destination: "192.0.2.10",
-            port: 443, transport: "TCP", reason: "This address matches your IP rule.", blocked: true)
-    })
+            time: output.generated, process: "node", destination: "build.example.org",
+            port: 443, transport: "TCP",
+            reason: "Flare hasn’t seen this tool contact this destination recently.", blocked: false)
+    ])
     let view = makeNetworkPanel(output, model: model, networkIgnore: networkIgnore, presenter: presenter)
     model.showNetwork(selecting: "docker-exposure|dev-toolbox")
     try await renderPanel(view, name: "network-docker-exposure")
@@ -121,11 +122,57 @@ private func makeNetworkPanel(
     try await renderPanel(view, name: "network-runtime-event")
     model.openNetworkSettings()
     try await renderPanel(view, name: "network-protection")
-    let withIP = NetworkSettingsPane(
-        state: .observing, currentAddress: "2001:db8:1234:5678:90ab:cdef:1234:5678",
-        requestExtension: {}, apply: { _, _ in }, close: {})
+    let withExceptions = NetworkSettingsPane(
+        state: .observing, rules: [
+            try #require(DestinationRule(destination: "2001:db8:1234:5678:90ab:cdef:1234:5678", action: .block)),
+            try #require(DestinationRule(destination: "build.example.org", action: .allow)),
+        ], requestExtension: {}, apply: { _ in }, remove: { _ in }, close: {}, showExceptions: true)
     try await renderPanel(
-        withIP.background(Theme.ink1), name: "network-ip-rule", size: CGSize(width: 388, height: 580))
+        withExceptions.background(Theme.ink1), name: "network-exceptions", size: CGSize(width: 388, height: 580))
+}
+
+@MainActor
+private func clickNetworkControl(_ host: HostedPanel, x: CGFloat, y: CGFloat) async throws {
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        let event = try #require(NSEvent.mouseEvent(
+            with: type, location: NSPoint(x: x, y: y), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.window.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        host.window.sendEvent(event)
+    }
+    await host.turns()
+}
+
+@MainActor
+@Test func choosingBlockRequiresConfirmationAndDoesNotReviewTheConnection() async throws {
+    let presenter = Presenter()
+    let event = LiveNetworkEvent(
+        time: Date(timeIntervalSince1970: 123), process: "node", destination: "build.example.org",
+        port: 443, transport: "TCP", reason: "New destination", blocked: false)
+    presenter.receiveConnections([event])
+    let item = try #require(presenter.networkItems.first)
+    var decisions: [DestinationRule] = []
+    var reviews: [NetworkItem.ID] = []
+    let view = NetworkPane(
+        item: item, now: event.time, review: { reviews.append($0.id) }, showRules: {},
+        protectionState: .observing, decide: { decisions.append($0) })
+    let host = await HostedPanel(view, size: CGSize(width: 388, height: 580))
+    let window = host.window
+    window.isReleasedWhenClosed = false
+    window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
+    window.orderFrontRegardless()
+    defer { window.close() }
+    await host.turns()
+    // Block, Cancel, Block, then the primary confirmation in the bottom bar.
+    try await clickNetworkControl(host, x: 98, y: 75)
+    #expect(decisions.isEmpty)
+    try await clickNetworkControl(host, x: 34, y: 27)
+    #expect(decisions.isEmpty)
+    try await clickNetworkControl(host, x: 98, y: 75)
+    try await clickNetworkControl(host, x: 315, y: 27)
+    let block = try #require(DestinationRule(destination: event.destination, action: .block))
+    #expect(decisions == [block])
+    #expect(reviews.isEmpty)
 }
 
 @MainActor
@@ -147,14 +194,7 @@ private func makeNetworkPanel(
     defer { window.close() }
     await host.turns()
     for (x, expected) in [(70.0, true), (260.0, false)] {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try #require(NSEvent.mouseEvent(
-                with: type, location: NSPoint(x: x, y: size.height - 12), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-            window.sendEvent(event)
-        }
-        await host.turns()
+        try await clickNetworkControl(host, x: x, y: size.height - 12)
         #expect(showing == expected, "Click at x = \(x)")
     }
 }

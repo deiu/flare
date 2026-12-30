@@ -32,10 +32,13 @@ import Testing
         #expect(ClientHello.serverName(in: other) == nil)
     }
 
-    let flow = FlowMetadata(
-        direction: .outbound, transport: .tcp, userID: 501, executableName: "node",
-        remoteIP: "192.0.2.10", remoteHostname: nil, remotePort: 443)
-    let policy = FilterPolicy(mode: .protect, address: "", ownerUID: 501, revision: "one")
+    func socket(_ tool: String, transport: FlowTransport = .tcp, port: UInt16 = 443, host: String? = nil) -> FlowMetadata {
+        FlowMetadata(
+            direction: .outbound, transport: transport, userID: 501, executableName: tool,
+            remoteIP: "192.0.2.10", remoteHostname: host, remotePort: port, openedDirectly: true)
+    }
+    let flow = socket("cargo")
+    let policy = FilterPolicy(mode: .protect, ownerUID: 501, revision: "one")
     #expect(FilterEngine.evaluate(flow: flow, policy: policy, phase: .newFlow) == .needOutboundData)
     let collector = record("HOOK.webhook.site")
     let decision = FilterEngine.evaluate(flow: flow, policy: policy, phase: .outboundData, firstWrite: collector)
@@ -45,13 +48,40 @@ import Testing
     }
     #expect(event.destination == "hook.webhook.site")
     #expect(event.blocked)
-    for data in [hello, collector.dropLast(), Data("Host: webhook.site".utf8)] {
-        #expect(FilterEngine.evaluate(flow: flow, policy: policy, phase: .outboundData, firstWrite: data) == .allow)
+    for data in [collector.dropLast(), Data("Host: webhook.site".utf8)] {
+        let result = FilterEngine.evaluate(flow: flow, policy: policy, phase: .outboundData, firstWrite: data)
+        guard case .observe(let ipOnly) = result else {
+            Issue.record("Only the external IP is available without a complete handshake")
+            continue
+        }
+        #expect(ipOnly.destination == flow.remoteIP)
+        #expect(!ipOnly.blocked)
     }
-    let observe = FilterPolicy(mode: .observe, address: "", ownerUID: 501, revision: "two")
+    let observe = FilterPolicy(mode: .observe, ownerUID: 501, revision: "two")
     guard case .observe = FilterEngine.evaluate(flow: flow, policy: observe, phase: .outboundData, firstWrite: collector)
     else {
         Issue.record("Observe must report without dropping a matching handshake")
         return
+    }
+
+    let block = DestinationRule(destination: "drop.example", action: .block)!
+    let allowIP = DestinationRule(destination: "192.0.2.10", action: .allow)!
+    let allowName = DestinationRule(destination: "hook.webhook.site", action: .allow)!
+    let rules = FilterPolicy(mode: .protect, rules: [allowIP, block], ownerUID: 501, revision: "three")
+    let node = socket("node", host: "192.0.2.10")
+    #expect(FilterEngine.evaluate(flow: node, policy: rules, phase: .newFlow) == .needOutboundData)
+    guard case .drop(let explicit) = FilterEngine.evaluate(
+        flow: node, policy: rules, phase: .outboundData, firstWrite: hello
+    ) else {
+        Issue.record("A visible name block must win over an IP allow on the first write")
+        return
+    }
+    #expect(explicit.destination == block.destination)
+    let exception = FilterPolicy(mode: .protect, rules: [allowName], ownerUID: 501, revision: "four")
+    #expect(FilterEngine.evaluate(flow: flow, policy: exception, phase: .outboundData, firstWrite: collector) == .allow)
+    for excluded in [socket("Safari"), socket("node", port: 8443), socket("node", transport: .udp),
+                     socket("node", host: "system.example")] {
+        #expect(!excluded.needsServerName)
+        #expect(FilterEngine.evaluate(flow: excluded, policy: rules, phase: .outboundData, firstWrite: hello) == .allow)
     }
 }

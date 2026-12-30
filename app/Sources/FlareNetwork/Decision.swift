@@ -43,6 +43,9 @@ public struct FlowMetadata: Equatable, Sendable {
     public let userID: UInt32?
     /// Only the executable basename can appear in a report, never its path.
     public let executableName: String?
+    /// The source app can ask a system process to open a connection for it.
+    /// Only a confirmed direct connection qualifies for an automatic block.
+    public let openedDirectly: Bool
     /// Remote IP address from the flow endpoint, if already known.
     public let remoteIP: String?
     /// Remote hostname reported by macOS (`remoteHostname` or host endpoint), if known.
@@ -58,22 +61,17 @@ public struct FlowMetadata: Equatable, Sendable {
         executableName: String?,
         remoteIP: String?,
         remoteHostname: String?,
-        remotePort: UInt16
+        remotePort: UInt16,
+        openedDirectly: Bool
     ) {
         self.direction = direction
         self.transport = transport
         self.userID = userID
         self.executableName = executableName?.split(separator: "/").last.map(String.init)
+        self.openedDirectly = openedDirectly
         self.remoteIP = remoteIP
         self.remoteHostname = remoteHostname
         self.remotePort = remotePort
-    }
-
-    /// True when neither a remote IP nor a remote hostname is known yet.
-    public var isDestinationMissing: Bool {
-        let hasIP = remoteIP.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
-        let hasHost = remoteHostname.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
-        return !hasIP && !hasHost
     }
 
     /// A deferred IP check needs only the endpoint. Only a developer tool
@@ -93,7 +91,7 @@ public enum FilterDecision: Equatable, Sendable {
     case allow
     /// Defer the verdict until the first write can supply missing metadata.
     case needOutboundData
-    /// Allow the flow in Observe mode and report the matched event.
+    /// Report the connection without blocking it, even in Protect for review-only signals.
     case observe(LiveNetworkEvent)
     /// Drop the flow in Protect mode and report the blocked event.
     case drop(LiveNetworkEvent)
@@ -101,9 +99,9 @@ public enum FilterDecision: Equatable, Sendable {
 
 /// Known request-collector and OAST sink domains matched by exact DNS label
 /// suffix, never by substring.
-public enum CollectorDomains {
+enum CollectorDomains {
     /// Canonical lowercase collector root domains.
-    public static let domains: [String] = [
+    private static let domains: [String] = [
         "webhook.site",
         "m.pipedream.net",
         "requestbin.com",
@@ -130,7 +128,7 @@ public enum CollectorDomains {
 
     /// Returns the matched collector root domain if `hostname` equals one of
     /// `domains` or is a strict DNS subdomain of one, matching whole labels only.
-    public static func matchedCollector(for hostname: String) -> String? {
+    static func matchedCollector(for hostname: String) -> String? {
         guard let normalized = RemoteAddress.normalizeHostname(hostname) else {
             return nil
         }
@@ -150,33 +148,36 @@ public enum CollectorDomains {
     }
 }
 
-/// Narrow developer-tool classifier used for collector-hostname matches.
+/// The same developer-tool boundary limits both alerts and TLS sampling.
 ///
 /// Signed system interpreters and transfer tools (such as Apple-signed `curl`,
 /// `python3`, `ruby`, `sh`, or `osascript`) are intentionally included without
 /// any blanket signature exemption (`docs/NETWORK.md`).
 public enum DeveloperTools {
+    // Only exact names of package and build tools qualify for an automatic
+    // block. General runtimes also run unrelated applications.
+    static let packageAndBuildNames: Set<String> = [
+        "npm", "npx", "pnpm", "pnpx", "yarn", "yarnpkg", "corepack",
+        "pip", "pip3", "pipx", "uv", "poetry", "pdm", "conda", "mamba",
+        "cargo", "rustc", "rustup", "go", "swiftc", "gem", "bundle", "bundler", "rake",
+        "composer", "mvn", "gradle", "gradlew", "sbt", "nuget",
+        "brew", "make", "cmake", "ninja", "bazel",
+    ]
+
     /// Lowercase exact executable names considered developer tools.
-    public static let exactNames: Set<String> = [
+    public static let exactNames = packageAndBuildNames.union([
         // Shells and scripting interpreters
         "sh", "bash", "zsh", "fish", "dash", "csh", "tcsh", "ksh",
         "python", "python2", "python3", "pypy", "pypy3",
         "node", "nodejs", "deno", "bun",
-        "ruby", "irb", "perl", "php", "lua", "osascript", "swift", "swiftc",
-        // Package managers, build tools, and developer CLIs
-        "npm", "npx", "pnpm", "pnpx", "yarn", "yarnpkg", "corepack",
-        "pip", "pip3", "pipx", "uv", "poetry", "pdm", "conda", "mamba",
-        "cargo", "rustc", "rustup",
-        "go", "gofmt",
-        "gem", "bundle", "bundler", "rake",
-        "composer", "mvn", "gradle", "gradlew", "sbt", "dotnet", "nuget",
-        "brew", "make", "cmake", "ninja", "bazel", "just", "mise", "asdf",
+        "ruby", "irb", "perl", "php", "lua", "osascript", "swift",
+        "gofmt", "dotnet", "just", "mise", "asdf",
         "git", "gh", "docker", "podman", "kubectl", "helm", "terraform", "ansible",
         // CLI transfer and network utilities
         "curl", "wget", "http", "https", "xh",
         "nc", "ncat", "netcat", "socat", "telnet", "ftp", "sftp", "scp", "rsync", "ssh",
         "dig", "nslookup", "host", "openssl",
-    ]
+    ])
 
     /// Versioned binary prefixes (for example `python3.12`, `pip3.11`, `ruby3.3`,
     /// `php8.3`) whose suffix must be digits and dots only.
@@ -200,16 +201,33 @@ public enum DeveloperTools {
     }
 }
 
-/// Pure synchronous decision engine invoked by `FlareFilterProvider` and unit tests.
+/// The provider takes one snapshot per callback. It builds the rule indexes only
+/// when macOS installs a policy, never on the first write of a busy socket.
 ///
 /// The engine never performs disk I/O, DNS lookups, XPC calls, or prompts.
-public enum FilterEngine {
-    /// Reason recorded when a flow matches the user's watched remote IP rule.
-    public static let watchedIPReason = "This address matches your IP rule."
-    /// Reason recorded when a developer tool contacts a known request collector.
-    public static let collectorHostnameReason = "A developer tool tried to reach a known request collector."
+public struct FilterEngine: Sendable {
+    package let policy: FilterPolicy
+    private let detector: DestinationDetector
+    private let blocked: Set<String>
+    private let allowed: Set<String>
+    private let hasIPRules: Bool
+    private let hasHostnameBlocks: Bool
 
-    /// Evaluates one socket flow against the active `FilterPolicy`.
+    init(policy: FilterPolicy, detector: DestinationDetector = DestinationDetector()) {
+        self.policy = policy
+        self.detector = detector
+        blocked = Set(policy.rules.filter { $0.action == .block }.map(\.destination))
+        allowed = Set(policy.rules.filter { $0.action == .allow }.map(\.destination))
+        hasIPRules = policy.rules.contains(where: \.isAddress)
+        hasHostnameBlocks = policy.rules.contains { $0.action == .block && !$0.isAddress }
+    }
+
+    /// A saved block is reported even when Observe lets the connection through.
+    public static let watchedIPReason = "You chose to block this IP address."
+    /// Reason recorded when a developer tool contacts a known request collector.
+    public static let collectorHostnameReason = "This service can show incoming requests to whoever set up the endpoint."
+
+    /// Evaluate an isolated flow without retaining observations between calls.
     public static func evaluate(
         flow: FlowMetadata,
         policy: FilterPolicy?,
@@ -218,10 +236,16 @@ public enum FilterEngine {
         now: Date? = nil,
         eventID: UUID? = nil
     ) -> FilterDecision {
-        // Without a valid active policy in Observe or Protect mode, always allow.
-        guard let policy, policy.mode != .off else {
-            return .allow
-        }
+        guard let policy else { return .allow }
+        return FilterEngine(policy: policy).evaluate(
+            flow: flow, phase: phase, firstWrite: firstWrite, now: now, eventID: eventID)
+    }
+
+    package func evaluate(
+        flow: FlowMetadata, phase: FlowPhase, firstWrite: Data? = nil,
+        now: Date? = nil, eventID: UUID? = nil
+    ) -> FilterDecision {
+        guard policy.mode != .off else { return .allow }
 
         // Only outbound TCP and UDP flows belonging to the enabling user are evaluated.
         guard flow.direction == .outbound else {
@@ -234,60 +258,76 @@ public enum FilterEngine {
             return .allow
         }
 
-        let canonicalRemoteIP = flow.remoteIP.flatMap(RemoteAddress.canonicalIP)
+        let endpoint = flow.remoteIP.flatMap(RemoteAddress.canonicalIP)
             ?? flow.remoteHostname.flatMap(RemoteAddress.canonicalIP)
-        var normalizedHost = flow.remoteHostname.flatMap(RemoteAddress.normalizeHostname)
+        let ip = endpoint.flatMap { RemoteAddress.isUnspecifiedIP($0) ? nil : $0 }
+        var host = flow.remoteHostname.flatMap(RemoteAddress.normalizeHostname)
+        if let name = host, !name.contains(where: \.isLetter) { host = nil }
 
         // Never flag or block loopback traffic.
-        if let ip = canonicalRemoteIP, RemoteAddress.isLoopbackIP(ip) {
+        if let ip, RemoteAddress.isLoopbackIP(ip) {
             return .allow
         }
-        if let host = normalizedHost, RemoteAddress.isLoopbackHostname(host) {
+        if let host, RemoteAddress.isLoopbackHostname(host) {
             return .allow
         }
 
         // If the destination endpoint is not yet known at handleNewFlow, ask macOS
         // for a verdict at the first outbound write before forwarding any data.
-        if flow.isDestinationMissing && phase == .newFlow {
+        if ip == nil && host == nil && phase == .newFlow {
             return .needOutboundData
         }
 
         // A busy Mac can open many unrelated sockets. Allocate a reporting
         // identity and timestamp only if this connection actually matches.
-        func match(_ destination: String, reason: String) -> FilterDecision {
+        func match(_ destination: String, reason: String, block: Bool) -> FilterDecision {
+            let drop = block && policy.mode == .protect
+            let explanation = block && !drop ? reason + " Protect would block this connection." : reason
             let event = LiveNetworkEvent(
                 id: eventID ?? UUID(), time: now ?? Date(),
                 process: flow.executableName ?? "Unknown process",
                 destination: destination, port: flow.remotePort, transport: flow.transport.rawValue,
-                reason: reason, blocked: policy.mode == .protect
+                reason: explanation, blocked: drop
             )
-            return policy.mode == .protect ? .drop(event) : .observe(event)
+            return drop ? .drop(event) : .observe(event)
         }
 
-        // The exact-IP rule is independent of the process or the availability
-        // of a server name. Do not delay a known match until the first write.
-        if let ip = canonicalRemoteIP, ip == policy.address {
-            return match(ip, reason: watchedIPReason)
+        // A visible block wins even if the other identifier is allowed.
+        // A numeric SNI must never stand in for the real socket address.
+        if let ip, blocked.contains(ip) {
+            return match(ip, reason: Self.watchedIPReason, block: true)
+        }
+        if phase == .outboundData, flow.needsServerName,
+           let name = firstWrite.flatMap(ClientHello.serverName), name.contains(where: \.isLetter) {
+            host = name.lowercased()
+            if RemoteAddress.isLoopbackHostname(name) { return .allow }
+        }
+        if let host, blocked.contains(host) {
+            return match(host, reason: "You chose to block this hostname.", block: true)
         }
 
-        if flow.needsServerName {
-            if phase == .newFlow { return .needOutboundData }
-            normalizedHost = firstWrite.flatMap(ClientHello.serverName)?.lowercased()
+        // Wait for missing metadata that could change the verdict. Outside
+        // developer HTTPS this is only a one-byte endpoint recheck, not SNI.
+        if phase == .newFlow {
+            if ip == nil && hasIPRules { return .needOutboundData }
+            if host == nil && hasHostnameBlocks { return .needOutboundData }
         }
-        if let host = normalizedHost,
-           CollectorDomains.matchedCollector(for: host) != nil,
-           DeveloperTools.matches(flow.executableName) {
-            return match(host, reason: collectorHostnameReason)
-        }
+        if let ip, allowed.contains(ip) { return .allow }
+        if let host, allowed.contains(host) { return .allow }
+        if phase == .newFlow && flow.needsServerName { return .needOutboundData }
 
-        // When a watched IP rule is active and macOS reported only a hostname
-        // at handleNewFlow (without the resolved IP yet), defer to first
-        // outbound data so the resolved IP can be checked before bytes leave.
-        if !policy.address.isEmpty, canonicalRemoteIP == nil, phase == .newFlow {
-            return .needOutboundData
+        guard let destination = host ?? ip,
+              let signal = detector.signal(flow: flow, host: host, ip: ip) else { return .allow }
+        switch signal {
+        case .unfamiliar:
+            return match(destination, reason: "Flare hasn’t seen this tool contact this destination recently.", block: false)
+        case .webhook:
+            return match(destination, reason: Self.collectorHostnameReason, block: false)
+        case .packageOrBuildWebhook:
+            return match(destination,
+                         reason: "A package or build tool tried to reach a service where others can read its requests.",
+                         block: true)
         }
-
-        return .allow
     }
 }
 
