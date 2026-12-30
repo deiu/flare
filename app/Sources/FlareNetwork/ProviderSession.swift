@@ -1,9 +1,11 @@
+import Foundation
+
 /// The provider holds its client lock while changing the policy or taking
 /// snapshots. A policy change, the replay and the recipients of a push must
 /// agree on the same owner, even if a verdict is still in flight.
 package final class ProviderSession {
     private let events = EventRingBuffer()
-    private var pendingCount = 0
+    private var pending: Set<UUID> = []
     private var detector = DestinationDetector()
     private var engine: FilterEngine?
 
@@ -15,7 +17,7 @@ package final class ProviderSession {
         didSet {
             if oldValue?.ownerUID != policy?.ownerUID {
                 events.clear()
-                pendingCount = 0
+                pending.removeAll()
                 // A callback may still hold the previous engine. Give the
                 // next owner fresh storage that callback cannot write to.
                 detector = DestinationDetector()
@@ -35,14 +37,17 @@ package final class ProviderSession {
     /// Only the first pending event schedules delivery. A burst cannot
     /// build an unbounded dispatch queue while the app is busy or absent.
     package func record(_ event: LiveNetworkEvent, under evaluated: FilterPolicy) -> Bool {
-        guard activePolicy == evaluated else { return false }
-        events.append(event)
-        pendingCount = min(pendingCount + 1, FilterConstants.maxBufferedEvents)
-        return pendingCount == 1
+        guard activePolicy == evaluated, events.append(event) else { return false }
+        let schedule = pending.isEmpty
+        if pending.count == FilterConstants.maxBufferedEvents {
+            pending.formIntersection(events.snapshot().map(\.id))
+        }
+        pending.insert(event.id)
+        return schedule
     }
 
-    package func takePending() -> ArraySlice<LiveNetworkEvent> {
-        defer { pendingCount = 0 }
-        return events.snapshot().suffix(pendingCount)
+    package func takePending() -> [LiveNetworkEvent] {
+        defer { pending.removeAll(keepingCapacity: true) }
+        return events.snapshot().filter { pending.contains($0.id) }
     }
 }

@@ -400,14 +400,30 @@ private func flow(
     let first = flow(process: "/usr/bin/node", host: "Build.Example.")
     let repeatFlow = flow(transport: .udp, process: "node", ip: "192.0.2.11", host: "build.example", port: 1234)
     #expect(engine.evaluate(flow: flow(uid: otherUID, process: "node", host: "build.example"), phase: .newFlow) == .allow)
-    guard case .observe(let event) = engine.evaluate(flow: first, phase: .newFlow) else {
+    guard case .observe(let event) = engine.evaluate(flow: first, phase: .newFlow, now: fixedTime) else {
         Issue.record("The first external destination was not reported")
         return
     }
     #expect(!event.blocked)
     #expect(event.destination == "build.example")
     #expect(event.process == "node")
-    #expect(engine.evaluate(flow: repeatFlow, phase: .newFlow) == .allow)
+    let later = fixedTime.addingTimeInterval(30)
+    guard case .observe(let update) = engine.evaluate(flow: repeatFlow, phase: .newFlow, now: later) else {
+        Issue.record("A repeat must update the existing observation")
+        return
+    }
+    #expect(update.id == event.id)
+    #expect(update.attemptCount == 2)
+    #expect(update.time == later)
+    #expect(update.port == repeatFlow.remotePort)
+    #expect(session.record(event, under: engine.policy))
+    #expect(!session.record(update, under: engine.policy))
+    #expect(!session.record(event, under: engine.policy))
+    #expect(session.takePending() == [update])
+    #expect(try FilterWire.decode(LiveNetworkEvent.self, from: FilterWire.encode(update)) == update)
+    #expect(session.status(for: ownerUID)?.events == [update])
+    #expect(EventRingBuffer.merge(existing: [event], incoming: [update, event]) == [update])
+    #expect(EventRingBuffer.merge(existing: [update], incoming: [event]) == [update])
 
     let package = flow(process: "npm", host: "build.example")
     guard case .observe(let packageEvent) = engine.evaluate(flow: package, phase: .newFlow) else {
@@ -421,7 +437,11 @@ private func flow(
         return
     }
     #expect(unusual.reason != event.reason)
-    #expect(engine.evaluate(flow: webhook, phase: .newFlow) == .allow)
+    guard case .observe(let repeated) = engine.evaluate(flow: webhook, phase: .newFlow) else {
+        Issue.record("A webhook repeat must update the original report")
+        return
+    }
+    #expect(repeated.id == unusual.id)
 
     let block = DestinationRule(destination: "build.example", action: .block)!
     session.policy = policy(mode: .protect, rules: [block])
@@ -431,7 +451,12 @@ private func flow(
         return
     }
     session.policy = policy(mode: .observe)
-    #expect(session.activeEngine?.evaluate(flow: first, phase: .newFlow) == .allow)
+    guard case .observe(let resumed) = session.activeEngine?.evaluate(flow: first, phase: .newFlow) else {
+        Issue.record("An edit must not lose the original observation")
+        return
+    }
+    #expect(resumed.id == event.id)
+    #expect(resumed.attemptCount == 3)
 
     session.policy = FilterPolicy(mode: .observe, ownerUID: otherUID, revision: "other")
     let other = flow(uid: otherUID, process: "node", host: "build.example")
@@ -499,13 +524,15 @@ private func flow(
         for _ in 0..<16 {
             group.addTask { engine.evaluate(flow: target, phase: .newFlow) }
         }
-        var count = 0
+        var observations: [LiveNetworkEvent] = []
         for await decision in group {
-            if case .observe = decision { count += 1 }
+            if case .observe(let event) = decision { observations.append(event) }
         }
-        return count
+        return observations
     }
-    #expect(reports == 1)
+    #expect(reports.count == 16)
+    #expect(Set(reports.map(\.id)).count == 1)
+    #expect(EventRingBuffer.merge(existing: [], incoming: reports).first?.attemptCount == 16)
     for host in ["second.example", "third.example", "first.example"] {
         guard case .observe = engine.evaluate(flow: flow(host: host), phase: .newFlow) else {
             Issue.record("Expected a new or evicted destination to be reported: \(host)")

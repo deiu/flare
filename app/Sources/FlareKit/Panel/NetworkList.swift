@@ -240,8 +240,8 @@ struct NetworkList: View {
     }
 }
 
-/// NetworkRow is one two-line flow row in the Network list: verdict icon,
-/// monospace target with time/tag on line 1, origin and badge on line 2.
+/// Keep the tool visible when its latest destination changes. The pane
+/// lists individual hosts so a decision never applies to the whole group.
 private struct NetworkRow: View {
     let item: NetworkItem
     let selected: Bool
@@ -254,7 +254,7 @@ private struct NetworkRow: View {
         let timeLabel = networkRowTime(for: item, now: now)
         let live = !item.occurrences.isEmpty
         let title = live ? item.origin : item.target
-        let subtitle = live ? item.target : item.origin
+        let subtitle = live ? item.destinationLabel : item.origin
         Button(action: choose) {
             HStack(alignment: .top, spacing: 9) {
                 verdictBadge(tone: tone, item: item)
@@ -267,13 +267,14 @@ private struct NetworkRow: View {
                             .foregroundStyle(Theme.t1)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if live && item.occurrences.count > 1 {
-                            Text("×\(item.occurrences.count)")
+                        if live && item.attemptCount > 1 {
+                            Text("×\(item.attemptCount)")
                                 .font(Theme.font(.tiny, .medium))
+                                .monospacedDigit()
                                 .foregroundStyle(Theme.t2)
                                 .fixedSize()
                         }
+                        Spacer(minLength: 0)
                         if !timeLabel.isEmpty {
                             Text(timeLabel)
                                 .font(Theme.font(.tiny))
@@ -313,7 +314,8 @@ private struct NetworkRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .accessibilityLabel("\(title), \(subtitle), \(item.badge), \(live ? item.flowLabel : timeLabel)")
+        .accessibilityLabel("\(title), \(subtitle), \(item.badge), \(live ? item.flowLabel + ", " + item.lastSeen : timeLabel)")
+        .help(live ? "\(item.flowLabel) · \(item.lastSeen)" : title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

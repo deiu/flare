@@ -289,9 +289,12 @@ public final class FlareFilterProvider: NEFilterDataProvider, @unchecked Sendabl
 
     private func recordAndPush(_ event: LiveNetworkEvent, under policy: FilterPolicy) {
         guard lock.withLock({ session.record(event, under: policy) }) else { return }
+        // Coalesce rapid counter updates into one UI refresh. The socket
+        // verdict never waits for this queue or for delivery to the app.
+        let delay: DispatchTimeInterval = .milliseconds(event.attemptCount > 1 ? 150 : 0)
         // Snapshot recipients and events together. Even if the owner changes
         // while encoding, a message can only go to the original connections.
-        xpcPushQueue.async { [weak self] in
+        xpcPushQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             let (pending, destinations) = self.lock.withLock {
                 (self.session.takePending(), Array(self.clients.values))

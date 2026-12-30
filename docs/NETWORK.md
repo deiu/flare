@@ -35,8 +35,9 @@ signed interpreters. Check explicit decisions before automatic signals.
   Keep up to 1,024 pairs of tool name and external destination in memory
   for the active user. Skip local traffic and common registry and code
   hosts for this check. Use the hostname when visible, otherwise the IP.
-  A first sighting can recur after eviction or a provider restart. Never
-  save this history to disk.
+  Count later sightings under the same report ID. A replay replaces a
+  smaller count, never adds to it. A first sighting can recur after
+  eviction or a provider restart. Never save this history to disk.
 - **High risk** means a package or build tool itself connects to a known
   service that lets others read incoming requests. Match whole DNS labels.
   Protect blocks this combination even on retries. A general interpreter
@@ -75,7 +76,7 @@ Save only explicit destination choices (up to 128) with the filter policy.
 Keep them when switching modes or turning filtering off. Carry a previously
 saved IP forward as a Block decision without changing the mode.
 Clear buffered and queued events on a change of owner. Send only the
-time, process, destination, port, transport, rule and verdict needed for
+count, time, process, destination, port, transport, rule and verdict needed for
 review. No URLs, contents, arguments, credentials or outside lookups.
 No engine database writes or automatic agent access. Losing the event
 channel must not change the verdict.
@@ -87,17 +88,20 @@ the controls in the pane. Explain the macOS approval, what gets blocked and
 how to turn it off. Do not prompt on every launch. A build without the
 extension must still work and explain why live protection is unavailable.
 
-Put **Connections to review** above **Scan findings**. Group repeated
-attempts by source, destination, port, transport, rule and verdict. Show
-the count and last time. Do not change the selection as events arrive.
+Put **Connections to review** above **Scan findings**. Show one row per
+tool and verdict so an observation never hides a block. Show the attempt
+count and last time for the row and for each destination in the pane.
+The port, transport and reason describe the latest attempt at the selected
+destination. Do not change that selection as events arrive.
 The detail pane says what happened, why it matched and what to check.
 **Investigate** shows the local evidence and suggests what to check.
 **Allow** and **Block** require confirmation of the exact destination and
 scope. They affect future connections only and never switch modes. Offer
 them only on a real connection, not a scan finding. Let the person remove
 a choice in **Manage exceptions**. Do not ask for IPs or domains up front.
-**Mark reviewed** removes only those occurrences
-from the inbox. It never creates a network permission. Keep Ignore and
+**Mark reviewed** removes only the selected destination's reports.
+Counter updates do not reopen a reviewed report. A new block still appears.
+Review never creates a network permission. Keep Ignore and
 Undo for scan findings. New scans cannot erase live events. A policy block
 alone does not mean a proven attack. Use words, not color alone.
 
