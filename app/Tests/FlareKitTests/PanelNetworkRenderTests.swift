@@ -132,7 +132,7 @@ private func makeNetworkPanel(
     presenter.receiveConnections(hosts.enumerated().map { index, host in
         LiveNetworkEvent(
             time: output.generated.addingTimeInterval(Double(index * 78)), process: "node", destination: host,
-            port: 443, transport: "tcp", reason: "Flare flagged this destination when it was new for this tool.",
+            port: 443, transport: "tcp", reason: "",
             blocked: false, attemptCount: index == 3 ? 5 : 1, context: sampleCtx)
     })
     try await renderPanel(view, name: "network-destinations", size: CGSize(width: 692, height: 580))

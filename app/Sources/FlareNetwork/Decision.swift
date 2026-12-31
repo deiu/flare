@@ -324,7 +324,7 @@ public struct FilterEngine: Sendable {
             return .observe(LiveNetworkEvent(
                 id: tally.id, time: tally.time, process: flow.executableName ?? "Unknown process",
                 destination: destination, port: tally.port, transport: tally.transport.rawValue,
-                reason: webhook ? Self.collectorHostnameReason : "Flare flagged this destination when it was new for this tool.",
+                reason: webhook ? Self.collectorHostnameReason : "",
                 blocked: false, attemptCount: tally.count))
         case .packageOrBuildWebhook:
             return blockMatch(destination,

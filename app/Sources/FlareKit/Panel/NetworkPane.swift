@@ -185,7 +185,7 @@ struct NetworkPane: View {
                 .help("\(destination.flowLabel) · \(destination.lastSeen)")
                 .accessibilityLabel("\(destination.target), \(destination.flowLabel), \(destination.lastSeen)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
-                if selected {
+                if selected && !destination.summary.isEmpty {
                     Text(destination.summary)
                         .font(Theme.font(.small))
                         .foregroundStyle(Theme.t2)

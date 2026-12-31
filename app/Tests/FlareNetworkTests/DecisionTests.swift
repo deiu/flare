@@ -407,6 +407,7 @@ private func flow(
     #expect(!event.blocked)
     #expect(event.destination == "build.example")
     #expect(event.process == "node")
+    #expect(event.reason.isEmpty)
     let later = fixedTime.addingTimeInterval(30)
     guard case .observe(let update) = engine.evaluate(flow: repeatFlow, phase: .newFlow, now: later) else {
         Issue.record("A repeat must update the existing observation")
