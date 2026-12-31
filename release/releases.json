@@ -421,5 +421,26 @@
       "Advisories group by app, repo, Docker entry or Homebrew formula, list each flaw with its reason, and link from related updates.",
       "The MCP server now exposes advisory items through flare_advisories, counts them in flare_status, and links them from updates with advisory_count."
     ]
+  },
+  {
+    "version": "0.9.0",
+    "build": 1218,
+    "commit": "v0.8.0-23-g2d33804a",
+    "date": "2026-12-31T14:45:27.150233Z",
+    "length": 19357296,
+    "sha256": "ae746c0d1ba54c7d1435ee6ab099defe043f63d2e73d65ff64cdd1a264cd87ad",
+    "ed_signature": "Bt3jwZFpikKJEfOxSAiUEny7qabz0Gr2VMne0bGhyieotVz/7rqwiAayNFiDs8vnPi+9xIExEJYIlEY4LMN+Ag==",
+    "ed_public_key": "W0EyN9vrpxtAFvZ0tH975xoxmyT092gqB3z/kAt+DIc=",
+    "certificate_sha256": "90dc04d0d7067ac1f22e850a20d98ed29d1c55bc5e1b0c8dca04853e035d4f82",
+    "certificate_name": "Developer ID Application: Andrei Sambra (9NH9RD9DM5)",
+    "team_id": "9NH9RD9DM5",
+    "minimum_system_version": "15.0",
+    "notes": [
+      "Flare now has a Network view that checks for local ports open to your LAN, Docker containers with sensitive host mounts or LAN-published ports, and risky repo hooks (install scripts, VS Code folder-open tasks and .npmrc overrides).",
+      "You can turn on optional real-time protection in Network settings to review outgoing connections from developer tools, choose Observe or Protect mode, and block or allow destinations.",
+      "Live connections group by tool and script, show attempt counts and process details (script, app, PID, folder and parent process), and warn when a tool contacts a public request-capture service.",
+      "Network findings support Ignore with Undo and Open in Agent for your installed desktop agents.",
+      "Bug fixes"
+    ]
   }
 ]

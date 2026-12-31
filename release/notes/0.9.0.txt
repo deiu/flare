@@ -1,0 +1,5 @@
+Flare now has a Network view that checks for local ports open to your LAN, Docker containers with sensitive host mounts or LAN-published ports, and risky repo hooks (install scripts, VS Code folder-open tasks and .npmrc overrides).
+You can turn on optional real-time protection in Network settings to review outgoing connections from developer tools, choose Observe or Protect mode, and block or allow destinations.
+Live connections group by tool and script, show attempt counts and process details (script, app, PID, folder and parent process), and warn when a tool contacts a public request-capture service.
+Network findings support Ignore with Undo and Open in Agent for your installed desktop agents.
+Bug fixes
