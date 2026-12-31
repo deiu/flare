@@ -356,7 +356,12 @@ public final class NetworkProtection: ObservableObject {
         expectedPolicy = savedPolicy
         state = .starting
 
-        let ack = await confirmLiveStatus(expected: savedPolicy, teamID: teamID, opID: opID)
+        let ack = await confirmLiveStatus(
+            expected: savedPolicy,
+            teamID: teamID,
+            opID: opID,
+            deferApplyIfVersionDiffersFrom: bundledExtensionVersion
+        )
         guard isCurrent(opID) else { return }
 
         // If a live provider responded with an older build version (for example
@@ -378,6 +383,9 @@ public final class NetworkProtection: ObservableObject {
         reconnectTask?.cancel()
         reconnectTask = nil
         backend.disconnectXPC()
+        // Drop any events pushed by the retiring extension before XPC closed
+        // so stale text or UUIDs from the previous build do not linger in the UI.
+        events = []
         state = .starting
 
         do {
@@ -472,7 +480,12 @@ public final class NetworkProtection: ObservableObject {
     }
 
     @discardableResult
-    private func confirmLiveStatus(expected: FilterPolicy, teamID: String, opID: UInt64) async -> ProviderStatusAck? {
+    private func confirmLiveStatus(
+        expected: FilterPolicy,
+        teamID: String,
+        opID: UInt64,
+        deferApplyIfVersionDiffersFrom expectedVersion: String? = nil
+    ) async -> ProviderStatusAck? {
         let attempts = confirmRetryDelays.count + 1
         for attempt in 0..<attempts {
             guard isCurrent(opID) else { return nil }
@@ -482,6 +495,10 @@ public final class NetworkProtection: ObservableObject {
                 guard isCurrent(opID) else { return nil }
 
                 if ack.running && ack.policy == expected {
+                    if let expectedVersion, !expectedVersion.isEmpty,
+                       ack.buildVersion != expectedVersion {
+                        return ack
+                    }
                     applyConfirmedAck(ack)
                     return ack
                 }
