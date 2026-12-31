@@ -574,9 +574,18 @@ private func waitUntil(
         policy: saved
     )
 
-    // Before replacement, XPC connects to an older extension (which may omit
-    // buildVersion, like pre-upgrade builds, or report an older number).
-    // After activateExtension replaces it, XPC connects to 1214.
+    // Before replacement, XPC connects to an older extension carrying stale
+    // pre-upgrade events. After activateExtension replaces it, XPC connects
+    // to 1214 and the old extension's buffered events must not linger.
+    let staleEvent = LiveNetworkEvent(
+        time: Date(timeIntervalSince1970: 100),
+        process: "node",
+        destination: "stale.example.org",
+        port: 443,
+        transport: "tcp",
+        reason: "old extension message",
+        blocked: false
+    )
     let upgraded = OSAllocatedUnfairLock(initialState: false)
     backend.activationBehavior = { _ in
         upgraded.withLock { $0 = true }
@@ -587,7 +596,7 @@ private func waitUntil(
         return ProviderStatusAck(
             running: true,
             policy: saved,
-            events: [],
+            events: isNew ? [] : [staleEvent],
             buildVersion: isNew ? "1214" : nil
         )
     }
@@ -603,6 +612,7 @@ private func waitUntil(
 
     #expect(backend.activationCalls == 1)
     #expect(controller.state == .protecting)
+    #expect(controller.events.isEmpty)
 
     // When the provider does not answer at all, start() must stay interrupted
     // and never call activateExtension even if a bundled version is known.
