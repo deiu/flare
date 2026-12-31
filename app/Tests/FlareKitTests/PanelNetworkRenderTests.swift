@@ -49,6 +49,52 @@ private func makeNetworkPanel(
     return view
 }
 
+/// The Network pane for the homepage (`writeTheSiteImages`): a live developer
+/// tool connection with multiple destinations, process details and the
+/// Block / Allow / Reviewed action bar.
+@MainActor
+func siteNetworkPanel() throws -> PanelView {
+    let output = try renderNetworkOutput(networkItems: [])
+    let model = PanelModel()
+    let presenter = Presenter()
+    presenter.protectionState = .protecting
+    let ctx = ProcessContext(
+        pid: 48212,
+        executablePath: "/opt/homebrew/bin/node",
+        appName: "Cursor",
+        script: "~/dev/web/release-check.mjs",
+        workingDirectory: nil,
+        parentProcess: "Cursor → zsh"
+    )
+    presenter.receiveConnections([
+        LiveNetworkEvent(
+            time: output.generated.addingTimeInterval(60),
+            process: "node",
+            destination: "api.example.org",
+            port: 443,
+            transport: "tcp",
+            reason: "",
+            blocked: false,
+            attemptCount: 2,
+            context: ctx
+        ),
+        LiveNetworkEvent(
+            time: output.generated.addingTimeInterval(180),
+            process: "node",
+            destination: "webhook.site",
+            port: 443,
+            transport: "tcp",
+            reason: FilterEngine.collectorHostnameReason,
+            blocked: false,
+            attemptCount: 4,
+            context: ctx
+        ),
+    ])
+    let view = makeNetworkPanel(output, model: model, presenter: presenter)
+    model.showNetwork(selecting: try #require(presenter.networkItems.first).id)
+    return view
+}
+
 @MainActor
 @Test func networkViewWithEventsAndPassiveExposureRendersInDarkAndLight() async throws {
     let output = try renderNetworkOutput(networkItems: [

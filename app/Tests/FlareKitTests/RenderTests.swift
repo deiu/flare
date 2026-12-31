@@ -198,4 +198,8 @@ func writeTheSiteImages() async throws {
         bandSpread(NSBitmapImageRep(cgImage: checkImage), lastPoints) < 0.02,
         "check.png: the cut goes through content; give the crop a new height")
     try writeSiteImage(checkImage, name: "check")
+
+    // The Network pane with a live outgoing tool connection, its process
+    // details and the Block / Allow / Reviewed action bar.
+    try writeSiteImage(try await siteShot(try siteNetworkPanel(), pane), name: "network")
 }

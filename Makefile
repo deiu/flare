@@ -168,7 +168,7 @@ test-swift:
 	cd app && swift test
 
 # The pictures of the homepage, drawn by the render tests with test data into
-# site/images/: the six pictures of the two-part panel. It writes files in
+# site/images/: the seven pictures of the two-part panel. It writes files in
 # the repo and nothing else.
 site-images:
 	cd app && FLARE_WRITE_SITE_IMAGES=1 swift test --filter writeTheSiteImages

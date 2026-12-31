@@ -29,14 +29,14 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0f1115">
 <title>Flare · Know which security flaws affect your Mac and your code</title>
-<meta name="description" content="Flare shows which known security flaws affect your apps, code and Docker images, and what to do. Every check runs on your Mac.">
+<meta name="description" content="Flare checks your apps, code, Docker images and network for security risks, and shows what to do. Every check runs on your Mac.">
 <link rel="canonical" href="https://flarescan.dev/">
 <link rel="icon" href="images/icon.png">
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Flare">
 <meta property="og:title" content="Flare · Know which security flaws affect your Mac and your code">
-<meta property="og:description" content="Flare shows which known security flaws affect your apps, code and Docker images, and what to do. Every check runs on your Mac.">
+<meta property="og:description" content="Flare checks your apps, code, Docker images and network for security risks, and shows what to do. Every check runs on your Mac.">
 <meta property="og:url" content="https://flarescan.dev/">
 <meta property="og:image" content="https://flarescan.dev/images/share.png">
 <meta property="og:image:width" content="1280">
@@ -45,7 +45,7 @@
 <meta property="og:locale" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Flare · Know which security flaws affect your Mac and your code">
-<meta name="twitter:description" content="Flare shows which known security flaws affect your apps, code and Docker images, and what to do. Every check runs on your Mac.">
+<meta name="twitter:description" content="Flare checks your apps, code, Docker images and network for security risks, and shows what to do. Every check runs on your Mac.">
 <meta name="twitter:image" content="https://flarescan.dev/images/share.png">
 <meta name="twitter:image:alt" content="Flare checks your apps, code and Docker images for vulnerabilities on your Mac. Its list of urgent updates shows what to fix first.">
 <script type="application/ld+json">
@@ -53,7 +53,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Flare",
-  "description": "Flare shows which known security flaws affect your apps, code and Docker images, and what to do. Every check runs on your Mac.",
+  "description": "Flare checks your apps, code, Docker images and network for security risks, and shows what to do. Every check runs on your Mac.",
   "url": "https://flarescan.dev/",
   "operatingSystem": "macOS 15 or later",
   "applicationCategory": "SecurityApplication",
@@ -63,7 +63,7 @@
   "license": "https://opensource.org/license/mit"
 }
 </script>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 <script src="motion.js?v=2"></script>
 </head>
 <body>
@@ -92,7 +92,7 @@
 <div class="wrap split">
 <div class="words">
 <h1 class="reveal">Know which security flaws affect your Mac.</h1>
-<p class="lead reveal">Flare checks your apps, your code and your Docker images against known flaws, tells you which ones are urgent, and shows what to do.</p>
+<p class="lead reveal">Flare checks your apps, your code, your Docker images and your network for security risks, tells you what is urgent, and shows what to do.</p>
 <p class="act reveal"><a class="button" href="https://downloads.flarescan.dev/Flare.dmg"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>Download for macOS</a></p>
 <p class="fine reveal"><span>macOS 15 or later ·</span> <span>Apple silicon · Free and open source</span><span class="pledge">Your list of apps never leaves your Mac.</span></p>
 </div>
@@ -117,6 +117,10 @@
 <h2>Your Docker images</h2>
 <p>The packages inside your images, and which images you still use.</p>
 </div>
+<div class="reveal">
+<h2>Your network</h2>
+<p>Open local and Docker ports, risky repo hooks, and optional real-time checks on outgoing tool connections.</p>
+</div>
 </div>
 </section>
 
@@ -136,6 +140,15 @@
 <p>For each lock file, Flare gives the steps in order, with the command to copy. Flare never runs a command for you.</p>
 </div>
 <div class="shot cut reveal"><img src="images/plan.png" alt="The fix plan of a repo: its numbered steps for each folder, with the packages that the first step removes" width="476" height="526" loading="lazy" decoding="async"></div>
+</div>
+
+<div class="feature split">
+<div class="words reveal">
+<h2>Watch your network</h2>
+<p>Flare spots ports open to your local network, containers with sensitive host mounts, and repo scripts that run on install or folder open.</p>
+<p>Turn on optional real-time protection to review outgoing connections from developer tools, see which script and app started them, and block destinations you do not trust.</p>
+</div>
+<div class="shot reveal"><img src="images/network.png" alt="The Flare Network view showing outgoing connections from a developer script, its process details, and buttons to block or allow a destination" width="476" height="580" loading="lazy" decoding="async"></div>
 </div>
 
 <div class="feature split spot">
@@ -210,6 +223,10 @@
 <details>
 <summary>Does Flare change anything on my Mac by itself?</summary>
 <p>No. Flare reads your Mac and shows what to do, but it runs no fix: you do each step yourself. Flare scans in the background: when something on your Mac changes, when new flaw data comes out, and at least once a day. You can turn off the scans on change and on new data in the settings. After a fix, press "Check again" on the update to see the result at once.</p>
+</details>
+<details>
+<summary>How does real-time network protection work?</summary>
+<p>It is off by default. When you turn it on in Network settings, Flare installs a local macOS network extension that watches outgoing connections from developer tools on your Mac. Choose Observe to review destinations or Protect to block the ones you pick. Connection details stay on your Mac and never go to a server.</p>
 </details>
 <details>
 <summary>How do updates work?</summary>

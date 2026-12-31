@@ -215,18 +215,18 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
   mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent);
 }
 
-/* What Flare checks: three short blocks under a hairline each. From a wide
-   window the third block starts where the rail of the pictures starts. */
+/* What Flare checks: four short blocks under a hairline each, two by two on a
+   medium screen and four across on a wide window. */
 .cols { display: grid; }
 .cols > div { border-top: 1px solid var(--line); padding: 20px 0 30px; }
 .cols h2 { font-size: 1.1875rem; font-weight: 600; line-height: 1.3; letter-spacing: -0.012em; }
 .cols p { margin-top: 6px; max-width: 22em; color: var(--muted); font-size: 1rem; line-height: 1.55; text-wrap: pretty; }
 @media (min-width: 720px) {
-  .cols { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 40px; }
-  .cols > div { padding-bottom: 0; }
+  .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
 }
-@media (min-width: 1160px) {
-  .cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--rail); column-gap: var(--gap); }
+@media (min-width: 1080px) {
+  .cols { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 36px; }
+  .cols > div { padding-bottom: 0; }
 }
 
 /* The parts. Each one keeps its distance as a margin and not as padding, so
@@ -418,6 +418,7 @@ h2 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
 
   .js .cols > .reveal:nth-child(2) { transition-delay: 0.08s; }
   .js .cols > .reveal:nth-child(3) { transition-delay: 0.16s; }
+  .js .cols > .reveal:nth-child(4) { transition-delay: 0.24s; }
   .js .feature .shot.reveal { transition-delay: 0.1s; }
 
   /* An answer opens over a short time where the browser can do that. */
